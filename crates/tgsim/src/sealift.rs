@@ -21,10 +21,6 @@ use crate::{
 /// world unit apart.
 const APPEAR_RINGS: u32 = 8;
 
-/// How many rings round the point it's put out to a regiment's banner
-/// may stand in instead, a world unit apart.
-const BANNER_RINGS: u32 = 4;
-
 /// How near its ship a boat whose route has run out has to be to count
 /// as home.
 const ARRIVED: f32 = 0.1;
@@ -873,15 +869,7 @@ impl World {
         if self.refused_its_name(owner, &organization, &name) {
             return None;
         }
-        let leader = organization.primary.unwrap_or(0);
-        let shape = organization.members.get(leader)?.shape;
-        let spots = rings(at, facing, 1.0, BANNER_RINGS);
-        let Some(stand) = self.first_clear(spots, facing, shape, &self.blocking()) else {
-            let player = self.boats[b].owner;
-            let template = organization.template.clone();
-            self.notices.push(Notice::NotCreated { player, template });
-            return None;
-        };
+        let stand = self.banner_spot(owner, &organization, at, facing, facing)?;
         organization.place(stand, facing);
         let r = self.add_new_organization(organization);
         let organization = &mut self.organizations[r];
