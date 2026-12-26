@@ -49,7 +49,7 @@ pub(super) enum Request {
     /// the map names what it lands on rather than finding it where it's
     /// drawn, so it reaches anywhere, as scrolling there first would, and
     /// on the ground whatever stands there; it's refused on a thing out of
-    /// sight.
+    /// sight, and where the game refuses what it's for.
     Click {
         #[serde(default)]
         mouse: Mouse,

@@ -49,6 +49,10 @@ pub struct Failed {
     pub at: Option<[f32; 2]>,
 }
 
+/// What the player's told of an order [`Refused`] or [`Failed`].
+#[derive(Message)]
+pub struct ToldOff(pub String);
+
 /// What a thing Give Building refuses for `why` is said to be, its name
 /// left to fill in.
 pub(crate) fn not_given(look: &Look, why: tgsim::Refused) -> String {
@@ -66,9 +70,11 @@ pub(crate) fn not_given(look: &Look, why: tgsim::Refused) -> String {
 }
 
 /// Tells the player of each order just [`Refused`] or [`Failed`].
+#[allow(clippy::too_many_arguments)]
 pub fn refuse(
     mut refused: MessageReader<Refused>,
     mut failed: MessageReader<Failed>,
+    mut told: MessageWriter<ToldOff>,
     sim: Res<Sim>,
     looks: Res<actions::Looks>,
     time: Res<Time>,
@@ -109,6 +115,7 @@ pub fn refuse(
             }
         };
         let place = Some(Place::of(&sim.0, *about));
+        told.write(ToldOff(text.clone()));
         log.say("GENERIC_ERROR", text, place, &time, &mut sounds);
     }
     for Failed { text, about, at } in failed.read() {
@@ -117,6 +124,7 @@ pub fn refuse(
             (None, &Some(at)) => Some(Place { about: None, at }),
             (None, None) => None,
         };
+        told.write(ToldOff(text.clone()));
         log.say("GENERIC_ERROR", text.clone(), place, &time, &mut sounds);
     }
 }

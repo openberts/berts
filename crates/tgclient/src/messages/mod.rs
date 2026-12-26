@@ -14,7 +14,9 @@ pub(crate) use draw::{
 };
 pub(crate) use log::{About, MessageLog, TUTORIAL, colour_markup, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
-pub(crate) use told::{By, Failed, Refused, not_given, refuse, tell, tell_computers, tell_leaving};
+pub(crate) use told::{
+    By, Failed, Refused, ToldOff, not_given, refuse, tell, tell_computers, tell_leaving,
+};
 
 use bevy::prelude::*;
 
