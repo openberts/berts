@@ -155,7 +155,11 @@ impl Action {
                 owner,
                 at,
                 facing,
-            } => _ = world.raise(&template, owner, at, facing),
+            } => {
+                if let Some(r) = world.raise(&template, owner, at, facing) {
+                    world.score_raised(r);
+                }
+            }
             Action::Destroy(organization) if organization < world.organizations.len() => {
                 world.destroy(organization)
             }

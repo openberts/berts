@@ -630,7 +630,7 @@ impl World {
             // One with nowhere to stand stays built up and tries again.
             if built >= health && self.arrive(r, p) {
                 self.organizations[r].replacing[p] = 0.0;
-                self.score_joined(self.organizations[r].units[p]);
+                self.score_made(self.organizations[r].units[p]);
             }
         }
     }

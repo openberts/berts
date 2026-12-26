@@ -22,10 +22,8 @@ pub struct Tally {
     produced: Amounts,
     /// Each time its statistics were recorded, oldest first.
     pub recorded: Vec<Recorded>,
-    /// Game seconds since they last were, but for the match's end.
+    /// Game seconds since they last were by the minute.
     since: f32,
-    /// Whether they've been recorded for the match's end.
-    ended: bool,
 }
 
 /// What a side's statistics stood at at a game time.
@@ -119,9 +117,9 @@ impl World {
             | Count::BuildingsOwned
             | Count::BuildingUpgradesOwned
             | Count::CitiesOwned => Some(self.owned(player, count) as f32),
-            // The spec doesn't say what the first holds or when a hero joins
-            // a side, and nothing in play has a settlement's level.
-            Count::HeroInventorySize | Count::HeroesProduced | Count::SettlementLevelsOwned => None,
+            // The spec doesn't say what the first holds, and nothing in
+            // play has a settlement's level.
+            Count::HeroInventorySize | Count::SettlementLevelsOwned => None,
             _ => Some(self.tallies.get(&player)?.count(count)),
         }
     }
@@ -172,12 +170,7 @@ impl World {
 
     /// `player`'s tally, for a side that has one.
     fn tally(&mut self, player: u32) -> Option<&mut Tally> {
-        let ended = self.over;
-        let new = || Tally {
-            ended,
-            ..Tally::default()
-        };
-        (self.contends(player)).then(|| self.tallies.entry(player).or_insert_with(new))
+        (self.contends(player)).then(|| self.tallies.entry(player).or_default())
     }
 
     /// Adds `amount` to `player`'s `count`.
@@ -194,10 +187,12 @@ impl World {
         }
     }
 
-    /// Has `player`'s recruiting of `template` be done, telling the map's
-    /// triggers ([scoring#recruited-produced]).
+    /// Has `player`'s recruiting of `template` be done and out of its
+    /// building, telling the map's triggers ([scoring#recruited-produced]).
+    /// What's delivered isn't counted ([scoring#delivered-not-recruited]).
     ///
     /// [scoring#recruited-produced]: ../../../docs/spec/scoring.toml
+    /// [scoring#delivered-not-recruited]: ../../../docs/spec/scoring.toml
     pub(crate) fn recruited(&mut self, player: u32, template: Id) {
         let counted = self.counted(&template);
         if counted.organization {
@@ -213,22 +208,49 @@ impl World {
         self.happen(Happening::Recruited { player, template });
     }
 
-    /// Counts the unit at `u`, just put in its place in its regiment, for
-    /// one that's in one.
-    pub(crate) fn score_joined(&mut self, u: usize) {
+    /// Counts what's been put on the map of the organization at `r`, just
+    /// made, its owner and whether it's commanded settled. Members still to
+    /// come count as they do.
+    pub(crate) fn score_raised(&mut self, r: usize) {
+        for u in self.organizations[r].units.clone() {
+            if self.units[u].alive() {
+                self.score_made(u);
+            }
+        }
+    }
+
+    /// Counts the unit at `u`, just made: in a regiment's place
+    /// ([scoring#regiment-units-produced]), or as a hero
+    /// ([scoring#heroes-produced]).
+    ///
+    /// [scoring#regiment-units-produced]: ../../../docs/spec/scoring.toml
+    /// [scoring#heroes-produced]: ../../../docs/spec/scoring.toml
+    pub(crate) fn score_made(&mut self, u: usize) {
         let unit = &self.units[u];
         let (r, counted) = (unit.organization, self.counted(&unit.template));
-        if self.lone(r) || self.uncommanded_organization(r) {
+        let owner = self.organizations[r].owner;
+        if counted.hero {
+            self.count(owner, Count::HeroesProduced, 1.0);
+        }
+        if counted.unit && !self.lone(r) && !self.uncommanded_organization(r) {
+            self.count(owner, Count::UnitsProduced, 1.0);
+        }
+    }
+
+    /// Counts the heroes among the organization at `r`, about to change
+    /// hands to `to`.
+    pub(crate) fn score_heroes_taken(&mut self, r: usize, to: u32) {
+        let organization = &self.organizations[r];
+        if organization.owner == to {
             return;
         }
-        let owner = self.organizations[r].owner;
-        for (fits, count) in [
-            (counted.unit, Count::UnitsProduced),
-            (counted.tech_unit, Count::TechUnitsProduced),
-        ] {
-            if fits {
-                self.count(owner, count, 1.0);
-            }
+        let hero = |&&u: &&usize| {
+            let unit = &self.units[u];
+            unit.alive() && self.counted(&unit.template).hero
+        };
+        let heroes = organization.units.iter().filter(hero).count();
+        if heroes > 0 {
+            self.count(to, Count::HeroesProduced, heroes as f32);
         }
     }
 
@@ -252,12 +274,19 @@ impl World {
         }
     }
 
-    /// Counts the building at `b`, just destroyed.
+    /// Counts the building at `b`, just destroyed: a defence building not
+    /// yet finished as a plain one ([scoring#unfinished-building-destroyed]).
+    ///
+    /// [scoring#unfinished-building-destroyed]: ../../../docs/spec/scoring.toml
     pub(crate) fn score_building_fall(&mut self, b: usize) {
         let building = &self.buildings[b];
         let (owner, commanded) = (building.owner, !self.uncommanded(b));
         let killer = self.killing_hit(building.struck, owner).map(|s| s.by);
-        self.score_loss(self.counted(&building.template), commanded, owner, killer);
+        let mut counted = self.counted(&building.template);
+        if building.constructing && counted.building == Some(BuildingKind::Defense) {
+            counted.building = Some(BuildingKind::Other);
+        }
+        self.score_loss(counted, commanded, owner, killer);
     }
 
     /// Counts the loss of a thing of `owner`'s that counts as `counted`,
@@ -355,10 +384,10 @@ impl World {
     }
 
     /// Plays a tick of sides' statistics: the time they hold tech
-    /// buildings for, and recording them each minute and as the match
-    /// ends.
+    /// buildings for, and recording them each minute, whether or not the
+    /// match is decided.
     pub(crate) fn keep_score(&mut self) {
-        let (step, over) = (self.step(), self.over);
+        let step = self.step();
         let players: Vec<u32> = self.tallies.keys().copied().collect();
         for player in players {
             let tech = self.owned(player, Count::TechBuildingsOwned) as f32;
@@ -368,15 +397,22 @@ impl World {
                 tally.raise(Count::TechBuildingsMaxOwned, tech);
             }
             tally.since += step;
-            let minute = tally.since >= RECORDED_EVERY;
-            if minute {
+            if tally.since >= RECORDED_EVERY {
                 tally.since -= RECORDED_EVERY;
-            }
-            let ends = over && !tally.ended;
-            tally.ended = over;
-            if minute || ends {
                 self.record(player);
             }
+        }
+    }
+
+    /// Records every side's statistics one last time, for whoever is
+    /// leaving the match to call on their own copy of it as they do
+    /// ([scoring#recording]): it's no longer the others' match after.
+    ///
+    /// [scoring#recording]: ../../../docs/spec/scoring.toml
+    pub fn record_leaving(&mut self) {
+        let players: Vec<u32> = self.tallies.keys().copied().collect();
+        for player in players {
+            self.record(player);
         }
     }
 
@@ -414,8 +450,7 @@ digest!(Tally {
     counts,
     produced,
     recorded,
-    since,
-    ended
+    since
 });
 
 digest!(Recorded { time, values });
@@ -525,6 +560,7 @@ mod tests {
         let mut w = headquarters();
         let mut tank = truck();
         tank.template = "tank".into();
+        tank.members[0].template = "tank".into();
         tank.unpacks = None;
         recruits(&mut w, "house", tank, 1.0);
         let squad = raised_company(&mut w, 0);
@@ -534,13 +570,16 @@ mod tests {
             ..unit()
         };
         counts_as(&mut w, "truck", tech);
+        counts_as(&mut w, "soldier", tech);
         counts_as(&mut w, "tank", unit());
         counts_as(&mut w, "company", regiment());
         for template in ["truck", "tank", "company"] {
             w.apply(1, commission(0, template)).unwrap();
         }
         run_until(&mut w, 30.0, |w| w.organizations.len() == 3);
-        assert_eq!(count(&w, 1, C::UnitsProduced), 1.0);
+        // The tank and the regiment's three.
+        assert_eq!(count(&w, 1, C::UnitsProduced), 4.0);
+        // The truck, but none of the regiment's.
         assert_eq!(count(&w, 1, C::TechUnitsProduced), 1.0);
         assert_eq!(count(&w, 1, C::OrganizationsRecruited), 1.0);
         assert_eq!(count(&w, 1, C::OrganizationsOwned), 1.0);
@@ -608,6 +647,23 @@ mod tests {
     }
 
     #[test]
+    fn an_unfinished_defence_building_destroyed_counts_nowhere() {
+        use Count as C;
+        for (kind, lost, counted) in [
+            (BuildingKind::Defense, C::DefenseBuildingsLost, 0.0),
+            (BuildingKind::Resource, C::ResourceBuildingsLost, 1.0),
+        ] {
+            let mut w = siege(&[building(20, 2, [10.0, 20.0])]);
+            counts_as(&mut w, "house", built_as(kind));
+            w.buildings[0].constructing = true;
+            w.buildings[0].fighter.destructible = true;
+            w.start_score();
+            w.fall(0, None);
+            assert_eq!(count(&w, 2, lost), counted);
+        }
+    }
+
+    #[test]
     fn tech_buildings_count_the_time_theyre_held_and_the_most_held() {
         let mut w = headquarters();
         counts_as(&mut w, "house", built_as(BuildingKind::Tech));
@@ -641,10 +697,10 @@ mod tests {
         w.apply(1, scan).unwrap();
         assert_eq!(count(&w, 1, C::ExperienceSpent), 5.0);
         assert_eq!(count(&w, 1, C::FactionAbilitiesUsed), 1.0);
-        // What it starts with isn't gained, nor what's past the most it
-        // can hold.
+        // What it starts with isn't gained, but what's past the most it
+        // can hold is.
         run(&mut w, 20.0);
-        assert_eq!(count(&w, 1, C::ExperienceGained), 12.0);
+        assert_eq!(count(&w, 1, C::ExperienceGained), 20.0);
     }
 
     /// [`economy`], with statistics of money's production and rate and a
@@ -686,13 +742,15 @@ mod tests {
     }
 
     #[test]
-    fn statistics_are_recorded_as_the_match_ends() {
+    fn statistics_are_recorded_as_the_match_is_left_not_as_its_decided() {
         let mut w = scored();
         run(&mut w, 30.0);
         w.over = true;
         run(&mut w, 1.0);
+        assert_eq!(w.tallies[&1].recorded.len(), 1);
+        w.record_leaving();
         assert_eq!(w.tallies[&1].recorded.len(), 2);
-        assert!((of(&w, 2) - (25.0 + of(&w, 1))).abs() < 0.1);
+        assert!((of(&w, 2) - (2.0 * of(&w, 0) + of(&w, 1))).abs() < 0.1);
     }
 
     #[test]

@@ -72,13 +72,6 @@ impl Commander {
         let max = self.max.unwrap_or(f32::INFINITY);
         self.experience = experience.clamp(0.0, max);
     }
-
-    /// Adds `amount` as far as it can hold it, returning how much that was.
-    fn gain(&mut self, amount: f32) -> f32 {
-        let had = self.experience;
-        self.set(had + amount);
-        self.experience - had
-    }
 }
 
 impl World {
@@ -214,9 +207,10 @@ impl World {
         let (now, step) = (self.time, self.step());
         let gain = self.rules.experience_per_second * step;
         for (&player, commander) in &mut self.commanders {
-            let gained = commander.gain(gain);
+            commander.set(commander.experience + gain);
+            // All of it, whatever fits.
             if let Some(tally) = self.tallies.get_mut(&player) {
-                tally.add(Count::ExperienceGained, gained);
+                tally.add(Count::ExperienceGained, gain);
             }
             for op in &mut commander.operations {
                 op.left = (op.left - step).max(0.0);
@@ -417,8 +411,8 @@ impl World {
         self.organizations[r].experience = experience;
         let share = amount * self.rules.experience_gains.faction_gain_multiplier;
         if let Some(commander) = self.commanders.get_mut(&owner) {
-            let gained = commander.gain(share);
-            self.count(owner, Count::ExperienceGained, gained);
+            commander.set(commander.experience + share);
+            self.count(owner, Count::ExperienceGained, share);
         }
         if self.counted(&self.organizations[r].template).organization {
             self.count(owner, Count::OrganizationXpTotalEarned, amount);

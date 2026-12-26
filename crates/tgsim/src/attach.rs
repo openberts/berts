@@ -246,6 +246,7 @@ impl World {
         if let Some(hq) = self.packed_hq(r) {
             self.detach_all(hq);
         }
+        self.score_heroes_taken(r, owner);
         self.organizations[r].owner = owner;
         self.refigure_morale(r, false);
     }

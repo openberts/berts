@@ -213,6 +213,7 @@ impl World {
         if let Some(pooled) = self.pooled_mut(player, hero) {
             pooled.unit = Some(u);
         }
+        self.score_made(u);
         Ok(())
     }
 
@@ -578,6 +579,32 @@ pub(crate) mod tests {
         assert_eq!(w.check(2, &attach(0)), Err(Refused::NotYours));
         w.lose_hero(1, &Id::from("andyr"));
         assert_eq!(w.check(1, &attach(0)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn a_hero_counts_as_produced_each_time_it_joins_a_company_or_changes_hands() {
+        // `scoring#heroes-produced`
+        let mut w = led();
+        let hero = tgdata::CountedAs {
+            unit: true,
+            hero: true,
+            ..Default::default()
+        };
+        w.rules.counted_as.insert(Id::from("andyr"), hero);
+        let produced = |w: &World, player| {
+            let count = tgdata::Statistic::Count(tgdata::Count::HeroesProduced);
+            w.statistic(player, &count).unwrap_or(0.0)
+        };
+        let r = grown(&mut w);
+        assert_eq!(produced(&w, 1), 0.0);
+        w.apply(1, attach(r)).unwrap();
+        assert_eq!(produced(&w, 1), 1.0);
+        w.change_side(r, 2);
+        assert_eq!((produced(&w, 1), produced(&w, 2)), (1.0, 1.0));
+        let mut w = led();
+        w.rules.counted_as.insert(Id::from("andyr"), hero);
+        w.apply(1, recruit_led("andyr")).unwrap();
+        assert_eq!(produced(&w, 1), 1.0);
     }
 
     #[test]
