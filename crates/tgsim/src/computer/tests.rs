@@ -536,6 +536,24 @@ fn a_rate_of_room_counts_no_more_than_there_can_be() {
 }
 
 #[test]
+fn a_mood_filter_tests_a_count() {
+    let mut w = base();
+    w.count(1, tgdata::Count::SettlementsSurrendered, 2.0);
+    let surrendered = |min: f32, max: f32| Filter {
+        stat: Some(Id::from("SETTLEMENTS_SURRENDERED")),
+        min,
+        max,
+        statistic: Some(Statistic::Count(tgdata::Count::SettlementsSurrendered)),
+    };
+    let mut p = planner(vec![
+        filtered_by("safe", surrendered(0.0, 1.0)),
+        filtered_by("beaten", surrendered(2.0, 100.0)),
+    ]);
+    p.thought(&w, 1);
+    assert_eq!(p.mood(), Some(&Id::from("beaten")));
+}
+
+#[test]
 fn a_favourite_in_a_mood_filter_stands_at_minus_one() {
     let w = base();
     let favourite = |min: f32, max: f32| Filter {

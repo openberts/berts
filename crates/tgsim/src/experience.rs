@@ -2,7 +2,7 @@
 //! special operations; and the experience its organizations earn, and the
 //! levels it raises them to.
 
-use tgdata::{CombatEffect, Id, Operation};
+use tgdata::{CombatEffect, Count, Id, Operation};
 
 use crate::value::MULTIPLY_FLOOR;
 use crate::{LANDINGS_KEPT, Notice, Piece, Refused, Relation, Struck, Target, World};
@@ -71,6 +71,13 @@ impl Commander {
     pub(crate) fn set(&mut self, experience: f32) {
         let max = self.max.unwrap_or(f32::INFINITY);
         self.experience = experience.clamp(0.0, max);
+    }
+
+    /// Adds `amount` as far as it can hold it, returning how much that was.
+    fn gain(&mut self, amount: f32) -> f32 {
+        let had = self.experience;
+        self.set(had + amount);
+        self.experience - had
     }
 }
 
@@ -143,6 +150,10 @@ impl World {
         op.left = op.recharge;
         let cost = op.cost;
         commander.set(commander.experience - cost);
+        self.count(player, Count::ExperienceSpent, cost);
+        if cost > 0.0 {
+            self.count(player, Count::FactionAbilitiesUsed, 1.0);
+        }
         // One used on the side itself is aimed nowhere.
         let aimed = !matches!(self.rules.operations[&id], Operation::Reveal { .. });
         self.operated.push(Operated {
@@ -202,8 +213,11 @@ impl World {
     pub(crate) fn lead_sides(&mut self) {
         let (now, step) = (self.time, self.step());
         let gain = self.rules.experience_per_second * step;
-        for commander in self.commanders.values_mut() {
-            commander.set(commander.experience + gain);
+        for (&player, commander) in &mut self.commanders {
+            let gained = commander.gain(gain);
+            if let Some(tally) = self.tallies.get_mut(&player) {
+                tally.add(Count::ExperienceGained, gained);
+            }
             for op in &mut commander.operations {
                 op.left = (op.left - step).max(0.0);
             }
@@ -403,7 +417,12 @@ impl World {
         self.organizations[r].experience = experience;
         let share = amount * self.rules.experience_gains.faction_gain_multiplier;
         if let Some(commander) = self.commanders.get_mut(&owner) {
-            commander.set(commander.experience + share);
+            let gained = commander.gain(share);
+            self.count(owner, Count::ExperienceGained, gained);
+        }
+        if self.counted(&self.organizations[r].template).organization {
+            self.count(owner, Count::OrganizationXpTotalEarned, amount);
+            self.count_most(owner, Count::OrganizationXpMax, experience);
         }
         let levels = self.levels(r).expect("checked");
         let level = Self::level_for(levels, experience);
@@ -434,6 +453,9 @@ impl World {
         let levels = self.rules.experience_levels.get(template);
         let level = levels.map(|l| Self::level_for(&l.levels, experience));
         let owner = self.organizations[r].owner;
+        let gained = experience - pooled.experience;
+        self.count(owner, Count::HeroXpTotalEarned, gained);
+        self.count_most(owner, Count::HeroXpMax, experience);
         let pooled = self.pooled_mut(owner, &hero).expect("it leads");
         pooled.experience = experience;
         if let Some(level) = level.filter(|&l| l != pooled.level) {
@@ -484,11 +506,19 @@ impl World {
     /// and its side is still an enemy. A special operation's credits no
     /// one.
     pub(crate) fn killer(&self, struck: Option<Struck>, owner: u32) -> Option<Target> {
-        let struck = struck?;
+        self.killing_hit(struck, owner)?.from
+    }
+
+    /// `struck`, the last enemy hit on something of `owner`'s that's died,
+    /// if it came recently enough to have killed it and its side is still
+    /// an enemy ([special-ops#kill-gains]).
+    ///
+    /// [special-ops#kill-gains]: ../../../docs/spec/special-ops.toml
+    pub(crate) fn killing_hit(&self, struck: Option<Struck>, owner: u32) -> Option<Struck> {
         let window = self.rules.kill_credit_seconds;
-        let recent = self.time - struck.at <= window;
-        let enemy = self.sides.relation(struck.by, owner) == Relation::Enemy;
-        struck.from.filter(|_| recent && enemy)
+        struck.filter(|s| {
+            self.time - s.at <= window && self.sides.relation(s.by, owner) == Relation::Enemy
+        })
     }
 
     /// What the organization of the unit at `k` earns for killing the unit

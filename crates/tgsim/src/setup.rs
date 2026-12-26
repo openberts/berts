@@ -255,6 +255,7 @@ impl World {
             settlements: Vec::new(),
             treasuries: BTreeMap::new(),
             commanders: BTreeMap::new(),
+            tallies: BTreeMap::new(),
             operated: Vec::new(),
             reveals: BTreeMap::new(),
             no_wait: false,

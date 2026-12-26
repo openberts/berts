@@ -29,6 +29,10 @@ pub struct Rules {
     pub tributable: HashSet<Id>,
     /// The templates whose things count among the buildings a side owns.
     pub counted_buildings: HashSet<Id>,
+    /// The scoring statistics, in the order they're defined.
+    pub statistics: Vec<(Id, tgdata::Statistic)>,
+    /// What each template's things count as in them, by template.
+    pub counted_as: HashMap<Id, tgdata::CountedAs>,
     /// The templates with a construction part: a lone unit of one can't be
     /// disbanded.
     pub constructed: HashSet<Id>,
@@ -408,6 +412,8 @@ impl Default for Rules {
             sellable: HashSet::new(),
             tributable: HashSet::new(),
             counted_buildings: HashSet::new(),
+            statistics: Vec::new(),
+            counted_as: HashMap::new(),
             constructed: HashSet::new(),
             ranked_with_regiments: HashSet::new(),
             uncommanded: HashSet::new(),

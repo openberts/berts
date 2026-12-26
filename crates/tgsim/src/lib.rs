@@ -61,6 +61,7 @@ mod research;
 mod resume;
 mod rules;
 mod schedule;
+mod scoring;
 mod scripted;
 mod sealift;
 mod setup;
@@ -136,6 +137,7 @@ pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
+pub use scoring::{Recorded, Tally};
 pub use sealift::SavedTrip;
 use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
@@ -337,6 +339,9 @@ pub struct World {
     /// The special operations carried out in the last [`LANDINGS_KEPT`]
     /// seconds, oldest first, for what shows them to find.
     pub operated: Vec<Operated>,
+    /// The statistics kept for each side but the independent ones, by
+    /// player id.
+    pub tallies: BTreeMap<u32, Tally>,
     /// The game time each side whose minimap has its fog lifted has it until.
     pub reveals: BTreeMap<u32, f32>,
     /// Whether the no-waiting cheat is on, for every side.
@@ -2177,6 +2182,7 @@ impl World {
         #[cfg(feature = "trace")]
         let _span = tracing::info_span!("tick").entered();
         let began = std::time::Instant::now();
+        timed!(self.start_score());
         timed!(self.forget_deaths());
         timed!(self.forget_dealt());
         timed!(self.forget_out_of_reach());
@@ -2240,6 +2246,7 @@ impl World {
         timed!(self.run_triggers());
         timed!(self.settle_outcomes());
         timed!(self.clear_out_resigned());
+        timed!(self.keep_score());
         self.timings.tick(began, self.steps);
     }
 }
@@ -2299,7 +2306,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.

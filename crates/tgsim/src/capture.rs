@@ -28,6 +28,7 @@ impl World {
             });
         } else if building.fighter.destructible {
             self.note_death(Target::Building(b));
+            self.score_building_fall(b);
             let building = &self.buildings[b];
             let (owner, struck) = (building.owner, building.struck);
             if let Some(by) = self.killer(struck, owner) {
@@ -105,6 +106,7 @@ impl World {
             building: b,
             by: owner,
         });
+        self.score_capture(b, owner);
         self.hand_over(b, owner);
         self.notices.push(Notice::Captured {
             player: owner,

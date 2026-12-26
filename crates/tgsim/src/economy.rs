@@ -33,6 +33,16 @@ impl Ledger {
         self
     }
 
+    /// How much of `resource` is produced under `rules`, room for a limited
+    /// resource no more than the most there can be.
+    pub fn produced(&self, rules: &EconomyRules, resource: &str) -> f32 {
+        let produced = self.production.get(resource);
+        match rules.limits().any(|(_, by)| by == resource) {
+            true => produced.min(rules.limited_max),
+            false => produced,
+        }
+    }
+
     /// Where the ledger leaves a side under `rules`.
     pub fn balance(&self, rules: &EconomyRules) -> Balance {
         let money = money(rules);
@@ -576,6 +586,11 @@ impl World {
         let ledgers = self.ledgers();
         let max = self.rules.economy.stockpile_max;
         let step = self.step();
+        for (player, tally) in &mut self.tallies {
+            if let Some(ledger) = ledgers.get(player) {
+                tally.produce(ledger, &self.rules.economy, step / 60.0);
+            }
+        }
         for (&player, treasury) in &mut self.treasuries {
             let balance = ledgers
                 .get(&player)

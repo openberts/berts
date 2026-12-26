@@ -495,6 +495,7 @@ impl World {
     pub(crate) fn researched(&mut self, building: usize, item: &Research) {
         let player = self.buildings[building].owner;
         let technology = item.technology.clone();
+        self.count(player, tgdata::Count::TechsResearched, 1.0);
         self.notices.push(Notice::Researched {
             player,
             building,

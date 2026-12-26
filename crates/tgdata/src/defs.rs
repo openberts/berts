@@ -503,6 +503,8 @@ pub struct ConstructionComponent {
     /// What it can be upgraded into.
     #[serde(default)]
     pub upgrade: Vec<Named>,
+    /// The thing it has to stand on, such as a mine's marker.
+    pub required_object_ids: Option<Id>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
