@@ -886,6 +886,7 @@ fn plays(app: &mut App) {
         .add_observer(control_groups::press)
         .add_message::<messages::Refused>()
         .add_message::<messages::Failed>()
+        .add_message::<messages::ToldOff>()
         .init_per_match::<Selection>()
         .init_resource::<control_groups::ControlGroups>()
         .init_resource::<control_groups::Strip>()

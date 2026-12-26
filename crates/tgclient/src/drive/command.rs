@@ -5,8 +5,9 @@
 //! refusals. They're asked from the MCP side, as a client would ask them,
 //! and some look between their steps, such as for the menu a press opens.
 //!
-//! An order is done once its last press or click is taken. None waits to see
-//! what comes of it: a later look shows how they went. A command plays a
+//! An order is done once its last press or click is taken, and refused if
+//! the game tells the player that click's no good. None waits to see what
+//! comes of it: a later look shows how they went. A command plays a
 //! paused match on before pressing anything, unless asked not to, as a
 //! mission's triggers only follow presses made while it plays
 //! ([triggers#script-heard-by-press]).
@@ -837,6 +838,9 @@ mod tests {
     struct Fake {
         asked: RefCell<Vec<Value>>,
         seen: RefCell<Value>,
+        /// How a click that aims something is refused, which ends the
+        /// aiming, if it is.
+        refuses: Option<Value>,
     }
 
     impl Fake {
@@ -844,6 +848,7 @@ mod tests {
             Fake {
                 asked: RefCell::new(Vec::new()),
                 seen: RefCell::new(seen),
+                refuses: None,
             }
         }
 
@@ -865,6 +870,10 @@ mod tests {
                 Some("press") if is_in(&seen["aims"], &request["button"]) => {
                     seen["aiming"] = json!(true);
                     Ok(Value::Null)
+                }
+                Some("click") if seen["aiming"] == true && self.refuses.is_some() => {
+                    seen["aiming"] = json!(false);
+                    Err(self.refuses.clone().unwrap())
                 }
                 Some("click") if seen["aiming"] == true => {
                     if request["mouse"] == json!(Mouse::Right) {
@@ -986,6 +995,21 @@ mod tests {
             assert_eq!(taken["orders"][1]["ok"], json!([2]), "{taken}");
             assert_eq!(fake.seen.borrow()["aiming"], false);
         }
+    }
+
+    #[test]
+    fn an_order_the_game_refuses_is_refused_with_its_message() {
+        let mut fake = trucks(json!(["action.kill"]));
+        let told = json!({"error": "game_refused", "why": "Invalid target: truck"});
+        fake.refuses = Some(told.clone());
+        let command = Command::read(json!({
+            "orders": [{"things": [1], "do": "kill", "at": 2},
+                       {"things": [2], "do": "move", "at": [40, 40]}],
+        }))
+        .unwrap();
+        let taken = Player { game: &fake }.take(&command);
+        assert_eq!(taken["orders"][0]["refused"], told);
+        assert_eq!(taken["orders"][1]["ok"], json!([2]), "{taken}");
     }
 
     #[test]

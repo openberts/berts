@@ -40,6 +40,21 @@ pub enum Refused {
     /// The thing clicked is one the player can't point at, as it's out of
     /// sight.
     OutOfSight { thing: u32 },
+    /// The thing clicked is in sight, but the cursor isn't on it: it's on
+    /// `by`, if that's something the player can point at, or else the map
+    /// has lost it, such as to a menu.
+    InTheWay {
+        thing: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        by: Option<u32>,
+    },
+    /// The map takes no clicks while a scripted scene, or the letterbox
+    /// round one, has the screen.
+    Scene,
+    /// The game took the click but refused what it was for, telling the
+    /// player `why` in the message log.
+    #[serde(rename = "game_refused")]
+    ByGame { why: String },
     /// A panel would take the click meant for the map: the display panel
     /// that's up, by the button that opens it, which keeps the map from
     /// clicks, or else one under the cursor.
@@ -71,6 +86,16 @@ impl std::fmt::Display for Refused {
             Refused::OutOfSight { thing } => {
                 write!(f, "{thing} can't be clicked: it's out of sight")
             }
+            Refused::InTheWay {
+                thing,
+                by: Some(by),
+            } => write!(f, "{thing} can't be clicked: {by} is in the way"),
+            Refused::InTheWay { thing, by: None } => write!(
+                f,
+                "{thing} can't be clicked: it's in sight, but something such as a menu \
+                 has the cursor"
+            ),
+            Refused::Scene => write!(f, "a scripted scene has the screen until it ends"),
             Refused::Covered { panel: Some(panel) } => {
                 write!(f, "{panel} is open over the map; close it first")
             }
@@ -81,7 +106,9 @@ impl std::fmt::Display for Refused {
             Refused::NotInMatch => write!(f, "only during a match"),
             Refused::Shared => write!(f, "only in a match no other machine shares"),
             Refused::Cheat { request } => write!(f, "{request} is a cheat, only with --dev"),
-            Refused::BadRequest { why } | Refused::Other { why } => write!(f, "{why}"),
+            Refused::BadRequest { why } | Refused::ByGame { why } | Refused::Other { why } => {
+                write!(f, "{why}")
+            }
         }
     }
 }

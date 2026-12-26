@@ -79,7 +79,23 @@ impl Plugin for DrivePlugin {
                 // The first screen isn't laid out yet.
                 driver.settling = SETTLE_FRAMES;
             })
-            .add_systems(Update, (run, overhead::shoot));
+            .add_systems(Update, (run, overhead::shoot))
+            .add_systems(
+                Update,
+                hear_refusal
+                    .after(crate::messages::refuse)
+                    .run_if(in_state(Screen::Match)),
+            );
+    }
+}
+
+/// Has a click whose order the game refuses answered with what the player
+/// is told of it.
+fn hear_refusal(mut told: MessageReader<crate::messages::ToldOff>, mut driver: ResMut<Driver>) {
+    for crate::messages::ToldOff(why) in told.read() {
+        if driver.clicked && matches!(driver.driven, Some(Ok(_))) {
+            driver.driven = Some(Err(Refused::ByGame { why: why.clone() }));
+        }
     }
 }
 
@@ -111,6 +127,9 @@ pub struct Driver {
     held_mouse: Option<MouseButton>,
     /// A click given once the screen has settled.
     click: Option<interface::Click>,
+    /// Whether the request running clicked the map, so what the game then
+    /// tells the player it refuses is what the click was for.
+    clicked: bool,
     /// Where across the minimap the click held down is dragged to before
     /// it's let go.
     dragged: Option<Vec2>,
@@ -258,6 +277,7 @@ fn run_queued(world: &mut World, loading: bool) {
                 world.resource_mut::<Driver>().driven = Some(driven);
             }
             Step::Reply(out) => {
+                driver.clicked = false;
                 let replied = driver.driven.take().unwrap_or(Ok(Value::Null));
                 let _ = out.send(replied);
             }
@@ -379,6 +399,29 @@ mod tests {
         }
         run(&mut world);
         assert_eq!(rx.try_recv().unwrap(), Ok(Value::Null));
+    }
+
+    #[test]
+    fn a_click_the_game_refuses_is_answered_with_what_the_player_is_told() {
+        use crate::messages::ToldOff;
+        let mut world = driving();
+        world.init_resource::<Messages<ToldOff>>();
+        let answer = |world: &mut World, clicked| {
+            let rx = ask(world, r#"{"request":"key","key":"esc"}"#);
+            run(world);
+            world.resource_mut::<Driver>().clicked = clicked;
+            world.write_message(ToldOff("Invalid target: Maleme Airfield".into()));
+            world.run_system_cached(hear_refusal).unwrap();
+            for _ in 0..=SETTLE_FRAMES {
+                run(world);
+            }
+            rx.try_recv().unwrap()
+        };
+        let why = "Invalid target: Maleme Airfield".to_string();
+        assert_eq!(answer(&mut world, true), Err(Refused::ByGame { why }));
+        // Not one that clicked nothing, nor by the click before it.
+        assert!(!world.resource::<Driver>().clicked);
+        assert_eq!(answer(&mut world, false), Ok(Value::Null));
     }
 
     #[test]

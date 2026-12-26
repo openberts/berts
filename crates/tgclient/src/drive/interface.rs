@@ -183,9 +183,12 @@ pub(super) enum Lands {
 
 impl Click {
     /// Presses it where the cursor is, unless the interface wouldn't take
-    /// what it's to land on: a thing the player can't point at, as it's
-    /// out of sight, say.
+    /// what it's to land on: a thing out of sight, say, or one something
+    /// else keeps the cursor from.
     pub(super) fn press(self, world: &mut World) -> Result<(), Refused> {
+        if !input_free(world) {
+            return Err(Refused::Scene);
+        }
         // A panel takes the click, whatever stands on the map beneath it.
         if let Some(panel) = covered(world) {
             return Err(Refused::Covered { panel });
@@ -202,7 +205,7 @@ impl Click {
             Lands::On(id) => {
                 let wanted = super::play::piece(sim, id);
                 if wanted.is_none() || under.piece() != wanted {
-                    return Err(Refused::OutOfSight { thing: id });
+                    return Err(missed(world, id, under));
                 }
             }
             Lands::Minimap { .. } if !on_minimap(world) => {
@@ -222,9 +225,36 @@ impl Click {
         driver.dragged = dragged;
         driver.held.extend(self.keys);
         driver.held_mouse = Some(self.button);
+        driver.clicked = true;
         driver.settling = SETTLE_FRAMES;
         Ok(())
     }
+}
+
+/// Why a click meant for the thing with id `thing` found the cursor on
+/// `under` instead.
+fn missed(world: &World, thing: u32, under: crate::Focus) -> Refused {
+    let sim = &world.resource::<crate::Sim>().0;
+    let player = world.get_resource::<crate::Local>().and_then(|l| l.0);
+    let (clear, none) = Default::default();
+    let fog = world.get_resource::<crate::fog::Fog>().unwrap_or(&clear);
+    let scenery = (world.get_resource::<crate::banners::Scenery>()).unwrap_or(&none);
+    let pickable = |focus| crate::pointing::pickable(sim, fog, scenery, player, focus);
+    let wanted = super::play::piece(sim, thing).map(|piece| match piece {
+        tgsim::Piece::Organization(r) => crate::Focus::Organization(r),
+        tgsim::Piece::Building(b) => crate::Focus::Building(b),
+    });
+    if !wanted.is_some_and(pickable) {
+        return Refused::OutOfSight { thing };
+    }
+    let by = match under {
+        _ if !pickable(under) => None,
+        crate::Focus::Nothing => None,
+        crate::Focus::Organization(r) => Some(sim.organizations[r].id),
+        crate::Focus::Building(b) => Some(sim.buildings[b].id),
+        crate::Focus::Flare(id) => Some(id),
+    };
+    Refused::InTheWay { thing, by }
 }
 
 /// What panel would take a click on the map, if one would: the display
@@ -238,6 +268,12 @@ fn covered(world: &mut World) -> Option<Option<String>> {
     }
     let under = world.run_system_once(|panels: crate::ui::Panels| panels.under_cursor());
     under.unwrap_or(false).then_some(None)
+}
+
+/// Whether the map hears clicks, as it doesn't during a scripted scene.
+fn input_free(world: &mut World) -> bool {
+    use bevy::ecs::system::RunSystemOnce;
+    (world.run_system_once(crate::curtains::input_free)).unwrap_or(true)
 }
 
 /// Whether the cursor is on the map the minimap draws, and not on what
@@ -369,12 +405,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_click_on_a_thing_the_player_cant_point_at_is_refused() {
+    fn a_click_on_a_thing_out_of_sight_is_refused_apart_from_one_something_is_in_the_way_of() {
+        use crate::fog::{Fog, Look};
         let mut world = World::new();
-        world.insert_resource(crate::Sim(crate::orders::testing::fresh()));
+        // The HQ, 51, is building 0.
+        world.insert_resource(crate::Sim(crate::orders::testing::with_hq(1)));
         world.insert_resource(crate::Local(Some(1)));
         // What the cursor names, out of sight, leaves it over nothing.
         world.insert_resource(crate::Focus::Nothing);
+        world.insert_resource(Fog::of(tgsim::Seen::Explored, Look::Remembered));
         world.init_resource::<Driver>();
         let click = |on| Click {
             button: MouseButton::Left,
@@ -382,11 +421,39 @@ mod tests {
             lands: Lands::On(on),
         };
         assert_eq!(
-            click(1).press(&mut world).map_err(|e| e.to_string()),
-            Err("1 can't be clicked: it's out of sight".into())
+            click(51).press(&mut world).map_err(|e| e.to_string()),
+            Err("51 can't be clicked: it's out of sight".into())
         );
+        // One in sight is kept from the cursor by something else, which is
+        // named only if the player can see it.
+        let in_the_way = |by| Err(Refused::InTheWay { thing: 1, by });
+        assert_eq!(click(1).press(&mut world), in_the_way(None));
+        world.insert_resource(crate::Focus::Building(0));
+        assert_eq!(click(1).press(&mut world), in_the_way(None));
+        world.insert_resource(Fog::default());
+        assert_eq!(click(1).press(&mut world), in_the_way(Some(51)));
         world.remove_resource::<crate::Sim>();
         assert_eq!(click(1).press(&mut world), Err(Refused::NotInMatch));
+    }
+
+    #[test]
+    fn a_click_during_a_scripted_scene_is_refused_as_that() {
+        let mut world = World::new();
+        let mut sim = crate::orders::testing::fresh();
+        sim.triggers.cutscene = true;
+        world.insert_resource(crate::Sim(sim));
+        world.insert_resource(crate::Local(Some(1)));
+        world.insert_resource(crate::Focus::Nothing);
+        world.init_resource::<Time<Fixed>>();
+        world.init_resource::<Driver>();
+        for lands in [Lands::On(1), Lands::Ground([10.0, 20.0])] {
+            let click = Click {
+                button: MouseButton::Left,
+                keys: Vec::new(),
+                lands,
+            };
+            assert_eq!(click.press(&mut world), Err(Refused::Scene));
+        }
     }
 
     #[test]

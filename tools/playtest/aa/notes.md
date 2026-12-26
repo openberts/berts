@@ -24,7 +24,8 @@ differ, and note what you found, which replaces them.
   of `do` `build`. `cannot` says why the rest can't be given now. `explain` an order, such as
   `{"things": [1220], "do": "recruit", "what": "rus-truck-ammo"}`, to read its tooltip: name,
   cost, upkeep and what it's for.
-- An order on a thing the fog hides is refused as `out_of_sight`.
+- An order on a thing the fog hides is refused as `out_of_sight`, and any order during a scripted
+  scene as `scene`: give it again once the scene ends.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
 - Missions also give timed prompts, such as to retreat before a regiment routs. Keep
