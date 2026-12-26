@@ -38,10 +38,6 @@ differ, and note what you found, which replaces them.
 - `hq-attach` takes no `at`, since the game picks the HQ, and goes to one regiment at a time.
 - Regiments sent together to a place each go to their own spot round it. One whose spot is
   across a ridge stops short on this side, so look for any that stayed behind.
-- An order taken as `ok` can still be refused by the game, which says so in `heard`, such as
-  "Invalid target".
-- `out_of_sight` can also mean something else stood in front of what you clicked: try again, or
-  move the camera.
 - An engaged regiment in an aggressive formation fights on before it follows a move. To get it out
   of a fight, put it in column first, then move it.
 - A special operation, from a survey's `special`, goes on what its `at` names if it works on
