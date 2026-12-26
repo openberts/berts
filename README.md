@@ -49,9 +49,9 @@ Started with this because this is the game I know and love.
 | Tutorials         | 🟩🟩 [2 of 2 playable](docs/progress.md) |
 | Allies campaign   | 🟩🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [2 of 12 playable](docs/progress.md) |
 | Axis campaign     | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [0 of 12 playable](docs/progress.md) |
-| World War II      | 🟡 The world map's turns, moves and buying, without its battles or computer player |
 | Scenario maps     | ⬜⬜🟩⬜⬜⬜ [1 of 6 playable](docs/progress.md) |
 | Random maps       | 🟡 Custom games against computer players, none played through |
+| World War II      | 🟡 The world map's turns, moves and buying, without its battles or computer player |
 | Multiplayer       | 🟡 LAN games and a standalone server, with computer players, map sending, saved games and host handover |
 | Map editor        | 🟡 Basic viewing of maps and placed objects |
 
