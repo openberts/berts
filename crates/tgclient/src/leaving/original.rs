@@ -54,24 +54,22 @@ const EXIT: &str = "ExitButton";
 
 /// The camera the screen is drawn by.
 #[derive(Component)]
-pub(super) struct Drawer;
+pub(crate) struct Drawer;
 
 /// What the debriefing's buttons do, and which it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Shown {
     Enabled,
-    Disabled,
     Hidden,
 }
 
 /// How each button is shown, by its widget's name: Next Mission only when
-/// there's one to go on to, and Score and Save Film as the
-/// `debriefing-score-and-film` divergence has them.
+/// there's one to go on to, and Save Film as the `save-film` divergence
+/// has it.
 pub(super) fn shown(button: &str, next: bool) -> Shown {
     match button {
         NEXT if !next => Shown::Hidden,
         SAVE_FILM => Shown::Hidden,
-        SCORE => Shown::Disabled,
         _ => Shown::Enabled,
     }
 }
@@ -213,7 +211,7 @@ pub(super) fn spawn(
                 right: at.width(),
                 bottom: ROW,
             };
-            for objective in super::debriefed(&debrief.objectives, *primary) {
+            for objective in super::listed(&debrief.objectives, *primary) {
                 let icon = icon.map(|icon| {
                     let path = widget.fields.image(icon_key(objective.standing));
                     let image = path.and_then(|p| kit.pictures.sized(&p)).map(|(i, _)| i);
@@ -234,7 +232,13 @@ pub(super) fn spawn(
     let Debriefed { playing, next, .. } = debriefed;
     let buttons: [(&str, &str, Option<Does>); 5] = [
         (SAVE_FILM, "debriefing.save_film", None),
-        (SCORE, "debriefing.score", None),
+        (
+            SCORE,
+            "debriefing.score",
+            Some(Box::new(|b: &mut EntityCommands| {
+                b.observe(crate::menu::go(Screen::Score));
+            })),
+        ),
         (
             REPLAY,
             "debriefing.replay",
@@ -258,15 +262,8 @@ pub(super) fn spawn(
         let Some(widget) = named(name).filter(|_| state != Shown::Hidden) else {
             continue;
         };
-        let disabled = state == Shown::Disabled;
-        let mut spawned = laid::button(
-            commands,
-            stage,
-            (widget, Rect::SCREEN),
-            id,
-            disabled,
-            &mut kit,
-        );
+        let mut spawned =
+            laid::button(commands, stage, (widget, Rect::SCREEN), id, false, &mut kit);
         if let (Some(on), Shown::Enabled) = (on, state) {
             on(&mut spawned);
         }
@@ -348,10 +345,9 @@ mod tests {
     fn next_mission_shows_only_when_offered_and_the_rest_keep_their_places() {
         assert_eq!(shown(NEXT, true), Shown::Enabled);
         assert_eq!(shown(NEXT, false), Shown::Hidden);
-        for button in [REPLAY, EXIT] {
+        for button in [REPLAY, SCORE, EXIT] {
             assert_eq!(shown(button, false), Shown::Enabled);
         }
-        assert_eq!(shown(SCORE, true), Shown::Disabled);
         assert_eq!(shown(SAVE_FILM, true), Shown::Hidden);
     }
 

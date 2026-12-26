@@ -322,7 +322,8 @@ impl Objective {
     }
 }
 
-/// What the debriefing of a match that's been left says of it.
+/// What the debriefing or the score screen of a match that's been left says
+/// of it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Debriefing {
     debriefing: Debriefed,
@@ -332,18 +333,47 @@ pub(crate) struct Debriefing {
 struct Debriefed {
     won: bool,
     objectives: Vec<Objective>,
+    /// What each side was scored, by the score screen's tabs, when that's
+    /// what's on screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    scores: Vec<Scored>,
+}
+
+/// A side's row of one tab of the score screen, by its columns' headings.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Scored {
+    tab: String,
+    side: String,
+    values: std::collections::BTreeMap<String, String>,
+}
+
+fn scores(results: &crate::score::Results) -> Vec<Scored> {
+    (results.tabs.iter())
+        .flat_map(|tab| {
+            results.sides.iter().map(move |side| Scored {
+                tab: tab.name.clone(),
+                side: side.name.clone(),
+                values: (tab.columns.iter())
+                    .map(|c| (c.name.clone(), side.said(c)))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 impl Debriefing {
-    /// What the debriefing on screen says, if one is.
+    /// What the debriefing or score screen says, if one is up.
     pub(crate) fn of(world: &World) -> Option<Debriefing> {
         let screen = world.get_resource::<State<crate::Screen>>()?;
-        let shown = *screen.get() == crate::Screen::Debriefing;
+        let scored = *screen.get() == crate::Screen::Score;
+        let shown = scored || *screen.get() == crate::Screen::Debriefing;
         let debrief = (world.get_resource::<crate::leaving::Debrief>()).filter(|_| shown)?;
+        let results = (world.get_resource::<crate::score::Results>()).filter(|_| scored);
         Some(Debriefing {
             debriefing: Debriefed {
                 won: debrief.won,
                 objectives: debrief.objectives.iter().map(Objective::of).collect(),
+                scores: results.map(scores).unwrap_or_default(),
             },
         })
     }

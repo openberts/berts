@@ -1,0 +1,334 @@
+//! The score screen as the original interface draws it, from its layout,
+//! fitted to the window as a [debriefing](crate::leaving) is.
+
+use bevy::image::CompressedImageFormats;
+use bevy::prelude::*;
+use bevy::text::Font as Face;
+use tgdata::widgets::{Rect, ViewElement, Widget};
+
+use super::{Page, Shown, graph};
+use crate::Screen;
+use crate::hud::original::Pictures;
+use crate::hud::original::laid::{self, Kit, Laid, ROW, Stage};
+use crate::hud::original::lettering::Letters;
+use crate::ui::Gem;
+
+pub(super) const FILE: &str = "UI/Menus/scoring.tgi";
+
+const CHART: &str = "ScoreChart";
+const TAB: &str = "Tab";
+const SHEET: &str = "ScoreSheet";
+const HEADING: &str = "ColumnHeader";
+const TABLE: &str = "ViewportPanel";
+/// The rows, by whether their side's place is odd.
+const ROWS: [(&str, bool); 2] = [("DataRowOdd", true), ("DataRowEven", false)];
+const NAME: &str = "RowHeader";
+const VALUE: &str = "Datum";
+const GRAPH: &str = "ScoreGraph";
+const PLOT: &str = "GraphVE";
+const MARKS: [&str; 2] = ["XTickLabel", "YTickLabel"];
+const REPLAY: &str = "ScoringReplay";
+/// The way out, by whether it's back to a debriefing.
+const OUT: [(&str, bool); 2] = [("Debriefing", true), ("Exit", false)];
+
+/// The space after a side's gem.
+const GEM_GAP: f32 = 3.0;
+
+/// `at` moved to start `left` from its parent's left, which starts at
+/// `from`.
+fn moved(at: Rect, from: f32, left: f32) -> Rect {
+    Rect {
+        left: from + left,
+        right: from + left + at.width(),
+        ..at
+    }
+}
+
+/// Draws a toggle and what it says.
+fn toggle(
+    commands: &mut Commands,
+    parent: Entity,
+    placed: (&Widget, Rect),
+    id: String,
+    on: bool,
+    said: &str,
+    kit: &mut Kit,
+) -> Entity {
+    let (button, words) = laid::toggle(commands, parent, placed, id, on, kit);
+    if let Some((at, part)) = words {
+        let laid = Laid::over(at, Vec2::ZERO);
+        laid::label(commands, button, laid, part, said.to_string(), kit);
+    }
+    button
+}
+
+/// The most marks the layout has along the graph's bottom and up its side.
+pub(super) fn most_marks(widgets: &[Widget]) -> [usize; 2] {
+    let graph = widgets.iter().find(|w| w.name == GRAPH);
+    let plot = graph.and_then(|g| g.parts.iter().find(|p| p.name == PLOT));
+    let [across, up] = graph::MOST;
+    let most = |key: &str, or| plot.and_then(|p| p.fields.number(key)).unwrap_or(or);
+    [most("x_max_ticks", across), most("y_max_ticks", up)]
+}
+
+pub(super) fn spawn(
+    commands: &mut Commands,
+    page: &Page,
+    (game, widgets): (&tgdata::GameData, &[Widget]),
+    gem: &Gem,
+    images: &mut Assets<Image>,
+    faces: &mut Assets<Face>,
+    formats: CompressedImageFormats,
+) {
+    let named = |name: &str| widgets.iter().find(|w| w.name == name);
+    let strings = game.strings();
+    let gem_size = (gem.0.as_ref()).and_then(|g| images.get(g).map(|i| i.size_f32()));
+    let mut pictures = Pictures::new(game, None, images, formats);
+    let mut letters = Letters::default();
+    let mut kit = Kit {
+        pictures: &mut pictures,
+        letters: &mut letters,
+        faces,
+        strings: &strings,
+    };
+    let kit = &mut kit;
+    let on_screen = (Shown, DespawnOnExit(Screen::Score));
+    commands.spawn((Camera2d, crate::leaving::Drawer, on_screen));
+    let window = commands
+        .spawn((
+            Shown,
+            DespawnOnExit(Screen::Score),
+            Node {
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+        ))
+        .id();
+    let stage = commands
+        .spawn((
+            Stage,
+            Node {
+                position_type: PositionType::Absolute,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            ChildOf(window),
+        ))
+        .id();
+
+    if let Some(chart) = named(CHART) {
+        let at = chart.bounds(Rect::SCREEN);
+        if let Some(view) = &chart.view {
+            laid::elements(commands, stage, view, Rect::SCREEN, kit);
+        }
+        tabs(commands, stage, (chart, at), page, kit);
+        if let Some(sheet) = named(SHEET) {
+            let gem = gem.0.clone().zip(gem_size);
+            table(commands, stage, (sheet, sheet.bounds(at)), page, gem, kit);
+        }
+    }
+    if let Some(widget) = named(GRAPH) {
+        if let Some(view) = &widget.view {
+            laid::elements(commands, stage, view, Rect::SCREEN, kit);
+        }
+        graphed(commands, stage, widget, page, kit);
+    }
+    let mut button = |name: &str, id: &str| {
+        let widget = named(name)?;
+        let placed = (widget, Rect::SCREEN);
+        Some(laid::button(commands, stage, placed, id, false, kit).id())
+    };
+    let replay = page.replay.then(|| button(REPLAY, super::REPLAY)).flatten();
+    let out = OUT.iter().find(|(_, back)| *back == page.back);
+    let out = out.and_then(|(name, back)| button(name, super::exit_id(*back)));
+    if let Some(replay) = replay {
+        commands.entity(replay).observe(super::replay);
+    }
+    if let Some(out) = out {
+        commands.entity(out).observe(super::leave);
+    }
+}
+
+/// Draws the tabs of the chart at `at`.
+fn tabs(
+    commands: &mut Commands,
+    stage: Entity,
+    (chart, at): (&Widget, Rect),
+    page: &Page,
+    kit: &mut Kit,
+) {
+    let Some(widget) = chart.child(TAB) else {
+        return;
+    };
+    let number = |key: &str| chart.fields.number::<f32>(key).unwrap_or(0.0);
+    let (first, width) = (number("tab_left_border"), number("tab_width"));
+    for (i, tab) in page.results.tabs.iter().enumerate() {
+        let at = moved(widget.bounds(at), at.left, first + width * i as f32);
+        let (id, on) = (super::tab_id(tab), i == page.viewing.tab);
+        let button = toggle(commands, stage, (widget, at), id, on, &tab.name, kit);
+        commands.entity(button).observe(super::show_tab(i));
+    }
+}
+
+/// Draws the table in the sheet at `at`: its headings, and a row for each
+/// side.
+fn table(
+    commands: &mut Commands,
+    stage: Entity,
+    (sheet, at): (&Widget, Rect),
+    page: &Page,
+    gem: Option<(Handle<Image>, Vec2)>,
+    kit: &mut Kit,
+) {
+    let column = |w: &Widget, i: usize| {
+        let number = |key: &str| w.fields.number::<f32>(key).unwrap_or(0.0);
+        number("column_left_border") + number("column_width") * i as f32
+    };
+    if let Some(widget) = sheet.child(HEADING) {
+        for (i, c) in page.columns.iter().enumerate() {
+            let at = moved(widget.bounds(at), at.left, column(sheet, i));
+            let (id, on) = (super::column_id(c), i == page.viewing.column);
+            let button = toggle(commands, stage, (widget, at), id, on, &c.name, kit);
+            commands.entity(button).observe(super::show_column(i));
+        }
+    }
+    let Some(panel) = sheet.child(TABLE) else {
+        return;
+    };
+    let panel_at = panel.bounds(at);
+    let content = laid::scrolling(commands, stage, panel, panel_at, kit.pictures);
+    let width = laid::items(panel, panel_at).width();
+    for side in &page.results.sides {
+        let kind = ROWS.iter().find(|(_, odd)| *odd == side.odd);
+        let Some(widget) = kind.and_then(|(name, _)| panel.find(name)) else {
+            continue;
+        };
+        let at = widget.bounds(Rect {
+            left: 0.0,
+            top: 0.0,
+            right: width,
+            bottom: ROW,
+        });
+        let laid = Laid {
+            width: Some(at.width()),
+            height: Some(at.height()),
+            ..default()
+        };
+        let node = Node {
+            flex_shrink: 0.0,
+            ..default()
+        };
+        let row = commands
+            .spawn((laid, node, Pickable::IGNORE, ChildOf(content)))
+            .id();
+        if let Some(view) = &widget.view {
+            laid::elements(commands, row, &filling(view), at, kit);
+        }
+        if let Some(name) = widget.child(NAME) {
+            let on = !page.viewing.hidden.contains(&side.id);
+            let placed = (name, name.bounds(at));
+            let (button, words) =
+                laid::toggle(commands, row, placed, super::side_id(side), on, kit);
+            commands.entity(button).observe(super::show_side(side.id));
+            if let Some((mut at, part)) = words {
+                if let Some((image, size)) = &gem {
+                    let font = kit.font(part);
+                    let (_, line) = kit.letters.measure(&font, "");
+                    // As tall as the line it's a letter of.
+                    let size = *size * (line / size.y);
+                    let gem_at = Rect {
+                        right: at.left + size.x,
+                        bottom: at.top + size.y,
+                        ..at
+                    };
+                    commands.spawn((
+                        Laid::over(gem_at, Vec2::ZERO),
+                        Node::default(),
+                        ImageNode::new(image.clone())
+                            .with_mode(NodeImageMode::Stretch)
+                            .with_color(Color::srgb_from_array(side.rgb)),
+                        Pickable::IGNORE,
+                        ChildOf(button),
+                    ));
+                    at.left += size.x + GEM_GAP;
+                }
+                let laid = Laid::over(at, Vec2::ZERO);
+                laid::label(commands, button, laid, part, side.name.clone(), kit);
+            }
+        }
+        let Some((value, part)) = widget.child(VALUE).and_then(|v| Some((v, v.label_part()?)))
+        else {
+            continue;
+        };
+        for (i, c) in page.columns.iter().enumerate() {
+            let at = part
+                .bounds
+                .place(moved(value.bounds(at), at.left, column(widget, i)));
+            let laid = Laid::over(at, Vec2::ZERO);
+            laid::label(commands, row, laid, part, side.said(c), kit);
+        }
+    }
+}
+
+/// `view` over the whole of what it's placed within, which its bounds have
+/// already been taken for.
+fn filling(view: &ViewElement) -> ViewElement {
+    ViewElement {
+        bounds: Default::default(),
+        ..view.clone()
+    }
+}
+
+/// Draws the graph `widget` lays out.
+fn graphed(commands: &mut Commands, stage: Entity, widget: &Widget, page: &Page, kit: &mut Kit) {
+    let within = widget.bounds(Rect::SCREEN);
+    let Some(plot) = widget.parts.iter().find(|p| p.name == PLOT) else {
+        return;
+    };
+    let at = plot.bounds.place(within);
+    let long = ["x_tick_length", "y_tick_length"].map(|k| plot.fields.number(k).unwrap_or(0.0));
+    let colour = Color::srgb_from_array(plot.colour);
+    for axis in page.chart.axes(at, long) {
+        commands.spawn((
+            Laid::over(axis, Vec2::ZERO),
+            graph::thin(),
+            BackgroundColor(colour),
+            ChildOf(stage),
+        ));
+    }
+    for (stroke, colour) in page.strokes(at) {
+        commands.spawn((
+            Laid::over(stroke.at, Vec2::ZERO),
+            Node::default(),
+            stroke.turned(),
+            BackgroundColor(colour),
+            ChildOf(stage),
+        ));
+    }
+    let [across, up] = MARKS.map(|name| {
+        let label = widget.child(name)?;
+        Some((label.bounds(within), label.label_part()?))
+    });
+    if let Some((label_at, part)) = across {
+        for (x, said) in page.chart.across(at) {
+            let at = moved(label_at, x, -label_at.width() / 2.0);
+            let laid = Laid::over(part.bounds.place(at), Vec2::ZERO);
+            laid::label(commands, stage, laid, part, said, kit);
+        }
+    }
+    if let Some((label_at, part)) = up {
+        let font = kit.font(part);
+        let (_, line) = kit.letters.measure(&font, "");
+        for (y, said) in page.chart.up(at) {
+            let at = Rect {
+                top: y - line / 2.0,
+                bottom: y - line / 2.0 + label_at.height(),
+                ..label_at
+            };
+            let laid = Laid::over(part.bounds.place(at), Vec2::ZERO);
+            laid::label(commands, stage, laid, part, said, kit);
+        }
+    }
+}

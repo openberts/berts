@@ -58,6 +58,9 @@ pub struct Started {
     /// What raises the organizations and buildings the match adds.
     pub raising: Recruits,
     pub world: World,
+    /// Every side of the map as made, by player id in its order, those
+    /// nobody took included.
+    pub places: Vec<u32>,
     /// The faction that leads each side with one, by player id.
     pub factions: HashMap<u32, Faction>,
     /// The profile each computer player plays by, by player id.
@@ -126,6 +129,7 @@ pub fn start(
             player.faction = Some(faction.id.to_string());
         }
     }
+    let places = tgmap::sides(&map.players).map(|p| p.id).collect();
     let new_match = setup.saved.is_none();
     // Of a lobby's choices, only who holds which side reaches a saved game,
     // and a side nobody holds stays in it.
@@ -229,6 +233,7 @@ pub fn start(
         map,
         raising,
         world,
+        places,
         factions,
         computers,
         profiles,

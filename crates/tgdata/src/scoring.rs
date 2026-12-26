@@ -6,13 +6,16 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use crate::{GameData, Id, defs, named, scoped};
+use crate::strings::said;
+use crate::{GameData, Id, Strings, defs, named, scoped};
 
 /// A statistic as its block holds it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct StatisticBlock {
     ids: Option<Id>,
+    name: Option<String>,
+    display_type: Option<String>,
     /// What it measures, set by the template it's made from.
     stat_type: Option<String>,
     resource_ids: Option<Id>,
@@ -27,6 +30,64 @@ pub(crate) struct StatisticBlock {
 pub(crate) struct TermBlock {
     stat_ids: Option<Id>,
     factor: Option<f32>,
+}
+
+/// A tab of the score screen as its block holds it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct TabBlock {
+    ids: Option<Id>,
+    name: Option<String>,
+    default_graphed_stat: Option<Id>,
+    #[serde(rename = "statistic")]
+    statistics: Vec<TermBlock>,
+}
+
+/// Which tabs the score screen has, as its block holds them.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PanelBlock {
+    default_tab: Option<Id>,
+    #[serde(rename = "tab")]
+    tabs: Vec<ListedTab>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ListedTab {
+    tab_ids: Option<Id>,
+}
+
+/// A tab of the score screen: the statistics it has a column for, in
+/// order ([scoring#score-tabs]).
+///
+/// [scoring#score-tabs]: ../../../docs/spec/scoring.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoreTab {
+    pub name: String,
+    pub columns: Vec<ScoreColumn>,
+}
+
+/// A statistic as the score screen heads and writes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoreColumn {
+    pub ids: Id,
+    pub name: String,
+    pub shown: ShownAs,
+}
+
+/// How the score screen writes a statistic's value
+/// ([scoring#score-values]).
+///
+/// [scoring#score-values]: ../../../docs/spec/scoring.toml
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShownAs {
+    /// A whole number, rounded down.
+    Whole,
+    /// A whole number, rounded to the nearest.
+    Rounded,
+    /// The name of a favourite.
+    Name,
 }
 
 /// What a statistic measures.
@@ -260,14 +321,72 @@ fn statistic(
     })
 }
 
+/// The tabs `panel` lists, its default first, each with the columns its
+/// block in `tabs` gives it, headed as `blocks` name them.
+fn score_tabs(
+    panel: PanelBlock,
+    tabs: &[TabBlock],
+    blocks: &[StatisticBlock],
+    strings: &Strings,
+) -> Vec<ScoreTab> {
+    let column = |id: &Id| {
+        let found = blocks.iter().find(|b| b.ids.as_ref() == Some(id));
+        if found.is_none() {
+            log::error!("the score screen shows {id}, which isn't defined");
+        }
+        let block = found?;
+        let shown = match block.display_type.as_deref() {
+            Some(t) if t.eq_ignore_ascii_case("FIXED") => ShownAs::Rounded,
+            Some(t) if t.eq_ignore_ascii_case("STRING") => ShownAs::Name,
+            _ => ShownAs::Whole,
+        };
+        Some(ScoreColumn {
+            ids: id.clone(),
+            name: said(strings, block.name.as_deref()),
+            shown,
+        })
+    };
+    let listed = panel.tabs.into_iter().filter_map(|t| t.tab_ids);
+    (panel.default_tab.into_iter().chain(listed))
+        .filter_map(|id| {
+            let found = tabs.iter().find(|t| t.ids.as_ref() == Some(&id));
+            if found.is_none() {
+                log::error!("the score screen has no tab {id}");
+            }
+            let tab = found?;
+            let rest = tab.statistics.iter().filter_map(|s| s.stat_ids.as_ref());
+            Some(ScoreTab {
+                name: said(strings, tab.name.as_deref()),
+                columns: (tab.default_graphed_stat.iter().chain(rest))
+                    .filter_map(column)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// Whether the archive file `n` says what's scored.
+fn scores(n: &str) -> bool {
+    n.starts_with("scoring/") || n.starts_with("templates/template_scoring")
+}
+
 impl GameData {
     /// The scoring statistics, by id, in the order they're defined.
     pub fn statistics(&self) -> Vec<(Id, Statistic)> {
-        let files = self.parse_tgis(|n| {
-            n.starts_with("scoring/") || n.starts_with("templates/template_scoring")
-        });
+        statistics(self.read_all(scores, "Statistic"))
+    }
+
+    /// The score screen's tabs, in order.
+    pub fn score_tabs(&self) -> Vec<ScoreTab> {
+        let files = self.parse_tgis(scores);
         let files = scoped(&files);
-        statistics(files.iter().flat_map(|f| f.read("Statistic")).collect())
+        // The last defined, should there be more than one.
+        let Some(panel) = files.iter().flat_map(|f| f.read("ScoringPanel")).last() else {
+            return Vec::new();
+        };
+        let tabs: Vec<TabBlock> = files.iter().flat_map(|f| f.read("ScoringTab")).collect();
+        let blocks: Vec<StatisticBlock> = files.iter().flat_map(|f| f.read("Statistic")).collect();
+        score_tabs(panel, &tabs, &blocks, &self.strings())
     }
 
     /// What each template's things count as in the statistics, by template,
@@ -346,6 +465,48 @@ mod tests {
             read(&text.concat()),
             expected.map(|(id, s)| (Id::from(id), s))
         );
+    }
+
+    #[test]
+    fn the_score_screen_has_the_panels_tabs_with_the_graphed_statistic_first() {
+        // `scoring#score-tabs`, `scoring#score-columns`
+        let text = "[Statistic]\n{\n\tids = kills\n\tname = \"Kills\"\n}\n\
+            [Statistic]\n{\n\tids = score\n\tname = \"#Score\"\n\tdisplay_type = FIXED\n}\n\
+            [Statistic]\n{\n\tids = best\n\tname = \"Best\"\n\tdisplay_type = STRING\n}\n\
+            [ScoringTab]\n{\n\tids = first\n\tname = \"First\"\n\tdefault_graphed_stat = best\n}\n\
+            [ScoringTab]\n{\n\tids = main\n\tname = \"Main\"\n\tdefault_graphed_stat = score\n\
+            \t[Statistic]\n\tstat_ids = kills\n\t[Statistic]\n\tstat_ids = missing\n}\n\
+            [ScoringTab]\n{\n\tids = unlisted\n\tdefault_graphed_stat = kills\n}\n\
+            [ScoringPanel]\n{\n\tdefault_tab = main\n\t[Tab]\n\ttab_ids = first\n}\n";
+        fn all<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> Vec<T> {
+            crate::tests::read_all(text, kind)
+        }
+        let mut strings = Strings::default();
+        strings.insert("score", "Overall".to_string());
+        let panel = all(text, "ScoringPanel").remove(0);
+        let tabs = score_tabs(
+            panel,
+            &all(text, "ScoringTab"),
+            &all(text, "Statistic"),
+            &strings,
+        );
+        let column = |ids: &str, name: &str, shown| ScoreColumn {
+            ids: ids.into(),
+            name: name.into(),
+            shown,
+        };
+        let main = ScoreTab {
+            name: "Main".into(),
+            columns: vec![
+                column("score", "Overall", ShownAs::Rounded),
+                column("kills", "Kills", ShownAs::Whole),
+            ],
+        };
+        let first = ScoreTab {
+            name: "First".into(),
+            columns: vec![column("best", "Best", ShownAs::Name)],
+        };
+        assert_eq!(tabs, [main, first]);
     }
 
     #[test]
