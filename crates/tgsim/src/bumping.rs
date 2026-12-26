@@ -106,8 +106,8 @@ impl StaticsKept {
 /// tested against those sharing a tile with it.
 pub(crate) struct Surroundings {
     statics: Arc<Statics>,
-    /// The units that take up ground, by the tile each stood on as the
-    /// step began: none moves a tile in a step.
+    /// The units that take up ground, by the tiles the box round each's
+    /// bounding circle spanned as the step began, however it turns since.
     units: BTreeMap<Tile, Vec<usize>>,
     /// For each organization that's a regiment on the move, its owner. A
     /// recruit bound for a rally point is on the move as it walks out.
@@ -120,8 +120,13 @@ impl Surroundings {
     pub(crate) fn new(world: &World) -> Surroundings {
         let mut units: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
         for (v, unit) in world.units.iter().enumerate() {
-            if in_the_way(unit) {
-                units.entry(Tile::at(unit.position)).or_default().push(v);
+            let Some(shape) = unit.shape.filter(|_| in_the_way(unit)) else {
+                continue;
+            };
+            let radius = bounding_radius(shape);
+            let round = Obstacle::new(unit.position, unit.facing, Shape::Circle { radius });
+            for tile in tiles_round(&round, 0.0) {
+                units.entry(tile).or_default().push(v);
             }
         }
         let passing: Vec<Option<u32>> = (0..world.organizations.len())
@@ -1049,6 +1054,54 @@ mod tests {
             "at {:?}",
             w.units[0].position
         );
+    }
+
+    /// [movement#step-tested]: a ship is stopped at another's side, not
+    /// only once well inside it.
+    ///
+    /// [movement#step-tested]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_ship_is_stopped_at_a_big_ones_side() {
+        for (radius, other) in [(9.0, 9.0), (9.0, 11.0), (1.0, 11.0), (11.0, 1.0)] {
+            let mut w = tanks(7, &[[40.0, 20.0], [40.0, 60.0]]);
+            w.pathing = Pathing::uniform(60, Domain::Naval);
+            for (unit, radius) in w.units.iter_mut().zip([radius, other]) {
+                unit.domain = Domain::Naval;
+                unit.shape = Some(Shape::Circle { radius });
+            }
+            let around = Surroundings::new(&w);
+            let units = |v: usize| (v != 0).then(|| &w.units[v]);
+            // From every side, slantwise too.
+            for way in [[0.0, 1.0], [1.0, 0.0], [-0.6, 0.8], [0.8, -0.6]] {
+                let blocker = |apart: f32| {
+                    let at = crate::geometry::ahead([40.0, 60.0], way, apart);
+                    let place = (at, [0.0, 1.0]);
+                    around.blocker(&w.pathing, units, &w.units[0], place, None, Others::All)
+                };
+                let reach = radius + other;
+                let case = format!("{radius} against {other}, {way:?}");
+                assert_eq!(blocker(reach + 0.1), None, "{case}");
+                assert_eq!(blocker(reach - 0.1), Some(Blocker::Unit(1)), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_battleship_goes_round_another_lying_in_its_way() {
+        let hull = Shape::Circle { radius: 9.0 };
+        let mut w = tanks(7, &[[60.0, 20.0], [60.0, 60.0]]);
+        w.pathing = Pathing::uniform(60, Domain::Naval);
+        for unit in &mut w.units {
+            (unit.domain, unit.shape) = (Domain::Naval, Some(hull));
+        }
+        move_to(&mut w, 7, 0, [60.0, 100.0]);
+        for _ in 0..steps_in(80.0) {
+            w.tick();
+            let apart = distance(w.units[0].position, w.units[1].position);
+            assert!(apart > 18.0 - 1e-3, "{apart} apart");
+        }
+        let at = w.units[0].position;
+        assert!(within(at, [60.0, 100.0], 0.5), "at {at:?}");
     }
 
     #[test]
