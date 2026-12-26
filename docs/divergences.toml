@@ -343,6 +343,15 @@ rules = ["movement#destination-made-standable"]
 text = '''A regiment's member whose place where the regiment stops is in a lake, or otherwise has no room for it, rests as near it as it can by its leader. In the original it's sent as near as it can get in a straight line from where it is, which can leave it on the far side of the lake.'''
 see = ["crates/tgsim/src/movement.rs#resting_places"]
 
+[[group.divergence]]
+id = "short-routes-by-water"
+title = "Short ways round a shore"
+kind = "fix"
+plays-out = "differs"
+rules = ["movement#short-range-route"]
+text = '''A unit stopped by a lake or a mountain on its way to somewhere far off goes on round it. In the original it can find no way, and stop, when the lake is right in front of it and where it's going is far off or taken.'''
+see = ["crates/tgsim/src/short_route.rs#short_way"]
+
 [[group]]
 title = "Campaigns"
 

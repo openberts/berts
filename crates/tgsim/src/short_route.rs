@@ -124,7 +124,8 @@ impl World {
         let span = CELLS as f32 * CELL;
         let size = self.pathing.size();
         let origin = at.map(|c| (c - span / 2.0).clamp(0.0, (size - span).max(0.0)));
-        let goal = into_grid(at, goal, origin, span);
+        let edge = into_grid(at, goal, origin, span);
+        let beyond = edge != goal;
         let shape = unit.shape?;
         let here = Obstacle::new(at, unit.facing, shape);
         let units = |v: usize| (v != u).then(|| &self.units[v]);
@@ -132,13 +133,26 @@ impl World {
             (around.blocker(&self.pathing, units, unit, (p, facing), Some(&here), others)).is_none()
         };
         // Back towards it till it would have room there.
-        let mut goal = goal;
-        while !room(goal, unit.facing, Others::All) {
-            let left = distance(goal, at);
-            if left <= CELL / 2.0 {
+        let mut goal = edge;
+        let mut left = distance(goal, at);
+        while !room(goal, unit.facing, Others::All) && left > CELL / 2.0 {
+            goal = crate::lerp(goal, at, (CELL / 2.0) / left);
+            left = distance(goal, at);
+        }
+        // Back where it stands there's no route, but for one kept from
+        // somewhere good by the ground between: unlike in the original
+        // ([movement#short-range-route]), it gets as near there as it can.
+        // Where its way leaves the grid isn't where it's going, so needs no
+        // room.
+        //
+        // [movement#short-range-route]: ../../../docs/spec/movement.toml
+        if left <= CELL {
+            let good = beyond || room(edge, unit.facing, Others::None);
+            if good && !self.drives_clear(around, u, (at, edge), Others::None) {
+                goal = edge;
+            } else if !room(goal, unit.facing, Others::All) {
                 return None;
             }
-            goal = crate::lerp(goal, at, (CELL / 2.0) / left);
         }
         if self.drives_clear(around, u, (at, goal), Others::All) {
             return Some(vec![goal]);
