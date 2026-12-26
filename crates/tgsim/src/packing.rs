@@ -104,27 +104,21 @@ impl World {
             self.organizations[r].task.unpack_at = None;
             return;
         }
+        // With its truck lost nothing unpacks, nor is anything said: it
+        // keeps the order, but takes others again.
+        if self.lost_its_truck(r) {
+            self.organizations[r].task.unpack_again = None;
+            return;
+        }
         let lone = self.lone(r);
-        let look = self.looking(r);
         // Still on its way, its leader stopped short or not.
-        let on_way = self.organizations[r].route_end.is_some();
-        if self.underway(r) || on_way || !(lone || look) {
+        let on_way = self.on_its_way(r) || self.organizations[r].route_end.is_some();
+        if on_way || !(lone || self.looking(r)) {
             return;
         }
         let organization = &self.organizations[r];
-        let truck = match lone {
-            true => organization.units.first(),
-            false => organization.primary.and_then(|p| organization.units.get(p)),
-        };
-        let truck = truck.copied().filter(|&u| self.units[u].alive());
-        let Some(unpacks) = organization.unpacks.as_ref() else {
+        let (Some(unpacks), Some(truck)) = (organization.unpacks.as_ref(), self.truck(r)) else {
             self.organizations[r].task.unpack_at = None;
-            return;
-        };
-        // With no truck in its slot, lost on the way, nothing unpacks, and
-        // it says so at once.
-        let Some(truck) = truck else {
-            self.cannot_unpack(r);
             return;
         };
         // It unpacks where its truck has stopped, once it's where it was
@@ -137,14 +131,28 @@ impl World {
             true => within(here, stop, EXACT_REACH),
             false => within(organization.position, stop, ARRIVAL_REACH),
         };
-        let room = there && self.room_to_unpack(unpacks, at, facing);
-        let asked = organization.task.unpack_again.unwrap_or(0);
-        if there && !room && !lone && asked < UNPACK_ASKS {
-            self.organizations[r].task.unpack_again = Some(asked + 1);
+        if !there {
+            self.cannot_unpack(r, truck);
             return;
         }
-        if !room {
-            self.cannot_unpack(r);
+        if !lone {
+            // It tells its truck from the step after it arrives.
+            let Some(refused) = organization.task.unpack_again else {
+                self.organizations[r].task.unpack_again = Some(0);
+                self.look_in(r, self.step());
+                return;
+            };
+            // Refused as often as it asks, it gives up without another try.
+            if refused >= UNPACK_ASKS {
+                self.cannot_unpack(r, truck);
+                return;
+            }
+            if !self.room_to_unpack(unpacks, at, facing) {
+                self.organizations[r].task.unpack_again = Some(refused + 1);
+                return;
+            }
+        } else if !self.room_to_unpack(unpacks, at, facing) {
+            self.cannot_unpack(r, truck);
             return;
         }
         let organization = &mut self.organizations[r];
@@ -205,15 +213,38 @@ impl World {
         self.buildings[b].unpacking = Some((self.time, self.time + now));
     }
 
-    /// Calls off the organization at `r`'s unpacking, telling its player it
-    /// can't.
-    fn cannot_unpack(&mut self, r: usize) {
+    /// The unit that unpacks for the organization at `r`: the one in its
+    /// primary slot, or a unit on its own itself, while it's alive.
+    fn truck(&self, r: usize) -> Option<usize> {
+        let organization = &self.organizations[r];
+        let truck = match self.lone(r) {
+            true => organization.units.first(),
+            false => organization.primary.and_then(|p| organization.units.get(p)),
+        };
+        truck.copied().filter(|&u| self.units[u].alive())
+    }
+
+    /// Whether the organization at `r` was sent to unpack but has no truck
+    /// left to: it stops seeing to the move, its members driving out the
+    /// routes they have ([movement#unpack-on-arrival]).
+    ///
+    /// [movement#unpack-on-arrival]: ../../../docs/spec/movement.toml
+    pub(crate) fn lost_its_truck(&self, r: usize) -> bool {
+        self.organizations[r].task.unpack_at.is_some() && self.truck(r).is_none()
+    }
+
+    /// Calls off the organization at `r`'s unpacking, telling its player its
+    /// `truck` can't.
+    fn cannot_unpack(&mut self, r: usize, truck: usize) {
         let organization = &mut self.organizations[r];
         (organization.task.unpack_at, organization.task.unpack_again) = (None, None);
+        // Arriving to unpack sent no one to their places.
+        organization.resend_places = true;
         let player = organization.owner;
         self.notices.push(Notice::CannotUnpack {
             player,
             organization: r,
+            truck,
         });
     }
 
@@ -479,6 +510,7 @@ mod tests {
         Notice::CannotUnpack {
             player: 1,
             organization: r,
+            truck: 0,
         }
     }
 
@@ -780,10 +812,10 @@ mod tests {
             }
             assert!(w.time < 200.0 * crate::TICK);
         }
-        // Told as it stops and again a look later, it says so at the look
-        // after that.
+        // Told the step after it stops and again a look later, it says so
+        // at the look after that.
         let waited = w.time - stopped.unwrap();
-        assert_eq!(waited, 2.0);
+        assert_eq!(waited, 2.0 + crate::TICK);
         assert!(w.units[0].alive() && w.commands(1, r));
         let told = cannot(r);
         assert_eq!(w.notices, [told]);
@@ -842,29 +874,69 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_with_its_primary_slot_empty_unpacks_nothing_and_says_so_at_once() {
+    fn a_regiment_refused_twice_gives_up_though_the_spot_has_cleared() {
+        let (mut w, r) = left_no_room(true);
+        while w.organizations[r].task.unpack_again != Some(2) {
+            w.tick();
+            assert!(w.time < 200.0 * crate::TICK);
+        }
+        let b = w.buildings.len() - 1;
+        w.pathing.unblock(&w.buildings[b].obstacle.clone().unwrap());
+        w.buildings[b].state = State::Packed(w.time, r);
+        let unpacks = w.organizations[r].unpacks.clone().unwrap();
+        assert!(w.room_to_unpack(&unpacks, w.units[0].position, NORTH));
+        while w.organizations[r].task.unpack_at.is_some() {
+            w.tick();
+        }
+        assert!(w.units[0].alive());
+        assert_eq!(w.notices, [cannot(r)]);
+        // Only now does anyone out of place make for it.
+        assert!(w.organizations[r].resend_places);
+    }
+
+    #[test]
+    fn a_regiments_truck_unpacks_where_it_stands_the_step_after_arriving() {
+        let mut w = headquarters();
+        let r = placed_truck(&mut w, |t| t.template = "regiment_hq".into());
+        // Near enough for a regiment to be there already.
+        w.apply(1, unpack(r, [30.0, 30.4])).unwrap();
+        w.tick();
+        assert!(w.unpacking(r) && w.units[0].alive());
+        w.tick();
+        assert!(!w.units[0].alive());
+        assert_eq!(w.buildings[1].position, [30.0, 30.0]);
+    }
+
+    #[test]
+    fn a_lone_truck_unpacks_the_step_it_stops() {
+        let mut w = headquarters();
+        let r = placed_truck(&mut w, |_| {});
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
+        while w.units[0].alive() {
+            assert!(w.units[0].course.goal.is_some(), "stopped at {}", w.time);
+            w.tick();
+            assert!(w.time < 200.0 * crate::TICK);
+        }
+        assert_eq!(w.buildings.len(), 2);
+    }
+
+    #[test]
+    fn a_regiment_with_no_truck_left_unpacks_nothing_and_says_nothing() {
         let mut w = headquarters();
         let r = placed_truck(&mut w, |t| {
             (t.template, t.primary) = ("regiment_hq".into(), None);
         });
-        w.apply(
-            1,
-            crate::Command::Unpack {
-                organization: r,
-                at: [30.0, 34.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
-        let mut asked = false;
-        while w.organizations[r].task.unpack_at.is_some() {
-            w.tick();
-            asked |= w.organizations[r].task.unpack_again.is_some();
-            assert!(w.time < 100.0 * crate::TICK);
-        }
-        assert!(!asked && w.buildings.len() == 1 && w.units[0].alive());
-        let told = cannot(r);
-        assert_eq!(w.notices, [told]);
+        w.apply(1, unpack(r, [30.0, 34.0])).unwrap();
+        run(&mut w, 10.0);
+        assert!(w.buildings.len() == 1 && w.units[0].alive());
+        assert!(w.notices.is_empty());
+        // It's driven there, and keeps the order until it's given another.
+        assert!(!w.units[0].moving() && w.units[0].position[1] > 33.0);
+        assert!(w.organizations[r].task.unpack_at.is_some());
+        w.apply(1, Command::Stop { organization: r }).unwrap();
+        w.tick();
+        assert!(w.organizations[r].task.unpack_at.is_none());
+        assert!(w.organizations[r].route_end.is_none());
     }
 
     #[test]

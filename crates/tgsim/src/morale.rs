@@ -172,7 +172,7 @@ impl World {
             _ if organization.order == Order::Attack => "mind_attacking",
             // Got where it was sent, it's unpacking until it has.
             _ if organization.task.unpack_at.is_some()
-                && !self.underway(r)
+                && !self.on_its_way(r)
                 && organization.route_end.is_none() =>
             {
                 "mind_unpacking"

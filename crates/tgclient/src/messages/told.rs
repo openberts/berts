@@ -579,12 +579,10 @@ pub(crate) fn told(
         Notice::CannotUnpack {
             player,
             organization,
+            truck,
         } if ours(player) => {
             let said = look.said("tai_error_unpack|s", "Cannot unpack %s");
-            let text = fill(
-                &said,
-                &[&look.name(sim.organizations[organization].template.as_str())],
-            );
+            let text = fill(&said, &[&look.name(sim.units[truck].template.as_str())]);
             Told::Line("GENERIC_ERROR", text, at(About::Organization(organization)))
         }
         Notice::Attached {

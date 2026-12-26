@@ -47,8 +47,13 @@ pub enum Notice {
         why: Pause,
     },
     /// A packed building of its, by index into [`World::organizations`],
-    /// couldn't unpack where it was sent.
-    CannotUnpack { player: u32, organization: usize },
+    /// couldn't unpack where it was sent: its `truck`, by index into
+    /// [`World::units`].
+    CannotUnpack {
+        player: u32,
+        organization: usize,
+        truck: usize,
+    },
     /// An organization of its, by index into [`World::organizations`], was
     /// ordered to the HQ with this id.
     Attached {
