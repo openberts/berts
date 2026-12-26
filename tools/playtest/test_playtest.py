@@ -134,6 +134,13 @@ class Finished(unittest.TestCase):
         with self.assertRaisesRegex(play.Failed, "lost"):
             playtest.again(self.dir)
 
+    def test_the_report_says_whether_the_run_had_a_window(self):
+        self.played(survey(1, 5.0))
+        self.assertIs(self.finish()["window"], False)
+        kept = self.dir / "run.json"
+        kept.write_text(json.dumps({**json.loads(kept.read_text()), "window": True}))
+        self.assertIs(self.finish()["window"], True)
+
     def test_the_start_is_the_first_survey_faded_in(self):
         self.played(survey(1, 0.0), survey(2, 6.0))
         report = self.finish({"shots": [{"survey": 1, "caption": "the beach"}]})

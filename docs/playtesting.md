@@ -258,8 +258,9 @@ to sort. They don't fail the run.
 ### Running one
 
 In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original haiku` for the
-original interface with Haiku playing. A session in a worktree plays that worktree's code. With
-no one watching:
+original interface with Haiku playing. Add `window` to play in a window, for measuring the
+frame rate: without one the game paces its own frames, so the rate it reports isn't how fast it
+can draw. A session in a worktree plays that worktree's code. With no one watching:
 
 ```sh
 claude -p "/playtest tutorial01" --model opus \
