@@ -483,7 +483,7 @@ text = '''Nothing follows the name, and the button layouts hold no key label, so
 
 [[topic]]
 title = "Targeted commands"
-intro = '''A targeted command is one whose button arms the cursor (Attack, Guard, Move and the like) and is then given with a left click in the world. The refusal lines' kind, audience and sound are in `messages.toml` (Other messages).'''
+intro = '''A targeted command is one whose button arms the cursor (Attack, Guard, Move and the like) and is then given with a left click in the world or, for some, on the minimap ([minimap click](#minimap-click)). The refusal lines' kind, audience and sound are in `messages.toml` (Other messages).'''
 
 [[topic.rule]]
 id = "armed-cursor"
@@ -553,6 +553,27 @@ text = '''Bombard on a place none of the selected regiments can bombard posts `b
 id = "click-ends-command"
 tags = ["code"]
 text = '''The click ends the command whether it was accepted or refused: the cursor goes back to normal and the button has to be pressed (or its hotkey used) again for another try. A right click while a command is armed calls it off without giving it.'''
+
+[[topic.rule]]
+id = "minimap-click"
+tags = ["code", "game"]
+text = '''
+What a left click on the minimap does while a command is armed:
+
+| Armed | Left click on the minimap |
+|---|---|
+| `kill`, `guard`, `move`, `retreat`, `explore`, `set_rally_point`, `air_recon` | gives the command at that place and ends it as a click on the map would; the view doesn't move |
+| `bombard`, `air_attack`, `repair` | moves the view ([minimap](minimap.toml#moving-the-view)); nothing is given and the command stays armed |
+
+Unpack, Build and Deploy to Location ([deliveries](deliveries.toml#map-view-only)), special operations and the [flares](team-commands.toml#flare-targeting) are like the second row.
+
+A command given on the minimap is always for a place, never for a thing marked there, so none of the tests on things apply. It's sent as the button goes down, with no [facing](#order-facing) to drag out.
+'''
+
+[[topic.rule]]
+id = "minimap-right-click"
+tags = ["code"]
+text = '''With nothing armed, a right click on the minimap gives the selection its plain [right-click command](#right-click-command) for that place, with no facing: a Move in stock data.'''
 
 [[topic.rule]]
 id = "right-click-command"
@@ -725,11 +746,6 @@ text = '''The markers follow the orders as they change: when an order is done it
 id = "group-markers"
 tags = ["code"]
 text = '''A group's waiting orders are drawn once, with its lead regiment, after that regiment's current order; each regiment of the group shows its own marker for the order the group is carrying out.'''
-
-[[open]]
-q = '''Do commands given on the minimap go through the same target tests, and can a minimap click pick a thing or only a place?'''
-by = "implementer"
-asked = 2026-11-11
 
 [[open]]
 q = '''Does `guard` on the selected regiment itself, which passes the click test, do anything visible?'''
