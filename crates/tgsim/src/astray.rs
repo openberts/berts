@@ -6,7 +6,7 @@
 
 use crate::delivery::spot;
 use crate::summons::rings_round;
-use crate::{ARRIVAL_REACH, Bombardment, Order, Target, World, bounding_radius, within};
+use crate::{ARRIVAL_REACH, Bombardment, Target, World, bounding_radius, within};
 
 /// The most rings of spots round its place a member set down by it is
 /// looked for room in, and how many there are for a regiment whose
@@ -106,16 +106,27 @@ impl World {
     /// it's strayed from its regiment. One on a move gives it up and goes
     /// back once it's been away from its regiment for
     /// [`Rules::reattach_seconds`](crate::Rules) of it, unless the move
-    /// ends inside the zone of a regiment that isn't running or routing;
-    /// one resting away from it goes back at its next look, every 2
-    /// seconds. Nothing calls back one busy with something other than a
-    /// move, nor the leader, where its regiment is.
+    /// ends inside the zone of a regiment that's standing
+    /// ([movement#stray-move-give-up]); one resting away from it goes back
+    /// at its next look, every 2 seconds, whatever work the rest are at
+    /// ([movement#stray-resting]). Nothing calls back one busy with
+    /// something other than a move, nor the leader, where its regiment is.
+    ///
+    /// [movement#stray-move-give-up]: ../../../docs/spec/movement.toml
+    /// [movement#stray-resting]: ../../../docs/spec/movement.toml
     pub(crate) fn keep_with_regiments(&mut self) {
         self.take_up_returned();
         self.jump_back_strays();
         let (now, step, reattach) = (self.time, self.step(), self.rules.reattach_seconds);
         for u in 0..self.units.len() {
-            if !self.on_beat(u) || !self.may_stray(u) || self.busy_elsewhere(u) {
+            if !self.on_beat(u) || !self.may_stray(u) {
+                continue;
+            }
+            let busy = match self.units[u].course.goal {
+                Some(_) => self.busy_elsewhere(u),
+                None => self.busy_standing(u),
+            };
+            if busy {
                 continue;
             }
             let r = self.units[u].organization;
@@ -129,8 +140,9 @@ impl World {
                 continue;
             };
             let organization = &self.organizations[r];
-            let held = !organization.routing() && organization.order != Order::Run;
-            if with || held && zone.holds(goal) {
+            let standing =
+                organization.route_end.is_none() && organization.task.unpack_at.is_none();
+            if with || standing && zone.holds(goal) {
                 self.units[u].kept_up = Some(now);
             } else if unit.kept_up.is_some_and(|t| now - t >= reattach) {
                 self.go_back(u);
@@ -173,7 +185,7 @@ impl World {
         let idle = match unit.errand {
             Some(Errand::Rejoin) => true,
             Some(_) => false,
-            None => unit.course.goal.is_none() && unit.astray.is_none(),
+            None => unit.course.goal.is_none(),
         };
         let fighting = unit.target.is_some() || unit.closing.is_some() || unit.shelling.is_some();
         idle && !fighting && self.may_stray(u) && !self.with_regiment(u)
@@ -231,7 +243,7 @@ impl World {
 
     /// Whether what the unit at `u` is doing is something other than a
     /// move, though it may walk it somewhere: fighting, bombarding,
-    /// repairing, building or unpacking, for its regiment or on its own.
+    /// repairing or building, for its regiment or on its own.
     /// Its regiment's approach to what it's to bombard is a move.
     pub(crate) fn busy_elsewhere(&self, u: usize) -> bool {
         let unit = &self.units[u];
@@ -239,10 +251,25 @@ impl World {
         let bombard = self.organizations[r].task.bombard;
         let regiment = match self.activity(r) {
             "mind_bombard" => bombard.is_none_or(|b| !b.moving),
-            "mind_engaged" | "mind_building" | "mind_repairing" | "mind_unpacking" => true,
+            "mind_engaged" | "mind_building" | "mind_repairing" => true,
             _ => false,
         };
-        regiment || unit.errand.is_some() || unit.shelling.is_some() || unit.closing.is_some()
+        regiment || self.on_its_own_business(u)
+    }
+
+    /// Whether the unit at `u`, going nowhere, is busy all the same:
+    /// fighting, or at work itself, not just in a regiment that is.
+    fn busy_standing(&self, u: usize) -> bool {
+        let engaged = !self.organizations[self.units[u].organization]
+            .engaged
+            .is_empty();
+        engaged || self.unit_activity(u) != "mind_resting" || self.on_its_own_business(u)
+    }
+
+    /// Whether the unit at `u` is on an errand, shelling or closing in.
+    fn on_its_own_business(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        unit.errand.is_some() || unit.shelling.is_some() || unit.closing.is_some()
     }
 
     /// Whether the organization at `r` is on the move: it's somewhere to
@@ -646,5 +673,43 @@ mod tests {
         assert_eq!(super::jump_rings(6.0, 0.1), 12);
         assert_eq!(super::jump_rings(6.0, 3.0), 4);
         assert_eq!(super::jump_rings(0.2, 0.5), 1);
+    }
+
+    /// [movement#stopping-facing]: sent off alone, it still turns to its
+    /// regiment's facing as it gets there.
+    ///
+    /// [movement#stopping-facing]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_on_a_move_of_its_own_ends_it_facing_its_regiments_way() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        assert!(w.send_astray(1, [19.0, 10.0], 0.0));
+        run_until(&mut w, 10.0, |w| !w.units[1].moving());
+        assert_eq!(w.units[1].facing, w.organizations[0].facing);
+    }
+
+    /// [movement#stray-resting]: one with no part in its regiment's work is
+    /// called back from outside its zone while the rest are at it.
+    ///
+    /// [movement#stray-resting]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_idle_while_its_regiment_works_goes_back_to_it() {
+        let mut w = strayed();
+        w.organizations[0].task.bombarding = true;
+        assert_eq!(w.activity(0), "mind_bombard");
+        assert_eq!(w.unit_activity(1), "mind_resting");
+        run(&mut w, 2.0 + 2.0 * crate::TICK);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+    }
+
+    /// [movement#stray-teleport-count]: its own move over, it's resting.
+    ///
+    /// [movement#stray-teleport-count]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_member_done_with_a_move_of_its_own_counts_as_away() {
+        let mut w = strayed();
+        assert!(w.send_astray(1, [11.0, 32.0], 0.0));
+        assert!(!w.counts_as_away(1));
+        w.units[1].halt();
+        assert!(w.units[1].astray.is_some() && w.counts_as_away(1));
     }
 }

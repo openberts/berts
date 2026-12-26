@@ -11,7 +11,8 @@ use tgmap::{Tile, Zone};
 use crate::summons::{REGIMENT_RINGS, ring_step, rings};
 use crate::targets::Thing;
 use crate::{
-    Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, within_strictly,
+    Building, Held, Piece, Relation, State, Target, World, deploy_point, displacement, distance,
+    within_strictly,
 };
 
 /// Something that has bombarded an organization or building lately.
@@ -398,8 +399,7 @@ impl World {
     /// one, and never while it falls by parachute.
     pub(crate) fn judged_with(&self, u: usize) -> bool {
         let unit = &self.units[u];
-        let organization = &self.organizations[unit.organization];
-        let leads = organization.leader_unit() == Some(u);
+        let leads = self.pacer_unit(unit.organization) == Some(u);
         leads
             || (unit.descent.is_none()
                 && unit
@@ -414,7 +414,10 @@ impl World {
         let r = self.units[u].organization;
         let zone = zones.entry(r).or_insert_with(|| self.control_zone(r));
         let with = self.with_organization_in(zone, u);
+        let leader = self.pacer_unit(r).filter(|_| with);
+        let stood = leader.map(|l| displacement(self.units[l].position, self.units[u].position));
         let unit = &mut self.units[u];
+        unit.stood = stood.or(unit.stood);
         if with && unit.judged_with == Some(false) {
             unit.came_back = true;
         }
@@ -435,8 +438,7 @@ impl World {
     /// As [`World::with_organization`], given its organization's
     /// [`World::control_zone`].
     fn with_organization_in(&self, zone: &Zone, u: usize) -> bool {
-        let organization = &self.organizations[self.units[u].organization];
-        let leads = organization.leader_unit() == Some(u);
+        let leads = self.pacer_unit(self.units[u].organization) == Some(u);
         leads || (self.units[u].descent.is_none() && self.in_zone(zone, Target::Unit(u)))
     }
 
@@ -704,6 +706,7 @@ impl World {
         unit.handed = None;
         unit.awaited = false;
         unit.judged_with = None;
+        unit.stood = None;
         unit.health = full;
         unit.stand_at(stand, facing);
         match points {

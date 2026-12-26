@@ -417,7 +417,11 @@ impl World {
     }
 
     /// Has each member of the organization at `r` keep where it stands
-    /// from its leader, on the map's own axes, while it has no formation.
+    /// from its leader, on the map's own axes, while it has no formation:
+    /// one away from it, where it last stood while with it
+    /// ([movement#unorganized-regiment-routes]).
+    ///
+    /// [movement#unorganized-regiment-routes]: ../../../docs/spec/movement.toml
     pub(crate) fn break_formation(&mut self, r: usize) {
         // Whoever leads in a lost leader's place has the regiment's own
         // position for his, as the leader would.
@@ -425,8 +429,10 @@ impl World {
         let [lx, ly] = leader.unwrap_or_else(|| self.leader_position(r));
         let places = (self.organizations[r].units.iter())
             .map(|&u| {
-                let [x, y] = self.units[u].position;
-                [x - lx, y - ly]
+                let unit = &self.units[u];
+                let [x, y] = unit.position;
+                let last = unit.stood.filter(|_| !self.with_regiment(u));
+                last.unwrap_or([x - lx, y - ly])
             })
             .collect();
         self.organizations[r].broken_places = places;

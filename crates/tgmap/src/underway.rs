@@ -18,6 +18,9 @@ pub struct Route {
     /// For each point, the point of its leader's route it was made from:
     /// the point itself on a route of its own.
     pub sources: Vec<[f32; 2]>,
+    /// The heading of the leg that ends at each point, from the route's
+    /// end on; one it doesn't have is the way there from the point before.
+    pub headings: Vec<[f32; 2]>,
     /// How many times it's planned this move.
     pub plans: u32,
     /// For a regiment, the formation it set off in, by its index, if it
@@ -389,6 +392,7 @@ fn route(path: &MovePath, to: [f32; 2], plans: u32) -> Option<Route> {
         to,
         points: path.points.iter().map(|p| p.at).collect(),
         sources: path.points.iter().map(|p| p.source).collect(),
+        headings: path.points.iter().map(|p| p.heading).collect(),
         plans,
         formation: None,
         speed: 0.0,
@@ -396,8 +400,7 @@ fn route(path: &MovePath, to: [f32; 2], plans: u32) -> Option<Route> {
     })
 }
 
-/// `route` as a mind keeps it, each point with the heading of the leg
-/// that ends there, the next leg running from `at`.
+/// `route` as a mind keeps it, its next leg running from `start`.
 fn path(route: &Route, start: [f32; 2]) -> MovePath {
     let n = route.points.len();
     let points = (0..n)
@@ -405,7 +408,8 @@ fn path(route: &Route, start: [f32; 2]) -> MovePath {
             let point = route.points[i];
             // The leg ending here starts at the point after it in the list.
             let from = route.points.get(i + 1).copied().unwrap_or(start);
-            let heading = unit_vector([point[0] - from[0], point[1] - from[1]]);
+            let heading = (route.headings.get(i).copied())
+                .or_else(|| unit_vector([point[0] - from[0], point[1] - from[1]]));
             let source = route.sources.get(i).copied().unwrap_or(point);
             PathPoint::new(point, heading.unwrap_or([0.0, 1.0]), source)
         })
@@ -432,6 +436,7 @@ mod tests {
             to: [30.0, 10.0],
             points: vec![[30.0, 10.0], [20.0, 10.0], [20.0, 0.0]],
             sources: vec![[31.0, 11.0], [21.0, 11.0], [21.0, 1.0]],
+            headings: vec![[1.0, 0.0], [0.0, 1.0], [0.0, 1.0]],
             plans: 2,
             formation,
             speed: 0.0,
@@ -634,6 +639,7 @@ mod tests {
             route: Some(Route {
                 points: vec![[30.0, 10.0]],
                 sources: vec![[30.0, 10.0]],
+                headings: vec![[0.0, 1.0]],
                 ..route(None)
             }),
             // Walking out, it's handed no fight.

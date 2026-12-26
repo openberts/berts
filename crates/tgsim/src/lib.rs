@@ -1045,6 +1045,9 @@ pub struct Unit {
     /// Whether it was with its organization for supply as of its last
     /// look; `None` until it's had one.
     judged_with: Option<bool>,
+    /// Where it stood from its leader when last seen to be with its
+    /// organization.
+    stood: Option<[f32; 2]>,
     /// Whether it's come to be with its organization after being away,
     /// for the organization to take it up.
     came_back: bool,
@@ -1261,6 +1264,13 @@ struct Course {
     /// On a copy of its leader's route, the leader's point each of its
     /// waypoints was made from, the next last; empty on a way of its own.
     sources: Vec<[f32; 2]>,
+    /// The headings of the legs that end at its route's own waypoints,
+    /// from its end on, where they aren't just the way from one to the
+    /// next ([movement#route-points]): on a copy of its leader's route,
+    /// the leader's. Read through [`Course::heading_to`].
+    ///
+    /// [movement#route-points]: ../../../docs/spec/movement.toml
+    headings: Vec<[f32; 2]>,
     /// The thing it's going to, which it has also got to once its outline
     /// is within [`EXACT_REACH`] of a blocking one's.
     onto: Option<Target>,
@@ -1298,6 +1308,7 @@ impl Default for Course {
             straight: false,
             stage: false,
             sources: Vec::new(),
+            headings: Vec::new(),
             onto: None,
             stage_area: None,
             detours: 0,
@@ -2464,7 +2475,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, attack, used_till, told,
+    exact, ways, look, speed, with, judged_with, stood, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, attack, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
@@ -2491,6 +2502,7 @@ digest!(Course {
     straight,
     stage,
     sources,
+    headings,
     onto,
     stage_area,
     detours,

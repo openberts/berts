@@ -491,7 +491,7 @@ impl World {
             // Within reach by its soft shape, less a hair, or by as far as
             // its next step takes it if that's more: the step that would
             // bring it within isn't taken.
-            let next = unit.speed * unit.course.pace * self.step();
+            let next = unit.speed * self.step();
             let step = distance(unit.previous, unit.position).max(next);
             let reach = (range - STOP_SHORT).max(step);
             let gap = match self.soft_gap(s, t) {

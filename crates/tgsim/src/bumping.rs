@@ -630,13 +630,10 @@ impl World {
             return;
         }
         let at = unit.position;
-        // A member's point goes back towards its leader's a short step at
-        // a time, anything else's towards it a tile at a time.
-        let (towards, step) = match self.pulled_towards(u) {
-            Some(source) => (source, crate::movement::PULL_BACK),
-            None => (at, CELL_SIZE),
-        };
-        let found = crate::movement::pulled_back(next, towards, step)
+        // A member's point goes back towards its leader's, anything else's
+        // towards it.
+        let towards = self.pulled_towards(u).unwrap_or(at);
+        let found = crate::movement::pulled_back(next, towards, CELL_SIZE)
             .skip(1)
             .find(|&p| room(p))
             .filter(|&p| {
@@ -647,7 +644,7 @@ impl World {
                 let unit = &mut self.units[u];
                 let last = unit.course.path.len() - 1;
                 unit.course.path[last] = p;
-                (unit.from, unit.course.leg) = (at, None);
+                unit.head_straight();
             }
             None => {
                 self.give_up_next(u);
@@ -782,7 +779,7 @@ impl World {
         // would otherwise carry on into the same thing every step.
         let heading = match unit.course.leg {
             Some(leg) => Some(leg.heading),
-            None => crate::geometry::heading(unit.from, next),
+            None => (unit.course).heading_to(unit.course.path.len() - 1, unit.from),
         };
         let ahead = heading.map(|d| crate::geometry::ahead(at, d, 2.0 * step));
         if ahead.is_some_and(|p| clear((at, p))) {
@@ -1109,7 +1106,7 @@ mod tests {
         w.organizations[0].travelling = true;
         let route = vec![[9.0, 50.0], [9.0, 30.0]];
         w.organizations[0].route = route.clone();
-        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false), false);
+        w.take_copy(0, 0, 1, &route, false, false);
         w.units[1].position = [11.0, 26.0];
         assert_eq!(w.units[1].course.path[1], [10.0, 30.0]);
         let around = Surroundings::new(&w);
@@ -1218,7 +1215,7 @@ mod tests {
         w.organizations[0].travelling = true;
         let route = vec![[9.0, 30.0]];
         w.organizations[0].route = route.clone();
-        w.take_copy(0, 0, 1, &route, ([11.0, 30.0], false), false);
+        w.take_copy(0, 0, 1, &route, false, false);
         w.units[1].position = [11.0, 20.0];
         let around = Surroundings::new(&w);
         w.blocked(&around, 1, Blocker::Building(0));

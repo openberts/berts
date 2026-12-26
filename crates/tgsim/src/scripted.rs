@@ -667,11 +667,24 @@ mod tests {
         run(&mut w, 20.0);
         assert!(got_to(&w, 1, place));
         assert!(w.units[1].astray.is_some());
-        // Not for a regiment that's running.
+        // Not for a regiment on the move
+        // ([movement#stray-move-give-up]).
+        //
+        // [movement#stray-move-give-up]: ../../../docs/spec/movement.toml
         let mut w = squad();
+        order(
+            &mut w,
+            7,
+            crate::Command::Move {
+                organization: 0,
+                to: [10.0, 14.0],
+                facing: None,
+            },
+        );
+        w.units[0].speed_max = 0.1;
         away(&mut w);
-        w.organizations[0].order = Order::Run;
-        run(&mut w, 3.0);
+        run(&mut w, 3.5);
+        assert!(w.regiment_moving(0) && w.control_zone(0).holds(place));
         assert!(w.units[1].astray.is_none());
     }
 
