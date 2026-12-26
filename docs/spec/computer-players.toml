@@ -116,7 +116,7 @@ It thinks on two schedules, both in game time, so pausing stops it and game spee
 [[topic.rule]]
 id = "think-staggering"
 tags = ["code"]
-text = '''A new computer player plans and reacts straight away, without waiting on the gap below, so computer players that start together all make their first plan at once (at most one planning think and one reacting think per frame, so a frame apart each). After that its thinks are spread out so that computer players don't think together: the second think of the i-th of n computer players comes i ÷ (n + 1) of a period early, and from then on every period. Each next think is timed from when the last one actually finished, so a think held back by the gap moves the rest of that player's schedule back with it.'''
+text = '''A new computer player plans and reacts straight away, without waiting on the gap below, so computer players that start together all make their first plan at once (at most one planning think and one reacting think per frame, so a frame apart each). After that its thinks are spread out so that computer players don't think together: the second think of each kind of the i-th of n computer players comes i ÷ (n + 1) of a period early, and from then on every period. Each next think is timed from when the last one actually finished, so a think held back by the gap moves the rest of that player's schedule back with it.'''
 
 [[topic.rule]]
 id = "think-gap"
@@ -878,7 +878,7 @@ Each packed mobile building (a truck that unpacks into a building) has an unpack
 [[topic.rule]]
 id = "unpack-region"
 tags = ["code"]
-text = '''The best region wins (the first of equals); the goal's priority is its worth, raised to 0.001 if below 0. At each planning think the goal is carried out, the truck is ordered to unpack at that region's spot, and drives there as a person's unpack-at-a-spot does ([buildings](buildings.toml#packing-and-unpacking)); its escorts get the same order ([escort-orders](#escort-orders)).'''
+text = '''The best region wins (the first of equals); the goal's priority is its worth, raised to 0.001 if below 0. At each planning think the goal is carried out, the truck is ordered to unpack at the spot found in that region at that think, even if it's already on its way to it or to another, and drives there as a person's unpack-at-a-spot does ([buildings](buildings.toml#packing-and-unpacking)); its escorts get the same order ([escort-orders](#escort-orders)).'''
 
 [[topic.rule]]
 id = "packing-for-supply"
@@ -1054,7 +1054,7 @@ id = "spot-rings"
 tags = ["code", "data"]
 text = '''
 Building, unpacking and the spot for a delivered recruit all find a place inside a region the same way:
-- It tries points in rings round the region's centre. The step s is the size of the building's placement shape (its blocking shape grown by `BuildingPaddingMeters`: a circle's radius, or a square or rectangle's smaller half-side), at least one tile (2 m). Ring k has radius k × s and max(1, 6k) points evenly round it (ring 0 is the centre). There are ceil(0.75 × W ÷ s) rings, W being the widest region patch the map allows: `StaticMapMaxRectangleWidth` (12) × (the map's mean side in tiles ÷ `StaticMapBaseMapWidth` (64))^`StaticMapMaxRectangleWidthExp` (0.3333), rounded, taken as metres.
+- It tries points in rings round the region's centre. The step s is the size of the building's placement shape (its blocking shape grown by `BuildingPaddingMeters`: a circle's radius, or a square or rectangle's smaller half-side), at least one tile (2 m). Ring k has radius k × s and max(1, 6k) points evenly round it (ring 0 is the centre). There are ceil(0.75 × W ÷ s) rings, the centre counted as one, so the last has k one less than that, W being the widest region patch the map allows: `StaticMapMaxRectangleWidth` (12) × (the map's mean side in tiles ÷ `StaticMapBaseMapWidth` (64))^`StaticMapMaxRectangleWidthExp` (0.3333), rounded, taken as metres.
 '''
 
 [[topic.rule]]
@@ -1162,12 +1162,12 @@ under = "Building up"
 id = "aa-opening"
 tags = ["guess"]
 text = '''
-What the rules above come to in an AA match for the armour style's low-income mood, worked out from them and the data, not seen in the game:
-- it starts with its corps headquarters and money, and its income puts it in the low-income mood;
-- nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first: it recruits a mechanised and an infantry headquarters, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for until the main game;
+What the rules above come to in an AA match for the armour style, worked out from them and the data, not seen in the game:
+- it starts with its corps headquarters and money. That makes 25 money a minute (30 for the USA), which puts it in the low-income mood;
+- nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first: it wants a mechanised headquarters most, then an infantry one, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for;
+- the first headquarters truck makes money too (18 a minute for Germany, 12 for the others), which takes Germany (43) and the USA (42) past the low-income mood's 40 as soon as it's out, and the others (37) once it has unpacked (50). So the main game mood picks most of what follows: besides the second headquarters and the depots, an armour headquarters, airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers;
 - each truck drives out and unpacks near its base, away from the enemy;
-- once a regiment headquarters stands, it recruits a regiment a think (tanks first, for the armour style), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start;
-- with more income come the main game's airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers.
+- once a regiment headquarters stands, it recruits a regiment a think (tanks first for the armour style, once an armour headquarters offers them), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start.
 '''
 
 [[topic]]
@@ -1717,7 +1717,7 @@ text = '''
 Where it goes:
 - a unit with no place chosen yet, that nothing is fighting and that stands in its side's supply, stays where it is, unless it's a goal other than its recover goal that's sending it ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)): then it chooses a place all the same;
 - a place it has chosen is kept while nothing is fighting the unit and the place is still in supply; otherwise it chooses again, so a unit under attack chooses afresh each time its orders are given;
-- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. The distance is measured from the unit, except when a goal it stays on sends it to recover (any of the six kinds in [recover-before-defence](#recover-before-defence)): then it's from the centre of that goal's region ([goal-places](#goal-places); an explore goal's is the region just picked). Orders that reacting gives, on going over to its recover goal or given again later, measure from the unit, whatever goal it's on;
+- to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. The distance is measured from the unit, except when a goal it stays on sends it to recover (any of the six kinds in [recover-before-defence](#recover-before-defence)): then it's from the centre of that goal's region ([goal-places](#goal-places); an explore goal's is the region just picked). The angle is from the unit either way. Orders that reacting gives, on going over to its recover goal or given again later, measure from the unit, whatever goal it's on;
 - the best point wins if it scores above 0, which rules out any point in an enemy's zone.
 '''
 
@@ -1838,14 +1838,14 @@ text = '''With SVars `UseAirAttacks` (true in AA, false in Kohan II), any enemy 
 
 [[topic.rule]]
 id = "air-attack-priority"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''
 Priority: the target's attack worth, exactly as a region's attack goal values it ([Attacking](#attacking): its worth + its `[ActorPriority]`), then:
 - × `engaged_bonus` (2) if it's fighting;
 - × `target_damage_bonus` (2) at health from `target_damage_floor` up to, not including, `target_damage_ceiling` (0.5–0.8);
 - below `absolute_min_health` (0.3): × 0 if it's fighting, × 5 if not;
-- × `resupplying_mult` (0) while it resupplies;
-- × `support_ground_attack_bonus` (2) when the computer player's attack goal for the target's region was carried out at its last planning think; else × `no_bonus_penalty` (0) if none of the factors above applied. So it strikes only what's fighting, damaged, nearly dead and alone, or in a region it attacked last think. Then, if above 0, + attack flares on the target.
+- × `resupplying_mult` (0) if it's a regiment that uses supply (`supply_used`) and is in supply, whether or not it needs anything. So a regiment is only ever struck out of supply, headquarters regiments (`supply_used` false in AA), lone units and buildings anywhere;
+- × `support_ground_attack_bonus` (2) when the computer player's attack goal for the target's region was carried out at its last planning think; else × `no_bonus_penalty` (0) if none of the factors above applied. So it strikes only what's fighting, damaged, nearly dead and alone, or in a region it attacked last think. Then, if above 0, + attack flares on the target. A remembered target counts by its true health and whether it's fighting now, though its side can't see either.
 '''
 
 [[topic.rule]]
@@ -1997,7 +1997,7 @@ tags = ["code"]
 text = '''
 `[ActorRequirements]` pick the things a location is found from (and `[Category]` entries below test things the same way). A thing passes when:
 - its own health ÷ its full health is at most `max_percent_health` (default 100%; a unit's or building's own, not its regiment's);
-- with `must_be_engaged`, it's fighting (attacking or being attacked); with `must_not_be_engaged`, it isn't;
+- with `must_be_engaged`, it's fighting (attacking or being attacked), the thing itself and not just its regiment; with `must_not_be_engaged`, it isn't;
 - with `must_be_friendly`, its side is the computer player's own or an ally; with `must_be_enemy`, a side it's at war with; with `must_be_owned`, its own side. Without any of the three, only the things of no side are left out: but see the next point;
 - with any `[RequiredProperty]` entries, it has at least one of those properties.
 '''
@@ -2260,7 +2260,7 @@ text = '''It gets nothing a person doesn't: no extra money, no cheaper or faster
 [[topic.rule]]
 id = "follows-side-fog"
 tags = ["code"]
-text = '''Much of what it does follows its side's fog: exploring by its own explored and seen ground; planning's targets (attacks, air attacks, bombardment, blocked ways) and the things special operations are aimed at are among what its side sees or remembers, a remembered target being attacked where it was last seen. "Sees" is the same test the side's own map uses.'''
+text = '''Much of what it does follows its side's fog: exploring by its own explored and seen ground; planning's targets (attacks, air attacks, bombardment, blocked ways) and the things special operations are aimed at are among what its side sees or remembers, a remembered target being attacked where it was last seen. Only things that never move are remembered ([fog](fog.toml#remembered-things)): it doesn't know of an enemy unit from the moment its side loses sight of it. "Sees" is the same test the side's own map uses.'''
 
 [[topic.rule]]
 id = "knows-beyond-fog"
@@ -2301,7 +2301,7 @@ tags = ["code", "data", "guess"]
 text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
 - its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them (`[SettlementTemplate]`), research, wall strength (`[WallStrength]`) and heroes (`[Heroes]`), none of which AA's data uses;
-- its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: early on it attacks nothing but camps;
+- its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: until that time, while its side has fewer settlements than that, no settlement site is free and it knows of one a camp holds, the priority of an attack goal on anything but a settlement camp is × the multiplier, before flares. Its moods all set 1, so it does nothing in stock play;
 - it rates enemy things that have beaten it higher (`cv_exponent` 1); its longer `cv_duration` (600) changes nothing ([learning-age-weight](#learning-age-weight));
 - it has no air attacks (`UseAirAttacks` false) and stops once defeated (`DisableSAIWhenGameLost` true);
 - its profiles go by race, with an easy profile (`general_easy`, with its own easy mood) beside the hard ones, so in Kohan II a difficulty is a choice of profile.
