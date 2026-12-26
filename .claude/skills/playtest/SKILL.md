@@ -73,9 +73,17 @@ Read the run's `report.json` and look at its screenshots. Then:
 - **Shots**: copy any screenshot good enough for the README, whether or not the playtester
   picked it, to the `shots` folder `docs/playtesting.md` describes: something happening, well
   framed, with no "Paused" or panel over it. Most runs have none or a few.
-- **Notes**: tidy the lines the run added to the map's `notes.md`. Cut any that are wrong, repeat another or work round a fault, which is a finding.
-  Take the *Guide* mark off a point the run bore out, and correct or cut one it showed wrong,
-  unless the game is what's wrong.
+- **Notes**: every run, won or not, should leave the next one better prepared. Work out from the
+  calls what the playtester learned, what cost it time or regiments, and what it should have
+  known at the start, and see that the notes say so, whether or not it noted it itself. What's
+  true of any map goes in the game's `notes.md`, and the rest in the map's. Then
+  tidy the lines the run added to the map's. Cut any that are wrong, repeat another or work round a fault, which is a finding.
+  Points marked *Guide* or *Player* only stand in until a run has tried them, and some mislead.
+  Replace each one the run tried with what it found, in a line of its own with no mark, and cut
+  it if it was wrong, unless the game is what's wrong. Leave only those about what no run has reached.
+  Keep what's learned only in these files, never in your own memory, which isn't checked in: a
+  run should play as well from a fresh checkout. If you remember something about playing that they
+  don't say, add it to them.
 
 Write that up as `judgement.json` in the run's folder, in plain text, leaving out what there's
 nothing to say on. `finding` and `lost` count from 1 in the report's lists, and a `verdict` is
@@ -119,7 +127,8 @@ magick SHOT.png -resize 1000x -quality 85 "docs/screenshots/missions/MAP.jpg"
 python3 tools/playtest/progress.py write
 ```
 
-Then say in the conversation whether the run passed, which objectives were completed, the
+Then say in the conversation what you changed in the notes, which are lost to later runs until
+they're committed, so ask to if you haven't been told to. Say too whether the run passed, which objectives were completed, the
 findings you'd keep in a line each, where time was lost, how the playtester did and how the game
 ran, with its worst dips and its average frame rate (with that caveat if it had no window), and
 link to the run's `report.html` by its full path. Don't publish it as an artifact. Show

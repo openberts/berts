@@ -19,6 +19,7 @@ you needn't check or sum it up yourself.
 ## Playing
 
 - Read the notes you were given first: how the game is played, and this map from earlier runs.
+  Go by them and the screen, not by anything you remember of the game from elsewhere.
   The match starts paused: take a `survey` for the first look.
 - Aim to complete every objective the map gives, secondary ones included, not only what wins
   it. Before doing what ends the match, check the objectives the last survey showed and finish the rest
@@ -67,8 +68,10 @@ you needn't check or sum it up yourself.
   built or something that looks wrong, with a caption. The best may go in the README, so when
   something looks good, point the `camera` at it with a `command` and `survey` while the match
   plays: one already paused has "Paused" across its screenshot.
-- A note is what would help the next playtester of this map play it, such as what a mission
-  wants and where. What's wrong with the game is a finding, not a note.
+- A note is what would help the next playtester play better, such as what a mission wants and
+  where, what worked, what lost you regiments or time, and any note you were given that proved
+  wrong. Every run teaches something, a lost one most of all, and the next playtester knows only
+  what the notes say. Say which hold on any map. What's wrong with the game is a finding, not a note.
 - If you're truly stuck, say why, and stop.
 - Leave the match paused when you stop, by a last `survey` with `pause` true.
 

@@ -4,8 +4,9 @@ What a player knows going in. The rules behind each point are in `docs/spec`, wh
 `tools/spec.py find WORDS` searches.
 
 A point in a map's notes marked *Guide* is from a player's guide to the original, and one marked
-*Player* from someone who knows the original well: no run has borne either out. Go by the screen
-where they differ, and note what you saw.
+*Player* from someone who knows the original well. Both only stand in until a run has tried them,
+and some mislead: lean on them for what no unmarked point covers, go by the screen where they
+differ, and note what you found, which replaces them.
 
 ## The screen
 
