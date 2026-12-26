@@ -848,7 +848,7 @@ impl<'a> Board<'a> {
             // ([computer-players#attack-commit-distance]).
             //
             // [computer-players#attack-commit-distance]: ../../../../docs/spec/computer-players.toml
-            let ordered = matches!(self.had(r), Some(Told::Orders | Told::Target));
+            let ordered = matches!(self.had(r), Some(Told::Orders | Told::Target(_)));
             if placed == Some(r) || (ordered && self.locked(g, m)) {
                 held = true;
                 continue;
@@ -960,7 +960,7 @@ impl<'a> Board<'a> {
                     // A region's defence orders neither one marked as
                     // retreating nor one reacting gave a target.
                     let otherwise = matches!(goal.key, Key::Defend(_))
-                        && matches!(self.had(r), Some(Told::Recover(_) | Told::Target));
+                        && matches!(self.had(r), Some(Told::Recover(_) | Told::Target(_)));
                     if otherwise || back.units.contains(&r) {
                         continue;
                     }
@@ -1225,21 +1225,7 @@ pub(super) fn unit_orders(
                 }
                 _ => crate::within(world.destination(r), *to, STILL_HEADED),
             };
-            (!(headed && served)).then_some(match *approach {
-                Approach::Attack => Command::Attack {
-                    organization: r,
-                    to: *to,
-                },
-                Approach::Move => Command::Move {
-                    organization: r,
-                    to: *to,
-                    facing: None,
-                },
-                Approach::Onto(piece) => Command::MoveOnto {
-                    organization: r,
-                    piece,
-                },
-            })
+            (!(headed && served)).then(|| approach.order(r, *to))
         }
         Work::Explore { .. } => match explore {
             Some(to) => {

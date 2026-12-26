@@ -16,6 +16,7 @@ mod pacing;
 mod picture;
 mod planner;
 mod route;
+mod targeting;
 #[cfg(test)]
 mod tests;
 
