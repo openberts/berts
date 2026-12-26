@@ -273,9 +273,11 @@ impl World {
         let given = orders.first().cloned();
         // A stand-in move is the group's order like the rest: it heads for
         // its regiment's place and keeps pace.
-        let orders: Vec<Command> = (orders.into_iter())
+        let mut orders: Vec<Command> = (orders.into_iter())
             .filter_map(|o| self.stand_in(player, o))
             .collect();
+        // Its leader first, whose choice of where to explore the rest take.
+        orders.sort_by_key(|o| crate::commands::ordered(o).and_then(|r| self.group(id).slot(r)));
         let heading_for = self.heading_for(player, given.as_slice());
         let members = self.group(id).organizations.clone();
         let centre = (self.group(id).at).unwrap_or_else(|| self.group_centre(&members));

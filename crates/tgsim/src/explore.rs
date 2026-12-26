@@ -569,6 +569,21 @@ mod tests {
     }
 
     #[test]
+    fn a_group_sent_to_explore_anew_follows_a_leader_not_ordered_first() {
+        let mut w = explorers();
+        w.organizations[1].foremost = Some("scout".into());
+        w.rules.group_priorities.insert("scout".into(), 1);
+        let heading = |w: &World, r: usize| w.organizations[r].task.explore.unwrap().heading;
+        explore_together(&mut w, [[30.0, 30.0], [30.0, 30.0]]);
+        assert!(heading(&w, 1).is_some());
+        assert_eq!(heading(&w, 0), heading(&w, 1));
+        let before = heading(&w, 1);
+        explore_together(&mut w, [[40.0, 30.0], [40.0, 30.0]]);
+        assert_ne!(heading(&w, 1), before);
+        assert_eq!(heading(&w, 0), heading(&w, 1));
+    }
+
+    #[test]
     fn with_nowhere_for_its_leader_to_go_a_group_stands() {
         let mut w = explorers();
         explore_together(&mut w, [[30.0, 30.0], [40.0, 30.0]]);
