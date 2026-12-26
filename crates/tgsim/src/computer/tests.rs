@@ -1998,6 +1998,42 @@ fn a_defender_already_on_guard_isnt_ordered_again() {
     assert_eq!(given(&w, Approach::Guard).len(), 1);
 }
 
+// computer-players#region-defend-orders
+#[test]
+fn defenders_on_their_way_in_a_group_arent_ordered_again() {
+    use super::planner::Approach;
+    let mut w = strips(&[1, 1], &[(0, 5.0), (0, 9.0)]);
+    w.add_buildings(&[testing::building(90, 1, [70.0, 40.0])]);
+    let key = Key::Defend(w.regions.at([70.0, 40.0]).unwrap());
+    let p = serving(&[0, 1], key.clone());
+    let to = [70.0, 40.0];
+    for approach in [Approach::GuardPiece(Piece::Building(0)), Approach::Guard] {
+        let mut goal = fight(0, false, 1.0, &w);
+        let super::planner::Work::Force {
+            approach: a, to: t, ..
+        } = &mut goal.work
+        else {
+            unreachable!()
+        };
+        (*a, *t) = (approach, to);
+        let given = |w: &World| -> Vec<Command> {
+            (0..2)
+                .flat_map(|r| super::choosing::unit_orders(&p, w, &key, &goal.work, r, None))
+                .collect()
+        };
+        let orders = given(&w);
+        assert_eq!(orders, [0, 1].map(|r| approach.order(r, to)));
+        let group = Command::Group {
+            orders,
+            selection: None,
+        };
+        w.apply(1, group).unwrap();
+        testing::run(&mut w, 0.5);
+        assert!(w.underway(0) && w.underway(1));
+        assert_eq!(given(&w), []);
+    }
+}
+
 #[test]
 fn an_ally_who_has_held_something_fixed_cuts_a_regions_defence() {
     let mut w = testing::headquarters();

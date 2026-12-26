@@ -1222,21 +1222,25 @@ pub(super) fn unit_orders(
             ..
         } if *o == r => order.clone(),
         Work::Force { to, approach, .. } => {
+            let order = approach.order(r, *to);
+            // On its way in a group, it moves to its place before it guards.
+            let grouped = world.group_order(r) == Some(&order);
+            let guard = organization.task.guard;
             let headed = match *approach {
                 Approach::Onto(piece) => {
                     organization.order == Order::Pursue(piece)
                         || organization.task.follow == Some(piece)
                 }
-                Approach::Guard => (organization.task.guard)
-                    .is_some_and(|g| g.of.is_none() && crate::within(g.post, *to, STILL_HEADED)),
-                Approach::GuardPiece(piece) => {
-                    organization.task.guard.and_then(|g| g.of) == Some(piece)
+                Approach::Guard => {
+                    let near = |g: crate::Guard| crate::within(g.post, *to, STILL_HEADED);
+                    grouped || guard.is_some_and(|g| g.of.is_none() && near(g))
                 }
+                Approach::GuardPiece(piece) => grouped || guard.and_then(|g| g.of) == Some(piece),
                 Approach::Attack | Approach::Move => {
                     crate::within(world.destination(r), *to, STILL_HEADED)
                 }
             };
-            (!(headed && served)).then(|| approach.order(r, *to))
+            (!(headed && served)).then_some(order)
         }
         Work::Explore { .. } => match explore {
             Some(to) => {

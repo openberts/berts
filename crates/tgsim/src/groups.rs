@@ -488,6 +488,13 @@ impl World {
         (g.owner, given)
     }
 
+    /// The order the organization at `r` is under as one of its group,
+    /// whatever the group has it doing meanwhile.
+    pub(crate) fn group_order(&self, r: usize) -> Option<&Command> {
+        let g = self.find_group(self.organizations[r].group?)?;
+        (g.orders.iter()).find(|&o| crate::commands::ordered(o) == Some(r))
+    }
+
     /// Where the regiment at `r` of the group `id` stands round `point`:
     /// its place laid onto the map as the group faces, pulled in to the
     /// first tile centre inside the circle of the group's zone radius.
