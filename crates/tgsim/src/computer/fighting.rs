@@ -265,6 +265,28 @@ pub(super) fn wanted(
     }
 }
 
+/// How much strength building or unpacking in `region` wants on it, if the
+/// enemy has influence there ([computer-players#construct-escorts]).
+///
+/// [computer-players#construct-escorts]: ../../../../docs/spec/computer-players.toml
+pub(super) fn escort_wanted(ego: &Ego, picture: &Picture, region: usize) -> Option<Wanted> {
+    let engine = &ego.goal_engine;
+    let curve = &engine.offensive_cv;
+    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    let target = enemy * curve.cv_advantage_target;
+    let off = engine
+        .defend_construct_goal_cv
+        .disable_construct_goal_defense;
+    (!off && target > 0.0).then_some(Wanted {
+        target,
+        enough: target * curve.cv_advantage_max,
+        exponent: curve.cv_exponent_under_target,
+        over: curve.cv_max_mult_over_target,
+        given: 0.0,
+        allied: 0.0,
+    })
+}
+
 /// A goal for each region holding enemy things it knows of, aimed at the
 /// one worth most there ([computer-players#region-attack-target]): units
 /// go onto one it sees, and to the region's centre for one it only

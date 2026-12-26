@@ -417,6 +417,18 @@ impl<'w> Picture<'w> {
         o.unpacks.is_none() && self.world.full_value(r) > 0.0
     }
 
+    /// Whether an organization can escort a builder or truck
+    /// ([computer-players#escort-units]).
+    ///
+    /// [computer-players#escort-units]: ../../../../docs/spec/computer-players.toml
+    pub fn escorts(&self, r: usize) -> bool {
+        let world = self.world;
+        let units = || world.survivors(r).map(|u| &world.units[u]);
+        units().any(|u| u.speed_max > 0.0)
+            && units().all(|u| u.domain == tgmap::Domain::Land)
+            && world.full_value(r) > 0.0
+    }
+
     /// An organization's share of its health left, over its survivors.
     pub fn health(&self, r: usize) -> f32 {
         health_share(self.world, r)

@@ -458,7 +458,7 @@ text = '''A unit serves one goal at a time. Which goals a thing can serve depend
 [[topic.rule]]
 id = "goal-worth"
 tags = ["code"]
-text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with; nothing else changes it during the think. A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss count across the goals linked to it ([How much strength it sends](#how-much-strength-it-sends)).'''
+text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with; nothing else changes it until every goal has been settled ([units-shared-again](#units-shared-again)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss count across the goals linked to it ([How much strength it sends](#how-much-strength-it-sends)).'''
 
 [[topic.rule]]
 id = "unit-specific-goals"
@@ -469,7 +469,7 @@ text = '''A pack goal, a recover goal and a goal to give a building away each co
 id = "goal-filling"
 tags = ["code"]
 text = '''
-Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))):
+Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))). It can still gain units it no longer wants once every goal is settled ([units-shared-again](#units-shared-again)):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
 2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there, but never a unit on its recover goal while that has a priority above 0 ([recover-worth](#recover-worth));
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
@@ -484,6 +484,17 @@ text = '''As each goal is settled, its place in the order moves to suit its new 
 id = "carried-out-goals"
 tags = ["code"]
 text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). Some kinds are the exception, being worth 0 without the unit they need: a repair or construct goal with no builder ([builder-factor](#builder-factor)), an unpack goal without its truck, and an explore goal with no explorer ([explore-worth](#explore-worth)), which even with one can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
+
+[[topic.rule]]
+id = "units-shared-again"
+tags = ["code"]
+text = '''
+Once every goal is settled, and before its orders are given, each goal carried out has another turn at the units, highest worth first. Whether it wants more no longer matters, only what it can use ([one-goal-per-unit](#one-goal-per-unit)) and gain ([goal-worth](#goal-worth)):
+1. It takes every free unit with a gain above 0, all measured against the worth it was settled with. So a goal filled by one unit can end up with several, such as a second builder that stands nearer and so raises the travel factor ([goal-weighing](#goal-weighing)).
+2. With each carried-out goal below it in turn, units change places: a unit of either goes over to the other when its gain there is above 0 and more than its loss where it is. One that doesn't is swapped for a unit of the other goal when that makes the two goals' worths together greater, for the unit that makes them greatest.
+
+A goal's worth is set again as its units change, and one whose worth falls to 0 isn't carried out after all: its units are let go. A unit's way to an attack is checked here too ([route-check](#route-check)), and an explore goal still never has two explorers. A goal about one particular thing ([unit-specific-goals](#unit-specific-goals)) takes nothing here. Instead its thing goes over to the first carried-out goal, in the same order, where its gain is above 0 and above its own goal's priority, and its own goal is dropped.
+'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -797,7 +808,7 @@ Each packed mobile building (a truck that unpacks into a building) has an unpack
 [[topic.rule]]
 id = "unpack-region"
 tags = ["code"]
-text = '''The best region wins (the first of equals); the goal's priority is its worth, raised to 0.001 if below 0. The truck is given one unpack order at that region's spot, and drives there as a person's unpack-at-a-spot does ([buildings](buildings.toml#packing-and-unpacking)).'''
+text = '''The best region wins (the first of equals); the goal's priority is its worth, raised to 0.001 if below 0. At each planning think the goal is carried out, the truck is ordered to unpack at that region's spot, and drives there as a person's unpack-at-a-spot does ([buildings](buildings.toml#packing-and-unpacking)); its escorts get the same order ([escort-orders](#escort-orders)).'''
 
 [[topic.rule]]
 id = "packing-for-supply"
@@ -853,7 +864,7 @@ text = '''
 m − (m − 1) ÷ 2^(n − 1)
 
 so × 1 at n = 1, halfway from 1 to m at n = 2, and nearer to m with each one more, never quite reaching it. Below 1 the same curve falls towards m. With no builder in the set the goal is worth 0, whatever m is (but see [repair-settlement-part](#repair-settlement-part) for Kohan II). The factor changes only the worth, not the priority the goals are first ordered by. n is a plain count, the builders' repair rates playing no part:
-- repair: the builders in the set. As a repair goal never takes a second ([repair-builder](#repair-builder)), n is 1 and m changes nothing;
+- repair: the builders in the set, only ever more than one through [units-shared-again](#units-shared-again);
 - construct: the units the goal holds at that moment, escorts included, + the builders in the set being weighed. Only a unit that can build the chosen building is a builder here. So the first builder is weighed at n = 1, but once it's on the goal n is 2.
 '''
 quirk = '''A construct goal's builders are counted twice, once among its units and once as builders, and its escorts once, so m above 1 raises a construct goal that has a single builder. The count was evidently meant to be of builders alone, a lone one giving × 1 as it does for repairs.'''
@@ -881,7 +892,23 @@ note = "Trying the goal without its one builder."
 [[topic.rule]]
 id = "construct-escorts"
 tags = ["code", "data"]
-text = '''A construct goal, and an unpack goal ([unpack-region](#unpack-region)), in a region where the enemy has influence wants fighting strength as well as its builder or truck: its worth with a set of units goes through the attack goal's curve ([strength-worth-curve](#strength-worth-curve)) from its priority (for a construct goal, after [builder-factor](#builder-factor) and [construct-in-progress](#construct-in-progress)), with strength wanted T = the enemy's influence there × `[OffensiveCV]` `cv_advantage_target` and enough M = T × `cv_advantage_max`, `min_cv_to_assign` playing no part, and C the combat value of the units on it. So a lone engineer or truck sent into contested ground is worth less, and fighting units raise the goal's worth and are drawn onto it as its escort. Fighting units join a construct goal only once it has a builder; until the units' combat value reaches T it goes on taking units, a second builder among them if one gains it anything. Where the enemy has no influence there's no curve, and a construct goal takes one builder and no more. `[DefendConstructGoalCV]` `disable_construct_goal_defense` set true turns the curve off; it's false in both games' data.'''
+text = '''
+A construct goal, and an unpack goal ([unpack-region](#unpack-region)), in a region where the enemy has influence wants fighting strength as well as its builder or truck. Its worth with a set of units goes through the attack goal's curve ([strength-worth-curve](#strength-worth-curve)) from its priority (for a construct goal, after [builder-factor](#builder-factor) and [construct-in-progress](#construct-in-progress)):
+- strength wanted T = the enemy's influence there × `[OffensiveCV]` `cv_advantage_target`, and enough M = T × `cv_advantage_max`; `min_cv_to_assign` plays no part;
+- C = the combat value, as it stands ([weighed-by-current-value](#weighed-by-current-value)), of every unit on this goal, escorts, builders and the truck alike. Builders count in full here, not at `penalty_to_builder_cv`. Neither the units of nearby goals nor allies in the region count.
+
+So a lone engineer or truck sent into contested ground is worth less, and fighting units raise the goal's worth and are drawn onto it as its escort; until C reaches T it goes on wanting units, a second builder among them if one gains it anything. Where the enemy has no influence there's no curve, and it wants only its builder or truck. `[DefendConstructGoalCV]` `disable_construct_goal_defense` set true turns the curve off; it's false in both games' data.
+'''
+
+[[topic.rule]]
+id = "escort-units"
+tags = ["code", "data"]
+text = '''Once a construct goal has a builder, or an unpack goal its truck, any other thing of its side that can move, isn't a ship (`water_based`) and has a combat value above 0 at full strength can be put on it: a regiment or a lone unit, a bombarder, a builder of other things. In AA that leaves out trucks, which have no weapon. Which of them join goes by gain, as for any goal ([Choosing](#choosing)), and enemy buildings on the way aren't looked at.'''
+
+[[topic.rule]]
+id = "escorts-kept"
+tags = ["code"]
+text = '''Losing its need for them doesn't make the goal let units go. When the enemy's influence leaves the region, escorts and further builders stay on from think to think, still ordered with the rest ([escort-orders](#escort-orders)), until the goal goes idle or is worth 0, or another goal takes them ([Choosing](#choosing)). Without the curve an escort's loss to the goal is only what it does to the travel factor and preferences, so nearly any goal that gains by it can. A builder can't be taken once a site of the building stands at the goal's spot.'''
 
 [[topic.rule]]
 id = "defence-buildings"
@@ -936,7 +963,7 @@ text = '''An ally's building is worth what it is to the ally: its economic worth
 [[topic.rule]]
 id = "repair-builder"
 tags = ["code"]
-text = '''It takes one builder, whatever `construct_max_multiplier` says ([builder-factor](#builder-factor)): a thing of its side that can repair (in AA, engineers). The builder is given the repair order on the building, unless it's sent to recover first ([recover-before-defence](#recover-before-defence)).'''
+text = '''It wants one builder, whatever `construct_max_multiplier` says ([builder-factor](#builder-factor)): a thing of its side that can repair (in AA, engineers). Each builder it ends up with ([units-shared-again](#units-shared-again)) is given the repair order on the building, unless it's sent to recover first ([recover-before-defence](#recover-before-defence)).'''
 
 [[topic.rule]]
 id = "repair-settlement-part"
@@ -978,7 +1005,12 @@ text = '''A building that must stand on a given object (`required_object_ids`) t
 [[topic.rule]]
 id = "builders-sent"
 tags = ["code"]
-text = '''To build, its builders are given a repair order on a site of that building already standing on the spot, if there is one (abandoned or not; see [construction](construction.toml#abandoned-site)), else ordered to build it there.'''
+text = '''At each planning think the goal is carried out, every builder on it is given the same order: to repair a site of that building already standing on the spot, if there is one (abandoned or not; see [construction](construction.toml#abandoned-site)), else to build it there. So once one has placed the site, the next think's order is to repair it.'''
+
+[[topic.rule]]
+id = "escort-orders"
+tags = ["code"]
+text = '''The escorts of a construct or unpack goal have no order of their own at a planning think: the builders' or truck's order goes to all the goal's units together, as one order to a group ([movement](movement.toml#groups)). A unit without the command goes to the building spot, or the site to be repaired, by a plain Move ([movement](movement.toml#group-order-refused)), taking its own place round it ([movement](movement.toml#group-stand-in-move)). It's never a guard or attack order. Every escort gets it again at each planning think the goal is carried out, one that's fighting or has been given a target included; only reacting gives it a target again ([escort-targets](#escort-targets)). The exceptions are units sent to recover ([recover-before-defence](#recover-before-defence)) and a goal called back ([recover-whole-goal](#recover-whole-goal)).'''
 
 [[topic]]
 title = "Attaching"
@@ -1308,7 +1340,7 @@ text = '''A unit that has had orders on an attack goal ([recover-orders-counted]
 [[topic.rule]]
 id = "route-check"
 tags = ["code"]
-text = '''Before a unit is put on a region attack or an attack on a thing, whether it's free or taken from another goal, its way to the target is checked. Defend goals, air attacks and bombardment make no check. A unit already on the attack from an earlier think, locked on or not, isn't checked again: it stays on until the goal lets it go.'''
+text = '''Before a unit is put on a region attack or an attack on a thing, whether it's free or taken from another goal, its way to the target is checked. No other kind of goal makes the check. A unit already on the attack from an earlier think, locked on or not, isn't checked again: it stays on until the goal lets it go.'''
 
 [[topic.rule]]
 id = "route-check-regions"
@@ -1507,7 +1539,7 @@ On a region's defend goal:
 [[topic.rule]]
 id = "escort-targets"
 tags = ["code"]
-text = '''The escorts of a construct goal are all its units that can't build the building it's for, so a builder of other things is one; those of an unpack goal are all its units but the truck to be unpacked. They're given targets, and sent to the region when left over, just as a region's defend goal does with its units ([defend-goal-targets](#defend-goal-targets)), the region being the one to build or unpack in. The builders and the truck are never given a target, counted in the goal's strength or sent to the region this way.'''
+text = '''The escorts of a construct goal are all its units that can't build the building it's for, so a builder of other things is one; those of an unpack goal are all its units but the truck to be unpacked. They're given targets, and sent to the region when left over, just as a region's defend goal does with its units ([defend-goal-targets](#defend-goal-targets)), the region being the one to build or unpack in. At a reacting think the builders and the truck are never given a target, counted in the strength compared with the candidates' or sent to the region, though they count when the goal is weighed ([construct-escorts](#construct-escorts)).'''
 
 [[topic.rule]]
 id = "attack-goal-targets"
@@ -1749,12 +1781,12 @@ Priority: the target's attack worth, exactly as a region's attack goal values it
 [[topic.rule]]
 id = "airfield-attack-group"
 tags = ["code", "guess"]
-text = '''What carries it out is an airfield: each plane in its stock whose kind its attack group (its `AIR_OFFENSIVE` group, [airfields](airfields.toml#stock-and-groups)) flies is one unit for this (in AA each of the 2 bombers), and an air attack goal takes one, never more; the order goes to that plane's airfield. It chooses as any goal does ([Choosing](#choosing)): the first free plane that gains anything, else one taken from another air attack goal, so two goals can take planes of one airfield. A plane that's out stays with the goal it's on and can't be taken by another. Whether the group's planes are ready isn't looked at; an airfield that can't send, or whose side can't pay `[AirAttackCost]`, refuses the order as it would a person's ([airfields](airfields.toml#air-attack)).'''
+text = '''What carries it out is an airfield: each plane in its stock whose kind its attack group (its `AIR_OFFENSIVE` group, [airfields](airfields.toml#stock-and-groups)) flies is one unit for this (in AA each of the 2 bombers), and an air attack goal wants one; the order goes to the airfield of each plane on it. It chooses as any goal does ([Choosing](#choosing)): the first free plane that gains anything, else one taken from another air attack goal, so two goals can take planes of one airfield. A plane that's out stays with the goal it's on and can't be taken by another. Whether the group's planes are ready isn't looked at; an airfield that can't send, or whose side can't pay `[AirAttackCost]`, refuses the order as it would a person's ([airfields](airfields.toml#air-attack)).'''
 
 [[topic.rule]]
 id = "air-attack-worth"
 tags = ["code", "data"]
-text = '''Its worth with a plane is its priority: how far the target is doesn't count ([goal-places](#goal-places)), and preferences never apply to a plane in stock. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults. The `extra_planes_multiplier_*` fields scale the worth by the number of airfields on the goal (× 1 for one, × 1.5 for two, × 1.75 for three with the stock 2 and 0.5), but since it takes only one they change nothing.'''
+text = '''Its worth with one plane is its priority: how far the target is doesn't count ([goal-places](#goal-places)), and preferences never apply to a plane in stock. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults. The `extra_planes_multiplier_*` fields scale the worth by the number of planes on the goal (× 1 for one, × 1.5 for two, × 1.75 for three with the stock 2 and 0.5), so it can gain from a second free plane ([units-shared-again](#units-shared-again)).'''
 
 [[topic.rule]]
 id = "air-attack-free"
@@ -1778,7 +1810,7 @@ text = '''Any enemy thing it sees or remembers, on a region of the map, can be b
 [[topic.rule]]
 id = "bombarders"
 tags = ["code", "data"]
-text = '''A bombarder is any thing of its side with a weapon that can bombard: a unit, a regiment one of whose members has one, or a building (in AA the Normandy artillery bunkers, whose bombarding weapon is in their `[PerformerComponent]`), at sea as on land. A bombard goal takes one bombarder, and only one already within its bombard range of the target: the computer player never moves anything to bombard. That's tested only when a bombarder is taken; one already on the goal stays on it however far the target goes.'''
+text = '''A bombarder is any thing of its side with a weapon that can bombard: a unit, a regiment one of whose members has one, or a building (in AA the Normandy artillery bunkers, whose bombarding weapon is in their `[PerformerComponent]`), at sea as on land. A bombard goal wants one bombarder, though free ones can join it afterwards ([units-shared-again](#units-shared-again)), and takes only those already within their bombard range of the target: the computer player never moves anything to bombard. That's tested only when a bombarder is taken; one already on the goal stays on it however far the target goes.'''
 
 [[topic.rule]]
 id = "bombarder-reach"
@@ -1793,7 +1825,7 @@ text = '''
 [[topic.rule]]
 id = "bombard-worth"
 tags = ["code", "data"]
-text = '''Its worth with the bombarder: priority × the bombarder's combat value as it stands ([weighed-by-current-value](#weighed-by-current-value); a building's own value × its share of health) ÷ `balancing_constant` (0.001), then the preferences of `BOMBARD` (none in AA's data; a building matches them as any thing does). There's no travel factor ([goal-places](#goal-places)).'''
+text = '''Its worth with its bombarders: priority × their combat values added up, as they stand ([weighed-by-current-value](#weighed-by-current-value); a building's own value × its share of health) ÷ `balancing_constant` (0.001), then the preferences of `BOMBARD` (none in AA's data; a building matches them as any thing does). There's no travel factor ([goal-places](#goal-places)).'''
 
 [[topic.rule]]
 id = "bombard-competition"
@@ -1803,12 +1835,12 @@ text = '''A bombard goal competes for units like any other: a bombarder on an at
 [[topic.rule]]
 id = "bombard-order"
 tags = ["code"]
-text = '''The bombarder is given the bombard order on the target, on its remembered spot when it isn't seen ([combat](combat.toml#bombard-orders)), at every planning think the goal is carried out.'''
+text = '''Each bombarder on it is given the bombard order on the target, on its remembered spot when it isn't seen ([combat](combat.toml#bombard-orders)), at every planning think the goal is carried out.'''
 
 [[topic.rule]]
 id = "building-bombard-refused"
 tags = ["code"]
-text = '''A building refuses the order, as it refuses a person's Bombard ([triggers](triggers.toml#bombard-command)): nothing is shelled and nothing is posted, and the building goes on as before, its defending weapons firing on their own. The goal keeps the building all the same. Holding its one bombarder it takes no other, so no regiment or unit is put on that target's bombard goal while the building holds it, and the building is ordered again, and refuses again, at each planning think the goal is carried out. It's let go only as any unit is: when the goal goes idle ([idle-goals](#idle-goals)) or another goal takes the building ([goal-filling](#goal-filling)). So in AA a computer player's Normandy artillery bunker never shells anything, and a bombard goal it holds keeps its side's artillery off that target.'''
+text = '''A building refuses the order, as it refuses a person's Bombard ([triggers](triggers.toml#bombard-command)): nothing is shelled and nothing is posted, and the building goes on as before, its defending weapons firing on their own. The goal keeps the building all the same. Holding the one bombarder it wants, it gets another only from what's left once every goal is settled ([units-shared-again](#units-shared-again)), and the building is ordered again, and refuses again, at each planning think the goal is carried out. It's let go only as any unit is: when the goal goes idle ([idle-goals](#idle-goals)) or another goal takes the building ([goal-filling](#goal-filling)). So in AA a computer player's Normandy artillery bunker never shells anything, and a bombard goal it holds can keep its side's artillery off that target.'''
 quirk = '''Buildings are counted as bombarders, weighed and kept on bombard goals, but can't carry the order out. It evidently meant the bunkers to shell targets in reach, as their unused bombarding weapon suggests ([combat](combat.toml#told-ability-use)).'''
 
 [[topic]]

@@ -8,6 +8,7 @@ use tgdata::sai::{Ego, RecruitRequest};
 use tgmap::Obstacle;
 
 use super::delivering::{self, Carried};
+use super::fighting::escort_wanted;
 use super::flares::{Asks, strongest};
 use super::liking;
 use super::picture::{Picture, combat_value};
@@ -625,23 +626,25 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         };
         planner.economy.unpacking.insert(r, region);
         // A truck already on its way to a spot that still fits in this
-        // region keeps its one order.
+        // region goes on to it.
         let headed = (o.task.unpack_at)
-            .is_some_and(|(spot, _)| world.regions.at(spot) == Some(region) && fits(spot));
-        let order = (!headed || planner.fighting.holds(r)).then_some(Command::Unpack {
-            organization: r,
-            at,
-            facing: tgmap::UNPACKED_FACING,
-        });
+            .map(|(spot, _)| spot)
+            .filter(|&spot| world.regions.at(spot) == Some(region) && fits(spot));
         out.push(Goal {
             key: Key::Unpack(r),
             priority: priority.max(0.001),
             cost: 0.0,
             work: Work::Sent {
-                organization: r,
+                workers: vec![r],
                 region,
-                order,
+                order: Command::Unpack {
+                    organization: r,
+                    at: headed.unwrap_or(at),
+                    facing: tgmap::UNPACKED_FACING,
+                },
+                busy: headed.map(|_| r).into_iter().collect(),
                 bonus: 0.0,
+                strength: escort_wanted(planner.ego(), picture, region),
             },
         });
     }
@@ -755,26 +758,14 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 }
 
 /// A goal for each region where it builds: the building weighed heaviest
-/// at the spot it finds there that a builder of its own can put up, sent
-/// to a builder not busy, or kept by the one at work on its site; and the
-/// builders it asks for.
+/// at the spot it finds there that a builder of its own can put up, for any
+/// of the builders that can; and the builders it asks for.
 fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let ego = planner.held_ego();
     let c = &ego.goal_engine.construction;
     let world = picture.world;
     let has: Vec<usize> = (picture.organizations.iter().copied())
         .filter(|&r| world.organizations[r].unpacks.is_none() && !world.buildable(r).is_empty())
-        .collect();
-    let builders: Vec<usize> = (has.iter().copied())
-        .filter(|&r| {
-            let task = &world.organizations[r].task;
-            // One standing by what it can't work on, such as a building
-            // since taken from its side, is free.
-            let mends = |piece| world.mend_target(r, piece).is_some();
-            let busy = task.build.is_some() || task.mending.is_some_and(mends);
-            // A recover order held for it would end its work.
-            !busy || planner.fighting.holds(r)
-        })
         .collect();
     let buildable = buildable(&ego, picture, &has);
     let cities = city_zones(world);
@@ -809,7 +800,12 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let guarded = world.guard_zones(picture.player);
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
-        let reaches = |r: usize| liking::distance_to(picture, r, region, false).is_some();
+        let able = |template: &Id| -> Vec<usize> {
+            (has.iter().copied())
+                .filter(|&r| world.buildable(r).contains(template))
+                .collect()
+        };
+        let strength = escort_wanted(&ego, picture, region);
         // A site of the building it settled on, still going up at its
         // spot, keeps the choice and is worked on rather than built again.
         let kept = (planner.economy.sites.get(&region))
@@ -817,41 +813,29 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         if let Some((template, b)) = kept {
             let piece = Piece::Building(b);
             let priority = weigh(&template, world.buildings[b].position);
-            let key = Key::Construct(region);
-            let works = |r: usize| {
-                world.organizations[r].task.mending == Some(piece)
-                    && world.mend_target(r, piece).is_some()
-            };
-            // One at work on it stays, unless another goal has it there and
-            // there's one free to join it.
-            let at_work = || has.iter().copied().filter(|&r| works(r));
-            let kept = at_work().find(|&r| planner.serving_of(r).is_none_or(|k| *k == key));
-            let free = || {
-                (builders.iter().copied())
-                    .find(|&r| reaches(r) && world.mend_target(r, piece).is_some())
-            };
-            let Some(r) = kept.or_else(free).or_else(|| at_work().next()) else {
+            let mut workers = able(&template);
+            workers.retain(|&r| world.mend_target(r, piece).is_some());
+            let Some(&organization) = workers.first() else {
                 continue;
             };
-            // computer-players#construct-in-progress
-            let bonus = match works(r) {
-                true => c.construct_in_progress_bonus,
-                false => 0.0,
-            };
-            let again = !works(r) || planner.fighting.holds(r);
-            let order = again.then_some(Command::Repair {
-                organization: r,
-                piece,
-            });
+            let busy = (workers.iter().copied())
+                .filter(|&r| world.organizations[r].task.mending == Some(piece))
+                .collect();
             out.push(Goal {
-                key,
+                key: Key::Construct(region),
                 priority,
                 cost: 0.0,
                 work: Work::Sent {
-                    organization: r,
+                    workers,
                     region,
-                    order,
-                    bonus,
+                    order: Command::Repair {
+                        organization,
+                        piece,
+                    },
+                    busy,
+                    // computer-players#construct-in-progress
+                    bonus: c.construct_in_progress_bonus,
+                    strength,
                 },
             });
             continue;
@@ -884,11 +868,8 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         let Some((weight, template, at)) = own else {
             continue;
         };
-        let Some(&r) =
-            (builders.iter()).find(|&&r| reaches(r) && world.buildable(r).contains(template))
-        else {
-            continue;
-        };
+        let workers = able(template);
+        let organization = workers[0];
         planner.economy.sites.insert(region, (template.clone(), at));
         // Build flares on places in the region raise whichever it builds,
         // until its site stands.
@@ -899,15 +880,17 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             priority: weight + strongest(flared),
             cost: world.site_cost(template),
             work: Work::Sent {
-                organization: r,
+                workers,
                 region,
-                order: Some(Command::Build {
-                    organization: r,
+                order: Command::Build {
+                    organization,
                     template: template.clone(),
                     at,
                     facing: tgmap::UNPACKED_FACING,
-                }),
+                },
+                busy: Vec::new(),
                 bonus: 0.0,
+                strength,
             },
         });
     }

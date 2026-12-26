@@ -59,7 +59,7 @@ pub(super) fn pursuits(
         let Some(place) = Place::of(planner, world, &key) else {
             continue;
         };
-        units.retain(|&r| place.sent != Some(r));
+        units.retain(|r| !place.workers.contains(r));
         let mut share = Share::new(planner, world, player, &ego.reactive_ai, place.region);
         match key {
             Key::Attack(_) | Key::AttackThing(_) => share.attack(&units, place.thing),
@@ -97,11 +97,11 @@ struct Place {
     approach: Approach,
     /// What an attack goal is to attack.
     thing: Option<Piece>,
-    /// The builder or truck a goal is carried out by, which its other units
-    /// escort ([computer-players#escort-targets]).
+    /// The builders or truck that can carry a goal out, which its other
+    /// units escort ([computer-players#escort-targets]).
     ///
     /// [computer-players#escort-targets]: ../../../../docs/spec/computer-players.toml
-    sent: Option<usize>,
+    workers: Vec<usize>,
 }
 
 impl Place {
@@ -114,7 +114,7 @@ impl Place {
             to: [0.0; 2],
             approach: Approach::Guard,
             thing: None,
-            sent: None,
+            workers: Vec::new(),
         };
         place.region = match (key, work) {
             (&Key::Attack(region) | &Key::Defend(region), _) => region,
@@ -139,7 +139,7 @@ impl Place {
             (Key::Defend(_), Some(&Work::Force { to, approach, .. })) => {
                 (place.to, place.approach) = (to, approach);
             }
-            (_, Some(&Work::Sent { organization, .. })) => place.sent = Some(organization),
+            (_, Some(Work::Sent { workers, .. })) => place.workers = workers.clone(),
             _ => {}
         }
         Some(place)

@@ -3255,7 +3255,14 @@ fn its_engineer_builds_again_once_what_it_was_repairing_is_taken() {
     w.apply(1, repair).unwrap();
     // It still has another there to build beside.
     w.add_buildings(&[testing::building(10, 1, [25.0, 25.0])]);
-    let orders = |w: &World| planner(vec![likes_bunkers()]).thought(w, 1);
+    // It likes repairing the house more than building.
+    let mut ego = repairs_houses();
+    likes(&mut ego, "bunker", 100.0);
+    let orders = |w: &World| {
+        let mut p = planner(vec![ego.clone()]);
+        p.serve(Member::Organization(0), Key::Repair(house));
+        p.thought(w, 1)
+    };
     assert!(!builds(&orders(&w)), "it's busy");
     w.buildings[house].owner = 2;
     assert_eq!(w.organizations[0].task.mending, Some(piece));
@@ -3460,11 +3467,13 @@ fn a_construct_goal_is_worth_more_once_it_holds_its_builder() {
             key,
             priority: 100.0,
             cost: 0.0,
-            work: super::planner::Work::Sent {
-                organization: 0,
-                region: 0,
-                order: None,
+            work: Work::Sent {
+                busy: vec![0],
                 bonus,
+                workers: vec![0],
+                region: 0,
+                order: Command::Stop { organization: 0 },
+                strength: None,
             },
         };
         let mut memory = Vec::new();
@@ -3508,11 +3517,13 @@ fn a_construct_or_unpack_goal_is_worth_less_the_further_it_is_and_by_its_prefere
             key,
             priority: 100.0,
             cost: 0.0,
-            work: super::planner::Work::Sent {
-                organization: 0,
+            work: Work::Sent {
+                workers: vec![0],
                 region,
-                order: None,
+                order: Command::Stop { organization: 0 },
+                busy: vec![0],
                 bonus: 90.0,
+                strength: None,
             },
         };
         let mut memory = Vec::new();
@@ -3569,74 +3580,290 @@ fn an_attach_goal_leaves_its_company_on_the_goal_it_serves() {
     assert_eq!(serving, Some(&Key::Defend(0)));
 }
 
-/// The construct goal `p` makes of `w`: its priority, order and bonus.
-fn construct_goal(p: &mut Planner, w: &World) -> (f32, Option<Command>, f32) {
+/// The construct goal `p` makes of `w`, and what it's worth with each of
+/// `sets` on it.
+fn construct_goal(p: &mut Planner, w: &World, sets: &[&[usize]]) -> (Goal, Vec<f32>) {
     let mut memory = Vec::new();
     let picture = super::picture::Picture::new(w, 1, &mut memory);
     let goals = super::economy::goals(p, &picture);
-    (goals.into_iter())
-        .find_map(|g| match g.work {
-            super::planner::Work::Sent { order, bonus, .. } => Some((g.priority, order, bonus)),
-            _ => None,
+    let goal = (goals.into_iter())
+        .find(|g| matches!(g.key, Key::Construct(_)))
+        .expect("a construct goal");
+    let worths = (sets.iter())
+        .map(|set| {
+            let set: Vec<Member> = set.iter().map(|&r| Member::Organization(r)).collect();
+            super::choosing::worth_with(p, &picture, vec![goal.clone()], 0, &set)
         })
-        .expect("a construct goal")
+        .collect();
+    (goal, worths)
 }
 
-// computer-players#construct-in-progress
-#[test]
-fn its_construct_goal_keeps_the_builder_at_work_on_its_site_for_the_bonus() {
+/// [`likes_bunkers`] with no repair goals, which would work on a site too.
+fn builds_only() -> Ego {
     let mut ego = likes_bunkers();
-    ego.goal_engine.construction.construct_in_progress_bonus = 2000.0;
-    // Repairs, which would work on the site too, are left out.
     ego.goal_engine.goal_priority.push(GoalPriority {
         goal_ids: Some(Id::from("REPAIR")),
         minimum: f32::MAX,
         ..Default::default()
     });
+    ego
+}
+
+// computer-players#construct-in-progress
+#[test]
+fn its_construct_goal_keeps_the_builder_at_work_on_its_site_for_the_bonus() {
+    let mut ego = builds_only();
+    ego.goal_engine.construction.construct_in_progress_bonus = 2000.0;
     let mut p = planner(vec![ego]);
     let mut w = abandoned_site(&mut p);
-    let piece = site_of(&w);
     let repair = Command::Repair {
         organization: 0,
-        piece,
+        piece: site_of(&w),
     };
     // Nobody's working on it: no bonus, and its engineer is sent.
-    let (idle, order, bonus) = construct_goal(&mut p, &w);
-    assert_eq!((order, bonus), (Some(repair.clone()), 0.0));
+    let (goal, idle) = construct_goal(&mut p, &w, &[&[0]]);
+    assert_eq!(idle, [goal.priority]);
+    assert!(p.thought(&w, 1).contains(&repair));
     // Once it is, the goal gains the bonus apart from its priority, and
     // keeps the engineer without ordering it again.
     w.apply(1, repair.clone()).unwrap();
-    let (busy, order, bonus) = construct_goal(&mut p, &w);
-    assert_eq!((busy, order, bonus), (idle, None, 2000.0));
+    let (goal, busy) = construct_goal(&mut p, &w, &[&[0]]);
+    assert_eq!(busy, [goal.priority + 2000.0]);
+    testing::run(&mut w, 31.0);
     let orders = p.thought(&w, 1);
     assert!(!orders.contains(&repair) && !builds(&orders), "{orders:?}");
     let served = p.served(Member::Organization(0));
     assert!(matches!(served, Some(Key::Construct(_))), "{served:?}");
 }
 
+/// Has the company at `r` be a second engineer like player 1's first.
+fn second_engineer(w: &mut World, r: usize) {
+    let engineer = w.units[w.organizations[0].units[0]].fighter.clone();
+    let u = w.organizations[r].units[0];
+    w.units[u].fighter = engineer;
+    w.organizations[r].owner = 1;
+}
+
 #[test]
 fn its_construct_goal_sends_no_second_builder_while_it_holds_one_at_work() {
-    let mut p = planner(vec![likes_bunkers()]);
+    let mut p = planner(vec![builds_only()]);
     let mut w = abandoned_site(&mut p);
-    // Player 2's company becomes a second engineer of player 1's.
-    let engineer = w.units[w.organizations[0].units[0]].fighter.clone();
-    let u = w.organizations[1].units[0];
-    w.units[u].fighter = engineer;
-    w.organizations[1].owner = 1;
-    let repair = |organization| Command::Repair {
-        organization,
+    second_engineer(&mut w, 1);
+    let repair = Command::Repair {
+        organization: 1,
         piece: site_of(&w),
     };
-    let (first, second) = (repair(0), repair(1));
-    w.apply(1, second.clone()).unwrap();
-    let key = Key::Construct(w.regions.at(w.middle(site_of(&w))).unwrap());
-    p.serve(Member::Organization(1), key);
-    let (_, order, bonus) = construct_goal(&mut p, &w);
-    assert_eq!((order, bonus), (None, 2000.0));
-    // With its builder there for a repair goal, it sends the free one.
-    p.serve(Member::Organization(1), Key::Repair(0));
-    let (_, order, bonus) = construct_goal(&mut p, &w);
-    assert_eq!((order, bonus), (Some(first), 0.0));
+    w.apply(1, repair).unwrap();
+    let (goal, _) = construct_goal(&mut p, &w, &[]);
+    let key = goal.key.clone();
+    p.release(Member::Organization(0));
+    p.serve(Member::Organization(1), key.clone());
+    assert_eq!(chooses(&mut p, &w, vec![goal]), []);
+    assert_eq!(p.serving_of(0), None);
+    assert_eq!(p.serving_of(1), Some(&key));
+}
+
+/// [`builder`] with a regiment of player 1's able to fight at
+/// `organizations[2]` and player 2's in the same half, all worth 50 but the
+/// engineer.
+fn contested() -> World {
+    let mut w = builder();
+    rate(&mut w, "soldier", 50.0);
+    let mut escort = testing::raised_company(&mut w, 1);
+    escort.place([12.0, 30.0], [0.0, 1.0]);
+    w.add_organization(&escort);
+    w
+}
+
+/// A goal to build a bunker at `[20, 20]` in the left half, by `workers`,
+/// wanting `target` strength.
+fn building_goal(workers: Vec<usize>, target: Option<f32>) -> Goal {
+    Goal {
+        key: Key::Construct(0),
+        priority: 1000.0,
+        cost: 0.0,
+        work: Work::Sent {
+            order: Command::Build {
+                organization: workers[0],
+                template: "bunker".into(),
+                at: [20.0, 20.0],
+                facing: [0.0, 1.0],
+            },
+            workers,
+            region: 0,
+            busy: Vec::new(),
+            bonus: 0.0,
+            strength: target.map(|target| Wanted {
+                target,
+                enough: target * 2.0,
+                exponent: 2.0,
+                over: 4.0,
+                given: 0.0,
+                allied: 0.0,
+            }),
+        },
+    }
+}
+
+/// `picture`'s combat value of the organizations `set`.
+fn values(w: &World, set: &[usize]) -> f32 {
+    set.iter().map(|&r| w.current_value(r)).sum()
+}
+
+// computer-players#construct-escorts
+#[test]
+fn a_construct_goal_in_a_contested_region_is_worth_more_with_strength_on_it() {
+    let w = contested();
+    let (alone, both) = (values(&w, &[0]), values(&w, &[0, 2]));
+    assert!(alone < both);
+    let worth = |target: f32, set: &[usize]| {
+        let mut ego = mood();
+        ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        let set: Vec<Member> = set.iter().map(|&r| Member::Organization(r)).collect();
+        let goal = building_goal(vec![0], Some(target));
+        super::choosing::worth_with(&planner(vec![ego]), &picture, vec![goal], 0, &set)
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01 * b.max(0.01), "{a} {b}");
+    // A builder counts in full, and at least a little.
+    near(
+        worth(both * 2.0, &[0]),
+        1000.0 * libm::powf(alone.max(0.01) / (both * 2.0), 2.0),
+    );
+    near(worth(both * 2.0, &[0, 2]), 250.0);
+    near(worth(both, &[0, 2]), 1000.0);
+    near(worth(both / 2.0, &[0, 2]), 4000.0);
+    // No escort makes up for having nobody to build.
+    assert_eq!(worth(both, &[2]), 0.0);
+}
+
+// computer-players#construct-escorts
+#[test]
+fn building_wants_strength_only_where_the_enemy_has_influence() {
+    let mut w = contested();
+    let wanted = |w: &World, off: bool| {
+        let mut ego = mood();
+        ego.goal_engine
+            .defend_construct_goal_cv
+            .disable_construct_goal_defense = off;
+        ego.goal_engine.offensive_cv.min_cv_to_assign = 1e6;
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let advantage = ego.goal_engine.offensive_cv.cv_advantage_target;
+        let wanted = super::fighting::escort_wanted(&ego, &picture, 0).map(|s| s.target);
+        (wanted, picture.enemy[0] * advantage)
+    };
+    let (target, enemy) = wanted(&w, false);
+    assert!(enemy > 0.0);
+    assert_eq!(target, Some(enemy));
+    assert_eq!(wanted(&w, true).0, None);
+    w.organizations[1].owner = 1;
+    assert_eq!(wanted(&w, false).0, None);
+}
+
+/// Who serves `goal` once `p` has shared player 1's units out for it, in
+/// order, and the orders it gives.
+fn joins(p: &mut Planner, w: &World, goal: Goal) -> (Vec<usize>, Vec<Command>) {
+    let key = goal.key.clone();
+    let orders = chooses(p, w, vec![goal]);
+    let on = (0..w.organizations.len()).filter(|&r| p.serving_of(r) == Some(&key));
+    (on.collect(), orders)
+}
+
+// computer-players#escort-orders
+#[test]
+fn an_escort_is_given_the_builders_order_as_one_group() {
+    let mut w = contested();
+    let goal = building_goal(vec![0], Some(values(&w, &[0, 2])));
+    let Work::Sent { order, .. } = goal.work.clone() else {
+        unreachable!()
+    };
+    let group = testing::group(vec![order.clone(), order.to_organization(2).unwrap()]);
+    let mut p = planner(vec![mood()]);
+    let (on, orders) = joins(&mut p, &w, goal.clone());
+    assert_eq!((on, &orders[..]), (vec![0, 2], &[group.clone()][..]));
+    // It can't build, so moves to the spot.
+    w.apply(1, orders[0].clone()).unwrap();
+    assert!(w.organizations[0].task.build.is_some());
+    assert!(w.organizations[2].task.build.is_none());
+    let to = w.destination(2);
+    assert!(crate::within(to, [20.0, 20.0], 20.0) && to != w.centre(2));
+    // It's ordered again at the next plan, a target given it or not.
+    p.fighting
+        .tell(2, Told::Target(Some(Piece::Organization(1))));
+    assert_eq!(joins(&mut p, &w, goal).1, [group]);
+}
+
+// computer-players#escorts-kept
+#[test]
+fn an_escort_joins_only_for_strength_but_stays_on_once_its_not_needed() {
+    let w = contested();
+    let mut p = planner(vec![mood()]);
+    assert_eq!(joins(&mut p, &w, building_goal(vec![0], None)).0, [0]);
+    let wanting = building_goal(vec![0], Some(values(&w, &[0, 2])));
+    assert_eq!(joins(&mut p, &w, wanting).0, [0, 2]);
+    assert_eq!(joins(&mut p, &w, building_goal(vec![0], None)).0, [0, 2]);
+}
+
+// computer-players#escort-units
+#[test]
+fn neither_ships_nor_units_worth_nothing_in_a_fight_are_escorts() {
+    let mut w = contested();
+    let goal = building_goal(vec![0], Some(1000.0));
+    for u in w.organizations[2].units.clone() {
+        w.units[u].domain = tgmap::Domain::Naval;
+    }
+    assert_eq!(joins(&mut planner(vec![mood()]), &w, goal.clone()).0, [0]);
+    let mut w = contested();
+    w.rules.combat_profiles.clear();
+    assert_eq!(values(&w, &[2]), 0.0);
+    assert_eq!(joins(&mut planner(vec![mood()]), &w, goal).0, [0]);
+}
+
+// computer-players#escort-units
+#[test]
+fn a_builder_is_found_behind_a_regiment_on_a_goal_ranked_above() {
+    let mut w = contested();
+    // The engineer comes after the regiment.
+    let (first, last) = (w.organizations[0].units[0], w.organizations[2].units[0]);
+    let engineer = w.units[first].fighter.clone();
+    w.units[first].fighter = w.units[last].fighter.clone();
+    w.units[last].fighter = engineer;
+    let mut p = serving(&[0, 2], Key::Defend(0));
+    let goal = building_goal(vec![2], None);
+    let key = goal.key.clone();
+    chooses(&mut p, &w, vec![fight(0, false, 1500.0, &w), goal]);
+    assert_eq!(p.serving_of(0), Some(&Key::Defend(0)));
+    assert_eq!(p.serving_of(2), Some(&key));
+}
+
+// computer-players#builders-sent
+#[test]
+fn a_second_builder_joining_for_strength_builds_too() {
+    let mut w = contested();
+    second_engineer(&mut w, 1);
+    let goal = building_goal(vec![0, 1], Some(1e6));
+    let (on, orders) = joins(&mut planner(vec![mood()]), &w, goal);
+    assert_eq!(on, [0, 1, 2]);
+    w.apply(1, orders[0].clone()).unwrap();
+    let build = |r: usize| w.organizations[r].task.build.is_some();
+    assert_eq!([0, 1, 2].map(build), [true, true, false]);
+}
+
+// computer-players#escorts-kept
+#[test]
+fn a_builder_cant_be_taken_once_its_site_is_placed() {
+    let mut p = planner(vec![builds_only()]);
+    let w = abandoned_site(&mut p);
+    let (goal, _) = construct_goal(&mut p, &w, &[]);
+    let key = goal.key.clone();
+    p.serve(Member::Organization(0), key.clone());
+    let mut other = building_goal(vec![0], None);
+    other.key = Key::Construct(1);
+    other.priority = 1e6;
+    chooses(&mut p, &w, vec![other, goal]);
+    assert_eq!(p.serving_of(0), Some(&key));
 }
 
 #[test]
@@ -4113,11 +4340,13 @@ fn a_construct_goals_escorts_are_given_targets_but_not_its_builder() {
     let w = strips(&[1, 1, 2], &[(0, 5.0), (0, 7.0), (0, 20.0)]);
     let key = Key::Construct(0);
     let mut p = serving(&[0, 1], key.clone());
-    let sent = super::planner::Work::Sent {
-        organization: 1,
+    let sent = Work::Sent {
+        workers: vec![1],
         region: 0,
-        order: None,
+        order: Command::Stop { organization: 1 },
+        busy: Vec::new(),
         bonus: 0.0,
+        strength: None,
     };
     p.work_on(key, sent);
     assert_eq!(reacts(&mut p, &w), [testing::pursue(0, 2)]);
@@ -4129,11 +4358,13 @@ fn an_escort_left_over_outside_the_region_guards_its_centre() {
     let w = strips(&[1, 1], &[(1, 5.0), (0, 7.0)]);
     let key = Key::Unpack(0);
     let mut p = serving(&[0, 1], key.clone());
-    let sent = super::planner::Work::Sent {
-        organization: 1,
+    let sent = Work::Sent {
+        workers: vec![1],
         region: 0,
-        order: None,
+        order: Command::Stop { organization: 1 },
+        busy: Vec::new(),
         bonus: 0.0,
+        strength: None,
     };
     p.work_on(key, sent);
     let centre = Command::Guard {
@@ -5166,15 +5397,17 @@ fn a_hurt_builder_whose_site_was_placed_since_its_order_isnt_sent_to_recover() {
         priority: 1000.0,
         cost: 0.0,
         work: Work::Sent {
-            organization: 0,
+            workers: vec![0],
             region,
-            order: Some(Command::Build {
+            order: Command::Build {
                 organization: 0,
                 template: w.buildings[site].template.clone(),
                 at,
                 facing: [0.0, 1.0],
-            }),
+            },
+            busy: Vec::new(),
             bonus: 0.0,
+            strength: None,
         },
     };
     chooses(&mut p, &w, vec![goal]);
@@ -5211,17 +5444,23 @@ fn a_hurt_builder_is_sent_to_recover_only_before_its_site_is_placed() {
         at: [20.0, 20.0],
         facing: [0.0, 1.0],
     };
-    for (order, recovers) in [(Some(build), true), (None, false)] {
+    let repair = Command::Repair {
+        organization: 0,
+        piece: Piece::Building(0),
+    };
+    for (order, recovers) in [(build, true), (repair, false)] {
         let mut p = planner(vec![mood()]);
         let goal = Goal {
             key: Key::Construct(0),
             priority: 1000.0,
             cost: 0.0,
             work: Work::Sent {
-                organization: 0,
+                workers: vec![0],
                 region: 0,
                 order,
+                busy: Vec::new(),
                 bonus: 0.0,
+                strength: None,
             },
         };
         chooses(&mut p, &w, vec![goal]);
