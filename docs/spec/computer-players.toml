@@ -458,13 +458,13 @@ text = '''A unit serves one goal at a time. Which goals a thing can serve depend
 [[topic.rule]]
 id = "goal-worth"
 tags = ["code"]
-text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with. Until every goal has been settled ([units-shared-again](#units-shared-again)), nothing else changes it but losing a unit to a goal about that one thing ([unit-specific-goals](#unit-specific-goals)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss are the sums of those to it and to each goal linked to it that has a priority above 0 ([How much strength it sends](#how-much-strength-it-sends)), each against that goal's own stored worth.'''
+text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with. Until every goal has been settled ([units-shared-again](#units-shared-again)), nothing else changes it but losing a unit to a goal about that one thing ([unit-specific-goals](#unit-specific-goals)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss are the sums over the goals it's linked to, itself included, that have a priority above 0 ([linked-goals](#linked-goals)), each against that goal's own stored worth.'''
 
 [[topic.rule]]
 id = "linked-unit-counted-again"
 tags = ["code"]
 text = '''A unit already counted in a fighting goal's own strength, because it's on a goal linked to that one ([strength-assigned](#strength-assigned)), is counted a second time when its gain to that goal is weighed. Once it has changed goals it counts once again.'''
-quirk = '''A unit moving between two linked goals leaves the strength of both as it was, yet its gain is weighed as if it brought more. The gain was evidently meant for a unit from outside the linked goals.'''
+quirk = '''A unit moving between two regions' linked goals leaves the strength of both as it was, yet its gain is weighed as if it brought more. The gain was evidently meant for a unit from outside the linked goals.'''
 
 [[topic.rule]]
 id = "unit-specific-goals"
@@ -892,15 +892,29 @@ What a worth without a value ([static-worth-no-strength](#static-worth-no-streng
 |---|---|
 | building, choosing afresh ([building-choice](#building-choice)) | that building drops out: it isn't built there and no builder is sought for it, but another can still win |
 | building, a choice being kept ([building-kept](#building-kept)) | the goal goes on with it. Its site, once standing, is itself one of the covered things, so this lasts from placing it until the picture is next worked out |
-| repairing, selling or disbanding, attacking a thing, air attack, bombardment | the goal's priority has no value either (below) |
+| repairing, selling or disbanding, attacking a thing, air attack, bombardment | the goal's priority has no value either ([priority-without-value](#priority-without-value)) |
 | defending ([defend-worth](#defend-worth)) | passed over, as at 0 |
 | a region attack's target ([region-attack-target](#region-attack-target)) | counts as the least a target can, 0.0001, its `[ActorPriority]` included, so it's the target only when nothing there is worth more |
 | a request for a particular thing ([specific-request-priority](#specific-request-priority)) | never arises: even a defence is weighed there as a thing that can move |
 | giving a building to an ally | none in AA, whose multiplier for the worth is 0, so it isn't looked at |
 | a special operation's `[ActorValue]` ([score-factors](#score-factors)) | with a `maximum` of 0 or more the sum counts as that maximum; with none, as for all AA's, the location is never chosen. A thing whose multiplier is 0 can't cause this |
-
-No mood number, random amount, inertia or flare gives such a priority a value. A goal that was idle stays idle: a damaged defence isn't newly repaired, nor one sold, nor anything newly sent at an enemy's. A goal that wasn't idle, or is new this think, counts as carried out. It keeps the units it has and gains none; a goal ranked above it can still take them as from any goal below ([goal-filling](#goal-filling)), but none goes to one ranked below or in a trade ([unit-trades](#unit-trades)). Nothing settles its own place in the order, so any will do.
 '''
+
+[[topic.rule]]
+id = "priority-without-value"
+tags = ["code"]
+text = '''
+No mood number, random amount, inertia or flare gives a priority without a value ([worth-without-value](#worth-without-value)) one. What becomes of the goal depends on how it stood:
+- idle, it stays idle: a damaged defence isn't newly repaired, nor one long held sold, nor anything newly sent at an enemy's;
+- otherwise, or at its first planning think, it's carried out. It keeps the units it has and gains none. A goal ranked above it can still take them as from any goal below ([goal-filling](#goal-filling)), but none goes to one ranked below or in a trade ([unit-trades](#unit-trades)). Nothing settles its own place in the order, so any will do.
+
+So a defence that has just become the computer player's, captured or given, is really sold if its first planning think comes before the strength picture is next worked out, its worth has no value then, and it can be sold at that moment ([buildings](buildings.toml#sell-conditions)). If it can't be, as while it's under siege, that think leaves its goal idle, and an idle goal stays so. Two others don't go this way:
+- a site it has just placed can't be sold, and its goal has long been idle, or its own strength in the picture, by the time it's finished;
+- a headquarters can't be sold while it unpacks. A regiment's is sold through the regiment, whose goal is an old one, idle already. One on its own takes as long to unpack as the picture normally takes to be worked out again, so it's open to this only if that has been held back ([think-gap](#think-gap)) and a planning think comes first.
+
+A thing's attack goal without a value touches no other goal's gains or losses, since no region's goal is linked to it ([linked-goals](#linked-goals)): the attack goals around it gain and lose units as ever.
+'''
+quirk = '''Selling a defence for having just been given it is plainly not meant: it comes only of the missing value.'''
 
 [[topic]]
 title = "Unpacking and packing"
@@ -1325,9 +1339,20 @@ For each attack and defend goal:
 '''
 
 [[topic.rule]]
+id = "linked-goals"
+tags = ["code"]
+text = '''
+Which fighting goals a goal is linked to, each to itself besides:
+- a region's attack goal: the attack goals of the regions within `linked_region_distance` (2) steps on its island; its defend goal, their defend goals;
+- a thing's attack or defend goal: the region goals of the same kind that the goal of the region the thing stood in is linked to, that one included, taken when the thing's goal is made and kept wherever the thing goes.
+
+The link to a thing's goal is one-way: no region's goal, nor another thing's, is linked to it. So at the start of a think a thing's goal counts the units of the region goals it's linked to, and they don't count its. Within the think, a unit joining or leaving a goal changes S ([strength-assigned](#strength-assigned)) of the goals that one is linked to: one joining a thing's goal adds to the region goals around it until the next think, and one joining a region's goal adds nothing to a thing's.
+'''
+
+[[topic.rule]]
 id = "strength-assigned"
 tags = ["code"]
-text = '''Its own strength on a goal, S: the combat value of the units on the goal and on same-kind goals within `linked_region_distance` (2) regions that have a priority above 0 (so nearby targets share forces), builders counting at `penalty_to_builder_cv` (0.01 in AA); plus, for a region's defend goal when `count_static_cv`, and for a thing's defend goal always, its own buildings' static influence in the region. Allies' strength is no part of S. S alone is what's compared with T to tell whether the goal wants more units ([goal-filling](#goal-filling)): an ally's army in the region, however strong, never makes the goal full, while its own buildings can fill a defence before any unit is on it.'''
+text = '''Its own strength on a goal, S: the combat value of the units on the goals it's linked to, itself included, that have a priority above 0 ([linked-goals](#linked-goals); so nearby targets share forces), builders counting at `penalty_to_builder_cv` (0.01 in AA); plus, for a region's defend goal when `count_static_cv`, and for a thing's defend goal always, its own buildings' static influence in the region. Allies' strength is no part of S. S alone is what's compared with T to tell whether the goal wants more units ([goal-filling](#goal-filling)): an ally's army in the region, however strong, never makes the goal full, while its own buildings can fill a defence before any unit is on it.'''
 
 [[topic.rule]]
 id = "allies-strength-counted"
