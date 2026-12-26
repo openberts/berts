@@ -3619,30 +3619,387 @@ fn reacting_sets_units_on_enemies_near_their_fight_seen_or_not() {
     assert_eq!(orders, [testing::pursue(0, 1)]);
 }
 
+/// A battle between player 1's and 2's lone riflemen, each worth 50, on a
+/// map in four strips from low x to high, with where each stands: its strip
+/// and how far up it.
+fn strips(owners: &[u32], at: &[(usize, f32)]) -> World {
+    let soldier = testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(owners, vec![soldier; owners.len()], testing::at_war());
+    let wide = w.pathing.size() / 4.0;
+    let strip = |g: usize| Region {
+        centre: [(g as f32 + 0.5) * wide, wide * 2.0],
+        neighbours: (g.saturating_sub(1)..=(g + 1).min(3))
+            .filter(|&n| n != g)
+            .map(|n| (n, wide))
+            .collect(),
+        island: None,
+    };
+    w.regions = Arc::new(Regions::laid_out(&w.pathing, (0..4).map(strip).collect()));
+    for (u, &(g, y)) in at.iter().enumerate() {
+        testing::shift(&mut w, u, [(g as f32 + 0.5) * wide, y]);
+        assert_eq!(w.regions.at(w.centre(u)), Some(g));
+    }
+    rate(&mut w, "soldier", 50.0);
+    w
+}
+
+/// A planner whose `units` all serve `key`.
+fn serving(units: &[usize], key: Key) -> Planner {
+    let mut p = planner(vec![mood()]);
+    for &r in units {
+        p.serve(Member::Organization(r), key.clone());
+    }
+    p
+}
+
+/// What `p`'s units are ordered at a reacting think, by unit.
+fn reacts(p: &mut Planner, w: &World) -> Vec<Command> {
+    let mut orders = super::fighting::react(p, w, 1);
+    orders.sort_by_key(|o| o.organization());
+    orders
+}
+
+/// Has the organizations at `a` and `b` fight each other.
+fn fights(w: &mut World, a: usize, b: usize) {
+    w.organizations[a].engaged = vec![Piece::Organization(b)];
+    w.organizations[b].engaged = vec![Piece::Organization(a)];
+}
+
+// computer-players#attack-goal-targets
 #[test]
-fn reacting_takes_on_only_enemies_already_fighting_when_too_weak() {
-    let (w, _) = unseen_enemy();
-    let mut ego = mood();
-    ego.reactive_ai.min_attack_advantage = 100.0;
-    let mut p = planner(vec![ego]);
-    p.serve(Member::Organization(0), Key::Attack(0));
-    assert_eq!(super::fighting::react(&mut p, &w, 1), []);
+fn an_attack_takes_on_enemies_stronger_than_it_but_a_defence_only_those_fighting() {
+    let mut w = strips(&[1, 2, 2, 1], &[(0, 5.0), (0, 20.0), (0, 35.0), (3, 5.0)]);
+    let react = |w: &World, key: Key| reacts(&mut serving(&[0], key), w);
+    assert_eq!(react(&w, Key::Attack(0)).len(), 1);
+    assert_eq!(react(&w, Key::Defend(0)), []);
+    fights(&mut w, 1, 3);
+    // Engaged by enough already, it takes no more than its strength wants.
+    assert_eq!(react(&w, Key::Defend(0)), [testing::pursue(0, 1)]);
+}
+
+// computer-players#attack-goal-targets
+#[test]
+fn an_attack_gives_targets_only_to_free_units_by_its_region_and_orders_none_back() {
+    let mut w = strips(
+        &[1, 1, 1, 2, 2],
+        &[(0, 5.0), (1, 5.0), (2, 5.0), (0, 20.0), (0, 35.0)],
+    );
+    let ours = [0, 1, 2];
+    let orders = reacts(&mut serving(&ours, Key::Attack(0)), &w);
+    let given: Vec<_> = orders.iter().filter_map(|o| o.organization()).collect();
+    assert_eq!(given, [0, 1], "{orders:?}");
+    // One in a fight goes on with it, on either side of it.
+    w.organizations[4].engaged = vec![Piece::Organization(0)];
+    let mut p = serving(&ours, Key::Attack(0));
+    let orders = reacts(&mut p, &w);
+    let given: Vec<_> = orders.iter().filter_map(|o| o.organization()).collect();
+    assert_eq!(given, [1], "{orders:?}");
+    // With no enemy left, those with targets of before aren't called back.
+    w.organizations[4].engaged.clear();
+    for e in [3, 4] {
+        w.units[e].died = Some(0.0);
+    }
+    assert_eq!(reacts(&mut p, &w), []);
+}
+
+// computer-players#attack-goal-targets
+#[test]
+fn an_attack_goes_first_for_what_it_is_to_attack_wherever_it_is() {
+    // Four of its own by an enemy, and what it's to attack far off.
+    let at = [(0, 5.0), (0, 6.0), (0, 7.0), (0, 8.0), (0, 20.0), (3, 5.0)];
+    let mut w = strips(&[1, 1, 1, 1, 2, 2], &at);
+    let ours = [0, 1, 2, 3];
+    let mut goal = fight(0, true, 1.0, &w);
+    let super::planner::Work::Force { approach, .. } = &mut goal.work else {
+        unreachable!()
+    };
+    *approach = super::planner::Approach::Onto(Piece::Organization(5));
+    let react = |w: &World, goal: &Goal| {
+        let mut p = serving(&ours, goal.key.clone());
+        p.work_on(goal.key.clone(), goal.work.clone());
+        (reacts(&mut p, w).iter())
+            .map(|o| match o {
+                Command::Pursue { enemy, .. } => *enemy,
+                _ => panic!("{o:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let [near, far] = [4, 5].map(Piece::Organization);
+    // Its 50 is outweighed 1.5 times by two of them.
+    let count = |given: &[Piece], of: Piece| given.iter().filter(|&&p| p == of).count();
+    let given = react(&w, &goal);
+    assert_eq!((count(&given, far), count(&given, near)), (2, 2));
+    // Dead, it leaves the rest to share out.
+    w.units[5].died = Some(0.0);
+    let given = react(&w, &goal);
+    assert_eq!((count(&given, far), count(&given, near)), (0, 2));
+    // One goal on the thing itself gives nothing then.
+    let mut p = serving(&ours, Key::AttackThing(far));
+    assert_eq!(reacts(&mut p, &w), []);
+}
+
+// computer-players#attack-goal-targets
+#[test]
+fn a_flared_thing_goes_first_only_if_planning_saw_it() {
+    // The thing outranked by one that crossed a tile since.
+    let mut w = strips(&[1, 2, 2], &[(0, 5.0), (0, 20.0), (0, 35.0)]);
+    w.organizations[1].crossed = 5.0;
+    let flared = Piece::Organization(2);
+    for (seen, target) in [(true, 2), (false, 1)] {
+        let mut p = serving(&[0], Key::AttackThing(flared));
+        p.know(super::picture::Known {
+            piece: flared,
+            at: w.centre(2),
+            seen,
+        });
+        assert_eq!(reacts(&mut p, &w), [testing::pursue(0, target)]);
+    }
+}
+
+// computer-players#reaction-targets
+#[test]
+fn enemies_take_units_until_they_are_outweighed_counting_what_engages_them() {
+    let at = [
+        (0, 5.0),
+        (0, 7.0),
+        (0, 9.0),
+        (0, 20.0),
+        (0, 40.0),
+        (3, 45.0),
+    ];
+    let mut w = strips(&[1, 1, 1, 2, 2, 1], &at);
+    let react = |w: &World| reacts(&mut serving(&[0, 1, 2], Key::Attack(0)), w);
+    // The last made goes first. An enemy matched exactly isn't outweighed,
+    // so it takes the two nearest it, and the other what's left.
+    let pursue = testing::pursue;
+    assert_eq!(react(&w), [pursue(0, 3), pursue(1, 4), pursue(2, 4)]);
+    // One already engaged by as much wants only one more.
+    w.organizations[5].engaged = vec![Piece::Organization(4)];
+    assert_eq!(react(&w), [pursue(0, 3), pursue(1, 3), pursue(2, 4)]);
+}
+
+// computer-players#reaction-targets
+#[test]
+fn an_enemy_none_can_attack_taken_first_leaves_them_all_without_a_target() {
+    let mut w = strips(&[1, 1, 2, 2], &[(0, 5.0), (0, 7.0), (0, 20.0), (0, 40.0)]);
+    let tank = |w: &mut World, u: usize| {
+        w.units[u].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
+    };
+    let mut other = w.clone();
+    tank(&mut w, 3);
+    for key in [Key::Attack(0), Key::Defend(0)] {
+        let mut p = serving(&[0, 1], key);
+        assert_eq!(reacts(&mut p, &w), []);
+        // Nor do they count as left over.
+        assert_eq!(p.fighting.had(0), None);
+    }
+    // Taken last, it leaves the first what it took.
+    tank(&mut other, 2);
+    let orders = reacts(&mut serving(&[0, 1], Key::Attack(0)), &other);
+    assert_eq!(orders, [testing::pursue(0, 3), testing::pursue(1, 3)]);
+}
+
+// computer-players#candidate-order
+#[test]
+fn enemies_take_turns_by_region_then_those_that_move_then_the_latest_to_cross_a_tile() {
+    let first = |w: &World| match reacts(&mut serving(&[0], Key::Attack(1)), w)[..] {
+        [Command::Pursue { enemy, .. } | Command::MoveOnto { piece: enemy, .. }] => enemy,
+        ref orders => panic!("{orders:?}"),
+    };
+    let mut w = strips(&[1, 2, 2], &[(1, 5.0), (1, 20.0), (1, 40.0)]);
+    let at = w.centre(2);
+    w.add_buildings(&[testing::building(90, 2, [at[0], 55.0])]);
+    assert_eq!(first(&w), Piece::Organization(2));
+    w.organizations[1].crossed = 5.0;
+    assert_eq!(first(&w), Piece::Organization(1));
+    let next_door = 2.5 * w.pathing.size() / 4.0;
+    // Of what can't move, the latest placed.
+    let mut stood = w.clone();
+    for u in [1, 2] {
+        stood.units[u].speed_max = 0.0;
+    }
+    assert_eq!(first(&stood), Piece::Organization(1));
+    stood.buildings[0].created = 9.0;
+    assert_eq!(first(&stood), Piece::Building(0));
+    // One in the goal's own region goes before those next door, a building
+    // too.
+    for u in [1, 2] {
+        testing::shift(&mut w, u, [next_door, 10.0 * u as f32]);
+    }
+    assert_eq!(first(&w), Piece::Building(0));
 }
 
 #[test]
-fn reacting_leaves_a_unit_on_the_target_its_attack_sent_it_onto() {
-    let (mut w, _) = unseen_enemy();
-    let mut ego = mood();
-    ego.reactive_ai.min_attack_advantage = 100.0;
-    let mut p = planner(vec![ego]);
-    p.serve(Member::Organization(0), Key::Attack(0));
-    let onto = Command::MoveOnto {
+fn a_regiment_notes_when_it_crosses_onto_another_tile() {
+    let mut w = strips(&[1, 2], &[(0, 5.0), (3, 40.0)]);
+    testing::run(&mut w, 1.0);
+    let [x, y] = w.centre(0);
+    let to = [x, y + 20.0];
+    let go = Command::Move {
         organization: 0,
-        piece: crate::Piece::Organization(1),
+        to,
+        facing: None,
     };
-    w.apply(1, onto).unwrap();
-    assert!(w.organizations[0].task.onto_enemy);
-    assert_eq!(super::fighting::react(&mut p, &w, 1), []);
+    w.apply(1, go).unwrap();
+    testing::run(&mut w, 5.0);
+    assert!(w.organizations[0].crossed > 0.0);
+    assert_eq!(w.organizations[1].crossed, 0.0);
+}
+
+// computer-players#defend-goal-targets
+#[test]
+fn a_defence_sends_those_left_over_to_its_region_only_if_they_stand_outside_it() {
+    let w = strips(&[1, 1, 2], &[(0, 5.0), (1, 5.0), (3, 5.0)]);
+    // The enemy's further off than any it takes on.
+    let mut p = serving(&[0, 1], Key::Defend(0));
+    let mut goal = fight(0, false, 1.0, &w);
+    let place = [10.0, 30.0];
+    let super::planner::Work::Force { to, .. } = &mut goal.work else {
+        unreachable!()
+    };
+    *to = place;
+    p.work_on(goal.key.clone(), goal.work);
+    let go = Command::Move {
+        organization: 1,
+        to: place,
+        facing: None,
+    };
+    assert_eq!(reacts(&mut p, &w), std::slice::from_ref(&go));
+    assert_eq!([0, 1].map(|r| p.fighting.had(r)), [Some(&Told::Orders); 2]);
+    // On its way anywhere, it's left to it.
+    let mut w = w;
+    w.apply(1, go).unwrap();
+    testing::run(&mut w, 0.5);
+    assert!(w.units[1].moving());
+    assert_eq!(reacts(&mut p, &w), []);
+}
+
+// computer-players#defend-goal-targets
+#[test]
+fn a_defence_gives_fighting_units_targets_only_with_no_free_one_left_over() {
+    let at = [(0, 5.0), (0, 7.0), (0, 20.0), (0, 40.0)];
+    let mut w = strips(&[1, 1, 2, 2], &at);
+    fights(&mut w, 0, 2);
+    // The free one goes for the other enemy, which it only matches, so the
+    // one fighting is given it too.
+    let orders = reacts(&mut serving(&[0, 1], Key::Defend(0)), &w);
+    assert_eq!(orders, [testing::pursue(0, 3), testing::pursue(1, 3)]);
+    // Without that one, the enemy it fights wants the free one, and a
+    // second is left over.
+    let at = [(0, 5.0), (0, 7.0), (0, 9.0), (0, 20.0)];
+    let mut w = strips(&[1, 1, 1, 2], &at);
+    fights(&mut w, 0, 3);
+    let orders = reacts(&mut serving(&[0, 1, 2], Key::Defend(0)), &w);
+    assert_eq!(orders, [testing::pursue(2, 3)]);
+}
+
+// computer-players#same-target
+#[test]
+fn a_unit_given_the_target_it_had_gets_no_order_until_it_has_none() {
+    let w = strips(&[1, 2], &[(0, 5.0), (0, 20.0)]);
+    let mut p = serving(&[0], Key::Attack(0));
+    let pursue = [testing::pursue(0, 1)];
+    assert_eq!(reacts(&mut p, &w), pursue);
+    assert_eq!(reacts(&mut p, &w), []);
+    // An order refused isn't one it had.
+    let mut deaf = w.clone();
+    deaf.units[0].aloft = true;
+    let mut q = serving(&[0], Key::Attack(0));
+    assert_eq!(reacts(&mut q, &deaf), []);
+    assert_eq!(reacts(&mut q, &w), pursue);
+    // Its goal's planning orders, or another goal, take it away.
+    p.fighting.tell(0, Told::Orders);
+    assert_eq!(reacts(&mut p, &w), pursue);
+    p.serve(Member::Organization(0), Key::Attack(1));
+    assert_eq!(reacts(&mut p, &w), pursue);
+}
+
+// computer-players#same-target
+#[test]
+fn choosing_a_new_place_to_recover_takes_a_units_target_away() {
+    let (mut w, _, ours) = losing_fight(mood());
+    w.organizations[ours].engaged.clear();
+    let target = Piece::Organization(w.organizations.len() - 1);
+    let mut p = serving(&[ours], Key::Defend(0));
+    let recover = |p: &mut Planner, w: &World| {
+        super::fighting::recover_order(p, w, 1, ours, false, Some([70.0, 70.0]));
+        p.fighting.target(ours)
+    };
+    let told = Told::Target(Some(target));
+    p.fighting.tell(ours, told.clone());
+    assert_eq!(recover(&mut p, &w), None);
+    // Its last orders are a target all the same.
+    assert_eq!(p.fighting.had(ours), Some(&Told::Target(None)));
+    // The place it has is kept, and its target with it.
+    p.fighting.tell(ours, told.clone());
+    assert_eq!(recover(&mut p, &w), Some(target));
+    // So it is with nowhere to go.
+    unsupplied(&mut w);
+    assert_eq!(recover(&mut p, &w), Some(target));
+}
+
+// computer-players#bombarder-targets
+#[test]
+fn a_bombarder_on_an_attack_is_given_the_nearest_enemy_with_strength_however_far() {
+    let mut w = strips(&[1, 2, 2], &[(3, 5.0), (0, 5.0), (0, 45.0)]);
+    let react = |w: &World, key: Key| reacts(&mut serving(&[0], key), w);
+    assert_eq!(react(&w, Key::Attack(0)), []);
+    let gun = tgdata::Weapon {
+        bombard: true,
+        ..testing::rifle(50.0, 10.0)
+    };
+    let rifle = testing::rifle(12.0, 10.0);
+    w.units[0].fighter.as_mut().unwrap().weapons = vec![rifle, gun];
+    assert!(w.bombards_at_all(0));
+    assert_eq!(react(&w, Key::Attack(0)), [testing::pursue(0, 1)]);
+    // A building nearer it has no strength.
+    w.add_buildings(&[testing::building(90, 2, [40.0, 5.0])]);
+    assert_eq!(react(&w, Key::Attack(0)), [testing::pursue(0, 1)]);
+    // With nothing else, it'll do.
+    for u in [1, 2] {
+        w.units[u].died = Some(0.0);
+    }
+    let orders = react(&w, Key::Attack(0));
+    let house = Piece::Building(0);
+    assert!(
+        matches!(orders[..], [Command::Pursue { enemy, .. }] if enemy == house),
+        "{orders:?}"
+    );
+    // In a fight it's given nothing.
+    w.organizations[0].engaged = vec![house];
+    assert_eq!(react(&w, Key::Attack(0)), []);
+}
+
+// computer-players#city-candidates
+#[test]
+fn units_are_moved_onto_a_citys_buildings() {
+    let mut w = strips(&[1, 1, 2], &[(0, 5.0), (0, 7.0), (3, 20.0)]);
+    let mut centre = testing::building(90, 2, [8.0, 25.0]);
+    centre.zone = Some(10.0);
+    w.add_buildings(&[centre]);
+    let orders = reacts(&mut serving(&[0, 1], Key::Attack(0)), &w);
+    // Worth nothing in a fight, it takes one.
+    let onto = Command::MoveOnto {
+        organization: 1,
+        piece: Piece::Building(0),
+    };
+    assert_eq!(orders, [onto]);
+}
+
+// computer-players#escort-targets
+#[test]
+fn a_construct_goals_escorts_are_given_targets_but_not_its_builder() {
+    let w = strips(&[1, 1, 2], &[(0, 5.0), (0, 7.0), (0, 20.0)]);
+    let key = Key::Construct(0);
+    let mut p = serving(&[0, 1], key.clone());
+    let sent = super::planner::Work::Sent {
+        organization: 1,
+        region: 0,
+        order: None,
+        bonus: 0.0,
+    };
+    p.work_on(key, sent);
+    assert_eq!(reacts(&mut p, &w), [testing::pursue(0, 2)]);
 }
 
 /// A mood whose regiments line up unless an attack goal's are in combat,
@@ -4444,7 +4801,7 @@ fn a_hurt_unit_locked_onto_an_attack_isnt_sent_to_recover() {
 fn a_regions_defence_sends_only_a_unit_with_a_target_to_recover_once_ordered() {
     let ours = 1;
     let w = hurt(0.2);
-    for (told, recovers) in [(Told::Orders, false), (Told::Target, true)] {
+    for (told, recovers) in [(Told::Orders, false), (Told::Target(None), true)] {
         let mut p = planner(vec![mood()]);
         p.serve(Member::Organization(ours), Key::Defend(0));
         p.fighting.told([(ours, told.clone())].into());

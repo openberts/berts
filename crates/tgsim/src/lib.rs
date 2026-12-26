@@ -447,6 +447,9 @@ pub struct Organization {
     pub position: [f32; 2],
     /// Its own position, which follows its leader's.
     pub banner: Banner,
+    /// The game time at which that last crossed from one tile to
+    /// another, or it was made.
+    pub crossed: f32,
     /// The way it faces, or will once there.
     pub facing: [f32; 2],
     pub formations: Vec<tgmap::Formation>,
@@ -2341,6 +2344,8 @@ digest!(Organization {
     formations, unpacks, primary, slots, locked_bombard,
     // Follows from where it stands.
     terrain,
+    // Read by computer players, which only the host runs.
+    crossed,
 });
 
 digest!(Task {

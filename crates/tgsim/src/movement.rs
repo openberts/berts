@@ -2717,6 +2717,9 @@ impl World {
                     crate::lerp(at, aim, share)
                 }
             };
+            if tgmap::Tile::at(banner.at) != tgmap::Tile::at(at) {
+                self.organizations[r].crossed = self.time;
+            }
         }
     }
 }
