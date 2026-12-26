@@ -46,7 +46,7 @@ jobs:
         with:
           # The cache's own key leaves out the root manifest, which sets the profile.
           key: ${{ hashFiles('Cargo.toml') }}
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Bevy dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
