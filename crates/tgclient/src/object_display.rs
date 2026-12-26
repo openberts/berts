@@ -851,15 +851,23 @@ pub(crate) fn picture_node(picture: Option<Handle<Image>>) -> ImageNode {
     ImageNode::new(picture.unwrap_or_default())
 }
 
-/// An organization's card clicked: selects it alone, in place of any building.
+/// An organization's card clicked: selects it alone, in place of any
+/// building, or takes it out of the selection if it's in it and the click
+/// is one that [adds](crate::commanding::queuing).
 pub(crate) fn pick(
     activate: On<Activate>,
     cards: Query<&Pick>,
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut selection: ResMut<Selection>,
 ) {
-    if let (Ok(card), true) = (cards.get(activate.entity), left(&mouse)) {
-        *selection = Selection::Organizations(vec![card.0]);
+    let (Ok(&Pick(r)), true) = (cards.get(activate.entity), left(&mouse)) else {
+        return;
+    };
+    if crate::commanding::queuing(&keys) && selection.organizations().contains(&r) {
+        selection.retain_organizations(|&s| s != r);
+    } else {
+        *selection = Selection::Organizations(vec![r]);
     }
 }
 
@@ -886,6 +894,32 @@ pub(crate) fn cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shift_click_on_a_selected_card_takes_it_out() {
+        let clicked = |selected: Selection, card: usize, key: Option<KeyCode>| {
+            let mut app = App::new();
+            app.insert_resource(selected)
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .add_observer(pick);
+            if let Some(key) = key {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.press(key);
+            }
+            let entity = app.world_mut().spawn(Pick(card)).id();
+            app.world_mut().trigger(Activate { entity });
+            app.world_mut().flush();
+            app.world().resource::<Selection>().organizations().to_vec()
+        };
+        let three = || Selection::Organizations(vec![4, 5, 6]);
+        assert_eq!(clicked(three(), 5, None), [5]);
+        assert_eq!(clicked(three(), 5, Some(KeyCode::ShiftLeft)), [4, 6]);
+        assert_eq!(clicked(three(), 5, Some(KeyCode::ControlLeft)), [4, 6]);
+        // An HQ's place holds one that isn't selected.
+        let hq = Selection::Building(0);
+        assert_eq!(clicked(hq, 5, Some(KeyCode::ShiftLeft)), [5]);
+    }
 
     #[test]
     fn the_efficiency_marker_comes_from_its_bars_layout() {

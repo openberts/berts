@@ -5,7 +5,7 @@
 //!
 //! You play one of the map's sides, or watch, and the computer plays the rest. Click one of your units or its
 //! banner to select its organization, Shift+click to add an organization to the
-//! selection or take it out, or drag a box over several, with Shift to add
+//! selection or take it out, as on its card in the display, or drag a box over several, with Shift to add
 //! them, up to six at once. Click one of your buildings to select it
 //! instead; the [`object_display`] along the bottom shows what's selected. The selection
 //! passes from a truck to the building it unpacks into, and back as the
