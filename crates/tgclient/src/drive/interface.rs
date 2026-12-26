@@ -87,6 +87,10 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
             let sim = world
                 .get_resource::<crate::Sim>()
                 .ok_or(Refused::NotInMatch)?;
+            // Said the same whether or not it still stands.
+            if super::look::remembered(world, id).is_some() {
+                return Err(Refused::OutOfSight { thing: id });
+            }
             let at = super::play::thing_at(&sim.0, id)?;
             let named = match super::play::piece(&sim.0, id) {
                 Some(tgsim::Piece::Organization(r)) => crate::Focus::Organization(r),
@@ -109,7 +113,10 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
             ) else {
                 return Err(Refused::NotInMatch);
             };
-            let at = super::play::thing_at(&sim.0, id)?;
+            let at = match super::look::remembered(world, id) {
+                Some(at) => at,
+                None => super::play::thing_at(&sim.0, id)?,
+            };
             let size = loaded.map.ground.size();
             let fog = world.get_resource::<crate::fog::Fog>();
             let at = beside(&sim.0, fog, size, at).ok_or(format!("no clear ground beside {id}"))?;
@@ -303,8 +310,13 @@ fn beside(
     const GAP: f32 = 2.0;
     let clear = |p: [f32; 2]| {
         let building = sim.buildings.iter().enumerate().any(|(i, b)| {
-            !b.gone()
-                && fog.is_none_or(|f| f.building(i) != crate::fog::Look::Hidden)
+            let there = match fog.map(|f| f.building(i)) {
+                None | Some(crate::fog::Look::Shown) => !b.gone(),
+                // It may have gone, which the player can't tell.
+                Some(crate::fog::Look::Remembered) => true,
+                Some(crate::fog::Look::Hidden) => false,
+            };
+            there
                 && match &b.obstacle {
                     Some(o) => o.distance(p) < GAP,
                     None => (b.position[0] - p[0]).hypot(b.position[1] - p[1]) < GAP,
@@ -434,6 +446,54 @@ mod tests {
         assert_eq!(click(1).press(&mut world), in_the_way(Some(51)));
         world.remove_resource::<crate::Sim>();
         assert_eq!(click(1).press(&mut world), Err(Refused::NotInMatch));
+    }
+
+    #[test]
+    fn a_click_on_a_remembered_building_says_nothing_of_whether_it_still_stands() {
+        use crate::fog::{Fog, Look};
+        for state in [
+            tgsim::State::Standing,
+            tgsim::State::Destroyed(0.0),
+            tgsim::State::Sold(0.0),
+        ] {
+            let mut world = World::new();
+            // Player 1's HQ, 51, as player 3 remembers it.
+            let mut sim = crate::orders::testing::with_hq(1);
+            sim.buildings[0].fighter.targetable = true;
+            sim.buildings[0].state = state;
+            let at = sim.buildings[0].position;
+            let fog = Fog::of(tgsim::Seen::Explored, Look::Remembered);
+            world.insert_resource(crate::Sim(sim));
+            world.insert_resource(crate::Local(Some(3)));
+            world.insert_resource(fog);
+            world.init_resource::<Driver>();
+            let click = Click {
+                button: MouseButton::Left,
+                keys: Vec::new(),
+                lands: Lands::On(51),
+            };
+            assert_eq!(
+                aim(&mut world, click),
+                Err(Refused::OutOfSight { thing: 51 })
+            );
+            assert_eq!(super::super::look::remembered(&world, 51), Some(at));
+        }
+    }
+
+    #[test]
+    fn beside_keeps_clear_of_a_remembered_building_that_has_gone() {
+        use crate::fog::{Fog, Look};
+        let fog = Fog::of(tgsim::Seen::Explored, Look::Remembered);
+        let found = |state| {
+            let mut sim = crate::orders::testing::with_hq(1);
+            sim.buildings[0].state = state;
+            let [x, y] = sim.buildings[0].position;
+            // The first ring out from here reaches the building.
+            beside(&sim, Some(&fog), 100.0, [x - 3.0, y])
+        };
+        let standing = found(tgsim::State::Standing);
+        assert!(standing.is_some());
+        assert_eq!(found(tgsim::State::Destroyed(0.0)), standing);
     }
 
     #[test]

@@ -534,6 +534,14 @@ pub(super) fn knows(world: &World, id: u32) -> bool {
     things(world).iter().any(|t| t.id == id)
 }
 
+/// Where the thing with id `id` was last seen, if the player only knows of
+/// it from then. It may have gone since, which they can't tell.
+pub(super) fn remembered(world: &World, id: u32) -> Option<[f32; 2]> {
+    // One in sight with the same id is listed first.
+    let thing = things(world).into_iter().find(|t| t.id == id)?;
+    (thing.section == "known").then_some(thing.at)
+}
+
 /// What [`shown`] gives that the player can select: something else, such as
 /// a windmill or a supply drop's smoke, is only there to look at
 /// (selection#targetable-only).
