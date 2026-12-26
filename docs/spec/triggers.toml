@@ -979,6 +979,7 @@ It fails, making nothing, when:
 - the template names nothing (an empty template, say; the place it gives doesn't matter);
 - the side names nothing. That includes `mi_kingdom_id` with id 0: no thing ever has id 0. A side is needed even for a template that can't be owned (below);
 - no clear spot is found;
+- the template is a building that must stand on a given object, such as a Kohan II centre ([settlements](settlements.toml#trigger-made-building));
 - the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). Things of every kind count, so a map's area, camera or side of that name stops it too. A name whose last bearer is no longer in the world is free again;
 - the thing hasn't [room to stand](objects.toml#room-conditions) at the spot found, checked again as it's put down, this time with the [padded shape](objects.toml#building-padding) and with units counting as obstacles: for a building made for a side, only units of sides it stands enemy to ([objects](objects.toml#enemy-units-only)). The search below tests only the plain shape, at the exact point, while this one tests a `tile_locked` thing at the [nearest half tile](objects.toml#room-at-snapped-spot), where it's put. So a static `blocking` template set within about 2 of a building or another blocking thing gets a spot and is then dropped there; nothing is made, and no other spot is tried. Things that aren't `blocking`, or are `ethereal` (sight-givers, `thing_objective_*`), are checked only for being on the map, so this never stops them.
 
@@ -1049,7 +1050,7 @@ text = '''`object_destroyed` (`ma_actor`): the thing dies as if killed: its deat
 [[topic.rule]]
 id = "object-removed"
 tags = ["code"]
-text = '''`object_removed` (`ma_actor`): the thing is taken off the map at once, with no death, no remains and no line.'''
+text = '''`object_removed` (`ma_actor`): the thing is taken off the map at once, with no death, no remains and no line. In Kohan II a building and the marker it stands on [go together](settlements.toml#marker-removed).'''
 
 [[topic.rule]]
 id = "destroy-remove-failures"

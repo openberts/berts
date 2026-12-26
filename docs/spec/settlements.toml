@@ -332,9 +332,9 @@ tags = ["code", "data"]
 text = '''
 Two sorts of thing claim a zone, from the moment they're on the map until they leave it:
 - a settlement;
-- a thing flagged `needs_space_for_settlement_zone` that isn't itself standing on its own required object: `marker_settlement`, the `placeholder_settlement*` things and the `random_settlement_*` things.
+- a thing flagged `needs_space_for_settlement_zone`: `marker_settlement`, the `placeholder_settlement*` things and the `random_settlement_*` things.
 
-So a bare settlement marker keeps its ground clear for a settlement to come.
+So a bare settlement marker keeps its ground clear for a settlement to come. A marker with a camp on it goes on claiming its zone. One with a centre on it doesn't, from the moment the centre's site appears until the marker is [free again](#marker-freed): the centre's settlement claims the ground instead, once it's founded, so while the centre is still a site nothing does.
 '''
 
 [[topic.rule]]
@@ -343,7 +343,7 @@ tags = ["code", "data"]
 text = '''
 A thing that brings a settlement with it must have clear ground: a flagged thing, a settlement, a centre, and anything whose `required_object_ids` names a flagged thing (settlement camps). It's refused when a circle of the zone's radius round its place:
 - goes over the map's edge;
-- overlaps another zone, so two must be at least two radii (50.24 in the stock data) apart, whoever owns them. A thing already standing on its marker isn't tested for this, and for a centre or camp the zones of bare markers don't count;
+- overlaps another zone, so two must be at least two radii (50.24 in the stock data) apart, whoever owns them. A marker with a building on it isn't tested for this, and for a centre or camp the zones of markers don't count, whether bare or under a camp;
 - covers any tile that isn't land;
 - overlaps a blocking thing that can be captured by damage ([captureable](buildings.toml#captureable), so not a site) or is `invulnerable` (the default for plain things such as scenery). Settlement centres and wall placeholders don't count, nor do its own marker and its own settlement's parts. Any other blocking thing in the circle is no obstacle: the thing only needs room for its own shape, as everything does ([objects](objects.toml#room-to-stand)).
 
@@ -365,6 +365,44 @@ tags = ["code", "data"]
 text = '''A regiment's centre can only be aimed at a free `marker_settlement` (its `required_object_ids`): while the preview overlaps one it snaps to the marker's position, and anywhere else is invalid. A marker with a building already on it isn't free.'''
 
 [[topic]]
+title = "Markers under buildings"
+intro = '''What becomes of the thing a building must stand on (its [required object](#required-object-ids)): the `marker_settlement` under a centre or camp, the resource marker under a mine. A marker the game made itself under a [centre placed whole](#placing-centre) is like any other.'''
+
+[[topic.rule]]
+id = "marker-in-use"
+tags = ["code", "data"]
+text = '''From the moment the building or its site appears, its marker is in use. It stays in the world at its spot, with its id and name, so a trigger can still find it, but it isn't drawn, doesn't block and can't take another building. Whether it keeps its zone is under [zone-claimed](#zone-claimed). An upgraded building stays on the same marker.'''
+
+[[topic.rule]]
+id = "marker-freed"
+tags = ["code", "data"]
+text = '''
+The marker is free again when its building leaves the map: drawn, blocking, claiming its zone if it's a `marker_settlement`, and ready for another building at the same spot. That is:
+- for a building that dies, when its wreck is gone, not when it dies;
+- for one sold, or a site cancelled, at once.
+
+A building removed by a trigger takes its marker with it instead ([marker-removed](#marker-removed)).
+'''
+
+[[topic.rule]]
+id = "marker-removed"
+tags = ["code"]
+text = '''
+A trigger can take a marker away for good, and then the building and its marker go together, at once, with no death and no wreck:
+- `object_removed` on either one removes both;
+- `object_destroyed` on the marker does too. On the building it's an ordinary death, which frees the marker once the wreck is gone.
+'''
+
+[[topic.rule]]
+id = "trigger-made-building"
+tags = ["code", "data"]
+text = '''
+A trigger can't make a building that has a required object, so no centre, camp or mine: `actor_create_named` always fails for one and makes nothing. No marker is made for it, so it needs a free one under its position, but every marker blocks while it's free, and the [clear spot](triggers.toml#clear-spot-search) is never on top of a blocking thing. No finished shipped map tries it (the old drafts left among them weren't read).
+
+A settlement therefore comes only with a centre that was [built](construction.toml#settlement-founded) or [placed whole](#placing-centre).
+'''
+
+[[topic]]
 title = "Buildings near settlements"
 intro = '''What a settlement's zone means for other blocking things that don't move, on top of room to stand. As a map's own things load, only the last test of [other-buildings-near-settlements](#other-buildings-near-settlements) holds.'''
 
@@ -380,7 +418,7 @@ text = '''
 Any other blocking thing that doesn't move, centres and wall pieces apart (outposts, forts, mines, camps, lairs, and scenery that blocks):
 - is refused with its position inside any settlement's walls line, its own side's included;
 - is refused if its shape touches the zone of a settlement placeholder or random settlement;
-- may stand in the rest of a zone, a settlement's or a bare marker's, whoever owns it, unless it can be captured by damage or is `invulnerable`. Outposts and forts can't be captured, so they may; capturable lairs, and blocking scenery (`invulnerable` by default), may not.
+- may stand in the rest of a zone, a settlement's or a marker's, whoever owns it, unless it can be captured by damage or is `invulnerable`. Outposts and forts can't be captured, so they may; capturable lairs, and blocking scenery (`invulnerable` by default), may not.
 '''
 
 [[topic.rule]]
