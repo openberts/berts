@@ -246,7 +246,12 @@ survey, pausing → model → command → wait → survey, pausing → …
   session has compacted away. Cutting what it costs can come later.
 - **Limits**: the playtester gives up after so many surveys or so much game time, as its
   instructions say, so a model that's lost can't spend without end.
-- **Interface**: a run plays under ours or the original, and a map is played under both.
+- **Interface**: a run plays under ours unless the original is asked for, and a win under either
+  counts.
+
+A custom game's map is played to see that it works and can be won, not whether the model can beat
+the computer. So a run can put the computer players against it under one of the lobby's
+handicaps, which its report says.
 
 A run *passes* if the match ends with the player winning. Either way, it reports *findings*:
 what a playtester would tell you, such as a press refused for no reason it could see, an order
@@ -294,16 +299,16 @@ to pick from. The run's folder has:
 - `match.film`, the match as a film that `tgserver` can show.
 - `game.log`, and for a run that didn't pass, a save.
 
-How each campaign mission has come out is kept in the repository, by
+How each campaign mission and scenario map has come out is kept in the repository, by
 [`progress.py`](../tools/playtest/progress.py), and shown in [development progress](progress.md)
-with a screenshot of each mission, once a person has picked one from `playtests/shots/`.
+with a screenshot of each, which the judge proposes from `playtests/shots/` where there's none
+yet, for a person to approve.
 
 `python3 -m unittest discover tools/playtest` tests what needs neither the game nor a model.
 
 ## Next
 
-- **Play AA's campaign missions** one by one, from `allies01_el_alamein`, under both
-  interfaces.
+- **Play AA's campaign missions** one by one, from `allies01_el_alamein`.
 - **Play without pausing**: the model leaves orders running that it can come back to, and
   deals quickly with what can't wait.
 - **Play without a session**, from a loop of our own on the API, for batches of runs or CI,

@@ -17,8 +17,8 @@ WON = {"won": True}
 LOST = {"won": False}
 
 
-def run(map="one", hud="modern", **more):
-    return {"map": map, "game": "aa", "hud": hud, "began": 1798049089, **more}
+def run(map="one", **more):
+    return {"map": map, "game": "aa", "began": 1798049089, **more}
 
 
 class Progress(unittest.TestCase):
@@ -39,10 +39,11 @@ class Progress(unittest.TestCase):
 
     def test_a_shortfall_keeps_an_earlier_win_but_a_block_replaces_it(self):
         self.record(run(), WON, "won")
-        self.record(run(), LOST, "played")
-        self.assertEqual(self.one["modern"]["result"], "won")
-        self.record(run(), LOST, "blocked", [7])
-        self.assertEqual(self.one["modern"]["result"], "blocked")
+        self.record({**run(commit="abc1234"), "began": run()["began"] + 3 * 86400}, LOST, "played")
+        self.assertEqual(self.one["agent"]["result"], "won")
+        self.assertEqual(self.one["agent"]["commit"], "abc1234")
+        self.record({**run(), "began": run()["began"] + 4 * 86400}, LOST, "blocked", [7])
+        self.assertEqual(self.one["agent"]["result"], "blocked")
 
     def test_results_that_dont_hold_together_are_refused(self):
         for args in ((run(), LOST, "won"), (run(), LOST, "blocked"),
@@ -54,14 +55,34 @@ class Progress(unittest.TestCase):
         self.record(run(), WON, "won")
         with self.assertRaises(progress.Wrong):
             self.record({**run(), "began": run()["began"] - 3 * 86400}, LOST, "blocked", [7])
-        self.assertEqual(self.one["modern"]["result"], "won")
+        self.assertEqual(self.one["agent"]["result"], "won")
 
-    def test_a_win_under_either_interface_wins_the_mission(self):
-        self.record(run(hud="original"), WON, "won")
-        self.record(run(), LOST, "blocked", [7])
+    def test_the_readme_shows_only_wins_as_playable(self):
+        self.record(run(), WON, "won")
         self.record(run(map="two"), LOST, "played")
         self.assertEqual(progress.readme(self.campaigns, "a\n| Allies campaign | old |\nb"),
-                         "a\n| Allies campaign   | 🟩⬜ [1 of 2 playable](docs/progress.md) |\nb")
+                         "a\n| Allies campaign   | 🟩⬜ [1 of 2 playable](docs/progress.md#allies-campaign) |\nb")
+
+    def test_last_played_is_the_latest_of_a_persons_and_an_agents(self):
+        self.record(run(commit="abc1234"), WON, "won")
+        agents = progress.last_played(self.one)
+        self.assertIn("abc1234", agents)
+        for human, last in ((True, agents), ("2000-01-01", agents), ("2100-01-01", "2100-01-01")):
+            with self.subTest(human):
+                self.one["human"] = human
+                self.assertEqual(progress.last_played(self.one), last)
+                self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
+                                 self.campaigns)
+        self.assertEqual(progress.last_played({"human": True}), "")
+
+    def test_a_persons_day_can_be_written_without_quotes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "progress.toml"
+            file.write_text('[[campaign]]\nname = "A"\n[[campaign.mission]]\n'
+                            'map = "one"\nname = "One"\nhuman = 2026-12-22\n')
+            campaigns = progress.load(file)
+        self.assertEqual(progress.last_played(campaigns[0]["mission"][0]), "2026-12-22")
+        self.assertIn('human = "2026-12-22"', progress.dump(campaigns))
 
     def test_a_persons_play_counts_as_playable_but_not_as_an_agents_win(self):
         self.one["human"] = True
@@ -70,17 +91,17 @@ class Progress(unittest.TestCase):
                          self.campaigns)
         self.assertIn("🟩⬜ [1 of 2 playable]",
                       progress.readme(self.campaigns, "| Allies campaign | old |"))
-        self.assertIn("| One | 🟩 | 🟥 | ⬜ |", progress.page(self.campaigns, progress.WRITTEN))
+        self.assertIn("| One | 🟩 | 🟥 |", progress.page(self.campaigns, progress.WRITTEN))
 
-    def test_the_page_shows_each_interface_and_what_blocks_it(self):
+    def test_the_page_shows_how_a_mission_came_out_and_what_blocks_it(self):
         self.record(run(commit="abc1234"), LOST, "blocked", [7])
         drawn = progress.page(self.campaigns, "Intro\n" + progress.WRITTEN + "old")
         self.assertTrue(drawn.startswith("Intro\n"))
         self.assertNotIn("old", drawn)
-        self.assertIn("| One | ⬜ | 🟥 | ⬜ |", drawn)
+        self.assertIn("| One | ⬜ | 🟥 |", drawn)
         self.assertIn(f"([abc1234]({progress.REPO}/commit/abc1234))", drawn)
         self.assertIn(f"| [#7]({progress.REPO}/issues/7) |", drawn)
-        self.assertIn("| Two | ⬜ | ⬜ | ⬜ |  |  |", drawn)
+        self.assertIn("| Two | ⬜ | ⬜ |  |  |", drawn)
 
     def test_a_missions_screenshot_is_a_thumbnail_in_its_row(self):
         self.one["shot"] = 'The "last" bunker | gate'

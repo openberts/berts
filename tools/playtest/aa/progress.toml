@@ -1,5 +1,5 @@
-# How agents' playtests of each campaign mission came out, by interface, and
-# whether a person has won it (human), with the caption of its screenshot (shot).
+# How agents' playtests of each mission and scenario map came out (agent), and whether
+# or when a person won it (human), with the caption of its screenshot (shot).
 # progress.py records a run here; docs/progress.md says what the results mean.
 
 [[campaign]]
@@ -9,15 +9,13 @@ name = "Tutorials"
 map = "tutorial01"
 name = "Tutorial 1"
 human = true
-modern = { result = "won", played = "2026-12-22" }
-original = { result = "won", played = "2026-12-18" }
+agent = { result = "won", played = "2026-12-22" }
 
 [[campaign.mission]]
 map = "tutorial02"
 name = "Tutorial 2"
 human = true
-modern = { result = "won", played = "2026-12-23" }
-original = { result = "won", played = "2026-12-23" }
+agent = { result = "won", played = "2026-12-23" }
 
 [[campaign]]
 name = "Allies campaign"
@@ -27,14 +25,14 @@ map = "allies01_el_alamein"
 name = "El Alamein"
 human = true
 shot = "British mechanized infantry fighting beside the captured oil refinery"
-modern = { result = "won", played = "2026-12-23" }
+agent = { result = "won", played = "2026-12-23" }
 
 [[campaign.mission]]
 map = "allies02_guadalcanal"
 name = "Guadalcanal"
 human = true
 shot = "American infantry storming the Japanese base as its corps HQ burns"
-modern = { result = "won", played = "2026-12-25", commit = "8eb4b16" }
+agent = { result = "won", played = "2026-12-25", commit = "8eb4b16" }
 
 [[campaign.mission]]
 map = "allies03_stalingrad"
@@ -126,3 +124,32 @@ name = "Midway"
 [[campaign.mission]]
 map = "axis12_hawaii"
 name = "Hawaii"
+
+[[campaign]]
+name = "Scenario maps"
+
+[[campaign.mission]]
+map = "(2v2)Kursk"
+name = "Battle of Kursk"
+
+[[campaign.mission]]
+map = "(3v3)Stalingrad"
+name = "Battle of Stalingrad"
+
+[[campaign.mission]]
+map = "(2v2)Berlin"
+name = "Fall of Berlin"
+shot = "An atomic bomb landing on a Russian base"
+agent = { result = "won", played = "2026-12-26", commit = "887b14d" }
+
+[[campaign.mission]]
+map = "(3v3)Saint_lo"
+name = "Normandy Breakout"
+
+[[campaign.mission]]
+map = "(2v2)Market_Garden"
+name = "Operation Market Garden"
+
+[[campaign.mission]]
+map = "(2v2)Moscow"
+name = "The Burning of Moscow"

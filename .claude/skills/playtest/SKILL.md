@@ -26,6 +26,9 @@ Pick the playtester's model: the one named, else `sonnet`.
    Tell the user to leave the window uncovered and the mouse and keyboard off it, since it takes
    theirs too.
 
+   For a custom game's map, add `--enemies handicap_easy`: the run is to see that the map works and
+   can be won, not whether the playtester can beat the computer.
+
    It answers with the run's folder and the notes to give the playtester.
 2. Start the `playtester` agent with the Agent tool, giving `model` the model picked, and
    telling it the notes' files to read. It answers with JSON: its findings, shots and notes,
@@ -90,14 +93,14 @@ Then put it in the report:
 python3 tools/playtest/playtest.py report RUN
 ```
 
-For one of AA's campaign missions or tutorials, record how it came out, which updates the README
-and `docs/progress.md`:
+For one of AA's campaign missions, tutorials or scenario maps, record how it came out, which
+updates the README and `docs/progress.md`:
 
 ```sh
 python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
 ```
 
-- `won`: the debriefing shows the mission won.
+- `won`: the debriefing shows the mission won, or the outcome dialog the custom game.
 - `blocked`: a finding that's the game's fault stops anyone winning, with the issues it's tracked
   in. With no issue for it yet, say so and ask before opening one. A run that fell short of what
   blocked an earlier one is `blocked` too, while that issue is open.
@@ -105,6 +108,16 @@ python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
   Never call its own mistakes `blocked`.
 
 Don't record a run that was only a check, or that failed for the tools' or the machine's sake.
+
+If the map is in `tools/playtest/aa/progress.toml` with no `shot`, pick the best of its
+screenshots in the `shots` folder, from this run or an earlier one. Once the rest is said, show it
+with a caption and ask whether to use it on the progress page, or say that none is good enough. On
+a yes, save it as the existing ones are and add the caption, as `progress.py --help` says:
+
+```sh
+magick SHOT.png -resize 1000x -quality 85 "docs/screenshots/missions/MAP.jpg"
+python3 tools/playtest/progress.py write
+```
 
 Then say in the conversation whether the run passed, which objectives were completed, the
 findings you'd keep in a line each, where time was lost, how the playtester did and how the game
