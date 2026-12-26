@@ -344,10 +344,10 @@ text = '''
 A thing that brings a settlement with it must have clear ground: a flagged thing, a settlement, a centre, and anything whose `required_object_ids` names a flagged thing (settlement camps). It's refused when a circle of the zone's radius round its place:
 - goes over the map's edge;
 - overlaps another zone, so two must be at least two radii (50.24 in the stock data) apart, whoever owns them. A marker with a building on it isn't tested for this, and for a centre or camp the zones of markers don't count, whether bare or under a camp;
-- covers any tile that isn't land;
+- covers any of a tile whose terrain isn't `land`, however thin the sliver (tiles count as they do for a shape in [room-conditions](objects.toml#room-conditions)). Only the terrain is asked about: a [closed](terrain.toml#closed-tile-flag) tile of a `land` terrain is land here, so a circle may reach into the closed ring at the map's edge;
 - overlaps a blocking thing that can be captured by damage ([captureable](buildings.toml#captureable), so not a site) or is `invulnerable` (the default for plain things such as scenery). Settlement centres and wall placeholders don't count, nor do its own marker and its own settlement's parts. Any other blocking thing in the circle is no obstacle: the thing only needs room for its own shape, as everything does ([objects](objects.toml#room-to-stand)).
 
-Every shipped map keeps to this: the closest two are 53.6 apart, and no circle covers a tile that isn't land.
+Every shipped map keeps to this: the closest two are 53.6 apart, and no circle covers any of a tile that isn't land. Two reach 0.12 into the closed ring, over snow and tundra: the `random_settlement_camps` at (192, 357) on `(1v1)Battleground` and the `shadow_settlement` at (27, 40) on `kow_c4cutscene`.
 '''
 
 [[topic.rule]]
@@ -409,7 +409,11 @@ intro = '''What a settlement's zone means for other blocking things that don't m
 [[topic.rule]]
 id = "structure-inside-walls"
 tags = ["code", "data"]
-text = '''A settlement structure (anything some settlement's `[AvailableStructures]` lists) must stand in a settlement of its own side, an ally's not being good enough: its position inside the line of the walls, built or not, and every tile under its shape in that one settlement's zone.'''
+text = '''
+A settlement structure (anything some settlement's `[AvailableStructures]` lists) must stand in a settlement of its own side, an ally's not being good enough: its position inside the line of the walls, built or not, and every tile under its shape in that one settlement's zone. Here tiles go by their middles, not by slivers as in [zone-spacing](#zone-spacing):
+- a tile is under the shape when its middle is inside the shape (on the outline of a `RECT` or `SQUARE` too, but not of a `CIRCLE`), with no leeway; the tile the structure's position is on always counts;
+- a tile is in the zone when its middle is no further than the zone's radius from the middle of the tile the settlement's position is on. Its terrain makes no difference.
+'''
 
 [[topic.rule]]
 id = "other-buildings-near-settlements"
