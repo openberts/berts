@@ -362,9 +362,9 @@ impl Unit {
         self.course.detours = self.course.detours.saturating_sub(1);
         // Past its last point on the way round, it drives on along its
         // route's own heading, so going round can leave the next point
-        // behind ([movement#blocked-beside-destination]).
+        // behind ([movement#unit-in-the-way]).
         //
-        // [movement#blocked-beside-destination]: ../../../docs/spec/movement.toml
+        // [movement#unit-in-the-way]: ../../../docs/spec/movement.toml
         if self.course.detours == 0
             && let Some(from) = self.course.rejoin.take()
         {
@@ -1043,12 +1043,9 @@ impl World {
     /// was blocked this step go round what's in its way afresh, if it
     /// already faces along the route's first leg
     /// ([movement#new-route-first-look]). Facing another way, it turns
-    /// first, so a regiment planning again every step has a blocked leader
-    /// work its way out from the second plan made on one spot
-    /// ([movement#replanning-leader-at-corner]).
+    /// first.
     ///
     /// [movement#new-route-first-look]: ../../../docs/spec/movement.toml
-    /// [movement#replanning-leader-at-corner]: ../../../docs/spec/movement.toml
     fn look_at_handed(&mut self, r: usize) {
         let reach = self.rules.leg_reach;
         let blocked: Vec<_> = (self.organizations[r].units.iter())
@@ -1280,9 +1277,7 @@ impl World {
             if self.stage_reached(r, l) {
                 self.units[l].course.stage_area = None;
                 self.organizations[r].tries = 0;
-                let rounds = self.ways_round(r, l);
                 self.take_places(r);
-                self.keep_ways_round(rounds);
                 self.planned(r);
                 continue;
             }
@@ -2026,15 +2021,15 @@ impl World {
         }
     }
 
-    /// The stage of the unit at `u`'s move to `to` over a chain of areas:
-    /// the first area along it, after its own, whose centre a straight
-    /// line can't reach over its kind of ground, passing over areas with a
-    /// thing on their centre, and the spot it aims at there; none where
-    /// it can head straight for `to`. None at all where there's no route:
+    /// The stage of the unit at `u`'s move to `to` over a chain of areas,
+    /// and the spot it aims at there ([movement#area-stages]); none where
+    /// it heads for `to` itself. None at all where there's no route:
     /// no chain of its own kind of area leads there, the chain is cut
     /// short in its own area, or there's no spot to aim at. One standing
     /// on ground closed to it has no area to judge by, and an ethereal one
     /// none to keep to.
+    ///
+    /// [movement#area-stages]: ../../../docs/spec/movement.toml
     fn area_stage(&self, u: usize, to: [f32; 2]) -> Option<Option<(u32, [f32; 2])>> {
         let unit = &self.units[u];
         let (from, domain) = (unit.position, unit.domain);
@@ -2049,17 +2044,28 @@ impl World {
         if chain.cut && chain.areas.len() < 2 {
             return None;
         }
-        let areas = &self.pathing.path_areas().areas;
-        let next = chain.areas[1..].iter().copied().find(|&a| {
-            let centre = areas[a as usize].centre;
-            let thing_on = !self.pathing.passable(Tile::at(centre), domain);
-            !thing_on && !path::open(&self.pathing, domain, from, centre)
-        });
+        let paths = self.pathing.path_areas();
+        let centre = |a: u32| paths.areas[a as usize].centre;
+        // Never its own, the next along or the last: standing beside the
+        // area it was heading for, it plans on past it.
+        let between = chain.areas.len().saturating_sub(3);
+        let next = chain
+            .areas
+            .iter()
+            .copied()
+            .skip(2)
+            .take(between)
+            .find(|&a| {
+                let centre = centre(a);
+                let thing_on = !self.pathing.passable(Tile::at(centre), domain);
+                !thing_on && !path::open(&self.pathing, domain, from, centre)
+            });
         let Some(area) = next else {
             return Some(None);
         };
-        let at = self.aimed_at(u, areas[area as usize].centre)?;
-        Some(Some((area, at)))
+        let at = self.aimed_at(u, centre(area))?;
+        // Pulled back into another area, that's the one it heads for.
+        Some(Some((paths.at(at).unwrap_or(area), at)))
     }
 
     /// A unit's way to `to`, last waypoint first, as [`World::way_found`]
@@ -2444,7 +2450,13 @@ impl World {
                 Ok(looked) => looked,
                 Err(b) => {
                     self.units[u].blocked = Some(b);
-                    self.blocked(&around, u, b);
+                    // With its stage done it plans the next instead
+                    // ([movement#stage-before-blocked-step]).
+                    //
+                    // [movement#stage-before-blocked-step]: ../../../docs/spec/movement.toml
+                    if !self.in_stage_area(u) || self.leads_route(u) {
+                        self.blocked(&around, u, b);
+                    }
                     true
                 }
             };
@@ -2464,14 +2476,8 @@ impl World {
                 }
             }
             // It judges its stage done only when it looks, or checks where
-            // it is on running out of route. A look a blocked step brings
-            // on deals with that step first, unlike the original's
-            // ([movement#lone-unit-held-at-corner]): planning again would
-            // drop the way round it just found, every step.
-            //
-            // [movement#lone-unit-held-at-corner]: ../../../docs/spec/movement.toml
-            let blocked = self.units[u].blocked.is_some();
-            if looked && !blocked || self.units[u].course.path.is_empty() {
+            // it is on running out of route.
+            if looked || self.units[u].course.path.is_empty() {
                 self.end_area_stage(u);
             }
             self.arrive_or_try_again(u, (!alone).then_some(facing));
@@ -2546,22 +2552,15 @@ impl World {
     /// done, driving on, for its regiment to plan the next, and any other
     /// plans it itself.
     fn end_area_stage(&mut self, u: usize) {
-        let unit = &self.units[u];
-        let Some(area) = unit.course.stage_area else {
-            return;
-        };
-        if !self.pathing.path_areas().in_or_beside(area, unit.position) {
+        if !self.in_stage_area(u) {
             return;
         }
-        let r = unit.organization;
-        let leads = !self.lone(r)
-            && self.organizations[r].route_end.is_some()
-            && self.pacer_unit(r) == Some(u);
+        let leads = self.leads_route(u);
         let unit = &mut self.units[u];
         // It keeps the area, and its way, for its regiment to judge the
         // stage by.
         if leads {
-            (unit.course.stage_area, unit.stage_done) = (Some(area), true);
+            unit.stage_done = true;
             return;
         }
         // Planned again at once, as when it's run out of route.
@@ -2571,58 +2570,18 @@ impl World {
         (unit.course.stage_area, unit.stage_done) = (None, true);
     }
 
-    /// The members of the regiment at `r`, but for its leader at `l`, that
-    /// something is in the way of, each with the points it's going round it
-    /// by, next last: none for one yet to find a way.
-    fn ways_round(&self, r: usize, l: usize) -> Vec<(usize, Vec<[f32; 2]>)> {
-        (self.organizations[r].units.iter().copied())
-            .filter(|&u| u != l && self.units[u].errand.is_none())
-            .filter_map(|u| {
-                let (unit, course) = (&self.units[u], &self.units[u].course);
-                let own = course
-                    .path
-                    .len()
-                    .saturating_sub(usize::from(course.detours));
-                let points = course.path[own..].to_vec();
-                (unit.blocked.is_some() || !points.is_empty()).then_some((u, points))
-            })
-            .collect()
+    /// Whether the unit at `u` is in or beside the area a stage of its move
+    /// is heading for.
+    fn in_stage_area(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        (unit.course.stage_area)
+            .is_some_and(|a| self.pathing.path_areas().in_or_beside(a, unit.position))
     }
 
-    /// Has each member in `rounds`, handed a route for its regiment's next
-    /// stage, go on round what was in its way first. Unlike in the original
-    /// ([movement#replanning-member-at-corner]), where a regiment planning
-    /// again every step can have it wait at a corner until it's left behind.
-    ///
-    /// [movement#replanning-member-at-corner]: ../../../docs/spec/movement.toml
-    fn keep_ways_round(&mut self, rounds: Vec<(usize, Vec<[f32; 2]>)>) {
-        if rounds.is_empty() {
-            return;
-        }
-        let around = Surroundings::new(self);
-        for (u, mut points) in rounds {
-            let unit = &self.units[u];
-            if !unit.alive() || !unit.moving() || unit.course.detours > 0 {
-                continue;
-            }
-            match (points.is_empty(), unit.blocked) {
-                (false, _) => {
-                    points.reverse();
-                    self.detour_by(u, &points);
-                }
-                // The step it was blocked on only moved its next point to
-                // where there's room, and the new route has it back.
-                (true, Some(b)) => {
-                    for _ in 0..2 {
-                        let course = &self.units[u].course;
-                        if course.detours == 0 && course.wait == 0.0 && !course.path.is_empty() {
-                            self.blocked(&around, u, b);
-                        }
-                    }
-                }
-                (true, None) => {}
-            }
-        }
+    /// Whether the unit at `u` leads a regiment along its route.
+    fn leads_route(&self, u: usize) -> bool {
+        let r = self.units[u].organization;
+        !self.lone(r) && self.organizations[r].route_end.is_some() && self.pacer_unit(r) == Some(u)
     }
 
     /// Whether the regiment at `r`, led by the unit at `l`, is on a stage of
@@ -2758,6 +2717,9 @@ impl World {
                     crate::lerp(at, aim, share)
                 }
             };
+            if tgmap::Tile::at(banner.at) != tgmap::Tile::at(at) {
+                self.organizations[r].crossed = self.time;
+            }
         }
     }
 }
@@ -5000,32 +4962,55 @@ mod tests {
         clipped
     }
 
-    /// Unlike in the original ([movement#lone-unit-held-at-corner]), a
-    /// truck that clips a lake's corner beside the area its stage heads
-    /// for, where each look plans the same stage again, isn't held there.
+    /// [movement#area-stages]: neither the next area along nor the one it's
+    /// going to is ever a stage, however the ground between lies, so a unit
+    /// beside the area it was heading for plans on past it.
     ///
-    /// [movement#lone-unit-held-at-corner]: ../../../docs/spec/movement.toml
+    /// [movement#area-stages]: ../../../docs/spec/movement.toml
     #[test]
-    fn a_truck_clipping_a_corner_beside_its_stages_area_goes_round_it() {
-        let truck = organization(1, "truck", 7, truck_at(10, [71.0, 26.0]));
+    fn a_stage_is_never_the_next_area_along_nor_the_last() {
+        let mut w = lone_vehicle();
+        w.pathing = round_a_lake();
+        let to = [62.0, 52.0];
+        let (mut staged, mut last) = (0, 0);
+        for tile in (0..40 * 40).map(|i| Tile::of_index(i, 40)) {
+            let from = tile.centre();
+            if !w.pathing.passable(tile, Domain::Land) {
+                continue;
+            }
+            w.units[0].stand_at(from, [0.0, 1.0]);
+            let chain = w.pathing.chain(from, to).expect("joined").areas;
+            match w.area_stage(0, to).expect("a route") {
+                Some((area, _)) => {
+                    let along = chain.iter().position(|&a| a == area);
+                    assert!(along.is_some_and(|i| i >= 2 && i + 1 < chain.len()));
+                    staged += 1;
+                }
+                None => last += usize::from(!crate::path::open(&w.pathing, Domain::Land, from, to)),
+            }
+        }
+        assert!(staged > 0 && last > 0, "{staged} {last}");
+    }
+
+    /// A truck that clips a lake's corner on a stage goes round it.
+    #[test]
+    fn a_truck_clipping_a_corner_on_a_stage_goes_round_it() {
+        let truck = organization(1, "truck", 7, truck_at(10, [10.0, 13.0]));
         let lake = with_lakes(&[(17, 17, 11, 14)]);
         let mut w = World::from_organizations(Sides::default(), lake, &[truck]);
         w.units[0].turn_radius = 1.0;
-        let to = [12.0, 56.0];
+        let to = [70.0, 56.0];
         move_to(&mut w, 7, 0, to);
         assert!(clips(&mut w, 0));
         let at = w.units[0].position;
         assert!(within(at, to, ARRIVAL_REACH), "{at:?}");
     }
 
-    /// [movement#replanning-leader-at-corner]: planning again every step
-    /// doesn't hold a regiment's leader at a corner.
-    ///
-    /// [movement#replanning-leader-at-corner]: ../../../docs/spec/movement.toml
+    /// A regiment whose leader clips a corner on a stage goes round it.
     #[test]
     fn a_regiment_whose_leader_clips_a_corner_gets_past_it() {
-        let mut o = organization(1, "squad", 7, truck_at(2, [71.0, 26.0]));
-        o.members.push(truck_at(3, [73.0, 26.0]));
+        let mut o = organization(1, "squad", 7, truck_at(2, [10.0, 7.0]));
+        o.members.push(truck_at(3, [12.0, 7.0]));
         o.formations = vec![tgmap::Formation {
             id: "line".into(),
             offsets: vec![[-1.0, 0.0], [1.0, 0.0]],
@@ -5038,7 +5023,7 @@ mod tests {
         for unit in &mut w.units {
             unit.turn_radius = 1.0;
         }
-        let to = [12.0, 56.0];
+        let to = [70.0, 56.0];
         move_to(&mut w, 7, 0, to);
         assert!(clips(&mut w, 0));
         for (u, place) in w.formation_places(0) {
@@ -5048,15 +5033,11 @@ mod tests {
         assert!(within(w.organizations[0].banner.at, to, ARRIVAL_REACH));
     }
 
-    /// Unlike in the original ([movement#replanning-member-at-corner]), a
-    /// member that clips a corner while its regiment plans again every step
-    /// isn't held there and left behind.
-    ///
-    /// [movement#replanning-member-at-corner]: ../../../docs/spec/movement.toml
+    /// A member that clips a corner on a stage keeps up with its regiment.
     #[test]
-    fn a_member_clipping_a_corner_as_its_regiment_replans_keeps_up() {
-        let mut o = organization(1, "squad", 7, truck_at(2, [45.0, 13.0]));
-        o.members.push(truck_at(3, [47.0, 13.0]));
+    fn a_member_clipping_a_corner_on_a_stage_keeps_up() {
+        let mut o = organization(1, "squad", 7, truck_at(2, [5.0, 7.0]));
+        o.members.push(truck_at(3, [7.0, 7.0]));
         o.formations = vec![tgmap::Formation {
             id: "line".into(),
             offsets: vec![[-1.0, 0.0], [1.0, 0.0]],
@@ -5069,7 +5050,7 @@ mod tests {
         for unit in &mut w.units {
             unit.turn_radius = 1.0;
         }
-        move_to(&mut w, 7, 0, [10.0, 64.0]);
+        move_to(&mut w, 7, 0, [40.0, 72.0]);
         assert!(clips(&mut w, 1));
         let [leader, member] = [0, 1].map(|u| w.units[u].position);
         assert!(within(member, leader, 4.0), "{member:?} {leader:?}");

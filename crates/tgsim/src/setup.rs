@@ -358,6 +358,7 @@ impl World {
                 .fold(f32::INFINITY, f32::min),
             position,
             banner: crate::Banner::at(position),
+            crossed: self.time,
             facing: normalised(organization.facing).unwrap_or([0.0, -1.0]),
             formations: organization.formations.clone(),
             formation: organization.formation,

@@ -141,6 +141,27 @@ pub(super) enum Approach {
     Onto(Piece),
 }
 
+impl Approach {
+    /// The order sending the organization at `r` to `to`.
+    pub fn order(self, r: usize, to: [f32; 2]) -> Command {
+        match self {
+            Approach::Attack => Command::Attack {
+                organization: r,
+                to,
+            },
+            Approach::Move => Command::Move {
+                organization: r,
+                to,
+                facing: None,
+            },
+            Approach::Onto(piece) => Command::MoveOnto {
+                organization: r,
+                piece,
+            },
+        }
+    }
+}
+
 /// What carrying a goal out takes.
 #[derive(Debug, Clone)]
 pub(super) enum Work {
@@ -459,6 +480,18 @@ impl Planner {
     #[cfg(test)]
     pub(super) fn carry(&mut self, key: Key) {
         self.carried.insert(key, 0.0);
+    }
+
+    /// Has goal `key`'s last orders have been for `work`.
+    #[cfg(test)]
+    pub(super) fn work_on(&mut self, key: Key, work: Work) {
+        self.works.insert(key, work);
+    }
+
+    /// Has it have known of `known` at its last planning think.
+    #[cfg(test)]
+    pub(super) fn know(&mut self, known: Known) {
+        self.known.push(known);
     }
 
     /// Whether goal `key` was carried out at its last planning think.

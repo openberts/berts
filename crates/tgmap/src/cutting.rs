@@ -50,9 +50,17 @@ impl Rect {
     }
 }
 
-/// The regions cut from the ground `pathing` and `terrains` have, and which
-/// region each row-major tile is in.
-pub(crate) fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Region>, Vec<u32>) {
+/// Regions cut afresh.
+pub(crate) struct Cut {
+    pub regions: Vec<Region>,
+    /// Which region each row-major tile is in.
+    pub tiles: Vec<u32>,
+    /// Each region's neighbours in the order they're met going round it.
+    pub met: Vec<Vec<usize>>,
+}
+
+/// The regions cut from the ground `pathing` and `terrains` have.
+pub(crate) fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> Cut {
     let side = pathing.side;
     let rules = pathing.area_rules();
     let kinds = kinds(pathing, terrains);
@@ -60,7 +68,7 @@ pub(crate) fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Reg
         .into_iter()
         .flat_map(|r| cut(r, widest(side, rules)))
         .collect();
-    let (tiles, sizes) = settle(side, &kinds, &pieces, rules);
+    let Settled { tiles, sizes, met } = settle(side, &kinds, &pieces, rules);
     let centres = centres(side, &tiles, &sizes);
     let regions = (borders(side, &tiles, sizes.len()).into_iter().enumerate())
         .map(|(a, borders)| Region {
@@ -71,7 +79,11 @@ pub(crate) fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Reg
             island: None,
         })
         .collect();
-    (regions, tiles)
+    Cut {
+        regions,
+        tiles,
+        met,
+    }
 }
 
 /// The longest side a piece is cut to on a map `side` tiles across.
@@ -242,16 +254,24 @@ pub(crate) fn masses(side: usize, kinds: &[RegionKind]) -> Vec<u32> {
     groups(side, kinds.len(), |_| true, |i, j| kinds[i] == kinds[j])
 }
 
-/// Which region each row-major tile `pieces` cover is in, and how many
-/// tiles each region has: pieces big enough are regions of their own, and
-/// the rest join a neighbour of their kind, the last cut first, going
+/// What pieces come to once they're all in regions.
+struct Settled {
+    /// Which region each row-major tile is in.
+    tiles: Vec<u32>,
+    /// How many tiles each region has.
+    sizes: Vec<u32>,
+    /// Each region's neighbours in the order they're met going round its
+    /// pieces, the last to join it first
+    /// ([`computer-players#candidate-order`]).
+    ///
+    /// [`computer-players#candidate-order`]: ../../../docs/spec/computer-players.toml
+    met: Vec<Vec<usize>>,
+}
+
+/// The regions `pieces` make: those big enough are regions of their own, and the
+/// rest join a neighbour of their kind, the last cut first, going
 /// round until all have.
-fn settle(
-    side: usize,
-    kinds: &[RegionKind],
-    pieces: &[Rect],
-    rules: &AreaRules,
-) -> (Vec<u32>, Vec<u32>) {
+fn settle(side: usize, kinds: &[RegionKind], pieces: &[Rect], rules: &AreaRules) -> Settled {
     let masses = masses(side, kinds);
     let mut piece_of = vec![NONE; side * side];
     for (p, r) in pieces.iter().enumerate() {
@@ -262,6 +282,7 @@ fn settle(
     let mut s = Settling {
         region_of: vec![NONE; pieces.len()],
         sizes: Vec::new(),
+        joined: Vec::new(),
         settled: vec![false; masses.iter().map(|&m| m as usize + 1).max().unwrap_or(0)],
     };
     let mass = |p: usize| masses[pieces[p].corner(side)];
@@ -320,7 +341,25 @@ fn settle(
             q => s.region_of[q as usize],
         })
         .collect();
-    (tiles, s.sizes)
+    let met = (s.joined.iter().enumerate())
+        .map(|(g, joined)| {
+            let mut met: Vec<usize> = Vec::new();
+            for &p in joined.iter().rev() {
+                for q in round(p, pieces[p], side, &piece_of) {
+                    let next = s.region_of[q as usize] as usize;
+                    if next != g && !met.contains(&next) {
+                        met.push(next);
+                    }
+                }
+            }
+            met
+        })
+        .collect();
+    Settled {
+        tiles,
+        sizes: s.sizes,
+        met,
+    }
 }
 
 /// Where the pieces stand as they're settled into regions.
@@ -329,6 +368,8 @@ struct Settling {
     region_of: Vec<u32>,
     /// How many tiles each region has.
     sizes: Vec<u32>,
+    /// The pieces in each region, in the order they joined it.
+    joined: Vec<Vec<usize>>,
     /// Which masses have a region.
     settled: Vec<bool>,
 }
@@ -339,26 +380,21 @@ impl Settling {
     fn found(&mut self, p: usize, count: u32, mass: u32, joining: Option<u32>) {
         let region = joining.unwrap_or_else(|| {
             self.sizes.push(0);
+            self.joined.push(Vec::new());
             self.sizes.len() as u32 - 1
         });
         self.region_of[p] = region;
         self.sizes[region as usize] += count;
+        self.joined[region as usize].push(p);
         self.settled[mass as usize] = true;
     }
 }
 
-/// Of the `tied` regions, the one piece `p`, standing as `r`, meets last
-/// going round its neighbouring pieces: its top, right, bottom and left
+/// The pieces next to piece `p`, standing as `r`, in the order they're met
+/// going round it: its top, right, bottom and left
 /// sides in turn, along each first the pieces cut after it, latest first,
 /// then those cut before it from the side's high end back.
-fn last_met(
-    p: usize,
-    r: Rect,
-    side: usize,
-    piece_of: &[u32],
-    region_of: &[u32],
-    tied: &[u32],
-) -> Option<u32> {
+fn round(p: usize, r: Rect, side: usize, piece_of: &[u32]) -> Vec<u32> {
     let (x0, x1, y0, y1) = (r.x, r.x + r.w, r.y, r.y + r.h);
     let across = |y: usize| (x0..x1).rev().map(|x| y * side + x).collect::<Vec<_>>();
     let down = |x: usize| (y0..y1).rev().map(|y| y * side + x).collect::<Vec<_>>();
@@ -382,6 +418,20 @@ fn last_met(
         order.extend(after);
         order.extend(before);
     }
+    order
+}
+
+/// Of the `tied` regions, the one piece `p`, standing as `r`, meets last
+/// going [`round`] its neighbouring pieces.
+fn last_met(
+    p: usize,
+    r: Rect,
+    side: usize,
+    piece_of: &[u32],
+    region_of: &[u32],
+    tied: &[u32],
+) -> Option<u32> {
+    let order = round(p, r, side, piece_of);
     let met = |g: u32| order.iter().position(|&q| region_of[q as usize] == g);
     tied.iter().copied().max_by_key(|&g| met(g))
 }
@@ -436,19 +486,19 @@ mod tests {
         // A 1-wide strip between a region it borders 8 along and one it
         // borders 4 along.
         let pieces = [rect(0, 0, 4, 8), rect(5, 0, 3, 4), rect(4, 0, 1, 8)];
-        let (tiles, sizes) = settle(8, &kinds, &pieces, &rules);
+        let Settled { tiles, sizes, .. } = settle(8, &kinds, &pieces, &rules);
         assert_eq!(tiles[4], 0);
         assert_eq!(sizes, [40, 12]);
         // Bordering both alike, it joins the smaller.
         let pieces = [rect(0, 0, 4, 8), rect(5, 0, 3, 8), rect(4, 0, 1, 8)];
-        let (tiles, _) = settle(8, &kinds, &pieces, &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &pieces, &rules);
         assert_eq!(tiles[4], 1);
         // Bordering only regions too big to join, it's one of its own.
         let rules = tgdata::AreaRules {
             most_joined: 20,
             ..rules
         };
-        let (tiles, sizes) = settle(8, &kinds, &pieces, &rules);
+        let Settled { tiles, sizes, .. } = settle(8, &kinds, &pieces, &rules);
         assert_eq!(tiles[4], 2);
         assert_eq!(sizes, [32, 24, 8]);
     }
@@ -465,19 +515,19 @@ mod tests {
         // A strip between two regions alike: the left side comes after
         // the right.
         let pieces = [rect(0, 0, 3, 3), rect(4, 0, 3, 3), rect(3, 0, 1, 3)];
-        let (tiles, _) = settle(8, &kinds, &pieces, &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &pieces, &rules);
         assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 0, 0));
         // And the bottom after the top.
         let pieces = [rect(0, 0, 3, 3), rect(0, 4, 3, 3), rect(0, 3, 3, 1)];
-        let (tiles, _) = settle(8, &kinds, &pieces, &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &pieces, &rules);
         assert_eq!(region_at(&tiles, 0, 3), region_at(&tiles, 0, 4));
         // Along a side, those cut before it are met from its high end
         // back...
         let (strip, west, east) = (rect(0, 3, 6, 1), rect(0, 4, 3, 3), rect(3, 4, 3, 3));
-        let (tiles, _) = settle(8, &kinds, &[west, east, strip], &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &[west, east, strip], &rules);
         assert_eq!(region_at(&tiles, 0, 3), region_at(&tiles, 0, 4));
         // ...after those cut after it.
-        let (tiles, _) = settle(8, &kinds, &[east, strip, west], &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &[east, strip, west], &rules);
         assert_eq!(region_at(&tiles, 0, 3), region_at(&tiles, 3, 4));
     }
 
@@ -491,10 +541,26 @@ mod tests {
         let (strip, below) = (rect(3, 0, 1, 3), rect(0, 3, 3, 1));
         // Cut last, the piece below joins first, so the strip joins the
         // smaller right.
-        let (tiles, _) = settle(8, &kinds, &[west, east, strip, below], &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &[west, east, strip, below], &rules);
         assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 4, 0));
         // Cut first, it joins after the strip has broken the tie left.
-        let (tiles, _) = settle(8, &kinds, &[west, east, below, strip], &rules);
+        let Settled { tiles, .. } = settle(8, &kinds, &[west, east, below, strip], &rules);
         assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 0, 0));
+    }
+
+    #[test]
+    fn a_regions_neighbours_are_met_round_the_last_piece_to_join_it_first() {
+        let rules = AreaRules::default();
+        let kinds = vec![RegionKind::Land; 64];
+        let (west, east) = (rect(0, 0, 3, 3), rect(3, 0, 3, 3));
+        let south = rect(0, 3, 3, 3);
+        let met = |pieces: &[Rect]| settle(8, &kinds, pieces, &rules).met;
+        // Right, then bottom.
+        assert_eq!(met(&[west, east, south])[0], [1, 2]);
+        // A strip that joins the first meets what's by it before that.
+        let strip = rect(0, 6, 3, 1);
+        let below = rect(3, 4, 3, 3);
+        let met = met(&[south, strip, below, east]);
+        assert_eq!(met[0][0], 1);
     }
 }

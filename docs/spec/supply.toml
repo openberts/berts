@@ -427,7 +427,7 @@ Any other regiment is in supply when all of these hold:
 - nothing has bombarded it lately (Bombardment, below);
 - it isn't still arriving by transport. Regiments aren't carried about in play; a transport only brings one onto the map (a drop, a landing, reinforcements). The regiment exists from when its first member is put down, and counts as with the transport until the transport has put down the last, or is lost: noticed at the regiment's next once-a-second check. Until then it's out of supply;
 - it's attached to an HQ that still exists, or its template has `in_supply_detached = true`, or it is itself an HQ regiment. Every stock fighting regiment has `in_supply_detached = false`, so it must be attached; the first tutorial's Russian infantry is the exception. The HQ may be packed or unpacked, near or far, in supply or not: only that it exists counts;
-- the tile under the regiment's own position is in a supply zone of its side or an ally's. One tile decides: not each member's, and not all of them. The regiment's position follows its leader's ([movement](movement.toml)), so in effect it's where the leader is, not the middle of the members nor where the regiment was sent.
+- the tile under the regiment's own position is in a supply zone of its side or an ally's. One tile decides: not each member's, and not all of them. The regiment's position is its leader's on the march and stays put in a fight ([movement](movement.toml#regiment-position)); it's never the middle of the members nor where the regiment was sent.
 '''
 
 [[topic.rule]]
@@ -562,7 +562,7 @@ tags = ["code", "data"]
 text = '''
 Each is aimed at a point on the ground, or at a regiment it works on (centred on that regiment, [special operations](special-ops.toml#operation-centre)), and works on regiments of the user's own side or an ally's within 15 of it, at most 4 of them, the nearest to the point first. Artillery and HQ regiments are in none of the three classes, so no operation works on them; nor on lone units, ships, aircraft or buildings.
 - The class is the regiment's own property: `org_infantry` (`AAOrganizationInfantry`, `AAOrganizationParatrooper`, `AAOrganizationEngineer`), `org_mechanized` (`AAOrganizationMobile`) or `org_tank` (`AAOrganizationArmor`).
-- The distance is from the point to the regiment's own position (its leader's, as for the zone test), not to its nearest member: where the other members stand doesn't matter. The regiment has a `soft_radius` of 1 and that is allowed for, so it's caught when the distance is 16 or less; exactly 16 is in.
+- The distance is from the point to the regiment's own position (as for the zone test), not to its nearest member: where the other members stand doesn't matter. The regiment has a `soft_radius` of 1 and that is allowed for, so it's caught when the distance is 16 or less; exactly 16 is in.
 - When more than 4 are caught, the 4 whose positions are nearest the point are taken, by that same centre-to-point distance without the radius.
 '''
 
@@ -630,7 +630,7 @@ Resupply works on one member at a time, chosen each second:
 [[topic.rule]]
 id = "member-with-regiment"
 tags = ["code"]
-text = '''A member is with the regiment when it's the leader, or it stands inside the regiment's control zone (`control_range`, 18 for stock regiments, a zone as in [objects](objects.toml)) and isn't falling by parachute. Each member is judged again once a second, each on its own beat, and also the moment it ends a move, each time it looks along its way while walking back to its regiment, and when the regiment's zone is first laid down. So a straggler walking back counts as with the regiment from its first check after it comes into the zone, without stopping. The zone lies round the regiment's own position, which trails the leader while the regiment moves ([movement](movement.toml#regiment-position)), so members on the march are judged against where that position is, not where the leader is. A member away from the regiment isn't healed until it's back.'''
+text = '''A member is with the regiment when it's the leader, or it stands inside the regiment's control zone (`control_range`, 18 for stock regiments, a zone as in [objects](objects.toml)) and isn't falling by parachute. Each member is judged again once a second, each on its own beat, and also the moment it ends a move, each time it looks along its way while walking back to its regiment, and when the regiment's zone is first laid down. So a straggler walking back counts as with the regiment from its first check after it comes into the zone, without stopping. The zone lies round the regiment's own position ([movement](movement.toml#regiment-position)), which stays put while the regiment fights, so members are judged against that spot even when the leader has gone from it. A member away from the regiment isn't healed until it's back.'''
 
 [[topic.rule]]
 id = "healing-rate"

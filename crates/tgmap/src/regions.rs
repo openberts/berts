@@ -51,6 +51,9 @@ pub struct Regions {
     pub(crate) tiles: Vec<u32>,
     /// Each region's kind of ground.
     kinds: Vec<RegionKind>,
+    /// Each region's neighbours in the order [`Regions::nearby`] meets
+    /// them.
+    met: Vec<Vec<usize>>,
     /// Whether each region is a bottleneck: see [`Regions::bottleneck`].
     bottlenecks: Vec<bool>,
 }
@@ -99,8 +102,11 @@ impl Regions {
     /// The regions cut afresh from the ground `pathing` and `terrains`
     /// have, as for a map stored without any.
     pub fn cut(pathing: &Pathing, terrains: &TileTerrains) -> Regions {
-        let (regions, tiles) = cut_afresh(pathing, terrains);
-        Regions::with_islands(pathing, terrains, regions, tiles)
+        let cut = cut_afresh(pathing, terrains);
+        Regions {
+            met: cut.met,
+            ..Regions::with_islands(pathing, terrains, cut.regions, cut.tiles)
+        }
     }
 
     /// Regions laid out by hand, each tile in the region whose centre is
@@ -129,12 +135,17 @@ impl Regions {
         regions: Vec<Region>,
         tiles: Vec<u32>,
     ) -> Regions {
+        // A map's stored neighbours are met from the last in its list.
+        let met = (regions.iter())
+            .map(|r| r.neighbours.iter().rev().map(|&(n, _)| n).collect())
+            .collect();
         let mut out = Regions {
             regions,
             islands: Vec::new(),
             side: pathing.side,
             tiles,
             kinds: Vec::new(),
+            met,
             bottlenecks: Vec::new(),
         };
         out.find_islands(pathing, terrains);
@@ -269,6 +280,30 @@ impl Regions {
         (self.islands.iter())
             .find(|i| self.kinds[i[0]] == RegionKind::Land)
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// The regions on `from`'s island that can be reached from it over the
+    /// island, itself first, with how many steps from region to region away
+    /// each is: nearest first, those equally far in the order they're met
+    /// going round the ones before them ([`computer-players#candidate-order`]).
+    ///
+    /// [`computer-players#candidate-order`]: ../../../docs/spec/computer-players.toml
+    pub fn nearby(&self, from: usize) -> Vec<(usize, u32)> {
+        let island = self.regions[from].island;
+        let mut out = vec![(from, 0)];
+        let mut met = vec![false; self.regions.len()];
+        met[from] = true;
+        let mut next = 0;
+        while let Some(&(r, steps)) = out.get(next) {
+            next += 1;
+            for &n in &self.met[r] {
+                if !met[n] && self.regions[n].island == island {
+                    met[n] = true;
+                    out.push((n, steps + 1));
+                }
+            }
+        }
+        out
     }
 
     /// How many steps from region to region each region is from `from`;
@@ -637,6 +672,24 @@ mod tests {
         regions.find_bottlenecks(5);
         assert!(!regions.bottleneck(0) && !regions.bottleneck(7));
         assert!((1..7).all(|r| regions.bottleneck(r)));
+    }
+
+    #[test]
+    fn nearby_regions_come_nearest_first_from_the_last_neighbour_stored() {
+        let pathing = Pathing::uniform(16, Domain::Land);
+        let at = |x: f32, neighbours: &[usize]| Region {
+            centre: [x, 16.0],
+            neighbours: neighbours.iter().map(|&n| (n, 1.0)).collect(),
+            island: None,
+        };
+        let laid = vec![
+            at(4.0, &[1, 2]),
+            at(12.0, &[0, 3]),
+            at(20.0, &[0, 3]),
+            at(28.0, &[1, 2]),
+        ];
+        let regions = Regions::laid_out(&pathing, laid);
+        assert_eq!(regions.nearby(0), [(0, 0), (2, 1), (1, 1), (3, 2)]);
     }
 
     #[test]

@@ -12,8 +12,8 @@ use super::picture::{
     self, Known, Picture, combat_value, counted, health_share, morale_share, ours,
 };
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
-use super::{choosing, learning, liking};
-use crate::{Command, Order, Piece, Relation, Seen, World};
+use super::{choosing, learning, liking, targeting};
+use crate::{Command, Piece, Relation, Seen, World};
 
 /// What an organization has had since it was put on the goal it serves, if
 /// anything that counts ([computer-players#recover-orders-counted]).
@@ -23,8 +23,11 @@ use crate::{Command, Order, Piece, Relation, Seen, World};
 pub(super) enum Told {
     /// Its goal's orders.
     Orders,
-    /// A target from reacting.
-    Target,
+    /// A target from reacting, `None` once it no longer counts as its own
+    /// ([computer-players#same-target]).
+    ///
+    /// [computer-players#same-target]: ../../../../docs/spec/computer-players.toml
+    Target(Option<Piece>),
     /// Its recover orders before any of its goal's, which marks it as
     /// retreating, with its members' ids as last looked at, a replacement
     /// having an id of its own ([computer-players#retreat-mark]).
@@ -80,6 +83,28 @@ impl Memory {
     /// What the organization at `r` has had on its goal.
     pub fn had(&self, r: usize) -> Option<&Told> {
         self.told.get(&r)
+    }
+
+    /// Has the organization at `r` have had `told` last.
+    pub fn tell(&mut self, r: usize, told: Told) {
+        self.told.insert(r, told);
+    }
+
+    /// The target reacting last gave the organization at `r`, while it
+    /// still has it.
+    pub fn target(&self, r: usize) -> Option<Piece> {
+        match self.had(r) {
+            Some(&Told::Target(target)) => target,
+            _ => None,
+        }
+    }
+
+    /// Has the organization at `r` have no target any more, though a target
+    /// is still what it last had.
+    fn lose_target(&mut self, r: usize) {
+        if let Some(Told::Target(target)) = self.told.get_mut(&r) {
+            *target = None;
+        }
     }
 
     /// Has the organization at `r` have had nothing on its goal, as it
@@ -674,6 +699,9 @@ pub(super) fn recover_order(
     });
     match chosen {
         Some((to, provider)) => {
+            if kept.is_none() {
+                planner.fighting.lose_target(r);
+            }
             planner.fighting.recovering_at.insert(r, (to, provider));
             let headed = crate::within(world.destination(r), to, STILL_HEADED);
             (!headed || fought).then_some(Command::Run {
@@ -1085,7 +1113,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     orders.extend(made_up(planner, world, player));
     let called_back = recalls(planner, world, player);
     fighting.retain(|&r| (planner.serving_of(r)).is_none_or(|key| !called_back.contains(key)));
-    orders.extend(pursuits(planner, world, player, &fighting));
+    orders.extend(targeting::pursuits(planner, world, player, &fighting));
     let shelled = shelled_in_place(planner, world, player, &orders);
     orders.extend(shelled);
     orders.extend(formations(planner, world, player));
@@ -1164,15 +1192,6 @@ fn standing(planner: &Planner, world: &World, known: &[Known], region: usize) ->
     }
 }
 
-/// The region the fight a goal of `key` is about is in.
-fn fight_region(world: &World, key: &Key) -> Option<usize> {
-    match *key {
-        Key::Attack(g) | Key::Defend(g) => Some(g),
-        Key::AttackThing(piece) | Key::DefendThing(piece) => world.regions.at(world.middle(piece)),
-        _ => None,
-    }
-}
-
 /// Whether the organization at `r` ever has a recover goal: only what moves
 /// on land, never a ship ([computer-players#who-recovers]). One unpacked
 /// goes by the truck it packs into.
@@ -1188,7 +1207,7 @@ pub(super) fn recovers(world: &World, r: usize) -> bool {
 }
 
 /// Whether the organization at `r` is an enemy of `player`'s on the map.
-fn enemy(world: &World, player: u32, r: usize) -> bool {
+pub(super) fn enemy(world: &World, player: u32, r: usize) -> bool {
     counted(world, r)
         && world.sides.relation(player, world.organizations[r].owner) == tgmap::Relation::Enemy
 }
@@ -1468,6 +1487,14 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
         Piece::Organization(r) => out.extend(world.organizations[r].engaged.iter().copied()),
         Piece::Building(b) => out.extend(world.buildings[b].target.map(|t| world.piece(t))),
     }
+    out.extend(engaging(world, piece));
+    out
+}
+
+/// What's engaging `piece`, whichever side it's on: the organizations
+/// engaged with it and the buildings firing on it.
+pub(super) fn engaging(world: &World, piece: Piece) -> Vec<Piece> {
+    let mut out = Vec::new();
     for (e, o) in world.organizations.iter().enumerate() {
         if o.engaged.contains(&piece) && counted(world, e) {
             out.push(Piece::Organization(e));
@@ -1480,188 +1507,6 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
         }
     }
     out
-}
-
-/// Orders setting those of `fighting` on enemy things near the fights
-/// they were sent to, seen or not.
-fn pursuits(planner: &mut Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
-    let ego = planner.held_ego();
-    let reacting = &ego.reactive_ai;
-    let mut by_goal: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
-    for &r in fighting {
-        if planner.fighting.retreating(r) {
-            continue;
-        }
-        if let Some(key) = planner.serving_of(r) {
-            by_goal.entry(key.clone()).or_default().push(r);
-        }
-    }
-    let mut orders = Vec::new();
-    for (key, units) in by_goal {
-        let Some(region) = fight_region(world, &key) else {
-            continue;
-        };
-        let steps = world.regions.steps(region);
-        let near = |at: [f32; 2]| {
-            (world.regions.at(at))
-                .and_then(|g| steps[g])
-                .is_some_and(|s| s <= reacting.attack_distance)
-        };
-        // A thing it was sent to attack is what those near it take on.
-        if let Key::AttackThing(piece) = key {
-            if world.left(piece)
-                || world.sides.relation(player, world.piece_owner(piece)) != Relation::Enemy
-            {
-                continue;
-            }
-            for &r in units.iter().filter(|&&r| near(world.centre(r))) {
-                orders.extend(pursue(world, player, r, piece));
-                planner.fighting.told.insert(r, Told::Target);
-            }
-            continue;
-        }
-        let targets = targets(world, player, &units, &near, reacting);
-        let centre = world.regions.regions[region].centre;
-        let chosen = share_out(world, &units, &targets, reacting);
-        for &r in &units {
-            match chosen.get(&r) {
-                Some(&piece) => {
-                    orders.extend(pursue(world, player, r, piece));
-                    planner.fighting.told.insert(r, Told::Target);
-                    continue;
-                }
-                // The rest go back to the region from targets of before,
-                // though not from the target their goal sent them onto.
-                None if matches!(world.organizations[r].order, Order::Pursue(_))
-                    && !world.organizations[r].task.onto_enemy =>
-                {
-                    let to = Command::Attack {
-                        organization: r,
-                        to: centre,
-                    };
-                    orders.extend(Some(to).filter(|c| world.check(player, c).is_ok()));
-                }
-                None => {}
-            }
-            // One left over free, or whose target is gone, is ordered to
-            // the region it defends from now on
-            // ([computer-players#recover-orders-counted]).
-            //
-            // [computer-players#recover-orders-counted]: ../../../../docs/spec/computer-players.toml
-            let o = &world.organizations[r];
-            let gone = planner.fighting.had(r) == Some(&Told::Target)
-                && !matches!(o.order, Order::Pursue(piece) if !world.left(piece));
-            if matches!(key, Key::Defend(_)) && (o.engaged.is_empty() || gone) {
-                planner.fighting.told.insert(r, Told::Orders);
-            }
-        }
-    }
-    orders
-}
-
-/// The order setting the organization at `r` on `enemy`, unless it's on
-/// it already or the match wouldn't take it.
-fn pursue(world: &World, player: u32, r: usize, enemy: Piece) -> Option<Command> {
-    let o = &world.organizations[r];
-    if o.order == Order::Pursue(enemy) || o.engaged.contains(&enemy) {
-        return None;
-    }
-    let pursue = Command::Pursue {
-        organization: r,
-        enemy,
-        unit: None,
-    };
-    world.check(player, &pursue).is_ok().then_some(pursue)
-}
-
-/// The enemy things a goal's `units` may be set on, with their combat
-/// values, nearest the units first: every one `near` the fight that can be
-/// taken, seen or not, or only those already fighting when the units are
-/// too weak for them all.
-fn targets(
-    world: &World,
-    player: u32,
-    units: &[usize],
-    near: &dyn Fn([f32; 2]) -> bool,
-    reacting: &tgdata::sai::Reacting,
-) -> Vec<(Piece, f32)> {
-    let mut out: Vec<(Piece, f32, bool)> = Vec::new();
-    for e in 0..world.organizations.len() {
-        if enemy(world, player, e) && near(world.centre(e)) {
-            let fighting = !world.organizations[e].engaged.is_empty();
-            out.push((
-                Piece::Organization(e),
-                combat_value(world, Piece::Organization(e)),
-                fighting,
-            ));
-        }
-    }
-    for (b, building) in world.buildings.iter().enumerate() {
-        let theirs = world.sides.relation(player, building.owner) == Relation::Enemy;
-        if !theirs || !building.standing() || !world.can_be_taken(crate::Target::Building(b)) {
-            continue;
-        }
-        if near(building.position) {
-            let fighting = building.target.is_some();
-            out.push((
-                Piece::Building(b),
-                combat_value(world, Piece::Building(b)),
-                fighting,
-            ));
-        }
-    }
-    let ours: f32 = (units.iter())
-        .map(|&r| combat_value(world, Piece::Organization(r)))
-        .sum();
-    let theirs: f32 = out.iter().map(|t| t.1).sum();
-    if ours < reacting.min_attack_advantage * theirs {
-        out.retain(|t| t.2);
-    }
-    let from = world.average(
-        &units
-            .iter()
-            .flat_map(|&r| world.survivors(r))
-            .collect::<Vec<_>>(),
-    );
-    let distance = |p: Piece| crate::distance(world.middle(p), from);
-    out.sort_by(|a, b| distance(a.0).total_cmp(&distance(b.0)));
-    out.into_iter().map(|(p, v, _)| (p, v)).collect()
-}
-
-/// Which of `units` goes after which of `targets`: each target gets the
-/// nearest free units until it faces `min_attack_advantage` times its
-/// combat value, then each again up to `max_attack_advantage`, units
-/// already fighting only once no free ones are left.
-fn share_out(
-    world: &World,
-    units: &[usize],
-    targets: &[(Piece, f32)],
-    reacting: &tgdata::sai::Reacting,
-) -> HashMap<usize, Piece> {
-    let mut chosen: HashMap<usize, Piece> = HashMap::new();
-    let mut facing = vec![0.0f32; targets.len()];
-    for advantage in [reacting.min_attack_advantage, reacting.max_attack_advantage] {
-        for (t, &(piece, value)) in targets.iter().enumerate() {
-            let at = world.middle(piece);
-            while facing[t] < advantage * value {
-                let next = (units.iter().copied())
-                    .filter(|r| !chosen.contains_key(r))
-                    .min_by(|&a, &b| {
-                        let busy = |r: usize| !world.organizations[r].engaged.is_empty();
-                        let far = |r: usize| crate::distance(world.centre(r), at);
-                        (busy(a), far(a))
-                            .partial_cmp(&(busy(b), far(b)))
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    });
-                let Some(r) = next else {
-                    return chosen;
-                };
-                chosen.insert(r, piece);
-                facing[t] += combat_value(world, Piece::Organization(r));
-            }
-        }
-    }
-    chosen
 }
 
 #[cfg(test)]
