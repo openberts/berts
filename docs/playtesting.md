@@ -183,7 +183,7 @@ A playtester should know only what a player would, which a `survey` says. For ex
 
 - **heard**: what the screen has said since the last survey: the message log's lines, each with
   the id of what it's about, which clicking it in the log goes to, subtitles shown only in their
-  panel, and objectives as they come and change.
+  panel, banner text as it comes up, and objectives as they come and change.
 
 A survey isn't a cheat, since it only says what the screen already shows.
 
