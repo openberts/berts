@@ -458,12 +458,18 @@ text = '''A unit serves one goal at a time. Which goals a thing can serve depend
 [[topic.rule]]
 id = "goal-worth"
 tags = ["code"]
-text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with; nothing else changes it until every goal has been settled ([units-shared-again](#units-shared-again)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss count across the goals linked to it ([How much strength it sends](#how-much-strength-it-sends)).'''
+text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with. Until every goal has been settled ([units-shared-again](#units-shared-again)), nothing else changes it but losing a unit to a goal about that one thing ([unit-specific-goals](#unit-specific-goals)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss are the sums of those to it and to each goal linked to it that has a priority above 0 ([How much strength it sends](#how-much-strength-it-sends)), each against that goal's own stored worth.'''
+
+[[topic.rule]]
+id = "linked-unit-counted-again"
+tags = ["code"]
+text = '''A unit already counted in a fighting goal's own strength, because it's on a goal linked to that one ([strength-assigned](#strength-assigned)), is counted a second time when its gain to that goal is weighed. Once it has changed goals it counts once again.'''
+quirk = '''A unit moving between two linked goals leaves the strength of both as it was, yet its gain is weighed as if it brought more. The gain was evidently meant for a unit from outside the linked goals.'''
 
 [[topic.rule]]
 id = "unit-specific-goals"
 tags = ["code"]
-text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
+text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). The goal that loses it then has its worth set again at once, without moving in the order, and lets its units go if that's 0 or less. An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
 
 [[topic.rule]]
 id = "goal-filling"
@@ -486,20 +492,84 @@ tags = ["code"]
 text = '''A goal whose worth comes out above 0 is carried out this think: it gives its orders, and what it costs is set against the money left ([Money](#money)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). Some kinds are the exception, being worth 0 without the unit they need: a repair or construct goal with no builder ([builder-factor](#builder-factor)), an unpack goal without its truck, and an explore goal with no explorer ([explore-worth](#explore-worth)), which even with one can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
+id = "orders-by-goal"
+tags = ["code"]
+text = '''Orders are given goal by goal, highest worth first, going by the worths goals have once units have been shared again. So a goal can give its orders before one that had its turn at the units earlier. The goals' costs are met in the same order.'''
+
+[[topic]]
+title = "Sharing units again"
+under = "Goals"
+
+[[topic.rule]]
 id = "units-shared-again"
 tags = ["code"]
 text = '''
-Once every goal is settled, and before its orders are given, each goal carried out has another turn at the units, highest worth first. Whether it wants more no longer matters, only what it can use ([one-goal-per-unit](#one-goal-per-unit)) and gain ([goal-worth](#goal-worth)):
-1. It takes every free unit with a gain above 0, all measured against the worth it was settled with. So a goal filled by one unit can end up with several, such as a second builder that stands nearer and so raises the travel factor ([goal-weighing](#goal-weighing)).
-2. With each carried-out goal below it in turn, units change places: a unit of either goes over to the other when its gain there is above 0 and more than its loss where it is. One that doesn't is swapped for a unit of the other goal when that makes the two goals' worths together greater, for the unit that makes them greatest.
+Once every goal is settled, and before any orders are given, each goal carried out has another turn at the units. The turns go in the order settling left the goals in ([settled-goal-reordering](#settled-goal-reordering)), highest worth first, and that order stays as it is however worths change during the sharing. Whether a goal wants more no longer matters, only what it can use ([one-goal-per-unit](#one-goal-per-unit)) and gain ([goal-worth](#goal-worth)). In its turn a goal:
+1. takes every free unit with a gain above 0. So a goal filled by one unit can end up with several, such as a second builder that stands nearer and so raises the travel factor ([goal-weighing](#goal-weighing));
+2. then trades units with each carried-out goal below it, one after another, nearest first ([unit-trades](#unit-trades)).
 
-A goal's worth is set again as its units change, and one whose worth falls to 0 isn't carried out after all: its units are let go. A unit's way to an attack is checked here too ([route-check](#route-check)), and an explore goal still never has two explorers. A goal about one particular thing ([unit-specific-goals](#unit-specific-goals)) takes nothing here. Instead its thing goes over to the first carried-out goal, in the same order, where its gain is above 0 and above its own goal's priority, and its own goal is dropped.
+Recruit, research and other goals that use no units have no turn and trade with nobody. Nor do goals about one particular thing ([own-thing-handed-over](#own-thing-handed-over)).
 '''
 
 [[topic.rule]]
-id = "orders-by-goal"
+id = "unit-trades"
 tags = ["code"]
-text = '''Orders are given goal by goal in the order chosen.'''
+text = '''
+When two goals trade, each unit of the higher goal is tried once, then each unit of the lower. The units of a goal are tried from the last to join it to the first. A unit that's tried:
+- goes over to the other goal when its gain there is above 0 and more than its loss where it is;
+- otherwise is swapped for one of the other goal's units if a swap makes the two goals' worths together greater. It's the swap that raises them most, or among equals the one for the unit that joined last.
+
+A unit that reaches the lower goal while the higher's are being tried is tried again among the lower's. Otherwise the pair isn't gone over again, though a unit that has changed goals can change again when either goal trades with another.
+
+A swap counts only the two goals' own worths, each with the one unit in place of the other, less its stored worth. Goals linked to them aren't added in, as they are for a gain or loss.
+'''
+
+[[topic.rule]]
+id = "swap-travel-time"
+tags = ["code"]
+text = '''In weighing a swap, the travel time of the unit coming in is left out: a goal's travel factor is reckoned from the average of the units that stay, and is 1 when none do. (If the unit leaving can't move, the unit coming in is averaged in as usual and nothing is taken off.) Once a swap is made, the worths are set with the real travel times.'''
+quirk = '''Two goals with one unit each weigh swapping them as if both units were already there, so far units can be swapped to no benefit. The average was evidently meant to take off the one leaving and add the one coming.'''
+
+[[topic.rule]]
+id = "units-not-traded"
+tags = ["code"]
+text = '''
+A unit neither goes over nor is swapped, in either direction, when:
+- it's locked onto an attack ([attack-commit-distance](#attack-commit-distance));
+- it can build the building its construct goal is for, and a site of it stands at the goal's spot ([escorts-kept](#escorts-kept));
+- it's a plane that's out;
+- the other goal can't use it. Both units of a swap must be of use where they're going;
+- its way to the other goal, an attack, is blocked ([route-check](#route-check)). That rules out a swap when it's so for either unit.
+
+An explorer can go over to an explore goal that has none, but two explorers are never swapped: an explore goal can't use a second while it has one, and the one leaving still counts.
+'''
+
+[[topic.rule]]
+id = "worth-while-sharing"
+tags = ["code"]
+text = '''
+While units are shared again, a goal's stored worth is set again:
+- once it has taken all the free units it gains by, if it took any. Until then their gains are all measured against the worth it had when its turn came;
+- after every unit that goes over, and after every swap, for the two goals involved.
+
+Only a goal whose own units changed has its worth set again. A goal linked to it keeps the stored worth it had, though its strength has changed.
+
+Each time the money is looked at too ([goal-weighing](#goal-weighing)): the worth is 0 if the goal can't be afforded from what's left after the carried-out goals above the one whose turn it is.
+'''
+
+[[topic.rule]]
+id = "goal-dropped-while-sharing"
+tags = ["code"]
+text = '''
+A goal whose worth is 0 or less once it has taken free units, or once two goals have finished trading (not in the middle of it), isn't carried out after all. It has no further turn or trade, and its units are free. Goals whose turn is still to come can take them as free units; the goal whose turn it is, and those that have had theirs, can't, so a unit nobody takes gets no orders from planning this think.
+
+The money it was to cost counts for the carried-out goals after it. It never brings back a goal that wasn't carried out when it was settled: that one waits for the next think.
+'''
+
+[[topic.rule]]
+id = "own-thing-handed-over"
+tags = ["code"]
+text = '''When its place in the sharing order comes, a pack goal, or a goal to give a building away, that holds its thing may hand it over instead. It goes to the first carried-out goal, from the top of the whole order, where its gain is above 0 and above its own goal's priority (not its worth), and where its way isn't blocked. That can be a goal above its own, one that has had its turn, or another goal about the same thing. The goal that gets it has its worth set again, and its own goal isn't carried out.'''
 
 [[topic]]
 title = "Money"
@@ -508,7 +578,7 @@ under = "Goals"
 [[topic.rule]]
 id = "goal-payment"
 tags = ["code"]
-text = '''Goals are paid for in order of priority, out of the stockpile left after the goals above them. A goal can also count on income: it's affordable if, for each resource that's stockpiled, what's left plus the side's net income of it over `saving_time_limit` seconds (300 in AA's moods) covers its cost. Resources that aren't stockpiled (unit limit, oil, ammo) aren't counted here.'''
+text = '''A goal's cost is looked at when it's settled, against the stockpile less the costs of the carried-out goals settled before it, and met when orders are given, highest worth first ([orders-by-goal](#orders-by-goal)). When it's settled a goal can also count on income: it's affordable if, for each resource that's stockpiled, what's left plus the side's net income of it over `saving_time_limit` seconds (300 in AA's moods) covers its cost. Resources that aren't stockpiled (unit limit, oil, ammo) aren't counted here.'''
 
 [[topic.rule]]
 id = "saving-for-goal"
@@ -1786,7 +1856,15 @@ text = '''What carries it out is an airfield: each plane in its stock whose kind
 [[topic.rule]]
 id = "air-attack-worth"
 tags = ["code", "data"]
-text = '''Its worth with one plane is its priority: how far the target is doesn't count ([goal-places](#goal-places)), and preferences never apply to a plane in stock. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults. The `extra_planes_multiplier_*` fields scale the worth by the number of planes on the goal (× 1 for one, × 1.5 for two, × 1.75 for three with the stock 2 and 0.5), so it can gain from a second free plane ([units-shared-again](#units-shared-again)).'''
+text = '''Its worth with one plane is its priority: how far the target is doesn't count ([goal-places](#goal-places)), and preferences never apply to a plane in stock. With no `[GoalPriority]` entry for `AIR_ATTACK` in AA, the mood's weights are the defaults. With n planes on it, its worth is its priority × (max − (max − 1) × per_plane^(n − 1)), max being `extra_planes_multiplier_max` (2; 3 in AA's two planes styles) and per_plane `extra_planes_multiplier_per_plane` (0.5), and 0 with none. So each further plane adds less, and the worth never reaches max times the priority. A goal has more than one only through [units-shared-again](#units-shared-again).'''
+
+[[topic.rule.example]]
+given = { max = 2, per_plane = 0.5, planes = [1, 2, 3, 4] }
+then = { times_priority = [1, 1.5, 1.75, 1.875] }
+
+[[topic.rule.example]]
+given = { max = 3, per_plane = 0.5, planes = [1, 2, 3, 4] }
+then = { times_priority = [1, 2, 2.5, 2.75] }
 
 [[topic.rule]]
 id = "air-attack-free"
@@ -1796,7 +1874,13 @@ text = '''It costs nothing in the computer player's money check ([Money](#money)
 [[topic.rule]]
 id = "air-attack-orders"
 tags = ["code"]
-text = '''Orders: the airfield's Escort is switched on first if it's off, every time, whether or not the airfield has escort fighters ready (it never switches it off); then the air attack order on the target, on its remembered spot when it isn't seen.'''
+text = '''
+For each plane on the goal, out or at home, the plane's airfield is given these orders:
+- Escort on, if it was off when the orders were made up, whether or not the airfield has escort fighters ready (it never switches it off);
+- then the air attack on the target, on its remembered spot when it isn't seen.
+
+So with two of one airfield's planes on the goal the airfield is ordered twice, and each order is carried out as any other would be ([airfields](airfields.toml#one-group-per-order)). In AA, where a group is one bomber, each sends a bomber and costs `[AirAttackCost]`, as long as a bomber is ready and the side can pay. The bomber sent is any that's ready, not necessarily the one on the goal. A second Escort on changes nothing.
+'''
 
 [[topic]]
 title = "Bombardment"
