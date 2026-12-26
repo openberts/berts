@@ -826,9 +826,7 @@ impl Saving<'_> {
             delivered_name: Some(String::new()),
             hq: Some(0),
         });
-        if let Some(cargo) = &run.cargo {
-            self.put_cargo(&mut transport, cargo, run.released);
-        }
+        self.put_cargo(&mut transport, &run.cargo, run.released);
         transport.destination = target;
         (transport.started, transport.assigned) = (started, true);
         transport.delivered = run.released as u32;

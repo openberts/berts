@@ -822,7 +822,7 @@ impl World {
         let goes = deploy_point(unit.position, unit.facing, deploy.deployment);
         let facing = heading(made, goes).unwrap_or(unit.facing);
         if let Aboard::Cargo(Cargo::Organization(cargo)) = &self.boats[b].aboard {
-            // With no room for it ashore, it stays aboard.
+            // One that can't appear stays aboard.
             let Some(r) = self.come_ashore(b, (**cargo).clone(), goes, facing) else {
                 return false;
             };
@@ -861,7 +861,7 @@ impl World {
     /// Puts `organization`, which the boat at `b` brings, on the map with
     /// its banner at `at`, or the nearest open spot to it, facing
     /// `facing`, its members all still aboard; none, with the side told,
-    /// where there's no open spot.
+    /// where there's no open spot or its name is taken.
     fn come_ashore(
         &mut self,
         b: usize,
@@ -869,6 +869,10 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
     ) -> Option<usize> {
+        let (owner, name) = (self.boats[b].owner, self.boats[b].name.clone());
+        if self.refused_its_name(owner, &organization, &name) {
+            return None;
+        }
         let leader = organization.primary.unwrap_or(0);
         let shape = organization.members.get(leader)?.shape;
         let spots = rings(at, facing, 1.0, BANNER_RINGS);
@@ -886,12 +890,8 @@ impl World {
         for &u in &organization.units {
             self.units[u].awaited = true;
         }
-        // Only a regiment takes the name, not a single thing.
         let name = std::mem::take(&mut self.boats[b].name);
-        if !name.is_empty() && !self.lone(r) {
-            let id = self.organizations[r].id;
-            self.triggers.names.push((name, id));
-        }
+        self.name_delivered(r, name);
         log::debug!(
             "{} {} coming ashore from {}",
             self.organizations[r].template,
@@ -1785,8 +1785,26 @@ mod tests {
     }
 
     #[test]
-    fn a_single_thing_brought_ashore_isnt_named() {
+    fn a_boat_whose_regiments_name_is_taken_stays_with_it_aboard() {
+        // `deliveries#trigger-delivery-name`
         let mut w = coast();
+        w.sides.players[0].name = "marines".into();
+        let [from, to] = [[70.0, 40.0], [30.0, 40.0]];
+        assert!(sail(&mut w, "company", from, to, "Marines"));
+        run_until(&mut w, 60.0, |w| w.boats[0].leg == Leg::Stranded);
+        assert!(companies(&w).is_empty());
+        let refused = crate::Notice::NotCreated {
+            player: 1,
+            template: "company".into(),
+        };
+        assert_eq!(w.notices.iter().filter(|n| **n == refused).count(), 1);
+        assert!(w.triggers.names.is_empty());
+    }
+
+    #[test]
+    fn a_single_thing_brought_ashore_isnt_named_or_stopped_by_a_name() {
+        let mut w = coast();
+        w.sides.players[0].name = "HQ".into();
         assert!(sail(&mut w, "truck", [70.0, 40.0], [30.0, 40.0], "HQ"));
         run_until(&mut w, 30.0, |w| w.boats[0].organization().is_some());
         assert!(w.triggers.names.is_empty());
