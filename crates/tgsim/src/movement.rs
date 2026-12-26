@@ -5130,6 +5130,42 @@ mod tests {
         }
     }
 
+    /// Unlike in the original ([movement#short-range-route]), a truck by a
+    /// lake whose way leaves the search's grid over the water goes on round
+    /// the shore, not stopping where it is.
+    ///
+    /// [movement#short-range-route]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_short_range_route_to_a_far_point_goes_round_a_lake_at_the_grids_edge() {
+        let from = [67.84104, 48.740623];
+        let truck = organization(1, "truck", 7, truck_at(10, from));
+        let lake = with_lakes(&[(9, 14, 26, 10)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &[truck]);
+        w.units[0].course.path = vec![[70.76904, 27.17054]];
+        w.short_route(&crate::bumping::Surroundings::new(&w), 0);
+        // The last point of the way round is by the edge, 16 off.
+        let (path, detours) = (&w.units[0].course.path, w.units[0].course.detours);
+        assert!(detours > 1, "{path:?}");
+        assert!(from[1] - path[1][1] > 15.0, "{path:?}");
+    }
+
+    /// As at the grid's edge, for a truck kept by a lake from a spot
+    /// another stands on.
+    #[test]
+    fn a_short_range_route_to_a_taken_spot_goes_round_the_lake_before_it() {
+        let to = [36.693817, 37.84796];
+        let trucks = [
+            organization(1, "truck", 7, truck_at(10, [31.230825, 37.0223])),
+            organization(2, "truck", 7, truck_at(11, to)),
+        ];
+        let lake = with_lakes(&[(16, 18, 2, 1)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &trucks);
+        w.units[0].course.path = vec![to];
+        w.short_route(&crate::bumping::Surroundings::new(&w), 0);
+        let (path, detours) = (&w.units[0].course.path, w.units[0].course.detours);
+        assert!(detours > 1 && within(path[1], to, 2.0), "{path:?}");
+    }
+
     /// [movement#short-range-route]: the way found starts from where the
     /// truck stands, not from the middle of its cell, so its first step
     /// along it is clear.
