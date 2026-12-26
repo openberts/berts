@@ -43,7 +43,7 @@ has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Crete | ⬜ | ⬜ |  |  |  |
+| Crete | 🟩 | ⬜ | 2026-12-26 |  |  |
 | El Alamein | ⬜ | ⬜ |  |  |  |
 | Suez Canal | ⬜ | ⬜ |  |  |  |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
