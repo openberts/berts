@@ -738,7 +738,7 @@ pub struct Task {
     /// face there.
     pub unpack_at: Option<([f32; 2], [f32; 2])>,
     /// How many times, once at the spot, it's told its packed building to
-    /// unpack there and been refused for want of room.
+    /// unpack there and been refused for want of room; none till it's there.
     unpack_again: Option<u8>,
     /// For one just put out by a building, the building's rally point, to
     /// move on to once it's rolled out.

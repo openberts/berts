@@ -349,6 +349,14 @@ impl Unit {
         self.course.stage_area = route.area;
     }
 
+    /// Whether it's as near `goal` as a move's end counts as there, so
+    /// that a move there has to end right on it ([movement#arrival-check]).
+    ///
+    /// [movement#arrival-check]: ../../../docs/spec/movement.toml
+    fn nearly_at(&self, goal: [f32; 2]) -> bool {
+        within(self.position, goal, ARRIVAL_REACH)
+    }
+
     /// Passes its next waypoint.
     fn pass(&mut self) {
         if let Some(next) = self.course.path.pop() {
@@ -1067,6 +1075,7 @@ impl World {
                 Some(end) => {
                     let goal = if lone { place } else { end };
                     let unit = &mut self.units[l];
+                    let exact = exact || unit.nearly_at(goal);
                     unit.take_route(route.clone(), goal, exact);
                     unit.closing = None;
                     unit.end_facing = facing;
@@ -1112,7 +1121,8 @@ impl World {
     /// Once its leader has got to the end of its route, turns the
     /// organization at `r` to the way it was sent to face, if any, and
     /// sends each member to its place round where it is from where it
-    /// stands.
+    /// stands. A unit on its own stays where it stopped, and one there to
+    /// unpack does that instead.
     fn end_route(&mut self, r: usize) {
         self.drop_route(r);
         let alone = self.lone(r);
@@ -1126,7 +1136,11 @@ impl World {
         if let Some(facing) = organization.turn_to.take() {
             organization.facing = facing;
         }
-        self.rest_places(r, true, true);
+        if !alone && organization.task.unpack_at.is_some() {
+            organization.resend_places = false;
+            return;
+        }
+        self.rest_places(r, true, !alone);
     }
 
     /// Turns the organization at `r` to `facing` where it stands, its
@@ -1242,16 +1256,24 @@ impl World {
     /// Has each organization on its way along a route follow its leader:
     /// as the leader passes a point of the route it drops it from its own
     /// copy and turns at once to face along the next leg. A regiment
-    /// arrives as he passes the last, if it's where it was sent.
+    /// arrives as he passes the last, if it's where it was sent; a unit on
+    /// its own, or its move given up, is done as it stops.
     fn follow_leaders(&mut self) {
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if organization.route_end.is_none() || organization.leader_there {
+            if organization.route_end.is_none()
+                || organization.leader_there
+                || self.lost_its_truck(r)
+            {
                 continue;
             }
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
+            if self.lone(r) && self.units[l].course.goal.is_none() {
+                self.leader_stopped(r, l);
+                continue;
+            }
             let leader = &self.units[l];
             // A leader stopped short of its next point leaves the route
             // there for the regiment to send it along again.
@@ -1314,6 +1336,9 @@ impl World {
             if let Some(p) = self.organizations[r].task.pending {
                 self.plan_given(r, p);
                 self.planned(r);
+                continue;
+            }
+            if self.lost_its_truck(r) {
                 continue;
             }
             if self.organizations[r].route_end.is_none() {
@@ -1405,7 +1430,7 @@ impl World {
     }
 
     /// Has the organization at `r` look next `seconds` after this look.
-    fn look_in(&mut self, r: usize, seconds: f32) {
+    pub(crate) fn look_in(&mut self, r: usize, seconds: f32) {
         self.organizations[r].looks.next = Some(self.time + seconds);
     }
 
@@ -1542,6 +1567,7 @@ impl World {
             return;
         }
         let unit = &mut self.units[l];
+        let exact = exact || unit.nearly_at(end);
         unit.take_route(route, end, exact);
         unit.end_facing = facing;
         self.first_look(&mut None, l);
@@ -1670,7 +1696,10 @@ impl World {
         moved.extend(mill);
         let facing = self.organizations[r].facing;
         let unit = &mut self.units[u];
-        unit.take(moved, exact);
+        // Only one keeping its place in a formation needn't get right to
+        // an end it's nearly at.
+        let nearly = unorganized && moved.first().is_some_and(|&end| unit.nearly_at(end));
+        unit.take(moved, exact || nearly);
         // What it can't reach it finds as it drives.
         unit.course.sources = points.into_iter().rev().chain(mill).collect();
         unit.with = Some(true);
@@ -5048,6 +5077,47 @@ mod tests {
         // Further off, anywhere near will do.
         w.take_place(0, [10.0, 11.0], [0.0, 1.0], false);
         assert!(w.units[0].moving() && !w.units[0].exact);
+    }
+
+    #[test]
+    fn only_a_member_in_formation_handed_an_end_it_is_nearly_at_may_stop_short() {
+        for organized in [true, false] {
+            let mut w = world(Pathing::uniform(20, Domain::Land));
+            for f in &mut w.organizations[0].formations {
+                f.organized = organized;
+            }
+            w.organizations[0].control_range = 10.0;
+            w.loosen_formation(0);
+            let [x, y] = w.units[0].position;
+            let place = w.units[1].position;
+            w.take_copy(
+                0,
+                0,
+                1,
+                &[[x, y + 0.3]],
+                ([place[0], place[1] + 0.3], false),
+                false,
+            );
+            assert_eq!(w.units[1].exact, !organized);
+        }
+    }
+
+    #[test]
+    fn a_unit_on_its_own_stopped_short_of_its_spot_stays_there() {
+        for (exact, off) in [(false, 0.45), (true, 0.3)] {
+            let mut w = lone_vehicle();
+            move_to(&mut w, 7, 0, [10.0, 20.0]);
+            // Its last way there has just run out.
+            let at = [10.0, 20.0 - off];
+            let unit = &mut w.units[0];
+            unit.position = at;
+            unit.drop_path();
+            (unit.exact, unit.ways) = (exact, 3);
+            w.tick();
+            assert!(w.organizations[0].route_end.is_none());
+            run(&mut w, 3.0);
+            assert_eq!(w.units[0].position, at);
+        }
     }
 
     #[test]
