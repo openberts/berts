@@ -594,6 +594,7 @@ impl World {
             ethereal: m.ethereal,
             with: None,
             judged_with: None,
+            stood: None,
             came_back: false,
             astray: None,
             errand: None,

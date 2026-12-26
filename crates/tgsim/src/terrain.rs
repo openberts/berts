@@ -275,11 +275,15 @@ mod tests {
         move_to(&mut w, 7, 0, to);
         run(&mut w, 1.0);
         // The vehicles' limit, though they're infantry.
-        assert!(w.units.iter().all(|u| u.speed == 1.0));
+        // Each stretched as it keeps its place.
+        let held = |w: &World, to: f32| {
+            (w.units.iter()).all(|u| (u.speed - to * u.course.pace).abs() < 1e-5)
+        };
+        assert!(held(&w, 1.0));
         // Never below the lowest there is.
         w.rules.terrain_rules.slowest = 1.25;
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 1.25));
+        assert!(held(&w, 1.25));
         // A mountain's is the lowest there is.
         let mountain = tgmap::TileTerrain {
             properties: Vec::new(),
@@ -289,7 +293,7 @@ mod tests {
         (w.tile_terrains, w.rules.terrain_rules.slowest) =
             (tgmap::TileTerrains::uniform(20, mountain), 0.5);
         run(&mut w, 0.2);
-        assert!(w.units.iter().all(|u| u.speed == 0.5));
+        assert!(held(&w, 0.5));
         // Unless its organization has, for a time, a property free of limits,
         w.organizations[0].properties.push(Held {
             property: Id::from("trailblazing"),
@@ -297,28 +301,28 @@ mod tests {
             by: None,
         });
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 2.0));
+        assert!(held(&w, 2.0));
         // but not one it keeps from its members,
         w.rules.kept_from_members.insert(Id::from("trailblazing"));
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 0.5));
+        assert!(held(&w, 0.5));
         w.rules.kept_from_members.clear();
         w.organizations[0].properties.clear();
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 0.5));
+        assert!(held(&w, 0.5));
         // its side a technology that is, on those it's for,
         w.grant(7, Id::from("trailblazing"));
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 0.5));
+        assert!(held(&w, 0.5));
         let anyone = TerrainEffect::default();
         (w.rules.terrain_rules.effects).insert(Id::from("trailblazing"), anyone);
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 2.0));
+        assert!(held(&w, 2.0));
         w.technologies.clear();
         // or its template is.
         w.rules.terrain_rules.free.insert(Id::from("squad"));
         w.tick();
-        assert!(w.units.iter().all(|u| u.speed == 2.0));
+        assert!(held(&w, 2.0));
     }
 
     #[test]

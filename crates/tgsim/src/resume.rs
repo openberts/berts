@@ -210,6 +210,7 @@ impl World {
             // that; each point of a way of its own is saved as its own source.
             if route.sources != route.points {
                 unit.course.sources.clone_from(&route.sources);
+                unit.course.headings.clone_from(&route.headings);
             }
             unit.ways = u8::try_from(route.plans).unwrap_or(u8::MAX);
         }
@@ -470,6 +471,7 @@ impl World {
             to: o.position,
             points: o.route.clone(),
             sources: o.route.clone(),
+            headings: Vec::new(),
             plans: u32::from(o.tries),
             formation: i32::try_from(o.moving_in).ok(),
             speed: 0.0,
@@ -534,6 +536,7 @@ impl World {
                 to: c.goal.unwrap_or(unit.position),
                 points: c.path.clone(),
                 sources,
+                headings: c.headings.clone(),
                 plans: u32::from(unit.ways),
                 formation: None,
                 speed: self.organizations[r].handed,
@@ -956,6 +959,7 @@ mod tests {
             to: [10.0, 50.0],
             points: vec![[10.0, 50.0]],
             sources: vec![[10.0, 50.0]],
+            headings: Vec::new(),
             plans: 1,
             formation: None,
             speed: 0.0,
