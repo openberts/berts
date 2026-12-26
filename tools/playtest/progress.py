@@ -9,7 +9,8 @@ docs/progress.md. The scenario maps are kept as a campaign of their own.
 
 record puts a judged run's result in aa/progress.toml and writes the tables
 again. write only writes the tables, for after an edit by hand, which is how a
-person's win goes in, `human = true` on the mission, and a screenshot's caption,
+person's win goes in, `human = "2026-12-22"` on the mission for the day they
+played it, or `true` if that isn't known, and a screenshot's caption,
 `shot = "..."`, with the picture in docs/screenshots/missions/, named for the
 map. check exits non-zero if the tables aren't what the file says.
 """
@@ -20,6 +21,7 @@ import json
 import sys
 import time
 import tomllib
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +35,6 @@ THUMBNAIL = 96  # pixels wide
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
 
-HUDS = ["modern", "original"]
 SQUARES = {"won": "🟩", "played": "🟨", "blocked": "🟥", None: "⬜"}
 
 
@@ -42,13 +43,18 @@ class Wrong(Exception):
 
 
 def load(file=PROGRESS):
-    return tomllib.loads(file.read_text(encoding="utf-8"))["campaign"]
+    campaigns = tomllib.loads(file.read_text(encoding="utf-8"))["campaign"]
+    for mission in (m for c in campaigns for m in c["mission"]):
+        # A day written by hand without its quotes is read as a date.
+        if isinstance(mission.get("human"), date):
+            mission["human"] = mission["human"].isoformat()
+    return campaigns
 
 
 def dump(campaigns):
     """The progress file's text, which load reads back the same."""
-    lines = ["# How agents' playtests of each mission and scenario map came out, by interface, and",
-             "# whether a person has won it (human), with the caption of its screenshot (shot).",
+    lines = ["# How agents' playtests of each mission and scenario map came out (agent), and whether",
+             "# or when a person won it (human), with the caption of its screenshot (shot).",
              "# progress.py records a run here; docs/progress.md says what the results mean."]
     for campaign in campaigns:
         lines += ["", "[[campaign]]", f"name = {json.dumps(campaign['name'])}"]
@@ -56,13 +62,12 @@ def dump(campaigns):
             lines += ["", "[[campaign.mission]]", f"map = {json.dumps(mission['map'])}",
                       f"name = {json.dumps(mission['name'], ensure_ascii=False)}"]
             if mission.get("human"):
-                lines.append("human = true")
+                lines.append(f"human = {json.dumps(mission['human'])}")
             if "shot" in mission:
                 lines.append(f"shot = {json.dumps(mission['shot'], ensure_ascii=False)}")
-            for hud in HUDS:
-                if hud in mission:
-                    fields = ", ".join(f"{k} = {json.dumps(v)}" for k, v in mission[hud].items())
-                    lines.append(f"{hud} = {{ {fields} }}")
+            if "agent" in mission:
+                fields = ", ".join(f"{k} = {json.dumps(v)}" for k, v in mission["agent"].items())
+                lines.append(f"agent = {{ {fields} }}")
     return "\n".join(lines) + "\n"
 
 
@@ -76,24 +81,36 @@ def record(campaigns, run, report, result, blocked_by=()):
     if (result == "blocked") != bool(blocked_by):
         raise Wrong("a blocked mission, and no other, needs the issues that block it")
     day = time.strftime("%Y-%m-%d", time.localtime(run["began"]))
-    had = mission.get(run["hud"])
+    had = mission.get("agent")
     if had and day < had["played"]:
         raise Wrong(f"a later run, on {had['played']}, is already recorded")
-    # A run that only fell short says nothing against an earlier win.
+    # A run that only fell short says nothing against an earlier win, but is
+    # still the last played.
     if result == "played" and had and had["result"] == "won":
-        return
+        result = "won"
     kept = {"result": result, "played": day}
     if run.get("commit"):
         kept["commit"] = run["commit"]
     if blocked_by:
         kept["blocked_by"] = sorted(blocked_by)
-    mission[run["hud"]] = kept
+    mission["agent"] = kept
 
 
 def playable(mission):
     """Whether anyone, person or agent, has won a mission."""
-    return bool(mission.get("human")) or any(
-        mission[hud]["result"] == "won" for hud in HUDS if hud in mission)
+    return bool(mission.get("human")) or mission.get("agent", {}).get("result") == "won"
+
+
+def last_played(mission):
+    """The day of the latest play recorded, a person's or an agent's, with the
+    commit an agent's was on."""
+    agent, human = mission.get("agent", {}), mission.get("human")
+    day = agent.get("played", "")
+    if isinstance(human, str) and human > day:
+        return human
+    if "commit" in agent:
+        day += f" ([{agent['commit']}]({REPO}/commit/{agent['commit']}))"
+    return day
 
 
 def readme(campaigns, text):
@@ -106,8 +123,10 @@ def readme(campaigns, text):
             raise Wrong(f"the README has {len(rows)} rows for {campaign['name']}, not one")
         through = [playable(m) for m in campaign["mission"]]
         squares = "".join(SQUARES["won" if t else None] for t in through)
-        lines[rows[0]] = (f"| {campaign['name']:<17} | {squares} "
-                          f"[{sum(through)} of {len(through)} playable](docs/progress.md) |")
+        # GitHub's own anchor for the campaign's heading on the page.
+        anchor = campaign["name"].lower().replace(" ", "-")
+        lines[rows[0]] = (f"| {campaign['name']:<17} | {squares} [{sum(through)} of "
+                          f"{len(through)} playable](docs/progress.md#{anchor}) |")
     return "\n".join(lines)
 
 
@@ -131,18 +150,13 @@ def page(campaigns, text):
     lines = []
     for campaign in campaigns:
         lines += ["", f"## {campaign['name']}", "",
-                  "| Map | Person | Agent, modern | Agent, original | Agent last played | Blocked by | Screenshot |",
-                  "|---|:-:|:-:|:-:|---|---|:-:|"]
+                  "| Map | Person | Agent | Last played | Blocked by | Screenshot |",
+                  "|---|:-:|:-:|---|---|:-:|"]
         for mission in campaign["mission"]:
-            runs = [mission[hud] for hud in HUDS if hud in mission]
-            last = max(runs, key=lambda r: r["played"], default=None)
-            when = last["played"] if last else ""
-            if last and "commit" in last:
-                when += f" ([{last['commit']}]({REPO}/commit/{last['commit']}))"
-            issues = sorted({n for r in runs for n in r.get("blocked_by", [])})
+            agent = mission.get("agent", {})
             cells = [mission["name"], SQUARES["won" if mission.get("human") else None],
-                     *(SQUARES[mission.get(hud, {}).get("result")] for hud in HUDS),
-                     when, ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in issues),
+                     SQUARES[agent.get("result")], last_played(mission),
+                     ", ".join(f"[#{n}]({REPO}/issues/{n})" for n in agent.get("blocked_by", [])),
                      shot(mission)]
             lines.append("| " + " | ".join(cells) + " |")
     return text.split(WRITTEN)[0] + WRITTEN + "\n".join(lines) + "\n"

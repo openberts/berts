@@ -109,6 +109,16 @@ python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
 
 Don't record a run that was only a check, or that failed for the tools' or the machine's sake.
 
+If the map is in `tools/playtest/aa/progress.toml` with no `shot`, pick the best of its
+screenshots in the `shots` folder, from this run or an earlier one. Once the rest is said, show it
+with a caption and ask whether to use it on the progress page, or say that none is good enough. On
+a yes, save it as the existing ones are and add the caption, as `progress.py --help` says:
+
+```sh
+magick SHOT.png -resize 1000x -quality 85 "docs/screenshots/missions/MAP.jpg"
+python3 tools/playtest/progress.py write
+```
+
 Then say in the conversation whether the run passed, which objectives were completed, the
 findings you'd keep in a line each, where time was lost, how the playtester did and how the game
 ran, with its worst dips and its average frame rate (with that caveat if it had no window), and
