@@ -533,7 +533,7 @@ impl World {
         };
         self.deliveries[d].paid = paid;
         // Heard as it sets off, not as it lands.
-        self.happen(crate::triggers::Happening::Recruited { player, template });
+        self.recruited(player, template);
         self.notices.push(Notice::Recruited {
             player,
             building: b,
@@ -1191,6 +1191,7 @@ impl World {
         (unit.awaited, unit.health) = (false, full);
         unit.stand_at(at, line);
         unit.descent = Some(Descent::new(from, at, lands));
+        self.score_joined(u);
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];

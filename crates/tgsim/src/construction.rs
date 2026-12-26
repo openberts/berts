@@ -619,6 +619,7 @@ impl World {
                 if full && building.constructing {
                     building.constructing = false;
                     let template = building.template.clone();
+                    self.score_built(b);
                     self.happen(Happening::Finished { player, template });
                     self.notices.push(Notice::Constructed {
                         player,

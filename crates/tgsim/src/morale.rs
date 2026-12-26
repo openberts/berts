@@ -346,6 +346,7 @@ impl World {
     /// it, and for the organization if it was the last of it.
     pub(crate) fn mourn(&mut self, u: usize) {
         self.note_death(Target::Unit(u));
+        self.score_unit_death(u);
         self.pick_death(u);
         let rules = self.rules.morale_rules;
         let r = self.units[u].organization;

@@ -291,7 +291,7 @@ fn statistic(picture: &Picture, filter: &Filter) -> Option<f32> {
             log::error!("a mood filter's statistic {stat} is a favourite, with no number");
             Some(-1.0)
         }
-        Statistic::Count | Statistic::Production(_) | Statistic::Score => None,
+        kept => picture.world.statistic(picture.player, kept),
     }
 }
 

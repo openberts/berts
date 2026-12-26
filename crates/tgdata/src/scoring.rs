@@ -1,9 +1,12 @@
 //! The scoring statistics (`[Statistic]` in `Scoring/`), which the score
-//! screen shows and computer players' moods are filtered by.
+//! screen shows and computer players' moods are filtered by, and what each
+//! template's things count as among them.
+
+use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-use crate::{GameData, Id, scoped};
+use crate::{GameData, Id, defs, named, scoped};
 
 /// A statistic as its block holds it.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -13,13 +16,24 @@ pub(crate) struct StatisticBlock {
     /// What it measures, set by the template it's made from.
     stat_type: Option<String>,
     resource_ids: Option<Id>,
+    /// What a score adds up.
+    #[serde(rename = "statistic")]
+    terms: Vec<TermBlock>,
+}
+
+/// One of the statistics a score adds up.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct TermBlock {
+    stat_ids: Option<Id>,
+    factor: Option<f32>,
 }
 
 /// What a statistic measures.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Statistic {
     /// A count, held now or added up as play goes.
-    Count,
+    Count(Count),
     /// A favourite thing, with no number.
     Favorite,
     /// The total of a resource produced since play began.
@@ -27,42 +41,250 @@ pub enum Statistic {
     /// A resource's net amount a minute.
     Rate(Id),
     /// A weighted sum of other statistics.
-    Score,
+    Score(Score),
 }
 
-impl Statistic {
-    fn of(block: &StatisticBlock) -> Option<Statistic> {
-        let resource = || block.resource_ids.clone();
-        let kind = block.stat_type.as_deref().unwrap_or("VARIABLE");
-        Some(match kind.to_ascii_uppercase().as_str() {
-            "VARIABLE" => Statistic::Count,
-            "FAVORITE" => Statistic::Favorite,
-            "PRODUCTION" => Statistic::Production(resource()?),
-            "RATE" => Statistic::Rate(resource()?),
-            "SCORE" => Statistic::Score,
-            _ => return None,
-        })
+/// A score: each statistic it adds up, with what it's multiplied by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Score {
+    pub ids: Id,
+    pub terms: Vec<(Statistic, f32)>,
+}
+
+/// Makes the enum of the game's own counts and what finds one by its id.
+macro_rules! counts {
+    ($($variant:ident = $id:literal),* $(,)?) => {
+        /// One of the game's own counts ([scoring#fixed-counts]).
+        ///
+        /// [scoring#fixed-counts]: ../../../docs/spec/scoring.toml
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Count { $($variant),* }
+
+        impl Count {
+            /// The count the data calls `id`, in any case.
+            pub fn named(id: &Id) -> Option<Count> {
+                $(if id.as_str().eq_ignore_ascii_case($id) {
+                    return Some(Count::$variant);
+                })*
+                None
+            }
+        }
+    };
+}
+
+counts! {
+    TributeGiven = "TRIBUTE_GIVEN",
+    TributeReceived = "TRIBUTE_RECEIVED",
+    TechsResearched = "TECHS_RESEARCHED",
+    OrganizationsRecruited = "ORGANIZATIONS_RECRUITED",
+    OrganizationsKilled = "ORGANIZATIONS_KILLED",
+    OrganizationsLost = "ORGANIZATIONS_LOST",
+    OrganizationXpTotalEarned = "ORGANIZATION_XP_TOTAL_EARNED",
+    OrganizationXpMax = "ORGANIZATION_XP_MAX",
+    UnitsProduced = "UNITS_PRODUCED",
+    UnitsKilled = "UNITS_KILLED",
+    UnitsLost = "UNITS_LOST",
+    TechUnitsProduced = "TECH_UNITS_PRODUCED",
+    TechUnitsKilled = "TECH_UNITS_KILLED",
+    TechUnitsLost = "TECH_UNITS_LOST",
+    HeroesProduced = "HEROES_PRODUCED",
+    HeroesKilled = "HEROES_KILLED",
+    HeroesLost = "HEROES_LOST",
+    HeroXpTotalEarned = "HERO_XP_TOTAL_EARNED",
+    HeroXpMax = "HERO_XP_MAX",
+    StructuresBuilt = "STRUCTURES_BUILT",
+    StructuresUpgraded = "STRUCTURES_UPGRADED",
+    StructuresKilled = "STRUCTURES_KILLED",
+    StructuresLost = "STRUCTURES_LOST",
+    SettlementsBuilt = "SETTLEMENTS_BUILT",
+    SettlementsUpgraded = "SETTLEMENTS_UPGRADED",
+    SettlementsCaptured = "SETTLEMENTS_CAPTURED",
+    SettlementsSurrendered = "SETTLEMENTS_SURRENDERED",
+    TechBuildingsBuilt = "TECH_BUILDINGS_BUILT",
+    TechBuildingsCaptured = "TECH_BUILDINGS_CAPTURED",
+    TechBuildingsSurrendered = "TECH_BUILDINGS_SURRENDERED",
+    TechBuildingsKilled = "TECH_BUILDINGS_KILLED",
+    TechBuildingsLost = "TECH_BUILDINGS_LOST",
+    TechBuildingsPossessionTime = "TECH_BUILDINGS_POSSESSION_TIME",
+    TechBuildingsMaxOwned = "TECH_BUILDINGS_MAX_OWNED",
+    DefenseBuildingsBuilt = "DEFENSE_BUILDINGS_BUILT",
+    DefenseBuildingsUpgraded = "DEFENSE_BUILDINGS_UPGRADED",
+    DefenseBuildingsKilled = "DEFENSE_BUILDINGS_KILLED",
+    DefenseBuildingsLost = "DEFENSE_BUILDINGS_LOST",
+    ResourceBuildingsBuilt = "RESOURCE_BUILDINGS_BUILT",
+    ResourceBuildingsUpgraded = "RESOURCE_BUILDINGS_UPGRADED",
+    ResourceBuildingsKilled = "RESOURCE_BUILDINGS_KILLED",
+    ResourceBuildingsLost = "RESOURCE_BUILDINGS_LOST",
+    CitiesCaptured = "CITIES_CAPTURED",
+    CitiesSurrendered = "CITIES_SURRENDERED",
+    ExperienceGained = "EXPERIENCE_GAINED",
+    ExperienceSpent = "EXPERIENCE_SPENT",
+    FactionAbilitiesUsed = "FACTION_ABILITIES_USED",
+    OrganizationsOwned = "ORGANIZATIONS_OWNED",
+    StructuresOwned = "STRUCTURES_OWNED",
+    StructureUpgradesOwned = "STRUCTURE_UPGRADES_OWNED",
+    SettlementsOwned = "SETTLEMENTS_OWNED",
+    SettlementLevelsOwned = "SETTLEMENT_LEVELS_OWNED",
+    TechBuildingsOwned = "TECH_BUILDINGS_OWNED",
+    BuildingsOwned = "BUILDINGS_OWNED",
+    BuildingUpgradesOwned = "BUILDING_UPGRADES_OWNED",
+    CitiesOwned = "CITIES_OWNED",
+    HeroInventorySize = "HERO_INVENTORY_SIZE",
+}
+
+/// What a template's things count as in the statistics: each that's set
+/// ([scoring#what-a-thing-counts-as]).
+///
+/// [scoring#what-a-thing-counts-as]: ../../../docs/spec/scoring.toml
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CountedAs {
+    pub organization: bool,
+    pub unit: bool,
+    /// A unit that needs some property to be recruited.
+    pub tech_unit: bool,
+    /// A unit that earns experience of its own.
+    pub hero: bool,
+    pub building: Option<BuildingKind>,
+    /// Whether it's what another building is upgraded into.
+    pub upgrade: bool,
+    /// Whether it's a city's centre, which claims a zone: the buildings
+    /// round it have a city part too, with none
+    /// ([buildings#city-centre-zone]).
+    ///
+    /// [buildings#city-centre-zone]: ../../../docs/spec/buildings.toml
+    pub city: bool,
+}
+
+/// The kind of building a building counts as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildingKind {
+    /// One that belongs to a settlement.
+    Structure,
+    /// One that offers technologies.
+    Tech,
+    /// One that has to stand on a given object.
+    Resource,
+    /// One that houses what defends it.
+    Defense,
+    Other,
+}
+
+impl CountedAs {
+    /// What `thing` counts as, given whether it's one of the structures
+    /// settlements have and whether it's an upgrade.
+    fn of(thing: &defs::Thing, structure: bool, upgrade: bool) -> CountedAs {
+        let hq = thing.hq_component.is_some();
+        let element = thing.element_component.as_ref().filter(|_| !hq);
+        let needs = |e: &defs::ElementComponent| {
+            (e.required_properties.as_deref()).is_some_and(|p| named(p).is_some())
+        };
+        let offers = |s: &defs::StructureComponent| !s.technology_property.is_empty();
+        let construction = thing.construction_component.as_ref();
+        let stands_on = |c: &defs::ConstructionComponent| {
+            (c.required_object_ids.as_ref()).is_some_and(|id| named(id.as_str()).is_some())
+        };
+        let city = thing.city_component.as_ref();
+        let building = match thing.structure_component.as_ref() {
+            Some(_) if structure => Some(BuildingKind::Structure),
+            _ if construction.is_none() => None,
+            Some(s) if offers(s) => Some(BuildingKind::Tech),
+            _ if construction.is_some_and(stands_on) => Some(BuildingKind::Resource),
+            _ if thing.denizen_component.is_some() => Some(BuildingKind::Defense),
+            _ => Some(BuildingKind::Other),
+        };
+        CountedAs {
+            organization: thing.organization_component.is_some() && !hq,
+            unit: element.is_some(),
+            tech_unit: element.is_some_and(needs),
+            hero: element.is_some() && thing.experience_component.is_some(),
+            building,
+            upgrade,
+            city: city.is_some_and(|c| c.zone_radius.is_some_and(|r| r > 0.0)),
+        }
     }
 }
 
+/// The statistics `blocks` define, in order, a score adding up only those
+/// before it and the game's own counts.
+fn statistics(blocks: Vec<StatisticBlock>) -> Vec<(Id, Statistic)> {
+    let mut out: Vec<(Id, Statistic)> = Vec::new();
+    for block in blocks {
+        let Some(id) = block.ids.clone() else {
+            continue;
+        };
+        match statistic(&id, block, &out) {
+            Ok(statistic) => out.push((id, statistic)),
+            Err(why) => log::error!("statistic {id} {why}"),
+        }
+    }
+    out
+}
+
+fn statistic(
+    id: &Id,
+    block: StatisticBlock,
+    before: &[(Id, Statistic)],
+) -> Result<Statistic, String> {
+    let resource = block.resource_ids.ok_or("names no resource".to_string());
+    let kind = block.stat_type.as_deref().unwrap_or("VARIABLE");
+    Ok(match kind.to_ascii_uppercase().as_str() {
+        "VARIABLE" => Statistic::Count(Count::named(id).ok_or("is no count the game keeps")?),
+        "FAVORITE" => Statistic::Favorite,
+        "PRODUCTION" => Statistic::Production(resource?),
+        "RATE" => Statistic::Rate(resource?),
+        "SCORE" => {
+            let mut terms = Vec::new();
+            for term in block.terms {
+                let of = term.stat_ids.ok_or("adds up a statistic with no name")?;
+                let defined = before.iter().find(|(id, _)| *id == of);
+                // A count needn't be defined to be added up.
+                let found = (defined.map(|(_, s)| s.clone()))
+                    .or_else(|| Count::named(&of).map(Statistic::Count));
+                match found {
+                    None => return Err(format!("adds up {of}, which isn't defined before it")),
+                    Some(Statistic::Favorite) => {
+                        return Err(format!("adds up {of}, which has no number"));
+                    }
+                    Some(statistic) => terms.push((statistic, term.factor.unwrap_or(1.0))),
+                }
+            }
+            if terms.is_empty() {
+                return Err("adds up nothing".to_string());
+            }
+            Statistic::Score(Score {
+                ids: id.clone(),
+                terms,
+            })
+        }
+        _ => return Err(format!("is of no kind there is: {kind}")),
+    })
+}
+
 impl GameData {
-    /// The scoring statistics, by id.
+    /// The scoring statistics, by id, in the order they're defined.
     pub fn statistics(&self) -> Vec<(Id, Statistic)> {
         let files = self.parse_tgis(|n| {
             n.starts_with("scoring/") || n.starts_with("templates/template_scoring")
         });
         let files = scoped(&files);
-        let blocks: Vec<StatisticBlock> = files.iter().flat_map(|f| f.read("Statistic")).collect();
-        (blocks.iter())
-            .filter_map(|b| {
-                let id = b.ids.clone()?;
-                let statistic = Statistic::of(b);
-                if statistic.is_none() {
-                    log::error!("statistic {id} has no kind or resource that reads");
-                }
-                Some((id, statistic?))
-            })
-            .collect()
+        statistics(files.iter().flat_map(|f| f.read("Statistic")).collect())
+    }
+
+    /// What each template's things count as in the statistics, by template,
+    /// for those that count as anything.
+    pub fn counted_as(&self) -> HashMap<Id, CountedAs> {
+        let upgrades = self.upgrades();
+        let upgraded: HashSet<&Id> = upgrades.values().flatten().collect();
+        let structures: HashSet<Id> = (self.definitions().things.iter())
+            .filter_map(|t| t.thing.settlement_component.as_ref())
+            .flat_map(|s| crate::companies::possible_structures(s, &upgrades))
+            .collect();
+        self.by_template(|t| {
+            let is = |ids: &dyn Fn(&Id) -> bool| t.ids.as_ref().is_some_and(ids);
+            let structure = is(&|id| structures.contains(id));
+            let counted = CountedAs::of(t, structure, is(&|id| upgraded.contains(id)));
+            (counted != CountedAs::default()).then_some(counted)
+        })
     }
 }
 
@@ -70,14 +292,92 @@ impl GameData {
 mod tests {
     use super::*;
 
+    const TEMPLATES: &str = "[template Statistic]\n{\n\tstring ids\n\tstring stat_type = VARIABLE\n}\n\
+        [template ResourceRateStatistic inherit = Statistic]\n{\n\tstat_type = RATE\n\tstring resource_ids\n}\n\
+        [template ScoreStatistic inherit = Statistic]\n{\n\tstat_type = SCORE\n\t[list Statistic]\n\tstring stat_ids\n\tfixed factor = 1\n}\n";
+
+    fn read(text: &str) -> Vec<(Id, Statistic)> {
+        statistics(crate::tests::read_all(
+            &format!("{TEMPLATES}{text}"),
+            "Statistic",
+        ))
+    }
+
     #[test]
     fn a_statistic_is_what_its_template_makes_it() {
-        let text = "[template Statistic]\n{\n\tstring ids\n\tstring stat_type = VARIABLE\n}\n\
-            [template ResourceRateStatistic inherit = Statistic]\n{\n\tstat_type = RATE\n\tstring resource_ids\n}\n\
-            [Statistic template = Statistic]\n{\n\tids = UNITS_KILLED\n}\n\
-            [Statistic template = ResourceRateStatistic]\n{\n\tids = gold_rate\n\tresource_ids = gold\n}\n";
-        let blocks: Vec<StatisticBlock> = crate::tests::read_all(text, "Statistic");
-        let stats: Vec<_> = blocks.iter().filter_map(Statistic::of).collect();
-        assert_eq!(stats, [Statistic::Count, Statistic::Rate(Id::from("gold"))]);
+        let stats = read(
+            "[Statistic template = Statistic]\n{\n\tids = UNITS_KILLED\n}\n\
+            [Statistic template = ResourceRateStatistic]\n{\n\tids = gold_rate\n\tresource_ids = gold\n}\n",
+        );
+        let killed = Statistic::Count(Count::UnitsKilled);
+        assert_eq!(
+            stats,
+            [
+                (Id::from("UNITS_KILLED"), killed),
+                (Id::from("gold_rate"), Statistic::Rate(Id::from("gold")))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_score_adds_up_counts_and_the_statistics_before_it() {
+        let score = |id: &str, of: &str, factor: &str| {
+            format!(
+                "[Statistic template = ScoreStatistic]\n{{\n\tids = {id}\n\
+                \t[Statistic]\n\tstat_ids = {of}\n{factor}}}\n"
+            )
+        };
+        let text = [
+            score("early", "military", ""),
+            score("military", "UNITS_KILLED", "\tfactor = 2.5\n"),
+            score("overall", "military", ""),
+        ];
+        let military = Statistic::Score(Score {
+            ids: "military".into(),
+            terms: vec![(Statistic::Count(Count::UnitsKilled), 2.5)],
+        });
+        let overall = Statistic::Score(Score {
+            ids: "overall".into(),
+            terms: vec![(military.clone(), 1.0)],
+        });
+        // One naming a score defined after it is refused.
+        let expected = [("military", military), ("overall", overall)];
+        assert_eq!(
+            read(&text.concat()),
+            expected.map(|(id, s)| (Id::from(id), s))
+        );
+    }
+
+    #[test]
+    fn a_thing_counts_as_what_its_components_make_it() {
+        let of = |components: &str, structure: bool| {
+            let text = format!("[Thing]\n{{\n\tIDS = thing\n{components}}}\n");
+            CountedAs::of(&crate::tests::read(&text, "Thing"), structure, false)
+        };
+        let regiment = of("[OrganizationComponent]\n", false);
+        assert!(regiment.organization && !regiment.unit);
+        let hq = of("[OrganizationComponent]\n[HQComponent]\n", false);
+        assert_eq!(hq, CountedAs::default());
+        let tank = of("[ElementComponent]\nrequired_properties = armor\n", false);
+        assert!(tank.unit && tank.tech_unit && !tank.hero);
+        let hero = of("[ElementComponent]\n[ExperienceComponent]\n", false);
+        assert!(hero.unit && hero.hero && !hero.tech_unit);
+        let kind = |components: &str, structure| of(components, structure).building;
+        let bunker = "[ConstructionComponent]\nrequired_object_ids = NULL\n[DenizenComponent]\n";
+        assert_eq!(kind(bunker, false), Some(BuildingKind::Defense));
+        let depot = "[ConstructionComponent]\n";
+        assert_eq!(kind(depot, false), Some(BuildingKind::Other));
+        let mine = "[ConstructionComponent]\nrequired_object_ids = gold_mine\n";
+        assert_eq!(kind(mine, false), Some(BuildingKind::Resource));
+        let wall = "[ConstructionComponent]\n[StructureComponent]\n";
+        assert_eq!(kind(wall, true), Some(BuildingKind::Structure));
+        assert_eq!(kind(wall, false), Some(BuildingKind::Other));
+        assert_eq!(kind("", false), None);
+        let town = |radius: u32| {
+            let city = format!("{depot}[CityComponent]\nzone_radius = {radius}\n");
+            of(&city, false)
+        };
+        assert!(town(42).city && !town(0).city);
+        assert_eq!(town(0).building, Some(BuildingKind::Other));
     }
 }
