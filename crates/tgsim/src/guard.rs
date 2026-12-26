@@ -35,6 +35,20 @@ impl World {
         self.go_to_post(organization);
     }
 
+    /// Has the guard at `r`, just given its order back, rest at `post`, which
+    /// it had reached, rather than set out for it again.
+    pub(crate) fn rest_at_post(&mut self, r: usize, post: [f32; 2]) {
+        let Some(guard) = self.organizations[r].task.guard else {
+            return;
+        };
+        self.organizations[r].task.guard = Some(Guard {
+            post,
+            step: Step::Arrived,
+            ..guard
+        });
+        self.stay(r, None);
+    }
+
     /// The post of an organization guarding `piece`, and the way it faces
     /// there: off the piece's edge by half the organization's control range, on
     /// the side the organization is, facing away.

@@ -85,6 +85,11 @@ pub struct Underway {
     ///
     /// [saved-state#group-pending-facing]: ../../../docs/spec/saved-state.toml
     pub facing: Option<[f32; 2]>,
+    /// For a regiment resting at the post it guards, that post
+    /// ([saved-state#guard-state]).
+    ///
+    /// [saved-state#guard-state]: ../../../docs/spec/saved-state.toml
+    pub post: Option<[f32; 2]>,
     /// For a unit, the speed it was going at, in world units a second,
     /// where it was moving ([saved-state#mover-speed]).
     ///
@@ -141,6 +146,9 @@ impl Underway {
                     engaged,
                     handed: None,
                     facing: m.facing.filter(|&f| f != [0.0, 0.0]),
+                    post: (states.first().is_some_and(|s| s == "cai_guard")
+                        && rest.guard_doing == AT_POST)
+                        .then_some(rest.guard_location),
                     speed: None,
                     deploy: None,
                 }
@@ -237,6 +245,12 @@ impl Underway {
         }
         if has(&["cai_siege", "cai_guard"]) {
             rest.kill_activity = ACTIVE;
+        }
+        // One not at its post is sent there afresh.
+        (rest.guard_doing, rest.guard_sent_back) = (0, 0);
+        if let Some(post) = self.post.filter(|_| has(&["cai_guard"])) {
+            (rest.guard_doing, rest.guard_sent_back) = (AT_POST, 1);
+            rest.guard_location = post;
         }
         if let Some(route) = self.route.as_ref().filter(|_| moves) {
             rest.move_destination = route.to;
@@ -338,6 +352,11 @@ impl Underway {
         }
     }
 }
+
+/// What a guard resting at its post is doing ([saved-state#guard-state]).
+///
+/// [saved-state#guard-state]: ../../../docs/spec/saved-state.toml
+const AT_POST: u32 = 1;
 
 /// The state a unit's mind is in while it walks out to its place.
 const DEPLOYING: &str = "uai_deploy";

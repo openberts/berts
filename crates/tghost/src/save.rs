@@ -552,7 +552,7 @@ impl Saving<'_> {
         }
         organization.formation = o.formation as i32;
         if organization.desired_formation.is_some() {
-            organization.desired_formation = Some(o.formation as i32);
+            organization.desired_formation = Some(o.standing_formation().map_or(-1, |f| f as i32));
         }
         if let Some(fighting) = &mut organization.fighting {
             fighting.efficiency = o.efficiency;
@@ -662,6 +662,11 @@ impl Saving<'_> {
         };
         let mut positions = Vec::new();
         let mut records = Vec::new();
+        // A building is the one member of the organization it stands in.
+        let leads = match o.unpacked_into {
+            Some(_) => Some(0),
+            None => world.pacer(r),
+        };
         let mut leader = -1;
         let mut members = members.into_iter().enumerate();
         for (i, &holds) in held.iter().enumerate() {
@@ -675,7 +680,7 @@ impl Saving<'_> {
             });
             position.index = -1;
             if holds && let Some((p, member)) = members.next() {
-                if o.leader == Some(p) {
+                if leads == Some(p) {
                     leader = i as i32;
                 }
                 match member {

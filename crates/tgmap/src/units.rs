@@ -1203,6 +1203,7 @@ pub(crate) fn emptied(t: &Thing, owner: u32, ranges: Ranges) -> Organization {
         position: Some(ground_position(t)),
         facing: unit_facing(t),
         members: Vec::new(),
+        morale: t.organization().map_or(1.0, |o| o.morale),
         experience: experience(t),
         ..one_place(ranges)
     }

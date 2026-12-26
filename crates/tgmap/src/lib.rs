@@ -2622,19 +2622,15 @@ mod tests {
     fn buildings_standing_in_organizations_are_buildings() {
         // A Division HQ standing unpacked: its building and a bunker that
         // can't be hurt, both owned through the HQ.
-        let hq = placed(
-            10,
-            "hq_unpacked",
-            2,
-            None,
-            Some(stored_organization(
-                "regiment_hq",
-                vec![
-                    placed(11, "hq", 0, None, None),
-                    placed(12, "bunker", 0, None, None),
-                ],
-            )),
+        let mut stored = stored_organization(
+            "regiment_hq",
+            vec![
+                placed(11, "hq", 0, None, None),
+                placed(12, "bunker", 0, None, None),
+            ],
         );
+        stored.morale = 0.75;
+        let hq = placed(10, "hq_unpacked", 2, None, Some(stored));
         let things = [hq];
         let bodies = HashMap::from([(
             Id::from("hq"),
@@ -2675,7 +2671,7 @@ mod tests {
         // It packs into its place in the organization, which keeps its id.
         let o = b.organization.as_ref().unwrap();
         assert_eq!((o.id, o.template.as_str(), o.owner), (10, "hq_unpacked", 2));
-        assert_eq!(o.position, Some([10.0, 0.0]));
+        assert_eq!((o.position, o.morale), (Some([10.0, 0.0]), 0.75));
         assert!(o.members.is_empty());
         assert!(b.obstacle.is_some());
         assert!(
