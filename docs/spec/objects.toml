@@ -387,7 +387,7 @@ A thing comes into a zone either by moving onto one of its tiles or by the zone 
 [[topic.rule]]
 id = "zone-follows-owner"
 tags = ["code"]
-text = '''A zone moves with its owner. It's laid again round the tile now under the owner's centre the moment that centre moves onto another tile, however it moved. A regiment's zones go with the regiment's own position, which trails its leader on the march ([movement](movement.toml#regiment-position)).'''
+text = '''A zone moves with its owner. It's laid again round the tile now under the owner's centre the moment that centre moves onto another tile, however it moved. A regiment's zones go with the regiment's own position ([movement](movement.toml#regiment-position)).'''
 
 [[topic]]
 title = "Loading a map"
