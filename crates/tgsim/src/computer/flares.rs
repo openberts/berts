@@ -38,6 +38,8 @@ pub(super) struct Heeded {
     /// by another, since the computer player began, or its own. A defend
     /// flare on a unit no longer does once the unit has been unable to move.
     pub own_goal: bool,
+    /// Whether the computer player placed it for itself.
+    pub internal: bool,
 }
 
 /// The flares a computer player heeds, and those it placed for itself,
@@ -60,6 +62,12 @@ impl Flares {
     /// Those it heeds this think.
     pub fn heeded(&self) -> &[Heeded] {
         &self.heeded
+    }
+
+    /// Has it heed `heeded`.
+    #[cfg(test)]
+    pub fn put_heeded(&mut self, heeded: Vec<Heeded>) {
+        self.heeded = heeded;
     }
 
     /// Those it placed for itself.
@@ -156,6 +164,7 @@ pub(super) fn heeded(
             },
             additive: false,
             own_goal: for_it && world.flare_placed(flare) >= since && !ended.contains(&flare.id),
+            internal: false,
         });
     }
     out
@@ -183,6 +192,24 @@ pub(super) fn strongest<'a>(flares: impl IntoIterator<Item = &'a Heeded>) -> f32
         }
     }
     most + added
+}
+
+/// The thing that `flares`, a region's for defence in the order they were
+/// put up, have its units guard where it has nothing to defend, if any
+/// ([computer-players#region-defend-orders]).
+///
+/// [computer-players#region-defend-orders]: ../../../../docs/spec/computer-players.toml
+pub(super) fn guarded(flares: &[&Heeded]) -> Option<Piece> {
+    let mut most = f32::NEG_INFINITY;
+    for f in flares.iter().filter(|f| !f.internal) {
+        if f.priority > most {
+            if f.on.is_some() {
+                return f.on;
+            }
+            most = f.priority;
+        }
+    }
+    None
 }
 
 /// A flare a computer player placed for itself.
@@ -400,6 +427,7 @@ fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
                 priority: f.priority,
                 additive: f.additive,
                 own_goal: true,
+                internal: true,
             }
         })
         .collect()
@@ -569,6 +597,7 @@ mod tests {
             priority,
             additive,
             own_goal: true,
+            internal: false,
         };
         let flares = [
             heeded(500.0, false),

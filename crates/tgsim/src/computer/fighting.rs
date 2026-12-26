@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tgdata::sai::Ego;
 
-use super::flares::{Asks, Heeded, mend_on, strongest};
+use super::flares::{Asks, Heeded, guarded, mend_on, strongest};
 use super::liking::Parts;
 use super::picture::{
     self, Known, Picture, combat_value, counted, health_share, morale_share, ours,
@@ -323,12 +323,11 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// A goal for each region holding its or its allies' things that can't
 /// move, weighed by the threat to them
-/// ([computer-players#region-defend-priority]), and sending units to the
-/// one it finds most worth defending, or where there's none, to the
-/// strongest flare ([computer-players#region-defend-flares]).
+/// ([computer-players#region-defend-priority]), and having units guard what
+/// [computer-players#region-defend-orders] says.
 ///
 /// [computer-players#region-defend-priority]: ../../../../docs/spec/computer-players.toml
-/// [computer-players#region-defend-flares]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#region-defend-orders]: ../../../../docs/spec/computer-players.toml
 fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     planner.fighting.note_fixed(picture.world);
     let ego = planner.ego();
@@ -386,12 +385,12 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 });
             most_worth_defending(friends, &threat)
         });
-        let flare = (flares.iter()).max_by(|a, b| a.priority.total_cmp(&b.priority));
         // What comes to nothing isn't something to defend.
-        let to = match (piece.filter(|_| priority > 0.0), flare) {
-            (Some(piece), _) => world.middle(piece),
-            (None, Some(f)) => f.at,
-            (None, None) => continue,
+        let piece = piece.filter(|_| priority > 0.0);
+        let (to, approach) = match piece.or_else(|| guarded(flares)) {
+            Some(piece) => (world.middle(piece), Approach::GuardPiece(piece)),
+            None if flares.is_empty() => continue,
+            None => (picture.centre(region), Approach::Guard),
         };
         out.push(Goal {
             key: Key::Defend(region),
@@ -401,7 +400,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
-                approach: Approach::Move,
+                approach,
                 strength: wanted(ego, picture, region, false, false),
             },
         });
@@ -536,7 +535,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 }
 
 /// A goal for each unit that can move its allies flared for defence since
-/// it began, sending units to it: worth the flares on it alone
+/// it began, having units guard it: worth the flares on it alone
 /// ([computer-players#thing-defend-goal]).
 ///
 /// [computer-players#thing-defend-goal]: ../../../../docs/spec/computer-players.toml
@@ -568,7 +567,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
-                approach: Approach::Move,
+                approach: Approach::GuardPiece(piece),
                 strength: wanted(ego, picture, region, false, true),
             },
         });

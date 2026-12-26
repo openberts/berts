@@ -1883,23 +1883,119 @@ fn allies() -> World {
 }
 
 #[test]
-fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
+fn it_guards_the_centre_of_a_region_its_ally_flares_a_place_in() {
     let mut w = allies();
     let at = [60.0, 20.0];
     let mut p = planner(vec![mood()]);
-    let moves = |orders: Vec<Command>| {
-        orders.contains(&Command::Move {
-            organization: 0,
-            to: at,
-            facing: None,
-        })
-    };
-    assert!(!moves(p.thought(&w, 1)));
+    let guards = |orders: Vec<Command>| orders.contains(&guard_centre(&w, 0, at));
+    assert!(!guards(p.thought(&w, 1)));
+    let centre = guard_centre(&w, 0, at);
     w.apply(3, flare("team_defend", None, crate::FlareAim::Place(at)))
         .unwrap();
     w.time += 60.0;
     let orders = p.thought(&w, 1);
-    assert!(moves(orders.clone()), "{orders:?}");
+    assert!(orders.contains(&centre), "{orders:?}");
+}
+
+/// Player 1's order to `organization` to guard the centre of the region
+/// `at` is in.
+fn guard_centre(w: &World, organization: usize, at: [f32; 2]) -> Command {
+    Command::Guard {
+        organization,
+        to: w.regions.regions[w.regions.at(at).unwrap()].centre,
+        facing: None,
+    }
+}
+
+// computer-players#region-defend-orders
+#[test]
+fn a_flared_thing_is_guarded_where_theres_nothing_to_defend() {
+    use super::planner::{Approach, Work};
+    let house = testing::building(9, 3, [60.0, 60.0]);
+    let barn = testing::building(10, 3, [60.0, 50.0]);
+    let w = testing::with_buildings(allies(), &[house, barn]);
+    let [house, barn] = [0, 1].map(Piece::Building);
+    let place = [60.0, 20.0];
+    // Each flare's thing, if it's on one, with its priority and whether
+    // it's the computer player's own.
+    let guards = |ego: Ego, flares: &[(Option<Piece>, f32, bool)]| {
+        let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        let mut p = planner(vec![ego]);
+        p.flares.put_heeded(
+            (flares.iter())
+                .map(|&(on, priority, internal)| super::flares::Heeded {
+                    asks: super::flares::Asks::Defend,
+                    on,
+                    at: on.map_or(place, |on| w.middle(on)),
+                    region: picture.region(place),
+                    priority,
+                    additive: false,
+                    own_goal: false,
+                    internal,
+                })
+                .collect(),
+        );
+        let key = Key::Defend(picture.region(place).unwrap());
+        let goals = super::fighting::goals(&mut p, &picture);
+        let goal = goals.into_iter().find(|g| g.key == key).unwrap();
+        match goal.work {
+            Work::Force { approach, .. } => approach,
+            work => panic!("{work:?}"),
+        }
+    };
+    let flared = |flares: &[_]| guards(mood(), flares);
+    let on = |piece, priority| (Some(piece), priority, false);
+    let at = |priority| (None, priority, false);
+    assert_eq!(flared(&[on(barn, 1.0)]), Approach::GuardPiece(barn));
+    // The first stronger than all before it, however strong those after.
+    let both = [on(barn, 1.0), on(house, 2.0)];
+    assert_eq!(flared(&both), Approach::GuardPiece(barn));
+    let after = [at(2.0), on(barn, 1.0), on(house, 3.0)];
+    assert_eq!(flared(&after), Approach::GuardPiece(house));
+    assert_eq!(flared(&[at(2.0), on(barn, 2.0)]), Approach::Guard);
+    // Its own never are, nor do they outdo the others.
+    assert_eq!(flared(&[(Some(barn), 1.0, true)]), Approach::Guard);
+    let own_first = [(Some(barn), 9.0, true), on(house, 1.0)];
+    assert_eq!(flared(&own_first), Approach::GuardPiece(house));
+    // What's worth defending there goes before any flared.
+    let mut ego = likes_houses();
+    let combat = &mut ego.goal_engine.combat;
+    combat.teamwork.defend_friendly_kingdom_actor_multiplier = 1.0;
+    let worth = guards(ego, &[at(9.0)]);
+    assert!(matches!(worth, Approach::GuardPiece(_)), "{worth:?}");
+}
+
+// computer-players#region-defend-orders
+#[test]
+fn a_defender_already_on_guard_isnt_ordered_again() {
+    use super::planner::Approach;
+    let mut w = testing::with_buildings(allies(), &[testing::building(9, 1, [60.0, 60.0])]);
+    let house = Piece::Building(0);
+    let to = [60.0, 40.0];
+    let key = Key::Defend(w.regions.at(to).unwrap());
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Organization(0), key.clone());
+    let given = |w: &World, approach: Approach| {
+        let mut goal = fight(0, false, 1.0, w);
+        let super::planner::Work::Force {
+            approach: a, to: t, ..
+        } = &mut goal.work
+        else {
+            unreachable!()
+        };
+        (*a, *t) = (approach, to);
+        super::choosing::unit_orders(&p, w, &key, &goal.work, 0, None)
+    };
+    for approach in [Approach::Guard, Approach::GuardPiece(house)] {
+        // Headed there by a plain move, it's still to be put on guard.
+        w.apply(1, Approach::Move.order(0, to)).unwrap();
+        let order = approach.order(0, to);
+        assert_eq!(given(&w, approach), std::slice::from_ref(&order));
+        w.apply(1, order).unwrap();
+        assert_eq!(given(&w, approach), []);
+    }
+    // Guarding a thing isn't guarding a place.
+    assert_eq!(given(&w, Approach::Guard).len(), 1);
 }
 
 #[test]
@@ -1926,19 +2022,17 @@ fn an_ally_who_has_held_something_fixed_cuts_a_regions_defence() {
 }
 
 #[test]
-fn it_goes_to_a_unit_its_ally_flares_for_defence() {
+fn it_guards_a_unit_its_ally_flares_for_defence() {
     let mut w = allies();
     w.units[1].position = [60.0, 20.0];
     let piece = crate::Piece::Organization(1);
     w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
         .unwrap();
     let orders = planner(vec![mood()]).thought(&w, 1);
-    let to = w.centre(1);
     assert!(
-        orders.contains(&Command::Move {
+        orders.contains(&Command::GuardPiece {
             organization: 0,
-            to,
-            facing: None
+            piece,
         }),
         "{orders:?}"
     );
@@ -2057,19 +2151,15 @@ fn a_flare_a_trigger_placed_is_heeded_below_a_persons() {
 #[test]
 fn it_heeds_its_own_sides_flares_for_all_allies_but_not_for_one() {
     let at = [60.0, 20.0];
-    let moves = |to: Option<u32>| {
+    let guards = |to: Option<u32>| {
         let mut w = allies();
         w.apply(1, flare("team_defend", to, crate::FlareAim::Place(at)))
             .unwrap();
         let orders = planner(vec![mood()]).thought(&w, 1);
-        orders.contains(&Command::Move {
-            organization: 0,
-            to: at,
-            facing: None,
-        })
+        orders.contains(&guard_centre(&w, 0, at))
     };
-    assert!(moves(None));
-    assert!(!moves(Some(3)));
+    assert!(guards(None));
+    assert!(!guards(Some(3)));
 }
 
 #[test]
@@ -2081,12 +2171,10 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
         .unwrap();
     w.time += 10.0;
     let orders = planner(vec![mood()]).thought(&w, 1);
-    let to = w.centre(1);
     assert!(
-        !orders.contains(&Command::Move {
+        !orders.contains(&Command::GuardPiece {
             organization: 0,
-            to,
-            facing: None
+            piece,
         }),
         "{orders:?}"
     );
@@ -2288,25 +2376,18 @@ fn a_change_of_mood_lets_its_explorers_go() {
     assert_eq!(p.served(Member::Organization(0)), None);
 }
 
-/// Whether player 1's rifleman is sent to the building at [60, 60].
-fn sent_to_building(orders: &[Command]) -> bool {
-    orders.contains(&Command::Move {
-        organization: 0,
-        to: [60.0, 60.0],
-        facing: None,
-    })
-}
-
 #[test]
 fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     let mut w = testing::with_buildings(allies(), &[testing::building(9, 1, [60.0, 60.0])]);
     let mut p = planner(vec![mood()]);
+    let centre = guard_centre(&w, 0, [60.0, 60.0]);
     let orders = p.thought(&w, 1);
-    assert!(!sent_to_building(&orders), "{orders:?}");
+    assert!(!orders.contains(&centre), "{orders:?}");
     w.time += 60.0;
     w.buildings[0].struck = Some(testing::struck(2, None, w.time));
     let orders = p.thought(&w, 1);
-    assert!(sent_to_building(&orders), "{orders:?}");
+    // Worth nothing itself, it isn't what's guarded.
+    assert!(orders.contains(&centre), "{orders:?}");
 }
 
 #[test]
@@ -2373,7 +2454,11 @@ fn it_defends_its_allys_building_for_less() {
             .combat
             .teamwork
             .defend_friendly_kingdom_actor_multiplier = multiplier;
-        sent_to_building(&planner(vec![ego]).thought(&w, 1))
+        let guard = Command::GuardPiece {
+            organization: 0,
+            piece: Piece::Building(0),
+        };
+        planner(vec![ego]).thought(&w, 1).contains(&guard)
     };
     assert!(sent(0.2));
     assert!(!sent(0.0));
@@ -4000,6 +4085,27 @@ fn a_construct_goals_escorts_are_given_targets_but_not_its_builder() {
     };
     p.work_on(key, sent);
     assert_eq!(reacts(&mut p, &w), [testing::pursue(0, 2)]);
+}
+
+// computer-players#escort-targets
+#[test]
+fn an_escort_left_over_outside_the_region_guards_its_centre() {
+    let w = strips(&[1, 1], &[(1, 5.0), (0, 7.0)]);
+    let key = Key::Unpack(0);
+    let mut p = serving(&[0, 1], key.clone());
+    let sent = super::planner::Work::Sent {
+        organization: 1,
+        region: 0,
+        order: None,
+        bonus: 0.0,
+    };
+    p.work_on(key, sent);
+    let centre = Command::Guard {
+        organization: 0,
+        to: w.regions.regions[0].centre,
+        facing: None,
+    };
+    assert_eq!(reacts(&mut p, &w), [centre]);
 }
 
 /// A mood whose regiments line up unless an attack goal's are in combat,

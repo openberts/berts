@@ -112,7 +112,7 @@ impl Place {
         let mut place = Place {
             region: 0,
             to: [0.0; 2],
-            approach: Approach::Move,
+            approach: Approach::Guard,
             thing: None,
             sent: None,
         };

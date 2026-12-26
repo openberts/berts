@@ -1227,7 +1227,14 @@ pub(super) fn unit_orders(
                     organization.order == Order::Pursue(piece)
                         || organization.task.follow == Some(piece)
                 }
-                _ => crate::within(world.destination(r), *to, STILL_HEADED),
+                Approach::Guard => (organization.task.guard)
+                    .is_some_and(|g| g.of.is_none() && crate::within(g.post, *to, STILL_HEADED)),
+                Approach::GuardPiece(piece) => {
+                    organization.task.guard.and_then(|g| g.of) == Some(piece)
+                }
+                Approach::Attack | Approach::Move => {
+                    crate::within(world.destination(r), *to, STILL_HEADED)
+                }
             };
             (!(headed && served)).then(|| approach.order(r, *to))
         }
