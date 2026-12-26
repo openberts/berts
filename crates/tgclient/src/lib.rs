@@ -283,6 +283,11 @@ impl std::ops::DerefMut for Drawn {
 #[derive(Resource, Clone, Copy)]
 struct Side(Option<usize>);
 
+/// The handicap of the computer players against the one played, as asked on
+/// the command line.
+#[derive(Resource, Clone)]
+struct Enemies(Option<tgdata::Id>);
+
 /// What the person playing goes by.
 #[derive(Resource, Clone, PartialEq)]
 pub(crate) struct Nickname(pub(crate) String);
@@ -487,6 +492,7 @@ pub fn run(program: Program) -> ExitCode {
     }
     let Some(Options {
         side,
+        enemies,
         mcp: mcp_asked,
         mcp_log,
         screenshot,
@@ -596,6 +602,19 @@ pub fn run(program: Program) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(asked) = &enemies {
+        let offered: Vec<String> = (game.handicaps().iter())
+            .map(|h| h.id.to_string())
+            .collect();
+        if !offered.contains(&asked.to_string()) {
+            eprintln!(
+                "{}: no handicap {asked}, only {}",
+                program.name,
+                offered.join(", ")
+            );
+            return ExitCode::from(2);
+        }
+    }
     // What's kept is the player's own, which a run for testing, without a
     // window or driven, neither takes nor changes: unless
     // given somewhere else to keep it, it keeps things in a folder of its
@@ -703,6 +722,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(ui::Theme::of(&modern))
         .insert_resource(look)
         .insert_resource(Side(side))
+        .insert_resource(Enemies(enemies))
         .insert_resource(Nickname(name))
         .insert_resource(set)
         .insert_resource(Seed(seed))

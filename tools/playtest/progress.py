@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Keeps how far agents and people have got through AA's campaigns, and the
-tables that show it: a square per mission in the README, and docs/progress.md.
+"""Keeps how far agents and people have got through AA's campaigns and scenario
+maps, and the tables that show it: a square for each in the README, and
+docs/progress.md. The scenario maps are kept as a campaign of their own.
 
     tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
     tools/playtest/progress.py write
@@ -46,7 +47,7 @@ def load(file=PROGRESS):
 
 def dump(campaigns):
     """The progress file's text, which load reads back the same."""
-    lines = ["# How agents' playtests of each campaign mission came out, by interface, and",
+    lines = ["# How agents' playtests of each mission and scenario map came out, by interface, and",
              "# whether a person has won it (human), with the caption of its screenshot (shot).",
              "# progress.py records a run here; docs/progress.md says what the results mean."]
     for campaign in campaigns:
@@ -69,7 +70,7 @@ def record(campaigns, run, report, result, blocked_by=()):
     """Puts a run's result in its mission's place."""
     mission = next((m for c in campaigns for m in c["mission"] if m["map"] == run["map"]), None)
     if run["game"] != "aa" or mission is None:
-        raise Wrong(f"{run['map']} isn't one of AA's campaign missions")
+        raise Wrong(f"{run['map']} isn't one of AA's missions or scenario maps")
     if result == "won" and not report["won"]:
         raise Wrong("the run's report says it wasn't won")
     if (result == "blocked") != bool(blocked_by):
@@ -130,7 +131,7 @@ def page(campaigns, text):
     lines = []
     for campaign in campaigns:
         lines += ["", f"## {campaign['name']}", "",
-                  "| Mission | Person | Agent, modern | Agent, original | Agent last played | Blocked by | Screenshot |",
+                  "| Map | Person | Agent, modern | Agent, original | Agent last played | Blocked by | Screenshot |",
                   "|---|:-:|:-:|:-:|---|---|:-:|"]
         for mission in campaign["mission"]:
             runs = [mission[hud] for hud in HUDS if hud in mission]

@@ -141,6 +141,13 @@ class Finished(unittest.TestCase):
         kept.write_text(json.dumps({**json.loads(kept.read_text()), "window": True}))
         self.assertIs(self.finish()["window"], True)
 
+    def test_the_report_says_what_handicap_the_enemies_had(self):
+        self.played(survey(1, 5.0))
+        self.assertIsNone(self.finish()["enemies"])
+        kept = self.dir / "run.json"
+        kept.write_text(json.dumps({**json.loads(kept.read_text()), "enemies": "handicap_easy"}))
+        self.assertEqual(self.finish()["enemies"], "handicap_easy")
+
     def test_the_start_is_the_first_survey_faded_in(self):
         self.played(survey(1, 0.0), survey(2, 6.0))
         report = self.finish({"shots": [{"survey": 1, "caption": "the beach"}]})
