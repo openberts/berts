@@ -28,7 +28,7 @@ trim-paths = "object"
 [profile.ci]
 inherits = "dev"
 opt-level = 0
-debug = "line-tables-only"
+debug = false
 
 [profile.ci.package."*"]
 opt-level = 0
