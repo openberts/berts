@@ -36,6 +36,12 @@ differ, and note what you found, which replaces them.
 - An order that takes a place, such as `unpack`, takes it as `at`.
 - A selection holds at most six things, so give a bigger force its orders in groups of six.
 - `hq-attach` takes no `at`, since the game picks the HQ, and goes to one regiment at a time.
+- Regiments sent together to a place each go to their own spot round it. One whose spot is
+  across a ridge stops short on this side, so look for any that stayed behind.
+- An order taken as `ok` can still be refused by the game, which says so in `heard`, such as
+  "Invalid target".
+- `out_of_sight` can also mean something else stood in front of what you clicked: try again, or
+  move the camera.
 - An engaged regiment in an aggressive formation fights on before it follows a move. To get it out
   of a fight, put it in column first, then move it.
 - A special operation, from a survey's `special`, goes on what its `at` names if it works on
@@ -46,6 +52,8 @@ differ, and note what you found, which replaces them.
 
 - Only money is stockpiled. Ammo and oil are rates: production either covers upkeep or it
   doesn't, and a shortfall costs money. What you recruit or research is paid in full up front.
+- Regiments with no HQ to attach to are never in supply, even beside a Corps HQ, so recruit a
+  Division HQ with room for them.
 - Money piling up does nothing: spend it on regiments, and on the HQs and buildings that allow
   more and better ones.
 - A regiment fights well only in supply: attached to a Division HQ, standing in a supply zone
@@ -79,5 +87,8 @@ differ, and note what you found, which replaces them.
 
 - A city goes to whoever has weight in its centre's zone while its owner has none there. Weight
   is armed things, by their strength and health: armed buildings count, planes don't.
+- Regiments never fire on a city centre, even told to `kill` it: they only close in. Clear the
+  armed units and buildings round it, and keep regiments beside it. An airfield can't be
+  attacked either: clear what defends it.
 - A city is contested while its owner's side doesn't outweigh its enemies there.
 - A capturable building brought to no health by an attack changes hands instead of falling.

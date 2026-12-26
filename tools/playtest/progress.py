@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Keeps how far agents and people have got through AA's campaigns and scenario
-maps, and the tables that show it: a square for each in the README, and
-docs/progress.md. The scenario maps are kept as a campaign of their own.
+"""Keeps how far agents and people have got through each game's campaigns and
+scenario maps, and the tables that show it: a square for each in the README,
+and docs/progress.md. The scenario maps are kept as a campaign of their own.
 
     tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
     tools/playtest/progress.py write
     tools/playtest/progress.py check
 
-record puts a judged run's result in aa/progress.toml and writes the tables
-again. write only writes the tables, for after an edit by hand, which is how a
+record puts a judged run's result in its game's progress.toml and writes the
+tables again. write only writes the tables, for after an edit by hand, which is how a
 person's win goes in, `human = "2026-12-22"` on the mission for the day they
 played it, or `true` if that isn't known, and a screenshot's caption,
 `shot = "..."`, with the picture in docs/screenshots/missions/, named for the
-map. check exits non-zero if the tables aren't what the file says.
+map. check exits non-zero if the tables aren't what the files say.
 """
 
 import argparse
@@ -21,12 +21,12 @@ import json
 import sys
 import time
 import tomllib
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-PROGRESS = HERE / "aa" / "progress.toml"
 README = ROOT / "README.md"
 PAGE = ROOT / "docs" / "progress.md"
 SHOTS = PAGE.parent / "screenshots" / "missions"
@@ -35,6 +35,9 @@ THUMBNAIL = 96  # pixels wide
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
 REPO = "https://github.com/rowanseymour/aak2"
 
+# Each game's folder here, with its heading on the page and in the README.
+GAMES = {"aa": ("AA", "Axis and Allies"), "k2": ("K2", "Kohan II")}
+
 SQUARES = {"won": "🟩", "played": "🟨", "blocked": "🟥", None: "⬜"}
 
 
@@ -42,7 +45,17 @@ class Wrong(Exception):
     """What's asked for, or what the files hold, doesn't hold together."""
 
 
-def load(file=PROGRESS):
+def kept_in(game):
+    """The file a game's progress is kept in."""
+    return HERE / game / "progress.toml"
+
+
+def load_all():
+    """Each game's campaigns, by its folder."""
+    return {game: load(kept_in(game)) for game in GAMES}
+
+
+def load(file):
     campaigns = tomllib.loads(file.read_text(encoding="utf-8"))["campaign"]
     for mission in (m for c in campaigns for m in c["mission"]):
         # A day written by hand without its quotes is read as a date.
@@ -71,11 +84,12 @@ def dump(campaigns):
     return "\n".join(lines) + "\n"
 
 
-def record(campaigns, run, report, result, blocked_by=()):
+def record(games, run, report, result, blocked_by=()):
     """Puts a run's result in its mission's place."""
-    mission = next((m for c in campaigns for m in c["mission"] if m["map"] == run["map"]), None)
-    if run["game"] != "aa" or mission is None:
-        raise Wrong(f"{run['map']} isn't one of AA's missions or scenario maps")
+    mission = next((m for c in games[run["game"]] for m in c["mission"]
+                    if m["map"] == run["map"]), None)
+    if mission is None:
+        raise Wrong(f"{run['map']} isn't one of {GAMES[run['game']][0]}'s missions or scenario maps")
     if result == "won" and not report["won"]:
         raise Wrong("the run's report says it wasn't won")
     if (result == "blocked") != bool(blocked_by):
@@ -113,18 +127,34 @@ def last_played(mission):
     return day
 
 
-def readme(campaigns, text):
-    """The README with each campaign's row showing which missions are playtested."""
+def anchored(games):
+    """Each game's campaigns in the page's order, with GitHub's own anchor for
+    each one's heading, which it numbers when an earlier heading reads the same."""
+    seen = Counter(GAMES[game][0].lower() for game in games)
+    for game, campaigns in games.items():
+        for campaign in campaigns:
+            anchor = campaign["name"].lower().replace(" ", "-")
+            yield game, campaign, f"{anchor}-{seen[anchor]}" if seen[anchor] else anchor
+            seen[anchor] += 1
+
+
+def readme(games, text):
+    """The README with each campaign's row, in its game's section, showing which
+    missions are playtested."""
     lines = text.split("\n")
-    for campaign in campaigns:
-        rows = [i for i, line in enumerate(lines)
-                if line.startswith("|") and line.split("|")[1].strip() == campaign["name"]]
+    for game, campaign, anchor in anchored(games):
+        section, rows = None, []
+        for i, line in enumerate(lines):
+            if line.startswith("## "):
+                section = line[3:].strip()
+            elif (section == GAMES[game][1] and line.startswith("|")
+                  and line.split("|")[1].strip() == campaign["name"]):
+                rows.append(i)
         if len(rows) != 1:
-            raise Wrong(f"the README has {len(rows)} rows for {campaign['name']}, not one")
+            raise Wrong(f"the README has {len(rows)} rows for {GAMES[game][0]}'s "
+                        f"{campaign['name']}, not one")
         through = [playtested(m) for m in campaign["mission"]]
         squares = "".join(SQUARES["won" if t else None] for t in through)
-        # GitHub's own anchor for the campaign's heading on the page.
-        anchor = campaign["name"].lower().replace(" ", "-")
         lines[rows[0]] = (f"| {campaign['name']:<17} | {squares} [{sum(through)} of "
                           f"{len(through)} playtested](docs/progress.md#{anchor}) |")
     return "\n".join(lines)
@@ -143,13 +173,16 @@ def shot(mission):
     return f'<a href="{src}"><img src="{src}" width="{THUMBNAIL}" alt="{says}" title="{says}"></a>'
 
 
-def page(campaigns, text):
+def page(games, text):
     """The missions' page, with its tables as they stand."""
     if WRITTEN not in text:
         raise Wrong("docs/progress.md has lost the line its tables go after")
-    lines = []
-    for campaign in campaigns:
-        lines += ["", f"## {campaign['name']}", "",
+    lines, last = [], None
+    for game, campaign, _ in anchored(games):
+        if game != last:
+            lines += ["", f"## {GAMES[game][0]}"]
+            last = game
+        lines += ["", f"### {campaign['name']}", "",
                   "| Map | Person | Agent | Last played | Blocked by | Screenshot |",
                   "|---|:-:|:-:|---|---|:-:|"]
         for mission in campaign["mission"]:
@@ -162,21 +195,21 @@ def page(campaigns, text):
     return text.split(WRITTEN)[0] + WRITTEN + "\n".join(lines) + "\n"
 
 
-def tables(campaigns):
+def tables(games):
     """Each file with a table in it, with what it holds and what it should."""
     for file, drawn in ((README, readme), (PAGE, page)):
         text = file.read_text(encoding="utf-8")
-        yield file, text, drawn(campaigns, text)
+        yield file, text, drawn(games, text)
 
 
-def write(campaigns):
-    for file, _, should in list(tables(campaigns)):
+def write(games):
+    for file, _, should in list(tables(games)):
         file.write_text(should, encoding="utf-8")
 
 
-def stale(campaigns):
-    """The files whose tables aren't what the progress file says."""
-    return [file for file, text, should in tables(campaigns) if text != should]
+def stale(games):
+    """The files whose tables aren't what the progress files say."""
+    return [file for file, text, should in tables(games) if text != should]
 
 
 def main():
@@ -188,22 +221,22 @@ def main():
     recording.add_argument("result", choices=["won", "played", "blocked"])
     recording.add_argument("--by", type=int, nargs="+", default=[], metavar="ISSUE",
                            help="the issues that stop the mission being won")
-    asked.add_parser("write", help="write the tables from the progress file")
-    asked.add_parser("check", help="check the tables are what the progress file says")
+    asked.add_parser("write", help="write the tables from the progress files")
+    asked.add_parser("check", help="check the tables are what the progress files say")
     args = parser.parse_args()
     try:
-        campaigns = load()
+        games = load_all()
         if args.step == "check":
-            if old := stale(campaigns):
+            if old := stale(games):
                 raise Wrong(f"run tools/playtest/progress.py write: out of date are "
                             f"{', '.join(str(f.relative_to(ROOT)) for f in old)}")
             return
         if args.step == "record":
             run, report = (json.loads((args.run / f).read_text())
                            for f in ("run.json", "report.json"))
-            record(campaigns, run, report, args.result, args.by)
-            PROGRESS.write_text(dump(campaigns), encoding="utf-8")
-        write(campaigns)
+            record(games, run, report, args.result, args.by)
+            kept_in(run["game"]).write_text(dump(games[run["game"]]), encoding="utf-8")
+        write(games)
     except (Wrong, OSError) as e:
         sys.exit(f"progress: {e}")
 

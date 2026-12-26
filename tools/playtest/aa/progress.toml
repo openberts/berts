@@ -81,6 +81,8 @@ name = "Axis campaign"
 map = "axis01_crete"
 name = "Crete"
 human = "2026-12-26"
+shot = "German airborne heavy infantry storming the port of Suda"
+agent = { result = "won", played = "2026-12-26", commit = "7c51922" }
 
 [[campaign.mission]]
 map = "axis02_el_alamein"

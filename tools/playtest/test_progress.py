@@ -17,20 +17,21 @@ WON = {"won": True}
 LOST = {"won": False}
 
 
-def run(map="one", **more):
-    return {"map": map, "game": "aa", "began": 1798049089, **more}
+def run(map="one", game="aa", **more):
+    return {"map": map, "game": game, "began": 1798049089, **more}
 
 
 class Progress(unittest.TestCase):
     def setUp(self):
         self.campaigns = copy.deepcopy(CAMPAIGNS)
+        self.games = {"aa": self.campaigns, "k2": []}
         self.one, self.two = self.campaigns[0]["mission"]
 
     def record(self, *args):
-        progress.record(self.campaigns, *args)
+        progress.record(self.games, *args)
 
     def test_the_repository_tables_are_up_to_date(self):
-        self.assertEqual(progress.stale(progress.load()), [])
+        self.assertEqual(progress.stale(progress.load_all()), [])
 
     def test_the_file_reads_back_as_written(self):
         self.record(run(commit="abc1234"), LOST, "blocked", [7, 3])
@@ -47,7 +48,8 @@ class Progress(unittest.TestCase):
 
     def test_results_that_dont_hold_together_are_refused(self):
         for args in ((run(), LOST, "won"), (run(), LOST, "blocked"),
-                     (run(), LOST, "played", [7]), (run(map="other"), WON, "won")):
+                     (run(), LOST, "played", [7]), (run(map="other"), WON, "won"),
+                     (run(game="k2"), WON, "won")):
             with self.subTest(args), self.assertRaises(progress.Wrong):
                 self.record(*args)
 
@@ -60,8 +62,21 @@ class Progress(unittest.TestCase):
     def test_the_readme_shows_only_wins_as_playtested(self):
         self.record(run(), WON, "won")
         self.record(run(map="two"), LOST, "played")
-        self.assertEqual(progress.readme(self.campaigns, "a\n| Allies campaign | old |\nb"),
-                         "a\n| Allies campaign   | 🟩⬜ [1 of 2 playtested](docs/progress.md#allies-campaign) |\nb")
+        self.assertEqual(progress.readme(self.games, "## Axis and Allies\n| Allies campaign | old |\nb"),
+                         "## Axis and Allies\n| Allies campaign   | 🟩⬜ [1 of 2 playtested](docs/progress.md#allies-campaign) |\nb")
+
+    def test_games_with_a_campaign_of_the_same_name_are_kept_apart(self):
+        self.games["k2"] = copy.deepcopy(CAMPAIGNS)
+        self.record(run(game="k2"), WON, "won")
+        self.assertNotIn("agent", self.one)
+        row = "| Allies campaign | old |"
+        drawn = progress.readme(self.games, f"## Axis and Allies\n{row}\n## Kohan II\n{row}")
+        aa, k2 = drawn.split("## Kohan II")
+        self.assertIn("⬜⬜ [0 of 2 playtested](docs/progress.md#allies-campaign)", aa)
+        self.assertIn("🟩⬜ [1 of 2 playtested](docs/progress.md#allies-campaign-1)", k2)
+        aa, k2 = progress.page(self.games, progress.WRITTEN).split("## K2\n")
+        self.assertIn("| One | ⬜ | ⬜ |", aa)
+        self.assertIn("| One | ⬜ | 🟩 |", k2)
 
     def test_last_played_is_the_latest_of_a_persons_and_an_agents(self):
         self.record(run(commit="abc1234"), WON, "won")
@@ -90,12 +105,12 @@ class Progress(unittest.TestCase):
         self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
                          self.campaigns)
         self.assertIn("🟩⬜ [1 of 2 playtested]",
-                      progress.readme(self.campaigns, "| Allies campaign | old |"))
-        self.assertIn("| One | 🟩 | 🟥 |", progress.page(self.campaigns, progress.WRITTEN))
+                      progress.readme(self.games, "## Axis and Allies\n| Allies campaign | old |"))
+        self.assertIn("| One | 🟩 | 🟥 |", progress.page(self.games, progress.WRITTEN))
 
     def test_the_page_shows_how_a_mission_came_out_and_what_blocks_it(self):
         self.record(run(commit="abc1234"), LOST, "blocked", [7])
-        drawn = progress.page(self.campaigns, "Intro\n" + progress.WRITTEN + "old")
+        drawn = progress.page(self.games, "Intro\n" + progress.WRITTEN + "old")
         self.assertTrue(drawn.startswith("Intro\n"))
         self.assertNotIn("old", drawn)
         self.assertIn("| One | ⬜ | 🟥 |", drawn)
@@ -108,12 +123,12 @@ class Progress(unittest.TestCase):
         self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
                          self.campaigns)
         with self.assertRaises(progress.Wrong):
-            progress.page(self.campaigns, progress.WRITTEN)
+            progress.page(self.games, progress.WRITTEN)
         with tempfile.TemporaryDirectory(dir=progress.PAGE.parent) as folder:
             shots = Path(folder)
             (shots / "one.jpg").touch()
             with mock.patch.object(progress, "SHOTS", shots):
-                drawn = progress.page(self.campaigns, progress.WRITTEN)
+                drawn = progress.page(self.games, progress.WRITTEN)
         row = next(line for line in drawn.split("\n") if line.startswith("| One |"))
         self.assertIn(f'<img src="{shots.name}/one.jpg" width="{progress.THUMBNAIL}" '
                       'alt="One: The &quot;last&quot; bunker &#124; gate"', row)

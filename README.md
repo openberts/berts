@@ -69,6 +69,12 @@ tracked in [K2's issues](https://github.com/rowanseymour/aak2/issues?q=is%3Aissu
 <a href="docs/screenshots/k2-skirmish.jpg"><img src="docs/screenshots/k2-skirmish.jpg" width="32%" alt="Drauga and Gauri companies fighting on the Battleground map"></a>
 </p>
 
+|  | Status |
+|-------------------|--------|
+| Tutorials         | ⬜⬜ [0 of 2 playtested](docs/progress.md#tutorials-1) |
+| Campaign          | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [0 of 25 playtested](docs/progress.md#campaign) |
+| Scenario maps     | ⬜⬜⬜⬜⬜ [0 of 5 playtested](docs/progress.md#scenario-maps-1) |
+
 ## Running
 
 You need Rust, and on Linux the system packages listed in the

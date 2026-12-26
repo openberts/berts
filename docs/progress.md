@@ -1,13 +1,13 @@
 # Development progress
 
-How much of AA's campaigns and scenario maps has been playtested, by people and by agents. One that
-hasn't been may still be playable.
+How much of each game's campaigns and scenario maps has been playtested, by people and by agents.
+One that hasn't been may still be playable.
 
 - 🟩 **Won**: all objectives completed, without cheats. A scenario map has none: it's won by beating
   the computer players, who may be on the lobby's Easy handicap.
 - 🟥 **Blocked**: a fault of the game's prevented progress.
 - 🟨 **Played**: not won, with nothing known to stop it.
-- ⬜ **Not played**: it starts and runs its triggers, videos and objectives.
+- ⬜ **Not played**: AA's all start and run their triggers, videos and objectives, but K2's may not.
 
 A mission or map counts as playtested, and is green in the [README](../README.md), once a person or
 an agent has won it. [Playtesting](playtesting.md) says how agents play, and
@@ -15,14 +15,16 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 <!-- tools/playtest/progress.py writes the rest -->
 
-## Tutorials
+## AA
+
+### Tutorials
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
 | Tutorial 1 | 🟩 | 🟩 | 2026-12-22 |  |  |
 | Tutorial 2 | 🟩 | 🟩 | 2026-12-23 |  |  |
 
-## Allies campaign
+### Allies campaign
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
@@ -39,11 +41,11 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 | Iwo Jima | ⬜ | ⬜ |  |  |  |
 | Okinawa | ⬜ | ⬜ |  |  |  |
 
-## Axis campaign
+### Axis campaign
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Crete | 🟩 | ⬜ | 2026-12-26 |  |  |
+| Crete | 🟩 | 🟩 | 2026-12-26 ([7c51922](https://github.com/rowanseymour/aak2/commit/7c51922)) |  | <a href="screenshots/missions/axis01_crete.jpg"><img src="screenshots/missions/axis01_crete.jpg" width="96" alt="Crete: German airborne heavy infantry storming the port of Suda" title="Crete: German airborne heavy infantry storming the port of Suda"></a> |
 | El Alamein | ⬜ | ⬜ |  |  |  |
 | Suez Canal | ⬜ | ⬜ |  |  |  |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
@@ -56,7 +58,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 | Midway | ⬜ | ⬜ |  |  |  |
 | Hawaii | ⬜ | ⬜ |  |  |  |
 
-## Scenario maps
+### Scenario maps
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
@@ -66,3 +68,52 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 | Normandy Breakout | ⬜ | ⬜ |  |  |  |
 | Operation Market Garden | ⬜ | ⬜ |  |  |  |
 | The Burning of Moscow | ⬜ | ⬜ |  |  |  |
+
+## K2
+
+### Tutorials
+
+| Map | Person | Agent | Last played | Blocked by | Screenshot |
+|---|:-:|:-:|---|---|:-:|
+| Tutorial 1: Settlements and Economy | ⬜ | ⬜ |  |  |  |
+| Tutorial 2: Companies and Combat | ⬜ | ⬜ |  |  |  |
+
+### Campaign
+
+| Map | Person | Agent | Last played | Blocked by | Screenshot |
+|---|:-:|:-:|---|---|:-:|
+| The Borderlands | ⬜ | ⬜ |  |  |  |
+| Reprisal | ⬜ | ⬜ |  |  |  |
+| Complications | ⬜ | ⬜ |  |  |  |
+| Closing Fist | ⬜ | ⬜ |  |  |  |
+| The Hammer Falls | ⬜ | ⬜ |  |  |  |
+| Slipping the Noose | ⬜ | ⬜ |  |  |  |
+| The Blood of Dragons | ⬜ | ⬜ |  |  |  |
+| Like Crows to a Corpse | ⬜ | ⬜ |  |  |  |
+| The Guardians | ⬜ | ⬜ |  |  |  |
+| Shadow's Gift | ⬜ | ⬜ |  |  |  |
+| Let Them Come | ⬜ | ⬜ |  |  |  |
+| A Sharp Rejoinder | ⬜ | ⬜ |  |  |  |
+| Into The Storm | ⬜ | ⬜ |  |  |  |
+| A Rock and a Hard Place | ⬜ | ⬜ |  |  |  |
+| Homecoming | ⬜ | ⬜ |  |  |  |
+| The Lonely Cry | ⬜ | ⬜ |  |  |  |
+| Embers in the Waste | ⬜ | ⬜ |  |  |  |
+| Rise! Drauga Rise! | ⬜ | ⬜ |  |  |  |
+| The Breaking Point | ⬜ | ⬜ |  |  |  |
+| The Past Lives Within | ⬜ | ⬜ |  |  |  |
+| In the Hands of Darkness | ⬜ | ⬜ |  |  |  |
+| The Veteran | ⬜ | ⬜ |  |  |  |
+| A Shred of Hope | ⬜ | ⬜ |  |  |  |
+| Twilight | ⬜ | ⬜ |  |  |  |
+| The Deepest Shadow | ⬜ | ⬜ |  |  |  |
+
+### Scenario maps
+
+| Map | Person | Agent | Last played | Blocked by | Screenshot |
+|---|:-:|:-:|---|---|:-:|
+| (1v1)Battleground | ⬜ | ⬜ |  |  |  |
+| (2v2)VolcanoIsle | ⬜ | ⬜ |  |  |  |
+| (3v3)AephirsEarth | ⬜ | ⬜ |  |  |  |
+| (3v3)Snowstorm | ⬜ | ⬜ |  |  |  |
+| (4v4)HugePreySeekers | ⬜ | ⬜ |  |  |  |

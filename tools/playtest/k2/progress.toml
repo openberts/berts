@@ -1,0 +1,140 @@
+# How agents' playtests of each mission and scenario map came out (agent), and whether
+# or when a person won it (human), with the caption of its screenshot (shot).
+# progress.py records a run here; docs/progress.md says what the results mean.
+
+[[campaign]]
+name = "Tutorials"
+
+[[campaign.mission]]
+map = "kow_tm1"
+name = "Tutorial 1: Settlements and Economy"
+
+[[campaign.mission]]
+map = "kow_tm2"
+name = "Tutorial 2: Companies and Combat"
+
+[[campaign]]
+name = "Campaign"
+
+[[campaign.mission]]
+map = "kow_c1m01"
+name = "The Borderlands"
+
+[[campaign.mission]]
+map = "kow_c1m02"
+name = "Reprisal"
+
+[[campaign.mission]]
+map = "kow_c1m03"
+name = "Complications"
+
+[[campaign.mission]]
+map = "kow_c1m04"
+name = "Closing Fist"
+
+[[campaign.mission]]
+map = "kow_c1m05"
+name = "The Hammer Falls"
+
+[[campaign.mission]]
+map = "kow_c2m06"
+name = "Slipping the Noose"
+
+[[campaign.mission]]
+map = "kow_c2m07"
+name = "The Blood of Dragons"
+
+[[campaign.mission]]
+map = "kow_c2m08"
+name = "Like Crows to a Corpse"
+
+[[campaign.mission]]
+map = "kow_c2m09"
+name = "The Guardians"
+
+[[campaign.mission]]
+map = "kow_c2m10"
+name = "Shadow's Gift"
+
+[[campaign.mission]]
+map = "kow_c3m11"
+name = "Let Them Come"
+
+[[campaign.mission]]
+map = "kow_c3m12"
+name = "A Sharp Rejoinder"
+
+[[campaign.mission]]
+map = "kow_c3m13"
+name = "Into The Storm"
+
+[[campaign.mission]]
+map = "kow_c3m14"
+name = "A Rock and a Hard Place"
+
+[[campaign.mission]]
+map = "kow_c4m15"
+name = "Homecoming"
+
+[[campaign.mission]]
+map = "kow_c4m16"
+name = "The Lonely Cry"
+
+[[campaign.mission]]
+map = "kow_c4m17"
+name = "Embers in the Waste"
+
+[[campaign.mission]]
+map = "kow_c4m18"
+name = "Rise! Drauga Rise!"
+
+[[campaign.mission]]
+map = "kow_c4m19"
+name = "The Breaking Point"
+
+[[campaign.mission]]
+map = "kow_c4m20"
+name = "The Past Lives Within"
+
+[[campaign.mission]]
+map = "kow_c5m21"
+name = "In the Hands of Darkness"
+
+[[campaign.mission]]
+map = "kow_c5m22"
+name = "The Veteran"
+
+[[campaign.mission]]
+map = "kow_c5m23"
+name = "A Shred of Hope"
+
+[[campaign.mission]]
+map = "kow_c5m24"
+name = "Twilight"
+
+[[campaign.mission]]
+map = "kow_c5m25"
+name = "The Deepest Shadow"
+
+[[campaign]]
+name = "Scenario maps"
+
+[[campaign.mission]]
+map = "(1v1)Battleground"
+name = "(1v1)Battleground"
+
+[[campaign.mission]]
+map = "(2v2)VolcanoIsle"
+name = "(2v2)VolcanoIsle"
+
+[[campaign.mission]]
+map = "(3v3)AephirsEarth"
+name = "(3v3)AephirsEarth"
+
+[[campaign.mission]]
+map = "(3v3)Snowstorm"
+name = "(3v3)Snowstorm"
+
+[[campaign.mission]]
+map = "(4v4)HugePreySeekers"
+name = "(4v4)HugePreySeekers"
