@@ -151,11 +151,10 @@ pub(super) fn answered(answer: Result<Value, Value>) -> CallToolResult {
 
 /// The requests that aren't tools, since only a command or a survey makes
 /// them.
-const INNER: [&str; 8] = [
+const INNER: [&str; 7] = [
     "camera",
     "hover",
     "click",
-    "key",
     "skip_scene",
     "look",
     "minimap",
@@ -284,7 +283,7 @@ mod tests {
             assert!(requests.iter().any(|r| r.name == inner), "{inner}");
             assert!(!names.contains(&inner), "{inner}: {names:?}");
         }
-        for name in ["press", "advance", "screenshot", "create"] {
+        for name in ["press", "key", "advance", "screenshot", "create"] {
             assert!(names.contains(&name), "{name}: {names:?}");
         }
         assert_eq!(names.iter().filter(|n| **n == "press").count(), 1);

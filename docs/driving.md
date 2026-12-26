@@ -49,7 +49,7 @@ match, which plays on in real time between requests unless it's paused.
 
 Those four are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
 `http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `ui` for the
-buttons on screen, or `pause`.
+buttons on screen, or `key` for what has no button, such as opening the game menu.
 [The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
 requests are cheats, and what comes back, [the command module](../crates/tgclient/src/drive/command.rs)
 what a command takes, and [the MCP module](../crates/tgclient/src/drive/mcp.rs) what a result

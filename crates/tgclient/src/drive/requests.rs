@@ -59,7 +59,8 @@ pub(super) enum Request {
         #[serde(default)]
         to: Option<[f32; 2]>,
     },
-    /// Presses a key as a hotkey file writes it, such as `esc`.
+    /// Presses a key as a hotkey file writes it, for what no button on
+    /// screen does, such as `esc` for the game menu.
     Key { key: String },
     /// Hurries on the scripted scene playing, as Escape does, replying once
     /// it's ended.
