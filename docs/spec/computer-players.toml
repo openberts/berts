@@ -189,7 +189,7 @@ text = '''A think gives at most `max_ge_commands` (100) orders when planning and
 [[topic.rule]]
 id = "orders-as-person"
 tags = ["code"]
-text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, and special operations; reacting gives attacks (kill), moves to a region to defend or a city to take, orders to recover (retreat, stop or rout), formation changes and sally forth and recall for garrisons.'''
+text = '''Each order is sent as a person's would be: it selects the things (with group movement switched on when there are several), then gives the order. Planning gives moves, guard orders to defend, explore and recon orders, recruit and research, unpack and pack, building and repair, attaching, air attacks, bombardment, and special operations; reacting gives attacks (kill), guard orders to a region to defend, moves onto a city's buildings, orders to recover (retreat, stop or rout), formation changes and sally forth and recall for garrisons.'''
 
 [[topic]]
 title = "Regions and strength"
@@ -1160,7 +1160,12 @@ text = '''A thing's defend goal (from a defend flare on a thing that can move, [
 [[topic.rule]]
 id = "region-defend-flares"
 tags = ["code"]
-text = '''A defend flare on a place, or on a thing that can't move ([defend-worth](#defend-worth); its own, an ally's, anyone's), adds to the defend goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions, and a defend flare on a thing that can move adds to no region's goal. It adds even where neither it nor its allies have anything, so the flare alone is then the region's whole priority and units are sent there. Where the region has something to defend, units go to the most valuable thing as usual; where it has nothing, they go to the strongest team-command or trigger defend flare there, following it if it's on a thing.'''
+text = '''A defend flare on a place, or on a thing that can't move ([defend-worth](#defend-worth); its own, an ally's, anyone's), adds to the defend goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions, and a defend flare on a thing that can move adds to no region's goal. It adds even where neither it nor its allies have anything, so the flare alone is then the region's whole priority and units are sent there. Where the units go is in [region-defend-orders](#region-defend-orders).'''
+
+[[topic.rule]]
+id = "region-defend-orders"
+tags = ["code"]
+text = '''Units sent to defend a region are each given a guard order ([combat](combat.toml#guard-order)), not a move or an attack: on the most valuable thing it has to defend there; with none, on a thing there that a team command or trigger has put a defend flare on; and with neither, on the region's centre, even when a defend flare is on a place elsewhere in the region. With several such flares on things, it's the first of them, in the order they were put up, that is stronger than every such flare before it, those on places included. The computer player's own flares never give units a thing to guard. A thing's defend goal gives a guard order on the thing. A lone unit that isn't in a regiment has no Guard, so the order does nothing for it ([combat](combat.toml#guard-regiments-only)).'''
 
 [[topic]]
 title = "How much strength it sends"
@@ -1332,7 +1337,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "planning-moves-only"
 tags = ["code"]
-text = '''Planning only moves units: to the target, to a remembered target's region centre, into the region to defend, to the thing to defend. The fighting is done by reacting and by the units' own engagement ([combat](combat.toml#engagement)).'''
+text = '''For attack and defend goals, planning gives no attack orders. It moves units onto the target, or to a remembered target's region centre, and to defend it gives guard orders ([region-defend-orders](#region-defend-orders)). The fighting is done by reacting and by the units' own engagement ([combat](combat.toml#engagement)).'''
 
 [[topic.rule]]
 id = "buildings-taken-by-fighting"
@@ -1463,40 +1468,67 @@ quirk = '''A region's defend goal gives a marked unit no orders, and once the un
 id = "reaction-targets"
 tags = ["code"]
 text = '''
-At each reacting think, targets are shared out among the units of region defend goals ([defend-goal-targets](#defend-goal-targets)), of attack goals on a region or a thing ([attack-goal-targets](#attack-goal-targets)), and the escorts of construct and unpack goals, as for a region's defend goal. Units on any other goal get none, and a unit marked as retreating is passed over ([retreat-mark](#retreat-mark)). The candidates are the enemy things within `attack_distance` (2) regions of the goal's region ([targets-ignore-fog](#targets-ignore-fog)).
+At each reacting think, targets are shared out among the units of region defend goals ([defend-goal-targets](#defend-goal-targets)), of attack goals on a region or a thing ([attack-goal-targets](#attack-goal-targets)), and the escorts of construct and unpack goals ([escort-targets](#escort-targets)). Units on any other goal get none, and a unit marked as retreating is passed over ([retreat-mark](#retreat-mark)). The enemies to share are the candidates ([targets-ignore-fog](#targets-ignore-fog)), which take their turns in the same order in every round ([candidate-order](#candidate-order)).
 
-Each candidate in turn takes the nearest unit still to be placed that can attack it, then the next nearest, until the combat value of the units it has been given is above `min_attack_advantage` (1) times its own. Then they all go round again, up to `max_attack_advantage` (1.5). So every candidate takes at least one unit that can attack it, while any are left. A unit given a target is ordered to attack it, or to move to it if it's a city, unless it's the target it already had ([same-target](#same-target)); in that case the unit is placed, but its combat value doesn't count towards the target's share.
+Each candidate starts with the combat value of everything already engaging it, whichever side that's on. In its turn it takes the nearest unit still to be placed that can attack it, then the next nearest, until that sum is above `min_attack_advantage` (1) times its own combat value. Then they all go round again, up to `max_attack_advantage` (1.5). So one that nothing is engaging takes at least one unit that can attack it, while any are left, even if it has no combat value itself; one already engaged by enough takes none. A unit given a target is ordered to attack it, or to move onto it if it's part of a city ([city-candidates](#city-candidates)), unless it's the target it already had ([same-target](#same-target)); in that case the unit is placed, but its combat value isn't added, and the candidate goes on to the next unit.
+
+A unit can attack a candidate if one of its weapons (or one of its members') can be used on it from how it stands: `targets` matching, not inside `min_range`, within a turret's arc. Being out of range doesn't matter.
 
 A unit that can't attack a candidate is passed over, and offered again to the next one that wants more. But when a candidate has gone through every unit still to be placed without getting enough, the round ends there, and the units it passed over drop out of the sharing for that think. So do those passed over by the last candidate that wanted any. They're offered to no other candidate or round, and don't count as left over.
 '''
 quirk = '''Units one candidate can't use were evidently meant to go to the others. As it is, a single enemy that none of a goal's units can attack, taken first, leaves them all without a target and without orders.'''
 
 [[topic.rule]]
+id = "candidate-order"
+tags = ["code"]
+text = '''
+The candidates' order is the same for attack goals, defend goals and escorts:
+- region by region: the goal's own first, then those one step away, then those two. Regions equally far come in the order they're met going round the neighbours of the regions before them, in those regions' own order. A region's neighbours come in the order met going through its rectangles, the last to join it first (for regions stored with the map, the last in the map's list first), and round each rectangle as in [join-tie](#join-tie);
+- in each region, first what can move (regiments and lone units), then what can't (buildings and unpacked regiments);
+- in each of those, side by side in the map's order of sides;
+- in each side, what can move goes by when it last crossed from one tile to another, the latest first; what can't goes by when it was placed there, the latest first.
+'''
+
+[[topic.rule]]
+id = "city-candidates"
+tags = ["code", "data"]
+text = '''An enemy's city centre is a candidate like any other, for every goal that shares out targets, and so are the enemy's other buildings of a city (blocks, banks, factories, refineries). They have no combat value, so each takes one unit beyond those already sent at it, and none while anything with combat value is engaging it. The order is a move onto the building, as planning gives at an attack goal's target ([region-attack-target](#region-attack-target)), not to its centre as a place. Any unit with a weapon that can be used on buildings counts as able to attack one, though regiments never fire on a city's buildings ([combat](combat.toml#engageable-enemies)).'''
+
+[[topic.rule]]
 id = "defend-goal-targets"
 tags = ["code"]
 text = '''
-On a region's defend goal (and among escorts):
-- if the goal's units together are weaker than `min_attack_advantage` times the candidates together, only candidates that are fighting, or being fought, are taken on;
-- the targets are shared among its free units, those neither fighting nor being fought. Only if none of them is left over are its fighting units given targets too, up to `min_attack_advantage`;
-- a free unit left over becomes a unit ordered to the region ([recover-orders-counted](#recover-orders-counted)). It's given the order to go there only if it's standing still, outside the region: one on its way anywhere, to recover included, isn't ordered again, and nor is one already in the region. A unit that kept the target it had isn't left over, nor is one that dropped out of the sharing ([reaction-targets](#reaction-targets)).
+On a region's defend goal:
+- if the goal's units together are weaker than `min_attack_advantage` times the candidates together, only candidates that are fighting, or being fought, are taken on. The goal's units are all those not marked as retreating, fighting or not;
+- the targets are shared among its free units, those neither fighting nor being fought. Only if none of them is left over are its fighting units given targets too, in one round up to `min_attack_advantage`, what the free units have just given each candidate counting as well as what was already engaging it;
+- a free unit left over becomes a unit ordered to the region ([recover-orders-counted](#recover-orders-counted)). It's given the order to go there, the guard order planning gives ([region-defend-orders](#region-defend-orders), with the thing to defend as the last planning think chose it), only if it's standing still, outside the region: one on its way anywhere, to recover included, isn't ordered again, and nor is one already in the region. A unit that kept the target it had isn't left over, nor is one that dropped out of the sharing ([reaction-targets](#reaction-targets)).
 '''
+
+[[topic.rule]]
+id = "escort-targets"
+tags = ["code"]
+text = '''The escorts of a construct goal are all its units that can't build the building it's for, so a builder of other things is one; those of an unpack goal are all its units but the truck to be unpacked. They're given targets, and sent to the region when left over, just as a region's defend goal does with its units ([defend-goal-targets](#defend-goal-targets)), the region being the one to build or unpack in. The builders and the truck are never given a target, counted in the goal's strength or sent to the region this way.'''
 
 [[topic.rule]]
 id = "attack-goal-targets"
 tags = ["code"]
 text = '''
 On an attack goal, whether on a region or a thing:
-- the targets are shared among its units that are neither fighting nor being fought and stand in the goal's region or one next to it (nearer than `attack_distance` steps from region to region), bombarders apart ([bombarder-targets](#bombarder-targets));
-- the thing it's to attack, if it's an enemy's and not a city, comes first and alone, up to `max_attack_advantage`; then the candidates share the units still to be placed. If the thing is a city, the enemies occupying it are among the candidates, and the city itself comes last, up to `max_attack_advantage`;
+- the targets are shared among its units that are neither fighting nor being fought and stand in the goal's region or one next to it (nearer than `attack_distance` steps from region to region), bombarders apart ([bombarder-targets](#bombarder-targets)). A thing's goal has the region the thing stands in at the time;
+- the thing it's to attack comes first and alone, up to `max_attack_advantage`; then the candidates share the units it didn't need. Units that can't attack it, passed over in its turn, drop out for that think ([reaction-targets](#reaction-targets));
+- the thing then takes its turn among the candidates too, if it's one. What its first turn gave it doesn't count there, only what was already engaging it;
 - being weaker than the candidates doesn't hold it back, as it does a defend goal.
+
+The thing a region's goal is to attack is the one planning last chose ([region-attack-target](#region-attack-target)); reacting never picks another. It comes first wherever it is, seen or not, even once it has left the region. There's no first turn, and the candidates alone share the units, when it's dead, gone or no longer an enemy's, when planning had only a remembered target, or when it's a city's centre or another of a city's buildings, which is then only a candidate like the rest ([city-candidates](#city-candidates)). The same goes for a thing's goal, except that once the thing is dead the goal's units are given nothing.
 
 Its other units are given nothing: those fighting or being fought, those further off, and those left over once the targets are shared out. An attack goal never orders a unit to its region at a reacting think, whether or not the unit had a target before and whether or not it's on its way there. Each goes on with its last order: planning's move, an attack, or a recover order. Only planning sends it to the target again ([planning-moves-only](#planning-moves-only)).
 '''
+quirk = '''An attack on a city was evidently meant to take on the enemies occupying it, however far off they stood, and to leave the city itself to last. The city is dropped before that's looked at, so its occupiers count only as candidates within the usual distance.'''
 
 [[topic.rule]]
 id = "bombarder-targets"
 tags = ["code"]
-text = '''A bombarder ([bombarders](#bombarders)) on an attack goal that's neither fighting nor being fought is given a target however far off it is, as long as a way leads from its region to the goal's and there are any candidates ([attack-goal-targets](#attack-goal-targets)). It isn't shared out by strength: it's ordered to attack the candidate nearest to itself that has combat value. A building with a garrison isn't counted itself, but any units of its garrison that are out are. With none, the thing the goal is to attack, or else the nearest candidate of any kind. As elsewhere, there's no new order when that's the target it already had ([same-target](#same-target)).'''
+text = '''A bombarder ([bombarders](#bombarders)) on an attack goal that's neither fighting nor being fought is given a target however far off it is, as long as a way leads from its region to the goal's and there are any candidates ([attack-goal-targets](#attack-goal-targets)). It isn't shared out by strength: it's ordered to attack the candidate nearest to itself that has combat value. A building with a garrison isn't counted itself, but any units of its garrison that are out are. With none, it's the thing the goal is to attack, where that would come first for the goal's other units, or else the nearest candidate of any kind. As elsewhere, there's no new order when that's the target it already had ([same-target](#same-target)).'''
 
 [[topic.rule]]
 id = "same-target"
@@ -1505,15 +1537,15 @@ text = '''
 A unit given the target it already had gets no order, and goes on with its last one, be that the attack or a recover order given since. Its target is the last one it was given at a reacting think. It has none any more once:
 - it's put on a goal, or an attack, construct or unpack goal gives it its planning orders;
 - it's left over on a defend goal or as an escort, or the target is gone;
-- recover orders choose it a new place to recover ([recover-place](#recover-place)). Recover orders that keep the place it had leave it its target.
+- recover orders choose it a new place to recover ([recover-place](#recover-place)). Recover orders that keep the place it had leave it its target, and so do those that find it nowhere to go and only stop it or have it rout ([recover-orders](#recover-orders)).
 
-So a unit sent to recover on its priority and then given the enemy it was attacking is ordered to attack it again if its place was newly chosen, and otherwise isn't. When it was sent at a reacting think it goes on attacking either way until the next planning think, as its recover order hasn't gone out ([recover-orders-held](#recover-orders-held)). When it was sent by planning, that decides whether it turns back to the attack or goes on to recover. A unit in combat on an attack goal is given no target, so there the question doesn't arise.
+So a unit sent to recover on its priority and then given the enemy it was attacking is ordered to attack it again if its place was newly chosen, and otherwise isn't: one that was stopped for want of a place then stays stopped. When it was sent at a reacting think it goes on attacking either way until the next planning think, as its recover order hasn't gone out ([recover-orders-held](#recover-orders-held)). When it was sent by planning, that decides whether it turns back to the attack or goes on to recover. A unit in combat on an attack goal is given no target, so there the question doesn't arise.
 '''
 
 [[topic.rule]]
 id = "targets-ignore-fog"
 tags = ["code"]
-text = '''The candidates aren't limited to what its side sees: every enemy unit or building within `attack_distance` regions that is alive, can be targeted, isn't invulnerable and isn't inside something counts, seen or not, and its units are told to attack it all the same. What a unit then does with an attack order on a thing it can't see is the attack order's business ([combat](combat.toml)).'''
+text = '''The candidates are the enemy units and buildings within `attack_distance` (2) regions of the goal's region that are alive, can be targeted, aren't invulnerable and aren't inside something. A regiment is one candidate, not its members. The steps from region to region keep to the goal's region's own island or body of water, so for a goal on land a ship at sea isn't a candidate, however near. They aren't limited to what its side sees: an enemy counts seen or not, and units are told to attack it all the same. What a unit then does with an attack order on a thing it can't see is the attack order's business ([combat](combat.toml)).'''
 
 [[topic.rule]]
 id = "answering-bombardment"
