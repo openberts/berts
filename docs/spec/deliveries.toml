@@ -624,6 +624,17 @@ It starts the same delivery as above for the effect's side, with what a special 
 '''
 
 [[topic.rule]]
+id = "trigger-delivery-name"
+tags = ["code"]
+text = '''
+The effect's name is given to the regiment as it appears ([regiment-appears](#regiment-appears), [boat-regiment-appears](#boat-regiment-appears)), and only then does it matter whether the name is taken. By plane or by boat alike:
+- The transport sets out whether or not something in the world already bears the name, and whether or not another delivery under the same name is still on its way. The transport itself bears no name, and a name on its way isn't taken: `actor_create_named` can still give it.
+- If a thing still in the world bears the name when the regiment would appear (the same test as `actor_create_named`'s, [create-failures](triggers.toml#create-failures)), the regiment doesn't appear at all: "Could not create <regiment name>" is posted, none of its units is put down, and the thing with the name keeps it. It isn't tried again. The plane flies back and is taken off the map; a boat is [stranded](#trigger-boat-stranded).
+- So of several deliveries under one name, the first to put its regiment down gets the name, whichever set out first. A later one's regiment appears, with the name, only if the earlier bearer has left the world by then.
+- An empty name is never taken.
+'''
+
+[[topic.rule]]
 id = "trigger-boat-appears"
 tags = ["code"]
 text = '''The boat appears at the first place if it has room there ([room-to-stand](objects.toml#room-to-stand), for a boat: on the map, every tile under it water, no blocking thing in the way). If not, the game tries rings round the place, radius 1, 2, … 8: eight points a ring, the first along the line from the first place towards T and the rest in 45° steps clockwise (seen from above), as for [a falling thing's landing spot](#landing-point-room); the first clear point wins. Wherever it appears it faces T. With no clear point (a first place more than 8 inland, say) the effect fails: nothing is made and nothing is posted.'''
@@ -646,13 +657,13 @@ text = '''A trigger's boat arrives as any boat does ([boat-arrives](#boat-arrive
 [[topic.rule]]
 id = "trigger-boat-regiment"
 tags = ["code"]
-text = '''The regiment bears the effect's name from the moment it appears, and is attached to no HQ. As soon as its leader is ashore it's ordered to move to the landing point, not to T: that point is the water under the boat, so the move is pulled back to the nearest spot short of it ([movement](movement.toml#where-the-move-is-aimed)), and the regiment, having walked 8 out of the boat, turns back to the water's edge by the boat and stops there, idle.'''
+text = '''The regiment is attached to no HQ. As soon as its leader is ashore it's ordered to move to the landing point, not to T: that point is the water under the boat, so the move is pulled back to the nearest spot short of it ([movement](movement.toml#where-the-move-is-aimed)), and the regiment, having walked 8 out of the boat, turns back to the water's edge by the boat and stops there, idle.'''
 quirk = '''A ship's boat sends its regiment on to the aimed place ([ashore-move-to-target](#ashore-move-to-target)); here the landing point takes T's place as the delivery's target, so the regiment is sent back to the boat. Evidently meant: on to T.'''
 
 [[topic.rule]]
 id = "trigger-single-thing-unnamed"
 tags = ["code", "data"]
-text = '''Only a regiment is given the name. A single thing (a Corps truck by boat, a crate by plane) arrives with none, so nothing can find it by that name: El Alamein names its `gbr_truck_corps_amphibious` `AUSReinforcementHQ` and later waits for the player to select the thing of that name, which never comes true.'''
+text = '''Only a regiment is given the name. A single thing (a Corps truck by boat, a crate by plane) arrives with none, so a thing already bearing the name doesn't stop it, and nothing can find it by that name: El Alamein names its `gbr_truck_corps_amphibious` `AUSReinforcementHQ` and later waits for the player to select the thing of that name, which never comes true.'''
 quirk = '''The name is evidently meant for whatever is delivered.'''
 
 [[topic.rule]]
@@ -663,7 +674,7 @@ text = '''When all are out and none is still walking to its place, the boat sail
 [[topic.rule]]
 id = "trigger-boat-stranded"
 tags = ["code"]
-text = '''A boat that put nothing ashore (its regiment found no open spot: "Could not create <regiment name>", [boat-regiment-appears](#boat-regiment-appears)) also sails back to where it appeared, but isn't taken off the map there. Having arrived it goes into unloading again, finds nothing left to put out, is sent back to the same spot, arrives at once and starts over, a few simulation ticks a round, for as long as the match lasts. It never comes to rest or leaves, posts nothing more, and keeps carrying the cargo's upkeep. Unlike a ship's boat ([boat-returns](#boat-returns)) it posts no "Could not unload" line.'''
+text = '''A boat that put nothing ashore (its regiment found no open spot, [boat-regiment-appears](#boat-regiment-appears), or its name was taken, [trigger-delivery-name](#trigger-delivery-name)) also sails back to where it appeared, but isn't taken off the map there. Having arrived it goes into unloading again, finds nothing left to put out, is sent back to the same spot, arrives at once and starts over, a few simulation ticks a round, for as long as the match lasts. It never comes to rest or leaves, posts nothing more, and keeps carrying the cargo's upkeep. Unlike a ship's boat ([boat-returns](#boat-returns)) it posts no "Could not unload" line.'''
 quirk = '''A ship's empty boat goes home to its ship and is removed there; a trigger's has no ship, and getting back to where it appeared removes only a boat that put something ashore. Evidently meant: removed either way.'''
 
 [[topic.rule]]
