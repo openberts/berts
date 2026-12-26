@@ -18,7 +18,7 @@ text = '''A `*` pattern in a list loads its matches in sorted name order (plain 
 [[topic.rule]]
 id = "file-named-twice"
 tags = ["code"]
-text = '''A file named twice (twice in the lists, or by a name and a `*`) is read each time. The second reading meets its own ids as duplicates, so it fails at its first definition (below) and the first reading stands.'''
+text = '''A file named twice (twice in the lists, or by a name and a `*`) is read each time. The second reading meets its own ids as duplicates, which is a [load error](#duplicate-ends-file).'''
 
 [[topic]]
 title = "Data sources"
@@ -84,8 +84,8 @@ text = '''For every kind of definition, a second definition of an id already def
 
 [[topic.rule]]
 id = "duplicate-ends-file"
-tags = ["code"]
-text = '''The error ends the reading of the file holding the second definition: that block and every block after it in the file are skipped, the blocks before it are kept, and loading goes on with the next file. A load error doesn't stop the game. So a mod file that repeats one stock id loses everything written after that block.'''
+tags = ["code", "game"]
+text = '''A load error, a duplicate or any other, stops the game. While it's starting, an error box ("Fatal Error" and the game's version in its title) says "An error has occurred:" with the file, the line (0 for some errors) and what's wrong, and its only button, OK, closes the game. The same text goes to the run's log file in the game folder's `Logs` folder. So a mod with one bad definition can't be played at all. What the rules here say a refused block or file leaves behind is only how things stand when the box comes up: nothing loads after it and no player ever sees the result.'''
 
 [[topic.rule]]
 id = "refused-block-keeps-id"
@@ -126,11 +126,6 @@ text = '''The shipped `eastern_europe_city_center02_large` and `_small` pair is 
 id = "vars-last-wins"
 tags = ["code", "game"]
 text = '''Settings files are the exception: every `AVars*.tgi` and `UVars*.tgi` loads, across all sources, in name order, and a setting a later one sets replaces the earlier value. So `data/AVars_zz_mine.tgi` overrides the shipped app settings.'''
-
-[[topic.rule]]
-id = "duplicates-reported-in-log"
-tags = ["code", "game"]
-text = '''A duplicate, like every other load error, is reported only in the run's log file in the game folder's `Logs` folder (`log-N…log`), naming the file, the line and the id. Nothing is shown on screen. A string key defined twice ([string tables](#duplicate-key)) isn't reported at all unless the strict data checking setting (`DataCheckingStrict`) is on.'''
 
 [[topic]]
 title = "Templates"
@@ -240,7 +235,7 @@ text = '''An unquoted value with a space or tab inside it is plain text, never a
 [[topic.rule]]
 id = "text-where-number-expected"
 tags = ["code"]
-text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file. Text here is any unquoted value that isn't a number, true/false or a list ([value kinds](#value-kinds)): `abc`, `200 }`, `1e5`. Quoted text is refused the same way, even `"200"`. The error comes only when the game reads the field as one of those: text in a field it never reads for that kind of block, or reads as text, does no harm.'''
+text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` stops the game ([above](#duplicate-ends-file)). Text here is any unquoted value that isn't a number, true/false or a list ([value kinds](#value-kinds)): `abc`, `200 }`, `1e5`. Quoted text is refused the same way, even `"200"`. The error comes only when the game reads the field as one of those: text in a field it never reads for that kind of block, or reads as text, does no harm.'''
 
 [[topic.rule]]
 id = "text-into-template-number"
@@ -281,8 +276,8 @@ text = '''A line typed `bool`, `flag` or `boolean` (`flag CameraRotate = false`)
 
 [[topic.rule]]
 id = "settings-value-kinds"
-tags = ["code"]
-text = '''Each setting the game itself defines has a kind of its own: on/off, whole number, number with a fraction, text or point. A settings file (`AVars*.tgi`, `UVars*.tgi`, `Game/SVars*.tgi`) that gives such a setting a number or true/false of another kind still sets it, converted to the setting's kind, and only reports the mismatch in the log: a number for an on/off setting turns it on unless it's 0, so untyped `CameraRotate = 1` turns camera rotation on, and true/false for a number setting gives 1 or 0. This holds only where the file may change the setting at all: a setting the game fixes in its own code isn't changed by any file (the log reports the attempt), and the player's own `User/UVars.tgi` changes only the settings kept between runs. A setting the game doesn't define takes the kind its first value has.'''
+tags = ["code", "game"]
+text = '''Each setting the game itself defines has a kind of its own: on/off, whole number, number with a fraction, text or point. A settings file (`AVars*.tgi`, `UVars*.tgi`, `Game/SVars*.tgi`) that gives such a setting a number or true/false of another kind (untyped `CameraRotate = 1`, `true` for a number setting) stops the game with the [load error](#duplicate-ends-file) box. This holds only where the file may change the setting at all: a setting the game fixes in its own code isn't changed by any file (the log reports the attempt), and the player's own `User/UVars.tgi` changes only the settings kept between runs. A setting the game doesn't define takes the kind its first value has.'''
 
 [[topic.rule]]
 id = "words-ignore-case"
@@ -612,7 +607,7 @@ An `RMC` reads, after `ids` and `name`:
 2. `[Rules]`: `game_type`, each `[Rule]`'s `IDS` and `default`.
 3. Each `[TerrainBlob]`, then each `[TerrainStreak]`. Both start with the slider fields `range`, `area_factor`, `show_ui`, `locked`, then `terrain_ids`, `brush_type`, `paint_first_variation_only`, `attachto`, `attach_range`, `override_same`. A blob goes on with `blob_size`, `consistency`, `proximity`, `fuzzy_factor`, `dir_bias`, `dir_bias_factor`, `[MicroBlobs]` (`ratio_range`, `blob_size`, `consistency`, `proximity`, `fuzzy_factor`, `affect_height`); a streak with `streaks_min`, `streaks_max`, `width_range`, `length_range`, `angle_range`. The checks on a terrain's biome and slider come after all of them.
 4. Each `[TerrainNoise]`: the nine `terrain_noise_` fields, in the order a biome's `[NoiseData]` has them.
-5. Each `[Kingdom]`: `independent`, then `IDS`, `name`, `team`, `nation`, `faction`, `color`, `type`; a kingdom that isn't independent goes on with `playable`, `required`, `sai_default_ids`, `starting_pos`, `[Stockpile]`, each `[Hero]`'s `ids`, each `[Technology]`'s `ids`. After every kingdom, the count is checked against `KingdomsMax`, then each kingdom's `[Relation]`s are read: `kingdom_ids`, `relation`.
+5. Each `[Kingdom]`: `independent`, then `IDS`, `name`, `team`, `nation`, `faction`, `color`, `type`; a kingdom that isn't independent goes on with `playable`, `required`, `sai_default_ids`, `starting_pos`, `[Stockpile]`, each `[Hero]`'s `ids`, each `[Technology]`'s `ids`. The number of sides is checked against [`KingdomsMax`](random-maps.toml#setup-sides-limit) as each kingdom that isn't independent has been read. After every kingdom, each one's `[Relation]`s are read: `kingdom_ids`, `relation`.
 6. Each `[ActorGroup]`, then each `[DoodadGroup]`: `ids`, the slider fields, `name`, `objects_min`, `balanced_placement`, `search_relative_group_ids`, `search_relative_kingdom_ids`, `search_radius`, each `[RequiredObject]`'s `object_ids`, `position`, `distance_max`, each `[Object]`'s `object_ids` and `weight`, `intraproximity_min`, `intraproximity_desired`, `starting_location_weight`, each `[GroupRestriction]`'s `group_ids`, `proximity_min`, `proximity_desired`. An actor group goes on with `kingdom_ids`, `apply_to_all_major_kingdoms`, `difficulty_level`, `properties`.
 7. Each `[Team]`'s `IDS` and `name`.
 8. `[Heroes]`: `random_heroes_min`, `random_heroes_max`, `show_ui`, `name`.
@@ -729,11 +724,6 @@ text = '''`&name.` becomes the glyph called `name`: `&ch_gem.` is the gem icon. 
 id = "escape-characters-settings"
 tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
-
-[[open]]
-q = '''What does a refused block's half-read definition do in play: can a unit defined by one be placed and recruited, and does it work?'''
-by = "analysis"
-asked = 2026-11-26
 
 [[open]]
 q = '''When is a `SELECTED` animation's sound skipped?'''
