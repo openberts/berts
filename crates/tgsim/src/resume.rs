@@ -652,7 +652,8 @@ impl World {
         if let Some(p) = t.follow {
             return Some(Carried::MoveOnto(self.thing_id(p.into())));
         }
-        let facing = Some(o.facing);
+        // On its way it faces along its route, not the way it was told to.
+        let facing = Some(o.turn_to.unwrap_or(o.facing));
         // A fight on the way holds up where it's headed, which it takes up
         // again once done.
         let headed = t.resume.map_or(o.position, |(to, _)| to);
@@ -1093,6 +1094,26 @@ mod tests {
             w.organizations[0].route_end.is_none()
         });
         assert!(near(loaded.organizations[0].banner.at, [30.0, 30.0]));
+    }
+
+    #[test]
+    fn a_regiment_loaded_on_the_move_still_turns_the_way_it_was_told_to() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        let told = [1.0, 0.0];
+        let command = Command::Move {
+            organization: 0,
+            to: [30.0, 30.0],
+            facing: Some(told),
+        };
+        w.apply(7, command).unwrap();
+        run(&mut w, 2.0);
+        assert_ne!(w.organizations[0].facing, told);
+        let mut loaded = saved_and_loaded(&w, world(pathing()));
+        run_until(&mut loaded, 30.0, |w| {
+            w.organizations[0].route_end.is_none()
+        });
+        assert_eq!(loaded.organizations[0].facing, told);
     }
 
     #[test]

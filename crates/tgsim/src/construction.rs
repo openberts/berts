@@ -188,8 +188,11 @@ impl World {
         self.advance(organization, to, Order::Move, None, None);
         let task = &mut self.organizations[organization].task;
         (task.mending, task.at_work) = (Some(piece), false);
-        // Within reach already, it never sets off.
-        self.close_on_work(organization, piece);
+        // Within reach already, it never sets off; in a fight, it looks once
+        // that's over.
+        if self.organizations[organization].engaged.is_empty() {
+            self.close_on_work(organization, piece);
+        }
     }
 
     pub(crate) fn may_cancel_construction(
@@ -985,6 +988,19 @@ pub(crate) mod tests {
         w.tick();
         let o = &w.organizations[0];
         assert!(o.route_end.is_none() && !o.travelling && o.position == at);
+    }
+
+    #[test]
+    fn engineers_told_to_repair_something_while_fighting_fight_on() {
+        let mut w = engineers();
+        w.add_buildings(&[building(9, 1, [10.0, 20.0])]);
+        w.buildings[0].health /= 2.0;
+        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        // Away from its place after its target.
+        w.units[0].position[0] += 3.0;
+        w.order_repair(0, Piece::Building(0));
+        assert!(!w.organizations[0].task.at_work);
+        assert!(!w.units[0].moving());
     }
 
     #[test]
