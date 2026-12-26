@@ -1,5 +1,5 @@
 subject = "Minimap"
-summary = '''How the minimap's picture is made: the ground's colours, the fog shading over them, the supply border, and which things are marked, in what colour, shape and size, and which mark wins where they overlap.'''
+summary = '''How the minimap's picture is made: the ground's colours, the fog shading over them, the supply border, and which things are marked, in what colour, shape and size, which mark wins where they overlap, and how a click on it moves the view.'''
 games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
 
 [[topic]]
@@ -306,6 +306,14 @@ text = '''Its colour is a hair off white, so it keeps the icon's own colours, ju
 id = "destination-clock"
 tags = ["code"]
 text = '''It's part of the things' marks layer, redrawn with them every `MinimapPeriodUpdateObjects` seconds ([layers](#layers)), not every frame: a new selection or order shows at the next redraw.'''
+
+[[topic]]
+title = "Clicking it"
+
+[[topic.rule]]
+id = "moving-the-view"
+tags = ["code", "game"]
+text = '''Pressing the left button on the minimap moves the view there at once. Held and moved more than `CursorDragThreshold` (`AVars.tgi`, 10) pixels, the view then follows the pointer over the minimap until the button is let go; a pointer off the map's edge leaves the view where it was. An armed command that takes places from the minimap gets the click instead ([commands](commands.toml#minimap-click)).'''
 
 [[open]]
 q = '''In what order are things drawn on the minimap? It decides which of two overlapping marks of equal rank ends up on top and which selected thing's destination is shown ([destination-whose](#destination-whose)); whether it's the order things were made in hasn't been traced.'''

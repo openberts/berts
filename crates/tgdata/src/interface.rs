@@ -427,6 +427,11 @@ impl GameData {
         }
     }
 
+    /// How far the pointer moves, in pixels, before a press is a drag.
+    pub fn drag_threshold(&self) -> f32 {
+        self.avar(|v| v.cursor_drag_threshold).unwrap_or(10.0)
+    }
+
     /// How things flash as targets.
     pub fn target_flash(&self) -> TargetFlash {
         TargetFlash {

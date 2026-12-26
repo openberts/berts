@@ -151,10 +151,10 @@ fn flare(
     }
 }
 
-/// While an order is aimed, a left click on the map or minimap gives it
-/// there and a right click calls it off. Attacking an enemy organization, or
-/// its mark on the minimap, sends the selected after it instead, and
-/// guarding a friend posts them beside it. A click on something the order
+/// While an order is aimed, a left click on the map gives it there, as one
+/// on the minimap does where the order takes it, and a right click calls it
+/// off. Attacking an enemy organization sends the selected after it instead,
+/// and guarding a friend posts them beside it. A click on something the order
 /// refuses tells the player so and calls the order off. Unpacking somewhere
 /// the building wouldn't fit waits for another click. A rally point is set
 /// for the selected building.
@@ -162,7 +162,6 @@ fn flare(
 pub fn aim(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
     pointer: crate::pointing::Pointer,
-    (scenery, fog): (Res<crate::banners::Scenery>, Option<Res<crate::fog::Fog>>),
     loaded: Res<Loaded>,
     local: Res<Local>,
     (selection, groups, aimed_for): (Res<Selection>, Res<ControlGroups>, Res<AimedFor>),
@@ -201,6 +200,10 @@ pub fn aim(
     let (Some(player), Some(at)) = (local.0, pointer.at(&loaded.map.ground)) else {
         return;
     };
+    // The click is the minimap's own, to move the view.
+    if at.ground().is_none() && !page.aims_on_minimap() {
+        return;
+    }
     let point = at.point();
     let mut giving = Giving {
         sim: &sim.0,
@@ -219,12 +222,12 @@ pub fn aim(
     let aimed = match *page {
         Page::Delivering(i) => match super::recruiter(giving.sim, &selection) {
             Some(tgsim::Target::Unit(u)) => {
-                giving.deliver_from(selection.organizations(), u, i, at)
+                giving.deliver_from(selection.organizations(), u, i, point)
             }
-            _ => giving.deliver(selection.building(), i, at),
+            _ => giving.deliver(selection.building(), i, point),
         },
         Page::Flaring(i, target) => {
-            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
+            let focus = *focus;
             let focus = super::tribute::picked(giving.sim, focus);
             // team-commands#building-targeting: a place does nothing.
             let building = menus.gives_building(i) || menus.requests_building(i);
@@ -269,7 +272,7 @@ pub fn aim(
             Aimed::Done
         }
         Page::AirAttack => {
-            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
+            let focus = *focus;
             let bases = super::air_bases(giving.sim, &selection);
             air_attack(
                 giving.sim,
@@ -294,7 +297,7 @@ pub fn aim(
             Aimed::Done
         }
         Page::Aiming(aim) => {
-            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
+            let focus = *focus;
             let given = aimed_for.given(selection.organizations());
             // On the ground, an order that takes a facing waits for the
             // button to be let go, facing along any drag.
@@ -311,7 +314,7 @@ pub fn aim(
             }
             giving.orders.queue(crate::commanding::queuing(&keys));
             groups.gather(giving.orders, player, &given);
-            giving.order(aim, &given, focus, at)
+            giving.order(aim, &given, focus, point)
         }
         _ => {
             if let Some(b) = selection.building() {
@@ -339,7 +342,8 @@ pub fn aim(
 /// data names. It goes to those that have it; the rest are left alone, or
 /// as a group join it all the same, and with none to take it nothing
 /// happens. On the ground, one that takes a facing waits for the button to
-/// be let go, facing along any drag ([`crate::facing`]). With a building
+/// be let go, facing along any drag ([`crate::facing`]); the minimap takes
+/// it at once. With a building
 /// that commissions selected, the full choice sets its rally point.
 ///
 /// [commands#right-click-command]: ../../../../docs/spec/commands.toml
@@ -367,11 +371,10 @@ pub fn right_click(
     };
     let sim = &sim.0;
     // Others' things take no orders.
-    let (Pointing::Ground(point), true) =
-        (at, crate::selection::commanded(sim, local.0, &selection))
-    else {
+    if !crate::selection::commanded(sim, local.0, &selection) {
         return;
-    };
+    }
+    let point = at.point();
     let narrowed = menus.narrowed(crate::commanding::alt(&keys));
     let selected = selection.organizations();
     if let (None, Some(building)) = (narrowed, selection.building()) {
@@ -394,7 +397,8 @@ pub fn right_click(
         debug!("{} isn't given on a target", ORDERS[i].0);
         return;
     };
-    let given = takers(sim, local.0, selected, menus.has, i, *focus);
+    let on_ground = at.ground().is_some();
+    let given = takers(sim, local.0, selected, menus.has, i, *focus, on_ground);
     if given.is_empty() {
         return;
     }
@@ -404,7 +408,11 @@ pub fn right_click(
         true => selected.to_vec(),
         false => given,
     };
-    if *focus == crate::Focus::Nothing && (narrowed.is_some() || crate::facing::takes_facing(aim)) {
+    // The minimap takes the order at once, with no facing to drag out.
+    if on_ground
+        && *focus == crate::Focus::Nothing
+        && (narrowed.is_some() || crate::facing::takes_facing(aim))
+    {
         dragging.0 = Some(crate::facing::Drag {
             button: MouseButton::Right,
             at: point,
@@ -439,7 +447,7 @@ pub fn right_click(
             });
         }
         _ => {
-            giving.order(aim, &given, *focus, at);
+            giving.order(aim, &given, *focus, point);
         }
     }
 }
@@ -464,7 +472,7 @@ fn hot(
         };
         allowed
             && meets(sim, player, selected, aim, focus)
-            && !takers(sim, Some(player), selected, has, i, focus).is_empty()
+            && !takers(sim, Some(player), selected, has, i, focus, true).is_empty()
     })
 }
 
@@ -506,9 +514,11 @@ fn meets(
 /// click on what's at `focus`: those that have it. One that takes a facing
 /// is given on the ground only by dragging, which needs one of the
 /// selection to have such a command that the data lets a right click give
-/// on a place ([commands#alt-right-click-facing]).
+/// on a place ([commands#alt-right-click-facing]). One not `on_ground`, on
+/// the minimap, needs no drag ([commands#minimap-right-click]).
 ///
 /// [commands#alt-right-click-facing]: ../../../../docs/spec/commands.toml
+/// [commands#minimap-right-click]: ../../../../docs/spec/commands.toml
 fn takers(
     sim: &tgsim::World,
     player: Option<u32>,
@@ -516,6 +526,7 @@ fn takers(
     has: GameHas,
     i: usize,
     focus: crate::Focus,
+    on_ground: bool,
 ) -> Vec<usize> {
     // Asked of each alone, so what the data offers only to one selected
     // alone is checked here.
@@ -526,41 +537,12 @@ fn takers(
     let faces =
         |i: usize| matches!(ORDERS[i].1, Some(Give::Aim(a)) if crate::facing::takes_facing(a));
     let drags = |i: usize| has.hot[i].place && faces(i) && selected.iter().any(|&r| offered(i, r));
-    if focus == crate::Focus::Nothing && faces(i) && !(0..ORDERS.len()).any(drags) {
+    if on_ground && focus == crate::Focus::Nothing && faces(i) && !(0..ORDERS.len()).any(drags) {
         return Vec::new();
     }
     (selected.iter().copied())
         .filter(|&r| offered(i, r))
         .collect()
-}
-
-/// What a click at `at` is on: what the cursor's over on the map, or on
-/// the minimap an enemy's mark, as its marks are too close together to
-/// pick out friends.
-fn clicked(
-    giving: &Giving,
-    pointer: &crate::pointing::Pointer,
-    scenery: &crate::banners::Scenery,
-    fog: Option<&crate::fog::Fog>,
-    focus: crate::Focus,
-    at: Pointing,
-) -> crate::Focus {
-    let sim = giving.sim;
-    match at {
-        Pointing::Ground(_) => focus,
-        Pointing::Minimap(p) => {
-            // Only what the player sees, as the minimap marks no other.
-            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |u, r| {
-                fog.is_none_or(|f| f.shows_unit(u))
-                    && !scenery.has(sim, r)
-                    && sim
-                        .sides
-                        .relation(giving.player, sim.organizations[r].owner)
-                        == tgsim::Relation::Enemy
-            })
-            .map_or(crate::Focus::Nothing, crate::Focus::Organization)
-        }
-    }
 }
 
 /// Whether a click gave the aimed order, or left it aimed for another.
@@ -638,16 +620,16 @@ impl Giving<'_, '_> {
     /// Has each of `selected` that recruits as a lone unit, such as a
     /// battleship, deliver the `i`th of the menu of the one at `u` to the
     /// ground at `at`, each aiming at its own place round it as a move
-    /// does ([commands#deploy-to-location-several-selected]). Only the map
-    /// aims one, and a place none can land goes on being aimed.
+    /// does ([commands#deploy-to-location-several-selected]). A place none
+    /// can land goes on being aimed.
     ///
     /// [commands#deploy-to-location-several-selected]: ../../../../docs/spec/commands.toml
-    fn deliver_from(&mut self, selected: &[usize], u: usize, i: usize, at: Pointing) -> Aimed {
+    fn deliver_from(&mut self, selected: &[usize], u: usize, i: usize, point: [f32; 2]) -> Aimed {
         let recruiter = Some(tgsim::Target::Unit(u));
         let organization = self
             .menus
             .delivered(self.sim, recruiter, Page::Delivering(i));
-        let (Some(organization), Some(point)) = (organization, at.ground()) else {
+        let Some(organization) = organization else {
             return Aimed::KeepAiming;
         };
         if !self
@@ -688,14 +670,13 @@ impl Giving<'_, '_> {
     }
 
     /// Delivers the `i`th of the building `chosen`'s menu to the ground at
-    /// `at`. Only the map aims one, and a place it can't land goes on being
-    /// aimed.
-    fn deliver(&mut self, chosen: Option<usize>, i: usize, at: Pointing) -> Aimed {
+    /// `point`. A place it can't land goes on being aimed.
+    fn deliver(&mut self, chosen: Option<usize>, i: usize, point: [f32; 2]) -> Aimed {
         let recruiter = chosen.map(tgsim::Target::Building);
         let organization = self
             .menus
             .delivered(self.sim, recruiter, Page::Delivering(i));
-        let (Some(b), Some(organization), Some(point)) = (chosen, organization, at.ground()) else {
+        let (Some(b), Some(organization)) = (chosen, organization) else {
             return Aimed::KeepAiming;
         };
         let deliver = tgsim::Command::Deliver {
@@ -722,9 +703,8 @@ impl Giving<'_, '_> {
         Aimed::Done
     }
 
-    /// Gives `aim` to `given`, on what's at `focus` or at `at`.
-    fn order(&mut self, aim: Aim, given: &[usize], focus: crate::Focus, at: Pointing) -> Aimed {
-        let point = at.point();
+    /// Gives `aim` to `given`, on what's at `focus` or at `point`.
+    fn order(&mut self, aim: Aim, given: &[usize], focus: crate::Focus, point: [f32; 2]) -> Aimed {
         // A flare is no enemy's and has no body: what's given on a thing
         // refuses it, and the rest take the place it's at.
         if let crate::Focus::Flare(id) = focus
@@ -746,16 +726,10 @@ impl Giving<'_, '_> {
             Aim::Repair => self.repair(given, focus),
             Aim::Bombard => self.bombard(given, focus, point),
             Aim::Attack => self.attack(given, focus, point),
-            Aim::Guard => self.guard(given, focus, at),
+            Aim::Guard => self.guard(given, focus, point),
             Aim::Unpack => self.unpack(given, point),
-            // Enemy marks are all a minimap click picks out, to attack;
-            // running there runs to the place.
-            Aim::Run => {
-                let focus = at.ground().map_or(crate::Focus::Nothing, |_| focus);
-                self.run(given, focus, point)
-            }
+            Aim::Run => self.run(given, focus, point),
             Aim::Move => {
-                let focus = at.ground().map_or(crate::Focus::Nothing, |_| focus);
                 self.acknowledge(given);
                 let (sim, player) = (self.sim, self.player);
                 let (rest, point) =
@@ -848,7 +822,7 @@ impl Giving<'_, '_> {
         }
     }
 
-    fn guard(&mut self, given: &[usize], focus: crate::Focus, at: Pointing) -> Aimed {
+    fn guard(&mut self, given: &[usize], focus: crate::Focus, point: [f32; 2]) -> Aimed {
         // A flare is guarded beside, until it goes.
         if let crate::Focus::Flare(id) = focus
             && self.sim.flare(id).is_some()
@@ -859,11 +833,7 @@ impl Giving<'_, '_> {
             });
             return Aimed::Done;
         }
-        // Enemy marks are all a minimap click picks out, to attack;
-        // guarding there guards the place.
-        if at.ground().is_some()
-            && let Some(about) = enemy_at(self.sim, self.player, focus)
-        {
+        if let Some(about) = enemy_at(self.sim, self.player, focus) {
             return self.refuse(about, Some(Aim::Guard.into()));
         }
         if let Some(piece) = guard_at(self.sim, self.player, given, focus) {
@@ -877,7 +847,7 @@ impl Giving<'_, '_> {
             };
         }
         self.acknowledge(given);
-        self.send(given, at.point(), Aim::Guard);
+        self.send(given, point, Aim::Guard);
         Aimed::Done
     }
 
@@ -940,7 +910,8 @@ mod tests {
     #[test]
     fn a_narrowed_right_click_goes_to_those_that_have_its_command() {
         let sim = crate::orders::testing::fresh();
-        let takers = |i, focus, has| takers(&sim, Some(1), &[0], has, i, focus);
+        let on_minimap = |i, focus, has| takers(&sim, Some(1), &[0], has, i, focus, false);
+        let takers = |i, focus, has| takers(&sim, Some(1), &[0], has, i, focus, true);
         // Run on the ground, and on any thing, the enemy's included.
         let run = order("retreat");
         assert_eq!(takers(run, crate::Focus::Nothing, stock()), [0]);
@@ -952,6 +923,8 @@ mod tests {
         let things = allowing(&[("move", true, false)]);
         assert!(takers(run, crate::Focus::Nothing, things).is_empty());
         assert_eq!(takers(run, crate::Focus::Organization(1), things), [0]);
+        // The minimap needs none (`commands#minimap-right-click`).
+        assert_eq!(on_minimap(run, crate::Focus::Nothing, things), [0]);
     }
 
     #[test]

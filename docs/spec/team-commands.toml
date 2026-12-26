@@ -107,7 +107,7 @@ title = "Flares: Attack, Defend, Build, Explore"
 [[topic.rule]]
 id = "flare-targeting"
 tags = ["code", "data"]
-text = '''These four arm the cursor (`cursor_ids = move` for each) and are given with a left click in the world, like a targeted command ([commands](commands.toml#targeted-commands)).'''
+text = '''These four arm the cursor (`cursor_ids = move` for each) and are given with a left click in the world, like a targeted command ([commands](commands.toml#targeted-commands)), but never on the minimap ([minimap click](commands.toml#minimap-click)).'''
 
 [[topic.rule]]
 id = "flare-targets"

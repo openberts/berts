@@ -72,7 +72,7 @@ text = '''Room to stand is tested with the building's shape padded by `BuildingP
 [[topic.rule]]
 id = "placement-click"
 tags = ["code"]
-text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing: no sound plays and no message is posted. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered.'''
+text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing: no sound plays and no message is posted. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered. The minimap is as for Deploy to Location, in both games: a click there moves the view and aiming carries on ([deliveries](deliveries.toml#map-view-only)).'''
 
 [[topic.rule]]
 id = "queued-build-orders"

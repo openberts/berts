@@ -204,6 +204,7 @@ The click:
 - On a thing it accepts, it's used on that thing ([What an operation reaches](#what-an-operation-reaches)).
 - On the ground, it's used at the clicked point if the operation has an `area` or `volley_area` above 0 or `target_location`. An operation with none of these gives nothing.
 - Either way the cursor is disarmed by the click. A click that gives nothing spends nothing and shows no message.
+- A click on the minimap isn't one of these: it moves the view, and the operation stays armed ([commands](commands.toml#minimap-click)).
 '''
 
 [[topic.rule]]

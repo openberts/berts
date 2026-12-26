@@ -2201,6 +2201,8 @@ pub struct AVars {
     pub view_zone_friendly_supply_width: Option<f32>,
     pub view_zone_friendly_supply_color: Option<[f32; 3]>,
     pub view_zone_friendly_supply_texture: Option<String>,
+    /// How far the pointer moves, in pixels, before a press is a drag.
+    pub cursor_drag_threshold: Option<f32>,
     /// Seconds between redraws of each of the minimap's layers.
     pub minimap_period_update_fog: Option<f32>,
     pub minimap_period_update_supply: Option<f32>,

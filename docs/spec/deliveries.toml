@@ -40,7 +40,7 @@ tags = ["code", "game"]
 text = '''
 While aiming:
 - the cursor is the command's, `move`;
-- a preview follows the mouse over the map: the regiment's banner at the mouse's place and each member of its layout at its formation place around it, drawn as the real models with no tint and no division badge (`jpn-airborne-hq-recruit-preview.jpg`). A single thing previews as itself. The preview faces the map's default direction (0, −1);
+- a preview follows the mouse: the regiment's banner at the mouse's place and each member of its layout at its formation place around it, drawn as the real models with no tint and no division badge (`jpn-airborne-hq-recruit-preview.jpg`). A single thing previews as itself. The preview faces the map's default direction (0, −1);
 - the resource bar previews the recruit's cost, as hovering its button does ([economy](economy.toml)).
 '''
 
@@ -75,13 +75,18 @@ text = '''A left click on an invalid place does nothing: no order, no message, a
 
 [[topic.rule]]
 id = "cancel-aiming"
-tags = ["code"]
-text = '''A right click ends aiming with nothing ordered. So does choosing another command.'''
+tags = ["code", "game"]
+text = '''A right click ends aiming with nothing ordered, wherever the pointer is: on the minimap it does only that, and the view doesn't move. Choosing another command ends it too.'''
 
 [[topic.rule]]
 id = "map-view-only"
-tags = ["code"]
-text = '''Only the map view aims. The preview stays where it was while the mouse is over anything else, and a click on the minimap is the minimap's own (it moves the camera), not an order.'''
+tags = ["code", "game"]
+text = '''Only a click on the map view gives the order. On the minimap a left click or drag moves the view as it always does ([minimap](minimap.toml#moving-the-view)), whether the place there would be valid or not, and aiming carries on: nothing is ordered or paid, and the next click on a valid place on the map gives the order. It's the same for every building that deploys, an HQ or a battleship.'''
+
+[[topic.rule]]
+id = "preview-behind-panels"
+tags = ["code", "game"]
+text = '''The preview keeps following the mouse over the minimap and the other panels: it stands on the ground hidden behind the panel at the pointer, so it's mostly out of sight, but the top of a tall piece can stick out above the panel. It doesn't jump to the place the minimap shows under the pointer.'''
 
 [[topic]]
 title = "The order"

@@ -14,7 +14,7 @@
 //! the way. Alt with a number key picks the selection's formation, in the order each organization's
 //! layout lists them, as the [`formations`] buttons beside the display do, and the buttons in the corner give the selection the
 //! orders in [`actions`]. Clicking the minimap moves the camera there, or
-//! gives an aimed order there. Units and buildings make their sounds as they're
+//! gives there an aimed order that takes it. Units and buildings make their sounds as they're
 //! selected, ordered, move, fire and die, and show their [`effects`] as they
 //! fire, are hurt, die, and pack or unpack. Escape opens a menu that holds
 //! the match still while it's up. [`supply`] is drawn on the map. The game's
@@ -1104,12 +1104,7 @@ fn plays(app: &mut App) {
             (
                 (
                     focus,
-                    (
-                        select,
-                        actions::right_click
-                            .run_if(minimap::pointer_away)
-                            .run_if(ui::pointer_away),
-                    )
+                    (select, actions::right_click.run_if(ui::pointer_away))
                         .run_if(not(actions::aiming))
                         .run_if(not(special_ops::armed)),
                     actions::aim.run_if(ui::pointer_away),
