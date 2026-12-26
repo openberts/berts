@@ -1,7 +1,7 @@
 //! The action buttons: a grid of the orders the selection can take, with
 //! the game's icons in the places its data gives them, for either
 //! interface to draw. Orders given at a place, such as Move, wait for a left click on the
-//! map or minimap, with a button to cancel; right click or Escape does too.
+//! map, or for some the minimap, with a button to cancel; right click or Escape does too.
 //! A selected building that recruits, such as a Corps HQ, has Deploy,
 //! opening a menu of what comes out of it, and Deploy to Location, of what
 //! a transport carries to where it's sent, each while that menu offers
@@ -280,6 +280,22 @@ impl Page {
                 | Page::Placing(_)
                 | Page::Flaring(..)
         )
+    }
+
+    /// Whether what it's aiming can be given on the minimap, at the place
+    /// clicked; a click there moves the view for the rest
+    /// ([commands#minimap-click]).
+    ///
+    /// [commands#minimap-click]: ../../../../docs/spec/commands.toml
+    pub(crate) fn aims_on_minimap(self) -> bool {
+        match self {
+            Page::Aiming(aim) => match aim {
+                Aim::Attack | Aim::Guard | Aim::Move | Aim::Run | Aim::Explore => true,
+                Aim::Bombard | Aim::Repair | Aim::Unpack => false,
+            },
+            Page::Rally | Page::AirRecon => true,
+            _ => false,
+        }
     }
 }
 

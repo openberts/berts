@@ -45,6 +45,8 @@ pub struct Minimap {
     fog: Vec<tgsim::Seen>,
     /// The map's width, in world units.
     size: f32,
+    /// How far a press moves, in pixels, before the view follows it.
+    drag_threshold: f32,
     /// The icons buildings are marked with, by template id.
     icons: HashMap<Id, Icon>,
     /// What marks where a selected unit is headed, and a selected
@@ -508,6 +510,7 @@ pub fn setup(
         fog: Vec::new(),
         base,
         size: map.ground.size(),
+        drag_threshold: game.drag_threshold(),
         icons,
         waypoint,
         rallypoint,
@@ -1430,39 +1433,69 @@ impl Minimap {
     pub(crate) fn across(&self, at: [f32; 2]) -> Vec2 {
         to_image(self.size, at) - 0.5
     }
+}
 
-    /// How far from a click on the minimap a unit may be and still be
-    /// clicked, in world units: a little past the edge of its mark.
-    pub fn reach(&self) -> f32 {
-        const PIXELS_AWAY: f32 = 6.0;
-        // The diamond's diagonals span the image, so its sides are the
-        // image's width over root two.
-        PIXELS_AWAY * self.size * std::f32::consts::SQRT_2 / PIXELS as f32
+/// A press on the minimap that moves the view, while it's held.
+#[derive(Clone, Copy)]
+pub struct Press {
+    /// Where across the node it went down, in pixels.
+    at: Vec2,
+    /// Whether it's gone far enough since for the view to follow it.
+    following: bool,
+}
+
+impl Press {
+    /// Whether the view follows the pointer, now at `at`, once it's gone
+    /// further than `threshold` from where it went down.
+    fn follows(&mut self, at: Vec2, threshold: f32) -> bool {
+        self.following |= self.at.distance(at) > threshold;
+        self.following
     }
 }
 
-/// Clicking or dragging on the diamond centres the camera there, while no
-/// order or special operation is aimed for the click to give.
+/// Whether a press on the minimap is given to what's aimed, rather than
+/// moving the view. An armed special operation never takes one.
+fn taken(page: crate::actions::Page, armed: bool) -> bool {
+    page.aims_on_minimap() && !armed
+}
+
+/// Pressing on the diamond centres the camera there and dragging has it
+/// follow, unless the press gives an aimed order
+/// ([minimap#moving-the-view]).
+///
+/// [minimap#moving-the-view]: ../../../docs/spec/minimap.toml
+#[allow(clippy::too_many_arguments)]
 pub fn steer(
     buttons: Res<ButtonInput<MouseButton>>,
-    mut dragging: Local<bool>,
+    mut press: Local<Option<Press>>,
     minimap: Res<Minimap>,
     loaded: Res<Loaded>,
     (page, armed): (Res<crate::actions::Page>, Res<crate::special_ops::Armed>),
     views: Query<&RelativeCursorPosition, With<MinimapView>>,
+    nodes: Query<&ComputedNode, With<MinimapView>>,
     mut cameras: Query<&mut RtsCamera>,
 ) {
     let over = over(&views);
+    let size = (nodes.iter().next()).map_or(Vec2::ZERO, |n| n.size * n.inverse_scale_factor);
+    let pressed = buttons.just_pressed(MouseButton::Left);
     // Only a press that starts on the minimap drags across it.
-    if buttons.just_pressed(MouseButton::Left) {
-        *dragging = on_disc(over).is_some() && !crate::actions::aiming(page) && armed.0.is_none();
+    if pressed {
+        *press = on_disc(over)
+            .filter(|_| !taken(*page, armed.0.is_some()))
+            .map(|p| Press {
+                at: p * size,
+                following: false,
+            });
     }
     if !buttons.pressed(MouseButton::Left) {
-        *dragging = false;
+        *press = None;
     }
-    let (true, Some(p)) = (*dragging, over) else {
+    let (Some(press), Some(p)) = (press.as_mut(), over) else {
         return;
     };
+    if !press.follows(p * size, minimap.drag_threshold) && !pressed {
+        return;
+    }
     let Some([x, y]) = on_map(minimap.size, p) else {
         return;
     };
@@ -1533,6 +1566,45 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_press_drags_the_view_only_once_past_the_threshold() {
+        let mut press = Press {
+            at: Vec2::new(50.0, 50.0),
+            following: false,
+        };
+        assert!(!press.follows(Vec2::new(60.0, 50.0), 10.0));
+        assert!(press.follows(Vec2::new(61.0, 50.0), 10.0));
+        assert!(press.follows(Vec2::new(50.0, 50.0), 10.0), "still held");
+    }
+
+    #[test]
+    fn a_press_moves_the_view_unless_what_is_aimed_takes_places_there() {
+        // `commands#minimap-click`
+        use crate::actions::{Aim, Page, Target};
+        let given = [
+            Page::Aiming(Aim::Attack),
+            Page::Aiming(Aim::Guard),
+            Page::Aiming(Aim::Move),
+            Page::Aiming(Aim::Run),
+            Page::Aiming(Aim::Explore),
+            Page::Rally,
+            Page::AirRecon,
+        ];
+        let moves = [
+            Page::Orders,
+            Page::Aiming(Aim::Bombard),
+            Page::Aiming(Aim::Repair),
+            Page::Aiming(Aim::Unpack),
+            Page::AirAttack,
+            Page::Delivering(0),
+            Page::Placing(0),
+            Page::Flaring(0, Target::All),
+        ];
+        assert!(given.iter().all(|&p| taken(p, false)));
+        assert!(!moves.iter().any(|&p| taken(p, false)));
+        assert!(!taken(Page::Orders, true));
+    }
 
     #[test]
     fn corners() {

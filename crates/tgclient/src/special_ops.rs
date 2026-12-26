@@ -17,6 +17,7 @@ use crate::actions::{Page, fill};
 use crate::intent::{Asked, Intent};
 use crate::messages::Failed;
 use crate::orders::Orders;
+use crate::pointing::Pointing;
 use crate::{Leaders, Loaded, Local, Screen, Sim};
 
 /// The key action that uses the operation in the `n`th button.
@@ -416,7 +417,8 @@ pub fn give(
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
-    let Some(at) = pointer.at(&loaded.map.ground) else {
+    // A click on the minimap is its own, to move the view.
+    let Some(at) = (pointer.at(&loaded.map.ground)).and_then(Pointing::ground) else {
         return;
     };
     user.armed.0 = None;
@@ -434,25 +436,20 @@ pub fn give(
 }
 
 /// The order a click `at` gives with `player`'s `i`th operation armed, with
-/// `focus` under the cursor, if it gives one. Only a click on the map
-/// itself is on what's under the cursor.
+/// `focus` under the cursor, if it gives one.
 fn clicked(
     sim: &tgsim::World,
     player: u32,
     i: usize,
-    at: crate::pointing::Pointing,
+    at: [f32; 2],
     focus: crate::Focus,
 ) -> Option<tgsim::Command> {
-    let on = match (at, focus) {
-        (crate::pointing::Pointing::Ground(_), crate::Focus::Organization(r)) => {
-            Some(tgsim::Piece::Organization(r))
-        }
-        (crate::pointing::Pointing::Ground(_), crate::Focus::Building(b)) => {
-            Some(tgsim::Piece::Building(b))
-        }
+    let on = match focus {
+        crate::Focus::Organization(r) => Some(tgsim::Piece::Organization(r)),
+        crate::Focus::Building(b) => Some(tgsim::Piece::Building(b)),
         _ => None,
     };
-    let to = sim.operation_aim(player, i, on, at.point())?;
+    let to = sim.operation_aim(player, i, on, at)?;
     Some(tgsim::Command::Operate {
         operation: i,
         at: to,
@@ -474,16 +471,12 @@ struct Marking {
 
 /// Which operation's marker goes where: the armed one's, under the cursor,
 /// when it has a marker and the cursor's over the map itself.
-fn marked(
-    armed: Option<usize>,
-    panel: &Panel,
-    at: Option<crate::pointing::Pointing>,
-) -> Option<(usize, [f32; 2])> {
+fn marked(armed: Option<usize>, panel: &Panel, at: Option<Pointing>) -> Option<(usize, [f32; 2])> {
     let i = armed?;
     panel.operation(i)?.marker.as_ref()?;
     match at? {
-        crate::pointing::Pointing::Ground(p) => Some((i, p)),
-        crate::pointing::Pointing::Minimap(_) => None,
+        Pointing::Ground(p) => Some((i, p)),
+        Pointing::Minimap(_) => None,
     }
 }
 
@@ -682,7 +675,7 @@ pub(crate) mod tests {
         let mut sim = tgsim::World::from_organizations_by(Default::default(), pathing, rules, &[]);
         let op = tgsim::SpecialOp::new(Id::from("resupply"), 0.0, 0.0);
         sim.lead(1, 0.0, None, vec![op]);
-        let ground = crate::pointing::Pointing::Ground([3.0, 4.0]);
+        let ground = [3.0, 4.0];
         let operate = |at| {
             Some(tgsim::Command::Operate {
                 operation: 0,
@@ -699,12 +692,6 @@ pub(crate) mod tests {
         assert_eq!(
             clicked(&sim, 1, 0, ground, crate::Focus::Building(0)),
             operate([3.0, 4.0])
-        );
-        // On the minimap, what's under the cursor on the map plays no part.
-        let minimap = crate::pointing::Pointing::Minimap([5.0, 6.0]);
-        assert_eq!(
-            clicked(&sim, 1, 0, minimap, crate::Focus::Building(0)),
-            operate([5.0, 6.0])
         );
         // Nor does a side with no such operation give one.
         assert_eq!(clicked(&sim, 1, 1, ground, crate::Focus::Nothing), None);
@@ -728,11 +715,11 @@ pub(crate) mod tests {
             layer: 4,
         });
         panel.operations.push(without);
-        let ground = Some(crate::pointing::Pointing::Ground([3.0, 4.0]));
+        let ground = Some(Pointing::Ground([3.0, 4.0]));
         assert_eq!(marked(Some(0), &panel, ground), Some((0, [3.0, 4.0])));
         assert_eq!(marked(None, &panel, ground), None);
         assert_eq!(marked(Some(1), &panel, ground), None);
-        let minimap = Some(crate::pointing::Pointing::Minimap([3.0, 4.0]));
+        let minimap = Some(Pointing::Minimap([3.0, 4.0]));
         assert_eq!(marked(Some(0), &panel, minimap), None);
         assert_eq!(marked(Some(0), &panel, None), None);
     }

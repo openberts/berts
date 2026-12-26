@@ -131,25 +131,18 @@ impl Pointer<'_, '_> {
             minimap::Spot::At(p) => Some(Pointing::Minimap(p)),
         }
     }
+
+    /// The point on the ground under the cursor, behind any panel or the
+    /// minimap if it's over one: where the preview of what's being aimed
+    /// goes ([deliveries#preview-behind-panels]).
+    ///
+    /// [deliveries#preview-behind-panels]: ../../../docs/spec/deliveries.toml
+    pub(crate) fn behind(&self, ground: &Ground) -> Option<[f32; 2]> {
+        self.cursor.at(ground)
+    }
 }
 
-/// The organization with the living unit nearest `point`, of the units and
-/// organizations `taking` takes, if one's within `reach`.
-pub(crate) fn nearest_organization(
-    sim: &World,
-    point: [f32; 2],
-    reach: f32,
-    taking: impl Fn(usize, usize) -> bool,
-) -> Option<usize> {
-    nearest(
-        (sim.units.iter().enumerate())
-            .filter(|&(i, u)| u.alive() && taking(i, u.organization))
-            .map(|(_, u)| (u.organization, u.position)),
-        point,
-        reach,
-    )
-}
-
+/// The nearest of `units` to `point`, if one is within `reach`.
 pub(crate) fn nearest(
     units: impl Iterator<Item = (usize, [f32; 2])>,
     point: [f32; 2],

@@ -78,9 +78,8 @@ pub fn place(
     if !buttons.pressed(MouseButton::Left) && !buttons.just_released(MouseButton::Left) {
         anchor.0 = None;
     }
-    let cursor = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     if buttons.just_pressed(MouseButton::Left) {
-        anchor.0 = cursor;
+        anchor.0 = (pointer.at(&loaded.map.ground)).and_then(Pointing::ground);
         return;
     }
     if !buttons.just_released(MouseButton::Left) {
@@ -95,7 +94,7 @@ pub fn place(
         selection.organizations(),
         Some(player),
         Some(at),
-        cursor,
+        pointer.behind(&loaded.map.ground),
     ) else {
         return;
     };

@@ -9,7 +9,7 @@ use tgrender::models::repaint;
 use tgrender::space::world;
 
 use crate::actions::{self, Aim, Page};
-use crate::pointing::{Pointer, Pointing};
+use crate::pointing::Pointer;
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Selection, Sim};
 
@@ -57,21 +57,20 @@ pub fn show(
         (Page::Aiming(Aim::Unpack), &[r]) => sim.0.organizations[r].unpacks.as_ref(),
         _ => None,
     };
-    let point = pointer.at(&loaded.map.ground).map(Pointing::point);
+    let point = pointer.behind(&loaded.map.ground);
     let unpacking = unpacks.zip(point).map(|(u, p)| {
         let p = sim.0.place_preview(&u.building, p);
         let facing = actions::UNPACK_FACING;
         let fits = (local.0).is_some_and(|me| sim.0.room_to_aim_unpack(me, u, p, facing));
         (&u.building, p, facing, fits)
     });
-    let ground_point = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     let placing = crate::placing::placed(
         *page,
         &sim.0,
         selection.organizations(),
         local.0,
         anchor.0,
-        ground_point,
+        point,
     );
     let placing = placing.and_then(|(template, at, facing, fits)| {
         Some((sim.0.rules().buildable.get(&template)?, at, facing, fits))
@@ -180,8 +179,8 @@ pub fn land(
 ) {
     let recruiter = crate::actions::recruiter(&sim.0, &selection);
     let organization = looks.delivered(&sim.0, recruiter, *page);
-    // The minimap doesn't aim one: it stays where it was.
-    let point = (pointer.at(&loaded.map.ground).and_then(Pointing::ground))
+    // Off the ground altogether, it stays where it was.
+    let point = (pointer.behind(&loaded.map.ground))
         .or_else(|| landing.0.as_ref().map(|(_, _, at, _)| *at));
     let player = local.0.unwrap_or(0);
     let wanted = organization.zip(point).map(|(r, at)| {
