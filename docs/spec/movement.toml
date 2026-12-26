@@ -13,7 +13,11 @@ text = '''A mover's `turn_type` is `INSTANT`, `IN_PLACE` or `WHILE_MOVING`. `INS
 [[topic.rule]]
 id = "turn-rate"
 tags = ["code", "data"]
-text = '''`IN_PLACE` and `WHILE_MOVING` move alike: nothing in how the unit turns, drives or arrives tells them apart. Both turn at a fixed rate of `speed_max` / `turn_radius` radians a second, whatever speed the unit is doing at the time. Stock HQ and supply trucks (`speed_max` 3, `turn_radius` 3) turn at 1 radian a second. So an `IN_PLACE` unit does not stop to turn: it drives while turning. `turn_radians_per_sec` is never used.'''
+text = '''
+`IN_PLACE` and `WHILE_MOVING` move alike: nothing in how the unit turns, drives or arrives tells them apart. Both turn at a fixed rate, whatever speed the unit is doing at the time: its top speed ([A unit's top speed](#a-units-top-speed)) ÷ `turn_radius` radians a second, worked out afresh whenever the top speed changes. Stock HQ and supply trucks (`speed_max` 3, `turn_radius` 3) turn at 1 radian a second. `turn_radians_per_sec` is never used.
+
+It drives as it turns, `IN_PLACE` or not: it never slows, stops or reverses to make a turn. So at its top speed it draws a circle of radius `turn_radius`, and at any other speed one of `turn_radius` × its speed ÷ its top speed: a tighter one while it's still accelerating or held back by its regiment.
+'''
 
 [[topic.rule]]
 id = "default-turn-type"
@@ -48,17 +52,12 @@ So it doesn't steer at its aim point: it swings onto the leg's heading and drive
 [[topic.rule]]
 id = "leg-end"
 tags = ["code"]
-text = '''The leg ends when the distance left to the aim point, measured along the leg's heading (not straight-line), is no more than one step's travel. That includes a unit already level with or past the aim point, however far to the side it is and whichever way it faces. On that step, a unit facing exactly along the heading moves just the distance left, ending level with the aim point; any other takes a full step.'''
-
-[[topic.rule]]
-id = "leg-end-near-aim"
-tags = ["code"]
-text = '''A leg also ends at once when the unit is within 0.01 of the aim point, and a leg whose aim point is within `TAIReachedDestinationThreshold` (stock 0.1) of the unit when it's set ends without moving.'''
-
-[[topic.rule]]
-id = "passed-points-skipped"
-tags = ["code"]
-text = '''A point the unit is already level with or past (measured along that point's heading) when it comes to steer for it is skipped.'''
+text = '''
+The leg ends when the distance left to the aim point, measured along the leg's heading (not straight-line), is no more than one step's travel. That includes a unit already level with or past the aim point, however far to the side it is and whichever way it faces. On that step, a unit facing exactly along the heading moves just the distance left, ending level with the aim point; any other takes a full step. When the aim point is already behind it (a corner lead as long as its leg), that's a full step too.
+- If that step is blocked, the point isn't passed and the leg goes on.
+- The leg also ends at once when the unit is within 0.01 of the aim point, and a leg whose aim point is within `TAIReachedDestinationThreshold` (stock 0.1) of the unit when it's set ends without moving.
+- A point the unit already stands on (within 0.0001), or is already level with or past (measured along that point's heading) when it comes to steer for it, is skipped.
+'''
 
 [[topic]]
 title = "Speed"
@@ -66,22 +65,16 @@ title = "Speed"
 [[topic.rule]]
 id = "travel-speed"
 tags = ["code"]
-text = '''A unit drives at its travel speed: its top speed (`speed_max` as its properties change it, [below](#a-units-top-speed)) unless its order or its regiment sets a lower one ([a regiment's speed](#a-regiments-speed)).'''
+text = '''A unit drives at its travel speed: its top speed (`speed_max` as its properties change it, [below](#a-units-top-speed)) unless its order or its regiment sets a lower one ([a regiment's speed](#a-regiments-speed)). A member that is no longer in a regiment drives at its own top speed.'''
 
 [[topic.rule]]
 id = "acceleration"
 tags = ["code"]
-text = '''Speeding up, it gains `acceleration` a second until it reaches the travel speed; `acceleration` 0 means it's at travel speed at once.'''
+text = '''
+Speeding up, a unit gains `acceleration` a second until it reaches the travel speed; `acceleration` 0 means it's at travel speed at once. Slowing down is always immediate: a lower travel speed is taken at once, and a unit that stops, stops dead on the step it arrives.
 
-[[topic.rule]]
-id = "slowing-down"
-tags = ["code"]
-text = '''Slowing down is immediate: a lower travel speed is taken at once, and a unit that stops, stops dead on the step it arrives. `acceleration` plays no part in stopping.'''
-
-[[topic.rule]]
-id = "no-slowing-to-turn"
-tags = ["code"]
-text = '''It never slows, stops or reverses to make a turn.'''
+Speed carries through from one leg to the next. After a stop (the end of a move, or between tries at a missed destination) it starts from 0 again.
+'''
 
 [[topic.rule]]
 id = "terrain-speed-limit"
@@ -93,21 +86,11 @@ Terrain sets a speed limit. Each terrain has at most one, for everyone on it:
 - The limit used is never below `TerrainMinimumMoveSpeed`, which the data files don't set; the game's own default is 0.5.
 - A terrain of type `MOUNTAIN` is given a limit of 0.0001 whatever it lists, which that floor then raises: on a mountain the limit in play is `TerrainMinimumMoveSpeed` itself, 0.5 with stock data. It doesn't depend on what any other terrain lists.
 - It seldom comes up. A terrain says who may cross it with `land` and `water`; `MountainTerrain` sets both false and no stock mountain changes them, so mountain tiles are closed to everything that moves on land or water. Aircraft, which do cross them, have no terrain looked at and so no limit ([terrain](terrain.toml)). The mountain limit only bites on a ground unit whose terrain is a mountain anyway: one a map placed there, or a regiment member with its regiment whose regiment's position is on one.
-- Each step, after the unit's speed has moved towards its travel speed, a speed above the limit is cut to it at once (a regiment member keeping its place then stretches its step, so it can go faster: [keeping place](#keeping-place)). It's an absolute speed, not a share of `speed_max`: a unit slower than the limit isn't affected.
+- Each step, after the unit's speed has moved towards its travel speed, a speed above the limit is cut to it at once (a regiment member keeping its place then stretches its step, so it can go faster: [keeping place](#keeping-place)). It's an absolute speed, applied after every modifier of the unit's top speed, not a share of `speed_max`: a unit slower than the limit isn't affected.
 - Whether the unit holds the terrain's property plays no part, nor whether it's infantry or a vehicle: foot soldiers in forest are held to 2 like the tanks.
 - The terrain is the unit's terrain as [terrain](terrain.toml) has it: a member with its regiment (the leader, or a member inside the regiment's control zone, `control_range`) is limited by the terrain under the regiment's position, not by the tile it's on, so one lagging behind in forest while the regiment's position is on open ground has no limit at all. Whether a member is with its regiment is judged as [supply](supply.toml#member-with-regiment) has it, so the body of a regiment shares one terrain limit, on top of moving at its slowest member's top speed ([a regiment's speed](#a-regiments-speed)). A straggler is limited by its own tile.
 - A unit with the `TRAILBLAZING` flag (property `trailblazing`, held by the stock recon regiments) ignores the limit.
 '''
-
-[[topic.rule]]
-id = "speed-carries-between-legs"
-tags = ["code"]
-text = '''Speed carries through from one leg to the next. After a stop (the end of a move, or between tries at a missed destination) it starts from 0 again.'''
-
-[[topic.rule]]
-id = "tighter-turns-below-top-speed"
-tags = ["code"]
-text = '''Because the turn rate is fixed, a unit below its top speed (still accelerating, or held back by its regiment) turns in a tighter circle than `turn_radius`: the circle's radius is `turn_radius` times its speed over its top speed.'''
 
 [[topic]]
 title = "A unit's top speed"
@@ -136,16 +119,6 @@ text = '''A property with `required_properties`, handed down from a regiment or 
 id = "top-speed-changes"
 tags = ["code"]
 text = '''The top speed is recomputed whenever a property arrives or goes, and a unit faster than its new top speed drops to it at once. A rise doesn't speed up a unit already on its way: it keeps the speed it was last given, and speeds up at its `acceleration` only once it's given a higher one. A regiment's member is given one when its regiment's speed rises and is handed down ([A regiment's speed](#a-regiments-speed)); a unit on its own, at its next move.'''
-
-[[topic.rule]]
-id = "turn-rate-follows-top-speed"
-tags = ["code"]
-text = '''The turn rate follows the top speed: it's the top speed over `turn_radius`, recomputed with it, so a faster unit also turns faster and the circle it draws at top speed keeps the radius `turn_radius`.'''
-
-[[topic.rule]]
-id = "terrain-limit-last"
-tags = ["code"]
-text = '''The terrain limit is applied after all this, as an absolute speed (above).'''
 
 [[topic.rule]]
 id = "stock-speed-modifiers"
@@ -201,7 +174,7 @@ under = "Speed"
 [[topic.rule]]
 id = "regiment-speed"
 tags = ["code"]
-text = '''A regiment moves at the top speed of its slowest member: the lowest of the members' top speeds, each with its own modifiers. Of a mixed regiment with `tech_diesel_engines`, only the tanks are faster, so the regiment only gains if a tank was its slowest member.'''
+text = '''A regiment moves at the top speed of its slowest member: the lowest of the members' top speeds, each with its own modifiers, members away from the regiment included. Of a mixed regiment with `tech_diesel_engines`, only the tanks are faster, so the regiment only gains if a tank was its slowest member.'''
 
 [[topic.rule]]
 id = "regiment-speed-updates"
@@ -278,19 +251,9 @@ tags = ["code"]
 text = '''**Getting onto its route.** Every point keeps the leader's heading, so the first leg holds that heading rather than pointing from where the member stands to its first point. A member off its line (just ordered, or pushed off it) swings onto the heading and drives parallel to its line, and at its next look the correction under [Second thoughts](#second-thoughts) (Getting back on line) brings it back: 1 or more off the line, it turns in by up to 45 degrees for a point on the line ahead, or, where that turn would meet the line beyond its next point, heads straight for that point ([detour-past-point](#detour-past-point)). When it dashes there, the dash is the member's **detour**: it's on it until it reaches the point (or it's taken off the route) and then carries on along its route. The turn-in point is an ordinary route point, which puts the member one point further behind the leader until it passes it.'''
 
 [[topic.rule]]
-id = "member-move-end"
-tags = ["code"]
-text = '''**At the end.** A member's move ends when it has no route left and has arrived, which is mostly within 0.5 of its destination ([Arriving](#arriving)); if it hasn't, it plans its own way there, as under [Arriving](#arriving). It can also stop short (well ahead of its place when the leader has stopped, below). When its move ends it faces the regiment's facing at once.'''
-
-[[topic.rule]]
 id = "regiment-arrival-facing"
 tags = ["code"]
 text = '''When the regiment arrives (within 0.5 of where it was sent), it faces along the route's last leg. If the move order carried a facing (the player drags one out as the order is given, [commands](commands.toml#targeted-commands)), the regiment turns to it at once instead, its places turning with it, and the order's facing is then forgotten. Then every member is sent to its place, each on a move of its own from where it stands, and faces the regiment's facing when it gets there.'''
-
-[[topic.rule]]
-id = "new-order-while-moving"
-tags = ["code"]
-text = '''**A new order while moving** takes effect for the whole regiment in the step the order is carried out ([order-first-look](#order-first-look)): the route is planned and every member is handed its new route then, dropping the old one, wherever it is. The same fresh hand-out happens during a move when the regiment's formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage. What the units do with it is under [new-route-first-look](#new-route-first-look).'''
 
 [[topic]]
 title = "Keeping place"
@@ -298,13 +261,15 @@ under = "A regiment's speed"
 
 [[topic.rule]]
 id = "member-pace"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
-The leader drives the route at the regiment's speed R. Every other member heading for its place on its route (above) sets its own pace v each time it steers (when it takes up a leg, and on each look along the way, about once a second):
+The leader drives the route at the regiment's speed R, however far behind any member is: it never slows down or waits for them, and the only waiting is a group's ([Groups](#groups)). Every other member heading for its place on its route (above) sets its own pace v each time it steers (when it takes up a leg, and on each look along the way, about once a second):
 - Mostly v = R + d ÷ 2, where d is how far its place is ahead of it:
   - While it has as many route points left as the leader (it's on the same leg as the leader), d is the distance from the unit to its place, measured along the heading of the leg the unit is on: positive when its place is ahead of it (it has fallen behind), negative when it's ahead of its place. Its place here is its place in the regiment ([regiment-places](#regiment-places)), set out from the regiment's own position, which trails the leader on the march ([regiment-position](#regiment-position)), not from where the leader is, with the regiment facing along the leader's leg.
   - Within 6 of the corner at the end of its own leg (its distance to its own next route point, when that point isn't its last), its place's sideways offset from the leader (its left or right distance, as the regiment faces) is counted in as well, from none 6 away to all of it at the corner: a place on the outside of the turn counts as that much further ahead, one on the inside as that much nearer, so the outer file speeds up and the inner slows down round the turn. The turn's direction is from its own next leg's heading.
   - With a different number of route points left from the leader, d is how much further it has to go than the leader along the leader's route, measured from each of them; but if that disagrees in sign with how many route points it is behind the leader (negative when it's ahead), d is half that number of points instead.
+
+However it's set, v is never above `MoverCatchupSpeed` (1.75 in AA) × the unit's own top speed.
 '''
 
 [[topic.rule]]
@@ -313,25 +278,20 @@ tags = ["code", "data"]
 text = '''While it's on a detour (above), its pace instead rises evenly from R, when it has no more route left than the regiment, to `MoverCatchupSpeed` × its top speed when it has 4 or more further to go. It never drops below R on a detour.'''
 
 [[topic.rule]]
-id = "mover-catchup-speed-cap"
-tags = ["code", "data"]
-text = '''v is never above `MoverCatchupSpeed` (1.75 in AA) times the unit's own top speed.'''
-
-[[topic.rule]]
 id = "ahead-of-place-stops"
 tags = ["code"]
 text = '''If v comes out at 0.2 or less (it's well ahead of its place), it stops. If the leader is still moving it waits a second and looks again; if the leader has stopped, its move ends there.'''
 
 [[topic.rule]]
 id = "pace-stretches-steps"
-tags = ["code", "game"]
+tags = ["code", "game", "data"]
 text = '''
 It drives for the regiment's speed R with its speed stretched by v ÷ R at every step, and each step starts from the stretched speed the last one left:
 1. Its speed goes up by its `acceleration` × the step's 1/16 s, to no more than R (to R at once with an `acceleration` of 0). A speed above R comes down to R.
 2. A terrain limit below that cuts it ([terrain-speed-limit](#terrain-speed-limit)).
 3. The result × v ÷ R is what it drives at for that step, and its speed from then on.
 
-- Behind its place (v above R) it reaches v, sooner than it could speed up on its own. So does any unit with no `acceleration`, whichever side of R its v is.
+- Behind its place (v above R) it reaches v, sooner than it could speed up on its own. So does any unit with no `acceleration`, whichever side of R its v is. Where the terrain limit is under R it drives at the limit × v ÷ R instead: catching up in forest it goes faster than the forest limit, but its catching up is cut in the same proportion as the leader's own speed.
 - Ahead of its place (v below R) a unit that accelerates doesn't settle at v. Each step cuts more than it can win back, so it falls to about `acceleration` ÷ 16 × v ÷ (R − v), when that is less than v. A medium tank with an `acceleration` of 1 and an R of 3.5 falls towards 0.8 a second for a v of 3.25.
 '''
 quirk = '''The stretch was evidently meant for the distance driven, not to be fed back into the speed: a vehicle a little ahead of its place all but stops, falls behind and races to catch up.'''
@@ -339,26 +299,6 @@ quirk = '''The stretch was evidently meant for the distance driven, not to be fe
 [[topic.rule.example]]
 given = { regiment_speed = 3.5, acceleration = 1.0, stretch = 0.92857, speed = 1.81, steps = 22 }
 then = { speed = 1.01, distance = 1.77 }
-
-[[topic.rule]]
-id = "behind-place-speed"
-tags = ["code", "game", "data"]
-text = '''So a member behind its place moves at the lower of R and its terrain limit, times v ÷ R, with v at most `MoverCatchupSpeed` × its own top speed: catching up in forest it goes faster than the forest limit, but its catching up is cut in the same proportion as the leader's own speed. Where R is under the limit the terrain plays no part.'''
-
-[[topic.rule]]
-id = "leader-never-waits"
-tags = ["code"]
-text = '''The leader never slows down or waits for members behind their places: it drives at R, the regiment's speed (the slowest member's top speed, members away from the regiment included), however far behind any member is. The only waiting is a group's, below.'''
-
-[[topic.rule]]
-id = "unit-without-regiment-speed"
-tags = ["code"]
-text = '''A member no longer in a regiment drives at its own top speed.'''
-
-[[topic.rule]]
-id = "returning-member-speed"
-tags = ["code"]
-text = '''A unit making its way back to its regiment (returning after being cut off, not yet with it) while the regiment is moving drives at `MoverCatchupSpeed` × its own top speed instead of R, stretched as above when it's heading for its place. It keeps that speed until the regiment next hands it a speed.'''
 
 [[topic]]
 title = "Straying from the regiment"
@@ -393,7 +333,7 @@ id = "going-back"
 tags = ["code"]
 text = '''
 **Going back** drops whatever the member was doing. Its state reads Reattaching ([object-display](object-display.toml)).
-- It heads alone, out of formation, for the regiment's position, following it as it moves: at its own top speed, or at `MoverCatchupSpeed` × that while the regiment is moving ([returning-member-speed](#returning-member-speed)).
+- It heads alone, out of formation, for the regiment's position, following it as it moves: at its own top speed, or at `MoverCatchupSpeed` × that while the regiment is moving, stretched as [pace-stretches-steps](#pace-stretches-steps) has it when it's heading for its place. It keeps that speed until the regiment next hands it one.
 - It picks no targets on the way and fires at nothing; an engaged regiment doesn't hand it a target while it's going back.
 - It's back the moment it's with its regiment again, judged at each of its looks: on entering the zone, not at its place. It then rests where it is, and the regiment takes it up as it does any member: a moving regiment hands it a copy of the route at its next look ([joining-member-route](#joining-member-route)), a resting one sends it to its place at its next look (every 2 seconds), and so does one standing at its guard post (Guarding), regrouping or Exhausted; an engaged one hands it its target within about a second ([combat](combat.toml#regiment-handed-target)).
 - Going back has no count of its own that stops it, but it can end in a jump ([stray-teleport](#stray-teleport)).
@@ -403,7 +343,11 @@ text = '''
 [[topic.rule]]
 id = "stray-teleport"
 tags = ["code", "data"]
-text = '''A member that has been away from its regiment, resting or going back, for `MoverDetachedSecondsUntilTeleport` (10) seconds running ([stray-teleport-count](#stray-teleport-count)) is moved back at once: in one step it leaves where it stood and stands at a free spot by its place in the formation ([stray-teleport-spot](#stray-teleport-spot)), with no glide between, keeping its facing and standing on the ground there. Nothing is shown, sounded or posted for it. Only the member's own state decides it: what its regiment is doing (resting, moving, engaged, retreating, routing) makes no difference, except through where the place then is.'''
+text = '''
+A member that has been away from its regiment, resting or going back, for `MoverDetachedSecondsUntilTeleport` (10) seconds running ([stray-teleport-count](#stray-teleport-count)) is moved back at once: in one step it leaves where it stood and stands at a free spot by its place in the formation ([stray-teleport-spot](#stray-teleport-spot)), with no glide between, keeping its facing and standing on the ground there. Nothing is shown, sounded or posted for it. Only the member's own state decides it: what its regiment is doing (resting, moving, engaged, retreating, routing) makes no difference, except through where the place then is.
+
+The jump changes only where the member stands: its speed and what it was doing are left alone. One that was resting still rests, and one that was going back carries on until its next look, where it finds itself with its regiment and stops. The regiment then takes it up like any other that came back ([going-back](#going-back)); the jump itself doesn't send it to its place, so set down beside a place that wasn't free it stays there until then.
+'''
 
 [[topic.rule]]
 id = "stray-teleport-count"
@@ -442,11 +386,6 @@ note = "s = 0.5; 18 ÷ 0.5 = 36, capped at 20."
 [[topic.rule.example]]
 given = { control_range = 6.0, blocking_bounding_radius = 0.5, tile_size = 2.0 }
 then = { rings = 12, ring_spacing = 0.5, spots_per_ring = 8 }
-
-[[topic.rule]]
-id = "stray-teleport-after"
-tags = ["code"]
-text = '''The jump changes only where the member stands: its speed and what it was doing are left alone. One that was resting still rests, at the new spot. One that was going back carries on until its next look, where it finds itself with its regiment and stops as any member that gets back does ([going-back](#going-back)). Being with its regiment again, it's listed for the regiment to take up like any other that came back: handed the route, sent to its place, or handed a target, as going-back has it. The jump doesn't itself send it to its place, so set down beside a place that wasn't free it stays there until the regiment takes it up.'''
 
 [[topic]]
 title = "Several regiments ordered together"
@@ -621,11 +560,7 @@ text = '''Before each corner the unit starts its turn early by the lead distance
 [[topic.rule]]
 id = "next-leg-at-lead"
 tags = ["code"]
-text = '''
-It drives the leg until it is level with the point lead short of the corner, then takes up the next leg at once: the heading becomes the next leg's and the aim point the next point, less that point's own lead. Nothing else changes: it keeps its speed and turns at its rate as it goes. At its top speed that draws an arc of radius `turn_radius` touching both legs.
-
-Being level is judged in the step's move ([step-order](#step-order)): when the aim point is no more than this step's travel ahead along the leg's heading, the unit makes this step's move and the point is then passed. That holds when the aim point is behind it too (a lead as long as its leg), where the move is a full step the way it faces. If the move is blocked the point isn't passed. So a point is never passed without a step that moved the unit, except one the unit already stands on (within 0.0001) or that itself lies behind it along its leg's heading when the leg is taken up.
-'''
+text = '''It drives the leg until it is level with the point lead short of the corner, then takes up the next leg at once: the heading becomes the next leg's and the aim point the next point, less that point's own lead. Nothing else changes: it keeps its speed and turns at its rate as it goes. At its top speed that draws an arc of radius `turn_radius` touching both legs. Being level, and what a blocked step does then, are as [leg-end](#leg-end) has them.'''
 
 [[topic]]
 title = "Second thoughts"
@@ -688,11 +623,13 @@ A unit driving a route its regiment handed it (its leader's or a member's) has n
 id = "new-route-first-look"
 tags = ["code"]
 text = '''
-A regiment hands out its routes ([new-order-while-moving](#new-order-while-moving)) without regard to what its leader or members are in the middle of: it never waits for one that is going round something. A unit handed a route drops everything of the old one: its temporary points (a sidestep's, a short-range route's, a detour's) and a step just blocked that it hasn't dealt with. The wait between short-range routes ([short-range-route](#short-range-route)) starts over too. The units it is ignoring stay ignored ([ignored-units](#ignored-units)).
+A regiment hands its leader and every member a new route all in one step: when an order is carried out ([order-first-look](#order-first-look)), and during a move when its formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage. It does so wherever they are and whatever they are in the middle of: it never waits for one that is going round something. A unit handed a route drops everything of the old one: its temporary points (a sidestep's, a short-range route's, a detour's) and a step just blocked that it hasn't dealt with. The wait between short-range routes ([short-range-route](#short-range-route)) starts over too. The units it is ignoring stay ignored ([ignored-units](#ignored-units)).
 
 It looks at the new route in the same step, as at any ordinary look:
 - If the first leg's heading is exactly the one it was already driving or turning to, the look is a full one: a unit facing that heading exactly gets back on line if it is off it, or else sweeps ahead ([look-ahead](#look-ahead)). What the sweep meets it goes round there and then, by temporary points ahead of the new route's own.
 - If the heading differs at all, or the unit was standing still, it only takes the leg up, and has its full look on the next step.
+
+A new route doesn't slow a moving unit: it keeps its speed and moves its full step on the step it's handed it too. That goes for a lone unit planning at its own looks as well.
 '''
 
 [[topic]]
@@ -715,7 +652,11 @@ Turning is never tested, on the move or in place (a member taking its regiment's
 [[topic.rule]]
 id = "already-overlapping-ignored"
 tags = ["code"]
-text = '''A thing the unit already overlaps as the step begins doesn't count against it. This is worked out afresh every step, so a unit standing inside a building's footprint or another unit can drive out of it in any direction, and the thing counts again from the first step the unit is clear of it. Tiles get no such allowance: a step that would leave any part of the shape over a tile closed to the unit is refused even if it stands over one already.'''
+text = '''
+A thing the unit already overlaps as the step begins doesn't count against it. This is worked out afresh every step, so a unit standing inside a building's footprint or another unit can drive out of it in any direction, and the thing counts again from the first step the unit is clear of it. Tiles get no such allowance: a step that would leave any part of the shape over a tile closed to the unit is refused even if it stands over one already.
+
+So driving never puts any part of a unit over a tile closed to it, nor into a building, scenery or unit it wasn't already overlapping. It stands there only by being put there by something other than its own driving (made inside a building as a recruit is, say), or by being `ethereal` while it drives, as a recruit is on its walk out ([recruiting](recruiting.toml#walk-out)). A short-range route too starts by ignoring what the unit stands in.
+'''
 
 [[topic.rule]]
 id = "blocked-step"
@@ -728,6 +669,8 @@ A step that fails the test isn't taken: the unit stays where it is that step (ha
 - a building, scenery or a tile closed to it: if it would have room to stand on its next route point (as [destination-made-standable](#destination-made-standable) tests a destination), or that point is one of its own temporary ones (a sidestep's, a short-range route's), it goes round the obstacle ([going-round](#going-round)). Otherwise the point is pulled back towards where the unit stands as a destination is, and the unit heads straight for the spot found; a member keeping its place pulls it towards its leader's point instead ([member-blocked-point](#member-blocked-point)). If no spot is found, the point counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails. Nothing in this tests the way to the point.
 
 It never slides along the obstacle within the step, and never pushes through.
+
+Nothing counts a unit's blocked steps or the time it spends blocked, and going round or working out short-range routes any number of times never gives a move up. With room on its next route point, a unit blocked by a building, scenery or closed ground works out going round afresh at every blocked step until a step comes clear, its stage is done, or a short-range route gets it no nearer ([short-range-route](#short-range-route)).
 '''
 
 [[topic.rule]]
@@ -851,6 +794,8 @@ What a unit does about another unit in its way depends on whether that unit is m
 Carrying on means driving on towards its route point as before. While still blocked, it stays where it is and tries again each step, so it waits a step at a time behind the other.
 
 None of this counts as a failure on its route point. A unit waits behind another for as long as that one keeps moving slowly ahead of it; once that one stops, it counts as not moving, and the blocked unit goes round it.
+
+That holds beside its destination too. A unit standing so close to the destination that nobody could stand on it is gone round like any other: the destination is never pulled back or given up for it, and being near doesn't end the move. Going round takes the blocked unit level with the destination or past it, which drops that point ([leg-end](#leg-end)). It's then judged where it ended up ([arrival-check](#arrival-check)): a member within 0.5 has arrived, on whichever side, and one further off plans again and comes at it from there, each time counting towards [plan-limit](#plan-limit).
 '''
 
 [[topic.rule]]
@@ -879,17 +824,6 @@ Any temporary points it already has (a sidestep's, a short-range route's, a deto
 '''
 
 [[topic.rule]]
-id = "blocked-beside-destination"
-tags = ["code"]
-text = '''
-A unit standing still beside a unit's destination, close enough that nobody could stand on it, never has that destination pulled back or given up: those are for buildings, scenery and tiles ([blocked-step](#blocked-step)), and a unit in the way is gone round ([unit-in-the-way](#unit-in-the-way)). Being near the destination doesn't end the move either, since arrival is judged only with no route left ([arrival-check](#arrival-check)). What ends it is that going round leaves the destination behind:
-- Going round takes the unit on in the way it was going, and past its temporary points it drives on along its destination's heading. The destination is dropped as passed the moment the unit is level with it or past it along that heading ([passed-points-skipped](#passed-points-skipped)): as it reaches a temporary point, or when its leg runs out as usual ([leg-end](#leg-end)).
-- With no route left it is judged. On a move that isn't exact (a member sent to its place among them, [exact-arrival-moves](#exact-arrival-moves)), within 0.5 of the destination it has arrived, wherever it ended up, and a member then faces its regiment's facing.
-- Further off, it plans again from where it stands ([replan-if-not-arrived](#replan-if-not-arrived)): on a move that isn't exact, straight at the destination, so it comes at it from the new side; on an exact one with the destination under 3 away, a short-range route, whose goal is moved back off the standing unit ([close-exact-destination](#close-exact-destination), [short-range-route](#short-range-route)). Either is a plan like any other, counted towards [plan-limit](#plan-limit), and after the third the move is given up ([unit-move-failure](#unit-move-failure)): it stays where it stopped, keeping its facing, and a member's regiment sends it to its place at most once more.
-- Where neither way round works, it does as [going-round](#going-round) has it: a unit standing still and not fighting, that it can't attack, while it isn't fighting itself, is driven through ([ignored-units](#ignored-units)) and the destination reached; otherwise it works out a short-range route.
-'''
-
-[[topic.rule]]
 id = "short-range-route"
 tags = ["code", "data"]
 text = '''
@@ -907,23 +841,6 @@ A short-range route takes the unit round what's near it, towards its next route 
 - No route: when the route would get it no nearer than where it stands, it drops any temporary points and stops. If its next route point is within 3, that point counts as passed, with the usual failure if it was the last and the unit isn't within 0.5 of it. Otherwise its move fails.
 '''
 
-[[topic.rule]]
-id = "blocked-until-free"
-tags = ["code"]
-text = '''
-Nothing counts a unit's blocked steps or the time it spends blocked, and going round or working out short-range routes any number of times never gives a move up. From its first step blocked by a building, scenery or closed ground, with room on its next route point, a unit works out going round ([going-round](#going-round)) at every blocked step, unless its stage is done ([stage-before-blocked-step](#stage-before-blocked-step)), until one of these happens:
-- a way round works, or it carries on and a step comes clear: it drives free;
-- it works out a short-range route and drives its points; blocked again, it goes round afresh with those points dropped, working out short-range routes no oftener than [short-range-route](#short-range-route) allows;
-- a short-range route gets it no nearer, which passes its next route point or fails its move as [short-range-route](#short-range-route) has it. A lone truck sent to unpack whose move fails shows "Cannot unpack" and stays a truck ([lone-truck-unpacks](#lone-truck-unpacks)).
-
-So a truck facing its leg's heading in a gap between two buildings, with one of them across that heading and the gap too narrow for either way round, works out a short-range route at its first blocked step: the line along its heading is blocked by the same building, so it never carries on there, however clear the way to its route point is.
-'''
-
-[[topic.rule]]
-id = "driving-keeps-clear"
-tags = ["code"]
-text = '''So driving never puts any part of a unit over a tile closed to it, nor into a building, scenery or unit it wasn't already overlapping. A unit stands over such ground or inside such a thing only by being put there, made inside a building as a recruit is, or placed by something other than its own driving; or by being `ethereal` while it drives, as a recruit is on its walk out ([recruiting](recruiting.toml#walk-out)). Its planning tests the same way: a short-range route worked out around obstacles starts by ignoring what the unit stands in.'''
-
 [[topic]]
 title = "A destination close by"
 intro = '''These apply when a unit is given a destination of its own, not when it's handed a regiment's route (a regiment's leader gets the route, see [Arriving](#arriving)).'''
@@ -936,12 +853,7 @@ text = '''On a move that needs exact arrival (see [Arriving](#arriving)), a dest
 [[topic.rule]]
 id = "destination-inside-turning-circle"
 tags = ["code"]
-text = '''Otherwise, if the destination is ahead of the unit (not behind its facing; one exactly abeam counts as ahead) and strictly inside the turning circle on the destination's side, the unit faces it at once and drives straight there. That holds for any move, exact or not, but again only while the move hasn't planned a route.'''
-
-[[topic.rule]]
-id = "close-destination-otherwise-planned"
-tags = ["code"]
-text = '''Otherwise a route is planned.'''
+text = '''Otherwise, if the destination is ahead of the unit (not behind its facing; one exactly abeam counts as ahead) and strictly inside the turning circle on the destination's side, the unit faces it at once and drives straight there. That holds for any move, exact or not, but again only while the move hasn't planned a route. In any other case a route is planned.'''
 
 [[topic.rule]]
 id = "beside-and-behind-spots"
@@ -967,8 +879,10 @@ tags = ["code"]
 text = '''
 When a unit has no route left it stops dead and checks where it is. It is not moved onto the spot.
 - On a move that needs exact arrival (below) it has arrived only within 0.1 of its destination. That holds however close it started: an exact move is never satisfied by 0.5.
-- On any other move it has arrived within 0.5.
+- On any other move, a member's to its place among them, it has arrived within 0.5.
 - A move whose destination is already within 0.5 of the unit when the move is given needs exact arrival, whatever kind of move it is. The one exception is a member keeping its place in an organized formation ([Members' routes](#members-routes)), which still arrives within 0.5.
+
+If it hasn't arrived it plans again from where it stands and drives again, up to a limit ([plan-limit](#plan-limit)).
 
 So a lone tank ordered to a spot 0.35 away, or a member sent to its place 0.35 away when its regiment arrives, doesn't count as there already: it drives the last bit (a straight leg, [A destination close by](#a-destination-close-by)) and has arrived only once within 0.1. Sent to a spot 0.6 away, it has arrived anywhere within 0.5 of it, so it may stop 0.45 short. A lone truck sent to unpack 0.3 away needs 0.1 too; if its leg runs out with it still 0.3 off, it hasn't arrived and plans again.
 '''
@@ -1054,19 +968,14 @@ tags = ["code"]
 text = '''If his move ends without bringing him within reach (it arrived, failed, or ran out of plans), he doesn't walk straight at the thing. Since the thing itself never stands in his way, that happens only when something else keeps him off: other buildings or units round it, or ground he can't cross. When his move fails, his work on the thing ends with it and he stands where he stopped. He sets off again only when he's next given the work: for builders and repairers, the regiment hands it out again each time it looks at the building ([construction](construction.toml#closing-in)). That hand-out starts his walk afresh from where he stands, with a new route and his count of plans back to none, so he tries again at every look for as long as the regiment works on the building. Handed the same work while he's still at it on that building (walking or working), he carries on and nothing restarts.'''
 
 [[topic.rule]]
-id = "replan-if-not-arrived"
-tags = ["code"]
-text = '''If it hasn't arrived it plans again from where it stands and drives again.'''
-
-[[topic.rule]]
 id = "plan-limit"
 tags = ["code"]
-text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a chain of areas ([area-stages](#area-stages)), and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)); reaching the end of a route cut short ([tile-route-limit](#tile-route-limit)) isn't finishing a stage. Going round isn't a plan: how a move kept going round a unit beside its destination ends is [blocked-beside-destination](#blocked-beside-destination).'''
+text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a chain of areas ([area-stages](#area-stages)), and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)); reaching the end of a route cut short ([tile-route-limit](#tile-route-limit)) isn't finishing a stage. Going round isn't a plan: how a move kept going round a unit beside its destination ends is [unit-in-the-way](#unit-in-the-way).'''
 
 [[topic.rule]]
 id = "stopping-facing"
 tags = ["code"]
-text = '''The unit does not turn to an ordered facing when it stops. A unit in a regiment faces the way its regiment faces, at once, when its move ends; one on its own stays facing the way it arrived. Which way the regiment faces: [Members' routes](#members-routes).'''
+text = '''The unit does not turn to an ordered facing when it stops. A unit in a regiment faces the way its regiment faces, at once, when its move ends, unless it ends by failing ([unit-move-failure](#unit-move-failure)); one on its own stays facing the way it arrived. Which way the regiment faces: [Members' routes](#members-routes).'''
 
 [[topic.rule]]
 id = "regiment-leader"
@@ -1190,7 +1099,11 @@ intro = '''How a planned route is laid out: a regiment's, which its leader drive
 [[topic.rule]]
 id = "route-over-tiles"
 tags = ["code"]
-text = '''A route is found over whole tiles, from the tile the unit stands on to the destination's (made standable first, [destination-made-standable](#destination-made-standable)): a cheapest way stepping from tile to any of its 8 neighbours ([route-step-cost](#route-step-cost)). A tile closed to the unit, or one a thing blocks ([objects](objects.toml#blocked-tiles)), is never stepped on, and a diagonal step is taken only when both tiles beside it, between the two, are open as well. Only tiles count: the real shapes of buildings and scenery, and the unit's own size, play no part.'''
+text = '''
+A route is found over whole tiles, from the tile the unit stands on to the destination's (made standable first, [destination-made-standable](#destination-made-standable)): a cheapest way stepping from tile to any of its 8 neighbours ([route-step-cost](#route-step-cost)). A tile closed to the unit, or one a thing blocks ([objects](objects.toml#blocked-tiles)), is never stepped on, and a diagonal step is taken only when both tiles beside it, between the two, are open as well. Only tiles count: the real shapes of buildings and scenery, and the unit's own size, play no part.
+
+So a route keeps no clearance. A leg runs as close past a building as the open tiles let it, its line grazing the edge or corner of a blocked tile, with nothing allowed for the unit's size or the regiment's width. A tile is blocked only when a building's shape comes within a quarter of a tile of its centre ([objects](objects.toml#blocked-tiles)), so a leg can cross the edge of a building's real shape. A leader driving it is stopped there and goes round ([blocked-step](#blocked-step)); a member's copy, set out to the side ([organized-formation-routes](#organized-formation-routes)), can run into the building where the leader's own leg doesn't.
+'''
 
 [[topic.rule]]
 id = "route-step-cost"
@@ -1218,11 +1131,6 @@ The route's last point is the destination itself, or for a route cut short ([til
 - Each point's heading is along the leg that ends at it ([route-points](#route-points)), and the unit drives the legs straight, cutting each corner only by its lead ([Corners](#corners)).
 '''
 
-[[topic.rule]]
-id = "no-route-clearance"
-tags = ["code"]
-text = '''So a route keeps no clearance. A leg runs as close past a building as the open tiles let it, its line grazing the edge or corner of a blocked tile without crossing into it, with nothing allowed for the unit's size or the regiment's width. A tile is blocked only when a building's shape comes within a quarter of a tile of its centre ([objects](objects.toml#blocked-tiles)), so a leg can cross the edge of a building's real shape. A leader driving it is then stopped there and goes round ([blocked-step](#blocked-step)); a member's copy, set out to the side ([organized-formation-routes](#organized-formation-routes)), can run into the building where the leader's own leg doesn't.'''
-
 [[topic]]
 title = "Moves that can't be made"
 intro = '''What happens when a route is planned to somewhere the unit can't get to.'''
@@ -1239,7 +1147,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. (In Kohan II, a spot on a tile a piece of a settlement's wall blocks is also tried moved one tile along the piece's facing axis, on the unit's side.) On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. (In Kohan II, a spot on a tile a piece of a settlement's wall blocks is also tried moved one tile along the piece's facing axis, on the unit's side.) On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([already-overlapping-ignored](#already-overlapping-ignored)).'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
@@ -1261,33 +1169,18 @@ under = "Moves that can't be made"
 
 [[topic.rule]]
 id = "map-areas"
-tags = ["code"]
-text = '''The map is divided into areas, each a block of tiles of one kind: tiles land things may stand on, water, or ground closed to everything. Areas of the same kind join where they share a tile edge; areas of different kinds never join. Things on the map, buildings included, play no part. Every tile on the map is in exactly one area. The areas are worked out when a map is prepared and kept with it.'''
-
-[[topic.rule]]
-id = "how-areas-are-drawn"
-tags = ["code"]
-text = '''The areas are the computer players' regions ([computer players](computer-players.toml#regions)), cut as [how the map is cut](computer-players.toml#rectangle-cutting) describes, with each region's centre. There's one cutting, used by both.'''
-
-[[topic.rule]]
-id = "open-land-areas"
 tags = ["code", "data"]
-text = '''So open land is cut into squares of about the largest width W tiles a side ([how the map is cut](computer-players.toml#rectangle-cutting)), and only a coast, a mountain edge or the map's own edge makes them smaller or out of line.'''
+text = '''The map is divided into areas, each a block of tiles of one kind: tiles land things may stand on, water, or ground closed to everything. Areas of the same kind join where they share a tile edge; areas of different kinds never join. Things on the map, buildings included, play no part. Every tile on the map is in exactly one area. The areas are worked out when a map is prepared and kept with it. They are the computer players' regions ([computer players](computer-players.toml#regions)), centres included, one cutting used by both ([how the map is cut](computer-players.toml#rectangle-cutting)): open land in squares of about the largest width W tiles a side, smaller or out of line only at a coast, a mountain edge or the map's own edge.'''
 
 [[topic.rule]]
 id = "no-area-chain"
-tags = ["code"]
-text = '''A chain of areas only passes through areas of the kind of the one the unit stands in. So if its (moved) destination is in an area of another kind, or no chain of joined areas of its own area's kind leads there, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses no tile closed to it is never failed this way.'''
-
-[[topic.rule]]
-id = "unreachable-land"
 tags = ["code", "data"]
-text = '''So for a land regiment the move fails when its destination is land it can't reach overland: another island, or ground cut off by water or ground closed to everything. A destination in the water between doesn't fail: it's pulled back to the near shore first (above). Fords count as land ([computer players](computer-players.toml#tile-kind)), so a way overland that crosses one is a chain of land areas like any other.'''
+text = '''
+A chain of areas only passes through areas of the kind of the one the unit stands in. So if its (moved) destination is in an area of another kind, or no chain of joined areas of its own area's kind leads there, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses no tile closed to it is never failed this way.
 
-[[topic.rule]]
-id = "kind-by-tile"
-tags = ["code"]
-text = '''The kind is the area's, not the unit's. Where a tile is open to both land units and ships, its area's kind is its terrain's type ([computer players](computer-players.toml#tile-kind)), so a land unit can stand in, or be sent to, a water area there, and a ship a land area. Without an open straight line, a move from such a tile to an area of the other kind fails at once, as does one into it from an area of the other kind. No stock terrain in either game is open to both.'''
+- So a land regiment's move fails when its destination is land it can't reach overland: another island, or ground cut off by water or ground closed to everything. A destination in the water between doesn't fail: it's pulled back to the near shore first ([destination-made-standable](#destination-made-standable)). Fords count as land ([computer players](computer-players.toml#tile-kind)).
+- The kind is the area's, not the unit's. A tile open to both land units and ships (no stock terrain in either game is) takes its kind from its terrain's type, so a land unit there can stand in, or be sent to, a water area, and a ship a land one. A land unit's move from such a water area to a land one, or the other way, fails too, and a ship's likewise, but for the same exception.
+'''
 
 [[topic.rule]]
 id = "area-chain-limit"
@@ -1306,18 +1199,7 @@ With no such area, as whenever the destination's area is no more than two on fro
 
 The stage's spot is its area's centre, first made a spot the unit could stand on as the destination is ([Where the move is aimed](#where-the-move-is-aimed)); if none is found there's no route and the move fails. If that moves the spot into another area, that area is the stage's instead. For a chain cut short ([area-chain-limit](#area-chain-limit)) the area it was cut at takes the place of the destination's.
 
-The stage is done once the unit stands in the stage's area or in any area bordering it (sharing a tile edge with it, whatever its kind). The next stage is chosen the same way from where the unit then stands, with nothing remembered of the last. As it's always at least two areas on along the chain, a unit beside the area it was heading for normally plans on past it. Only where the chain bends back, so that the area two on also borders the unit's own, is a stage done as soon as it's chosen: the unit then plans again at its next look, and may choose the same area.
-'''
-
-[[topic.rule]]
-id = "stage-done-when-looked-at"
-tags = ["code"]
-text = '''
-Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between:
-- A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart (0.3 to 0.6 s while going round something), and straight after any blocked step ([stage-before-blocked-step](#stage-before-blocked-step)).
-- A regiment looks as under [regiment-look-times](#regiment-look-times). It chooses a stage from where its leader is, but tests whether it's done from its own position, which trails the leader ([regiment-position](#regiment-position)).
-
-Handing a moving unit a new route doesn't slow it: it keeps its speed, takes up the new route on the same step it's handed it, and moves its full step on that one too. That goes for a regiment's leader, for every member handed a route then, and for a lone unit planning at its own looks.
+The stage is done once the unit stands in the stage's area or in any area bordering it (sharing a tile edge with it, whatever its kind). That's tested only when the unit or regiment looks at its move ([stage-before-blocked-step](#stage-before-blocked-step), [regiment-look-times](#regiment-look-times)), never on the steps in between. A regiment chooses a stage from where its leader is, but tests whether it's done from its own position, which trails the leader ([regiment-position](#regiment-position)). The next stage is chosen the same way from where the unit then stands, with nothing remembered of the last. As it's always at least two areas on along the chain, a unit beside the area it was heading for normally plans on past it. Only where the chain bends back, so that the area two on also borders the unit's own, is a stage done as soon as it's chosen: the unit then plans again at its next look, and may choose the same area.
 '''
 
 [[topic.rule]]
@@ -1332,22 +1214,12 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "blocked-tiles-not-areas"
 tags = ["code"]
-text = '''Things that block tiles (buildings, mostly) don't split areas, so a destination closed in by them, or a unit closed in, still has a route at the area level. The route over tiles then finds no way through, and heads for the tile it could reach that is nearest the destination instead. Nearness here is from the tile's centre to the destination: the shorter of the two distances along the map's axes times 1.414, plus the difference between the two.'''
+text = '''Things that block tiles (buildings, mostly) don't split areas, so a destination closed in by them, or a unit closed in, still has a route at the area level. The route over tiles then finds no way through, and heads for the tile it could reach that is nearest the destination instead. Nearness here is from the tile's centre to the destination: the shorter of the two distances along the map's axes times 1.414, plus the difference between the two. It ends up short there, so it gives up as for a destination pulled back ([destination-pulled-back](#destination-pulled-back)). Where the nearest tile is the one it stands on, there's no route and the move fails at once.'''
 
 [[topic.rule]]
 id = "tile-route-limit"
 tags = ["code"]
 text = '''A route over tiles is at most 254 tile steps long, a diagonal step counting as one: once the search reaches tiles 255 steps from the start it stops and settles the same way, for the nearest tile reached so far. If that is still the tile the unit stands on, there is no route and the move fails at once. On open ground that cuts only a route longer than 254 tiles (508 units) along its longer axis; one that winds round obstacles reaches it sooner. The unit then plans the rest from where the cut route ends, and each such plan counts as a plan or try under [Arriving](#arriving): the count doesn't start again at the end of a cut route, only when a stage of a chain of areas is finished. So a move gives up when it would need a fourth plan, or a regiment's third try, after the 5 s, without having finished a stage since its count last started. A move only has no stages when a straight line to its destination crosses no tile closed to it (or without the area step, [region-path-planner-switch](#region-path-planner-switch)); on the largest random maps AA offers (640 square) such a line is at most 320 tiles along its longer axis, so it's cut at most once and the second plan reaches the destination. A stage, though, whose route over tiles winds round things past 254 steps can run out of plans.'''
-
-[[topic.rule]]
-id = "closed-in-gives-up"
-tags = ["code"]
-text = '''Either way it ends up short, so it gives up there as a pulled-back destination does (above). Where the nearest tile is the one it stands on, it doesn't move at all before giving up.'''
-
-[[topic.rule]]
-id = "immediate-failure-cases"
-tags = ["code"]
-text = '''So a move to somewhere it can't reach fails at once only for the cases under [Where the move is aimed](#where-the-move-is-aimed) and [Areas](#areas), and a tile route cut short where it stands (above); anything else sets off, ending entrenchment, and is given up later.'''
 
 [[topic]]
 title = "When a move fails"
@@ -1357,7 +1229,7 @@ under = "Moves that can't be made"
 id = "regiment-move-failure"
 tags = ["code"]
 text = '''
-A regiment plans in the step the order is carried out ([order-first-look](#order-first-look)), before any member moves, and again whenever it has no route left short of its destination (a long route's next stage, a target that moved). When that plan fails:
+A regiment plans in the step the order is carried out ([order-first-look](#order-first-look)), before any member moves, and again whenever it has no route left short of its destination (a long route's next stage, a target that moved). A move fails here only when there's no route at all ([Where the move is aimed](#where-the-move-is-aimed), [Areas](#areas), or a tile route cut short where the leader stands); one whose route merely ends short sets off, ending entrenchment, and is given up later ([regiment-arrival](#regiment-arrival)). When that plan fails:
 - nothing is handed to the leader, so no member sets off, and the regiment doesn't start out: its position, facing, formation and entrenchment stay as they were ([stances](stances.toml#what-ends-it));
 - a move order, or an attack order whose way to the target fails, is dropped. The order it replaced was already dropped when it was given, so the regiment doesn't go back to it: it rests where it is, showing Resting, and its next queued order (Shift), if any, starts;
 - if the order carried a facing, the regiment turns to it at once as it comes to rest, its places with it, as it would on arriving;
@@ -1368,13 +1240,8 @@ A regiment plans in the step the order is carried out ([order-first-look](#order
 
 [[topic.rule]]
 id = "failure-unannounced"
-tags = ["code"]
-text = '''Nothing else tells the player: no line, no sound, no buzzer. The order's reply (`WhenCommanded`, [sounds](sounds.toml#unit-replies)) has already played when the order was given, since the route is only planned afterwards.'''
-
-[[topic.rule]]
-id = "no-failure-cursor"
 tags = ["code", "data"]
-text = '''The cursor doesn't show it either: an armed command's cursor ([commands](commands.toml#armed-cursor)) never tests whether a spot can be reached.'''
+text = '''Nothing else tells the player: no line, no sound, no buzzer. The order's reply (`WhenCommanded`, [sounds](sounds.toml#unit-replies)) has already played when the order was given, since the route is only planned afterwards. The cursor doesn't show it either: an armed command's ([commands](commands.toml#armed-cursor)) never tests whether a spot can be reached.'''
 
 [[topic.rule]]
 id = "unit-move-failure"
