@@ -453,6 +453,9 @@ pub struct ProjectileComponent {
 pub struct OrganizationComponent {
     pub operational_range: Option<f32>,
     pub control_range: Option<f32>,
+    /// Its place among a group's regiments, if above 0, in place of its
+    /// unit's `group_priority`.
+    pub company_group_priority: Option<i32>,
     /// Seconds recruiting one takes.
     pub recruit_time: Option<f32>,
     /// The [`OrganizationLayout`] its members are arranged by.
@@ -628,6 +631,8 @@ impl<'de> Deserialize<'de> for Amount {
 pub struct ElementComponent {
     /// What it adds to its organization's maximum morale.
     pub morale_value: Option<f32>,
+    /// How early its organization comes among a group's, highest first.
+    pub group_priority: Option<i32>,
     /// Health it gets back a second in supply, as a share of its own;
     /// recruiting one alone takes its inverse in seconds.
     pub resupply_rate: Option<f32>,

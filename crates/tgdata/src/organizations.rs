@@ -212,11 +212,26 @@ impl GameData {
             .collect()
     }
 
+    /// How early each template's things come among a group's, highest
+    /// first, by template id, for those that say: an organization's own
+    /// priority, which goes before its unit's, or a unit's.
+    pub fn group_priorities(&self) -> HashMap<Id, i32> {
+        self.by_template(group_priority)
+    }
+
     /// What each formation's properties give the regiment in it, by
     /// formation id, for those that give anything.
     pub fn formation_effects(&self) -> HashMap<Id, CombatEffect> {
         self.by_formation(|f| Some(f.effect.clone()).filter(|e| *e != CombatEffect::default()))
     }
+}
+
+/// [`GameData::group_priorities`]' for one template.
+fn group_priority(t: &defs::Thing) -> Option<i32> {
+    let company = (t.organization_component.as_ref())
+        .and_then(|o| o.company_group_priority)
+        .filter(|&p| p >= 1);
+    company.or_else(|| t.element_component.as_ref()?.group_priority)
 }
 
 /// What the formations themselves say, by formation id.
@@ -314,6 +329,20 @@ fn slot_positions(
 mod tests {
     use super::*;
     use crate::Efficiency;
+
+    #[test]
+    fn an_organizations_group_priority_counts_only_from_1() {
+        let priority = |text: &str| {
+            let text = format!("[Thing]\n{{\n\tIDS = a\n{text}}}\n");
+            group_priority(&crate::tests::read(&text, "Thing"))
+        };
+        let company = |p| format!("\t[OrganizationComponent]\n\tcompany_group_priority = {p}\n");
+        assert_eq!(priority(&company(2)), Some(2));
+        assert_eq!(priority(&company(0)), None);
+        let unit = "\t[ElementComponent]\n\tgroup_priority = 3\n";
+        assert_eq!(priority(unit), Some(3));
+        assert_eq!(priority(""), None);
+    }
 
     #[test]
     fn layouts_give_positions_to_slots_by_property() {

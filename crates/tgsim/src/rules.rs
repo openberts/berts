@@ -107,6 +107,10 @@ pub struct Rules {
     /// group's centre (x to its right, y ahead) in the group's order, by
     /// that formation's id.
     pub group_formations: HashMap<Id, Vec<[f32; 2]>>,
+    /// How early each template's things come among a group's, highest
+    /// first, by template: an organization's, where it has its own, goes
+    /// before its unit's.
+    pub group_priorities: HashMap<Id, i32>,
     /// What each organization template's broken formation's property gives
     /// it while it has no formation, by template.
     pub broken_effects: HashMap<Id, tgdata::CombatEffect>,
@@ -444,6 +448,7 @@ impl Default for Rules {
             property_types: HashMap::new(),
             formation_effects: HashMap::new(),
             group_formations: HashMap::new(),
+            group_priorities: HashMap::new(),
             broken_effects: HashMap::new(),
             formation_types: HashMap::new(),
             broken_types: HashMap::new(),

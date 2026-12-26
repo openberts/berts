@@ -377,6 +377,7 @@ impl World {
             primary: organization.primary,
             slots: organization.slots.clone(),
             locked_bombard: organization.locked_bombard,
+            foremost: organization.foremost.clone(),
             uncommanded: organization.uncommanded,
             hq: organization.hq,
             // Until its first look, so it doesn't start out marked.

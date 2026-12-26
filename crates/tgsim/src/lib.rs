@@ -484,6 +484,9 @@ pub struct Organization {
     /// Whether its layout has a locked slot it names a unit type with a
     /// bombarding weapon for, which has it shell what it's told to attack.
     pub locked_bombard: bool,
+    /// The unit type that stands for it in a group's order: see
+    /// [`tgmap::Organization::foremost`].
+    pub foremost: Option<Id>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// For a packed building, the share of its full health the building
@@ -2373,7 +2376,7 @@ digest!(Organization {
     left_behind, zone_inside, queue, gathering,
 } skip {
     // Its template's.
-    formations, unpacks, primary, slots, locked_bombard,
+    formations, unpacks, primary, slots, locked_bombard, foremost,
     // Follows from where it stands.
     terrain,
     // Read by computer players, which only the host runs.
