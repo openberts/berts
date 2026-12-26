@@ -21,16 +21,24 @@ pub(crate) struct BannerPlugin;
 impl Plugin for BannerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Copied>()
+            .add_message::<CameUp>()
             .add_systems(OnEnter(Screen::Match), spawn)
             .add_systems(
                 Update,
-                (take, run, draw)
+                (take, run, draw, tell.run_if(crate::curtains::interface_up))
                     .chain()
                     .after(crate::subtitles::Shown)
                     .run_if(in_state(Screen::Match))
                     .run_if(resource_exists::<Banner>),
             );
     }
+}
+
+/// Banner text a trigger put up came into sight, at a time in game seconds.
+#[derive(Message, Debug, Clone)]
+pub(crate) struct CameUp {
+    pub(crate) at: f32,
+    pub(crate) text: String,
 }
 
 /// What a subtitle has the banner do with its copy this frame.
@@ -66,6 +74,9 @@ struct Up {
     faded: f32,
     /// It's a subtitle's copy.
     copy: bool,
+    /// It's been told of: a trigger's once it's in sight, a subtitle's copy
+    /// as the subtitle.
+    told: bool,
 }
 
 impl Up {
@@ -78,6 +89,7 @@ impl Up {
             held,
             faded: 0.0,
             copy: false,
+            told: false,
         }
     }
 
@@ -259,17 +271,32 @@ fn follow(up: &mut Option<Up>, copied: &Copied) -> bool {
         Copied::Part { text, left } => {
             let mut part = Up::new(text.clone(), *left);
             part.copy = true;
+            part.told = true;
             *up = Some(part);
             true
         }
         Copied::Ended { left } if copy => {
             // It shows out what the panel's parts didn't, then fades.
             let ended = up.take().filter(|_| *left > 0.0);
-            *up = ended.map(|u| Up::new(u.text, *left));
+            *up = ended.map(|u| Up {
+                told: u.told,
+                ..Up::new(u.text, *left)
+            });
             false
         }
         Copied::Held => copy,
         Copied::Ended { .. } | Copied::None => false,
+    }
+}
+
+/// Tells of a trigger's banner once, when it first shows.
+fn tell(mut banner: ResMut<Banner>, sim: Res<Sim>, mut came_up: MessageWriter<CameUp>) {
+    if let Some(up) = banner.up.as_mut().filter(|up| !up.told) {
+        up.told = true;
+        came_up.write(CameUp {
+            at: sim.0.time,
+            text: up.text.clone(),
+        });
     }
 }
 
@@ -350,6 +377,47 @@ mod tests {
         // A trigger's banner isn't held by the letterbox.
         let mut banner = Some(Up::new("Banner".into(), 1.0));
         assert!(!follow(&mut banner, &Copied::Held));
+    }
+
+    #[test]
+    fn a_banner_is_told_of_once_when_the_letterbox_lets_it_show() {
+        let mut app = App::new();
+        app.insert_resource(Sim(crate::orders::testing::fresh()))
+            .init_resource::<Time<Fixed>>()
+            .add_message::<CameUp>()
+            .insert_resource(Banner {
+                seen: 0,
+                up: None,
+                fade: 1.0,
+            })
+            .add_systems(Update, tell.run_if(crate::curtains::interface_up));
+        let told = |app: &mut App| {
+            app.update();
+            let mut told = app.world_mut().resource_mut::<Messages<CameUp>>();
+            told.drain().map(|b| b.text).collect::<Vec<_>>()
+        };
+        let put_up = |app: &mut App, up| app.world_mut().resource_mut::<Banner>().up = Some(up);
+        let letterbox = |app: &mut App, on| {
+            let slide = tgsim::Slide {
+                on,
+                at: 0.0,
+                seconds: 0.0,
+            };
+            app.world_mut().resource_mut::<Sim>().0.triggers.letterbox = Some(slide);
+        };
+        put_up(&mut app, Up::new("Hold".into(), 5.0));
+        assert_eq!(told(&mut app), ["Hold"]);
+        assert!(told(&mut app).is_empty(), "only once");
+        letterbox(&mut app, true);
+        put_up(&mut app, Up::new("Hold".into(), 5.0));
+        assert!(told(&mut app).is_empty(), "out of sight");
+        letterbox(&mut app, false);
+        assert_eq!(told(&mut app), ["Hold"], "put up again");
+        let mut copied = None;
+        follow(&mut copied, &part("Go", 2.0));
+        follow(&mut copied, &Copied::Ended { left: 0.5 });
+        put_up(&mut app, copied.unwrap());
+        assert!(told(&mut app).is_empty(), "a subtitle's copy, running out");
     }
 
     #[test]

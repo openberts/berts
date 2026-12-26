@@ -57,6 +57,8 @@ pub(crate) enum Heard {
     },
     /// A subtitle shown only in its own panel.
     Subtitle { at: f32, text: String },
+    /// Banner text a trigger put up.
+    Banner { at: f32, text: String },
     /// An objective that's come, or changed where it stands.
     Objective {
         at: f32,
@@ -77,11 +79,12 @@ pub(crate) struct Objective {
 }
 
 /// Hears the message log's new lines, as they're posted, subtitles shown
-/// only in their panel, and objectives as they come and change, and sends
-/// MCP clients what's been heard.
+/// only in their panel, banners as they come up, and objectives as they
+/// come and change, and sends MCP clients what's been heard.
 pub(super) fn hear(
     mut said: ResMut<Said>,
     mut subtitles: MessageReader<crate::subtitles::PanelOnly>,
+    mut banners: MessageReader<crate::banner::CameUp>,
     log: Option<Res<MessageLog>>,
     sim: Option<Res<Sim>>,
     local: Option<Res<Local>>,
@@ -89,6 +92,9 @@ pub(super) fn hear(
 ) {
     for crate::subtitles::PanelOnly { at, text } in subtitles.read().cloned() {
         said.hear(Heard::Subtitle { at, text });
+    }
+    for crate::banner::CameUp { at, text } in banners.read().cloned() {
+        said.hear(Heard::Banner { at, text });
     }
     if let (Some(log), Some(sim)) = (&log, &sim) {
         let next = said.next;
@@ -943,39 +949,62 @@ mod tests {
         assert_eq!(ids, players.iter().map(|p| p.id).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn an_objective_is_heard_as_it_comes_and_as_it_changes() {
+    /// A match whose screen is heard each frame.
+    fn listening() -> App {
         let mut app = App::new();
         app.insert_resource(Sim(crate::orders::testing::fresh()));
         app.insert_resource(Local(Some(1)));
         app.init_resource::<Said>();
         app.add_message::<crate::subtitles::PanelOnly>();
+        app.add_message::<crate::banner::CameUp>();
         app.add_systems(Update, hear);
-        let heard = |app: &mut App| {
-            app.update();
-            let said = &mut app.world_mut().resource_mut::<Said>().unsent;
-            std::mem::take(said)
-                .iter()
-                .map(|h| serde_json::to_string(h).unwrap())
-                .collect::<Vec<_>>()
-        };
+        app
+    }
+
+    /// What's heard in `app`'s next frame.
+    fn heard_next(app: &mut App) -> Vec<String> {
+        app.update();
+        let said = &mut app.world_mut().resource_mut::<Said>().unsent;
+        std::mem::take(said)
+            .iter()
+            .map(|h| serde_json::to_string(h).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_banner_is_heard_once() {
+        let mut app = listening();
+        app.world_mut().write_message(crate::banner::CameUp {
+            at: 2.5,
+            text: "Press the button".into(),
+        });
+        assert_eq!(
+            heard_next(&mut app),
+            [r#"{"event":"banner","at":2.5,"text":"Press the button"}"#]
+        );
+        assert!(heard_next(&mut app).is_empty());
+    }
+
+    #[test]
+    fn an_objective_is_heard_as_it_comes_and_as_it_changes() {
+        let mut app = listening();
         let objectives = |app: &mut App, f: &dyn Fn(&mut tgsim::Objectives)| {
             let mut sim = app.world_mut().resource_mut::<Sim>();
             f(sim.0.objectives.entry(1).or_default());
         };
         objectives(&mut app, &|o| o.give("take", "Take the town", true, true));
         assert_eq!(
-            heard(&mut app),
+            heard_next(&mut app),
             [
                 r#"{"event":"objective","at":0.0,"name":"take","standing":"active","text":"Take the town"}"#
             ]
         );
-        assert!(heard(&mut app).is_empty());
+        assert!(heard_next(&mut app).is_empty());
         objectives(&mut app, &|o| {
             o.settle("take", tgsim::Standing::Completed);
         });
         assert_eq!(
-            heard(&mut app),
+            heard_next(&mut app),
             [
                 r#"{"event":"objective","at":0.0,"name":"take","standing":"completed","text":"Take the town"}"#
             ]
