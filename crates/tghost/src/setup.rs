@@ -357,6 +357,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         property_types: game.property_types(),
         formation_effects: game.formation_effects(),
         group_formations: game.group_formations(),
+        group_priorities: game.group_priorities(),
         broken_effects: game.broken_effects(),
         formation_types: game.formation_types(),
         broken_types: game.broken_types(),

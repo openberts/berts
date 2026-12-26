@@ -1102,6 +1102,7 @@ pub(crate) mod testing {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            foremost: None,
             uncommanded: false,
             unpacks: None,
         };
@@ -1159,6 +1160,7 @@ pub(crate) mod testing {
             experience: 0.0,
             efficiency: None,
             locked_bombard: false,
+            foremost: None,
             uncommanded: false,
             unpacks: None,
         };

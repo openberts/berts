@@ -13,7 +13,11 @@ use crate::{Piece, Shelled};
 pub struct Group {
     pub id: u32,
     pub owner: u32,
-    /// Indices into [`World::organizations`], in the group's order.
+    /// Indices into [`World::organizations`], in the group's order:
+    /// highest priority first, and among equals as they joined
+    /// ([movement#group-order]).
+    ///
+    /// [movement#group-order]: ../../../docs/spec/movement.toml
     pub organizations: Vec<usize>,
     /// The enemy thing its order is on, if any.
     pub heading_for: Option<Piece>,
@@ -172,10 +176,11 @@ impl World {
         if orders.iter().any(|o| matches!(o, Command::Group { .. })) {
             return Err(Refused::Unable);
         }
-        let ordered = self.grouped(player, &orders);
+        let mut ordered = self.grouped(player, &orders);
         if ordered.len() < 2 {
             return self.each_alone(player, orders);
         }
+        ordered.sort_by_key(|&r| std::cmp::Reverse(self.group_priority(r)));
         let facing = (self.last_groups.get(&(player, selection)))
             .and_then(|&id| self.find_group(id))
             .map_or(FACING, |g| g.facing);
@@ -209,6 +214,17 @@ impl World {
             times_all,
         });
         self.take_up(id, orders, false)
+    }
+
+    /// How early the organization at `r` comes among its group's: its own
+    /// template's priority, which a unit on its own has too, or else that
+    /// of the unit type that stands for it.
+    fn group_priority(&self, r: usize) -> i32 {
+        let o = &self.organizations[r];
+        let of = |t: &tgdata::Id| self.rules.group_priorities.get(t).copied();
+        (of(&o.template))
+            .or_else(|| of(o.foremost.as_ref()?))
+            .unwrap_or(0)
     }
 
     /// What the regiment `order` is to takes of it as one of a group: the
@@ -1372,6 +1388,39 @@ mod tests {
             near(places[0], [-0.5, 3.0]) && near(places[1], [0.5, -3.0]),
             "{places:?}"
         );
+    }
+
+    #[test]
+    fn regiments_are_placed_by_priority_then_as_ordered() {
+        let mut w = grouped();
+        let mut third = w.organizations[1].clone();
+        third.id = 77;
+        w.organizations.push(third);
+        for (r, unit) in ["tank", "rifle", "rifle"].into_iter().enumerate() {
+            w.organizations[r].template = format!("{unit} regiment").as_str().into();
+            w.organizations[r].foremost = Some(unit.into());
+        }
+        let priorities = [("tank", 1), ("rifle", 3)].map(|(t, p)| (t.into(), p));
+        w.rules.group_priorities.extend(priorities);
+        let order = |w: &crate::World, of: [usize; 3]| {
+            let mut w = w.clone();
+            let moves = of.map(|organization| Command::Move {
+                organization,
+                to: [10.0, 50.0],
+                facing: None,
+            });
+            w.apply(7, group(moves.to_vec())).unwrap();
+            let id = w.organizations[0].group.unwrap();
+            w.group(id).organizations.clone()
+        };
+        assert_eq!(order(&w, [0, 1, 2]), [1, 2, 0]);
+        assert_eq!(order(&w, [2, 0, 1]), [2, 1, 0]);
+        // A regiment's own goes before its unit's.
+        w.rules.group_priorities.insert("tank regiment".into(), 4);
+        assert_eq!(order(&w, [1, 0, 2]), [0, 1, 2]);
+        // One with neither comes last.
+        w.organizations[1].foremost = None;
+        assert_eq!(order(&w, [1, 0, 2]), [0, 2, 1]);
     }
 
     /// `grouped`, whose line's group formation sets the two 12 apart.

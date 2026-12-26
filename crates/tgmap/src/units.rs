@@ -364,6 +364,10 @@ pub struct Organization {
     /// Whether its layout has a locked slot it names a unit type with a
     /// bombarding weapon for, which has it shell what it's told to attack.
     pub locked_bombard: bool,
+    /// The unit type its layout's first locked slot is named for, or its
+    /// first filled slot with none locked, whose priority places it in a
+    /// group. None for a unit on its own.
+    pub foremost: Option<Id>,
     /// Whether it's marked as one no player commands
     /// ([saved-games#load-uncommanded]).
     ///
@@ -656,6 +660,7 @@ pub(crate) fn organizations(
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
+            organization.foremost = layout.and_then(|l| foremost(l, &stored.slots));
             Some(organization)
         })
         .collect()
@@ -757,6 +762,16 @@ fn locked_bombard(layout: &Layout, slots: &[String], fighters: &HashMap<Id, Figh
         (fighters.get(&Id::from(s.as_str()))).is_some_and(|f| f.weapons.iter().any(|w| w.bombard))
     };
     (slots.iter().enumerate()).any(|(i, s)| layout.locked.get(i) == Some(&true) && bombards(s))
+}
+
+/// The unit type `slots` names for `layout`'s first locked slot, or for the
+/// first that's filled if none is locked.
+fn foremost(layout: &Layout, slots: &[String]) -> Option<Id> {
+    let slot = match layout.locked.iter().position(|&l| l) {
+        Some(i) => slots.get(i),
+        None => slots.iter().find(|s| !s.is_empty()),
+    };
+    slot.filter(|s| !s.is_empty()).map(|s| Id::from(s.as_str()))
 }
 
 /// What `of_slot` gives each slot of the layout's starting formation, by
@@ -1153,6 +1168,7 @@ impl Recruits {
         .ok_or_else(|| format!("{template} has no members"))?;
         organization.place(position, facing);
         organization.locked_bombard = locked_bombard(layout, &slots, &self.fighters);
+        organization.foremost = foremost(layout, &slots);
         self.give_unpacks(&mut organization);
         Ok(organization)
     }
@@ -1221,6 +1237,7 @@ fn one_place(ranges: Ranges) -> Organization {
         experience: 0.0,
         efficiency: None,
         locked_bombard: false,
+        foremost: None,
         uncommanded: false,
         unpacks: None,
     }
@@ -1399,6 +1416,19 @@ mod tests {
         assert!(counts(&locked, ["rifle", "", "mortar"]));
         assert!(!counts(&locked, ["mortar", "", "rifle"]));
         assert!(!counts(&layout(), ["rifle", "", "mortar"]));
+    }
+
+    #[test]
+    fn the_first_locked_slot_or_else_the_first_filled_is_foremost() {
+        let locked = Layout {
+            locked: vec![false, true, true],
+            ..layout()
+        };
+        let slots = ["", "rifle", "captain"].map(String::from);
+        assert_eq!(foremost(&layout(), &slots), Some("rifle".into()));
+        let slots = ["mortar", "rifle", "captain"].map(String::from);
+        assert_eq!(foremost(&layout(), &slots), Some("mortar".into()));
+        assert_eq!(foremost(&locked, &slots), Some("rifle".into()));
     }
 
     #[test]

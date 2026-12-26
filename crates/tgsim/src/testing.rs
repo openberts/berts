@@ -97,6 +97,7 @@ pub(crate) fn organization(
         experience: 0.0,
         efficiency: None,
         locked_bombard: false,
+        foremost: None,
         uncommanded: false,
         unpacks: None,
     }
