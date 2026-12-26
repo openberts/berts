@@ -82,6 +82,17 @@ impl World {
         self.survivors(r).any(|u| self.can_bombard(u))
     }
 
+    /// The range now of the organization at `r`'s first member whose
+    /// bombarding weapon has one above 0. A member's is the first it can
+    /// use.
+    pub(crate) fn first_bombard_range(&self, r: usize) -> Option<f32> {
+        self.survivors(r).find_map(|u| {
+            let weapons = self.weapons(Target::Unit(u));
+            let w = weapons.iter().position(|w| self.shells_with(u, w))?;
+            Some(self.ranges(u)[w]).filter(|&range| range > 0.0)
+        })
+    }
+
     /// Whether the organization at `r` has Bombard of its own: it can
     /// bombard, and its Attack doesn't already shell for a locked
     /// bombarding slot.
@@ -177,12 +188,6 @@ impl World {
     /// where it stands.
     pub fn could_bombard(&self, r: usize, target: Shelled) -> bool {
         self.bombardable(r, self.bombardment(target), true)
-    }
-
-    /// Whether some member of the organization at `r` is already in reach
-    /// to shell `target` where it stands.
-    pub(crate) fn bombards_from_here(&self, r: usize, target: Shelled) -> bool {
-        self.bombardable(r, self.bombardment(target), false)
     }
 
     /// Whether `player` may have the organization at `r` bombard `target`.
@@ -1224,9 +1229,10 @@ mod tests {
         // Its man 22.4 off, its position further still and then 20 off.
         w.units[1].position = [0.0, 30.0];
         w.organizations[1].banner.at = [0.0, 35.0];
-        assert!(!w.bombards_from_here(0, ENEMY));
+        let in_reach = |w: &World| w.bombardable(0, w.bombardment(ENEMY), false);
+        assert!(!in_reach(&w));
         w.organizations[1].banner.at = [10.0, 30.0];
-        assert!(w.bombards_from_here(0, ENEMY));
+        assert!(in_reach(&w));
     }
 
     #[test]

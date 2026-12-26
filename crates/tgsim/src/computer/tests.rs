@@ -1668,6 +1668,106 @@ fn a_building_bombards_only_what_its_weapon_reaches_until_it_holds_the_goal() {
     assert_eq!(serving.get(&Member::Building(1)), Some(&shelling));
 }
 
+#[test]
+fn a_regiment_bombards_only_what_its_first_weapon_reaches_until_it_holds_the_goal() {
+    use super::planner::Key;
+    use crate::Piece;
+    let shelling = Key::Bombard(Piece::Building(0));
+    let holds = |w: &World, p: &Planner| {
+        let serving = shared_out(p, w, vec![shell_house(50.0)]);
+        serving.get(&Member::Organization(0)) == Some(&shelling)
+    };
+    let mut p = planner(vec![mood()]);
+    // The house is 40 off, centre to centre.
+    let mut w = mortar_and_house(39.0);
+    w.buildings[0].position = [50.0, 10.0];
+    assert!(!holds(&w, &p));
+    w.units[0].fighter_mut().weapons[0].range = 41.0;
+    assert!(holds(&w, &p));
+    // A longer second weapon doesn't count.
+    let mut weapons = vec![testing::mortar(39.0), testing::mortar(60.0)];
+    w.units[0].fighter_mut().weapons = weapons.clone();
+    assert!(!holds(&w, &p));
+    weapons.reverse();
+    w.units[0].fighter_mut().weapons = weapons;
+    assert!(holds(&w, &p));
+    // Once on it, it stays however far the target is.
+    w.units[0].fighter_mut().weapons = vec![testing::mortar(10.0)];
+    assert!(!holds(&w, &p));
+    p.serve(Member::Organization(0), shelling.clone());
+    assert!(holds(&w, &p));
+}
+
+#[test]
+fn a_regiments_first_member_to_reach_anywhere_decides_what_it_bombards() {
+    let mut w = testing::battle(
+        &[1, 1, 1],
+        [0.0, 20.0, 60.0]
+            .map(|range| testing::soldier(vec![testing::mortar(range)]))
+            .into(),
+        testing::at_war(),
+    );
+    for u in [1, 2] {
+        w.units[u].organization = 0;
+        w.organizations[0].units.push(u);
+        w.organizations[u].units.clear();
+    }
+    assert_eq!(w.first_bombard_range(0), Some(20.0));
+    w.units[1].fighter_mut().weapons.clear();
+    assert_eq!(w.first_bombard_range(0), Some(60.0));
+    w.units[2].fighter_mut().weapons.clear();
+    assert_eq!(w.first_bombard_range(0), None);
+}
+
+#[test]
+fn a_regiments_bombard_reach_is_to_where_its_target_really_is() {
+    use super::planner::{Goal, Key, Work};
+    use crate::Piece;
+    let mut w = testing::battle(
+        &[1, 2],
+        vec![
+            testing::soldier(vec![testing::mortar(30.0)]),
+            testing::soldier(Vec::new()),
+        ],
+        testing::at_war(),
+    );
+    rated_halves(&mut w);
+    testing::rate(&mut w, "soldier", 50.0);
+    let target = Piece::Organization(1);
+    let goal = |at| Goal {
+        key: Key::Bombard(target),
+        priority: 50.0,
+        cost: 0.0,
+        work: Work::Bombard {
+            target,
+            at,
+            seen: false,
+        },
+    };
+    let p = planner(vec![mood()]);
+    for (really, remembered, taken) in [
+        ([10.0, 70.0], [10.0, 20.0], false),
+        ([10.0, 20.0], [10.0, 70.0], true),
+    ] {
+        testing::put_organization(&mut w, 1, really);
+        let serving = shared_out(&p, &w, vec![goal(remembered)]);
+        assert_eq!(serving.contains_key(&Member::Organization(0)), taken);
+    }
+}
+
+#[test]
+fn a_regiments_bombard_reach_is_from_its_own_position() {
+    let mut w = mortar_and_house(30.0);
+    w.buildings[0].position = [50.0, 10.0];
+    assert!(!w.lone(0));
+    let p = planner(vec![mood()]);
+    for (own, taken) in [([10.0, 10.0], false), ([25.0, 10.0], true)] {
+        testing::put_organization(&mut w, 0, own);
+        let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
+        assert_eq!(serving.contains_key(&Member::Organization(0)), taken);
+    }
+}
+
 /// A mood using operation `id` on enemy buildings, worth `base`.
 fn spies_on_buildings(ego: &mut Ego, id: &str, base: f32) {
     use tgdata::sai::{ActorRequirements, GeneralPower, Named, PowerLocation, PowerPriority};
