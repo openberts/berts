@@ -1462,12 +1462,19 @@ impl Models {
             std::iter::once(format!("look {look}")).chain(l.animations().map(clip_key))
         });
         let own = plain.animations().map(clip_key);
-        let key = ModelKey::playing(path, own.chain(in_looks), view);
+        let over = view.object_animations.iter().map(clip_key);
+        let key = ModelKey::playing(path, own.chain(over).chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
         }
         let model = self.parse(path).and_then(|nif| {
-            let clips = self.clips(&plain, &looks);
+            let mut clips = self.clips(&plain, &looks);
+            let over: Vec<_> = (view.object_animations.iter())
+                .filter_map(|a| Some((a.ids.clone(), self.clip(&a.kf)?, a.length)))
+                .collect();
+            if !over.is_empty() {
+                clips.get_or_insert_default().over = over;
+            }
             self.build(assets, &nif, path, view, clips)
         });
         self.models.insert(key, model.clone());
@@ -1525,8 +1532,9 @@ impl Models {
         let mut loader = self.loader(assets, nif, path, view);
         let particles = loader.particles(&nodes.frames);
         // A model that plays nothing still needs a rig to turn its
-        // billboards or turrets.
-        let turned = nodes.has_any(&view.turrets);
+        // billboards or turrets, or to play over it what it's told to.
+        let over = clips.as_ref().is_some_and(|c| !c.over.is_empty());
+        let turned = over || nodes.has_any(&view.turrets);
         let clips = (clips.or_else(|| (turned || nodes.face_camera()).then(Clips::default)))
             .map(|clips| Clips { turned, ..clips });
         if let Some(clips) = clips {

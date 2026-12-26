@@ -70,15 +70,6 @@ impl World {
             .collect()
     }
 
-    /// The states the building at `b` is in that it entered in play,
-    /// rather than holding them since the map stored them.
-    pub fn entered_building_states(&self, b: usize) -> Vec<Id> {
-        let stored = &self.buildings[b].stored;
-        let mut states = self.building_states(b);
-        states.retain(|s| !stored.contains(s));
-        states
-    }
-
     /// Lets each building's stored states go once it's out of them, so
     /// that coming back into one is entering it.
     pub(crate) fn keep_stored_states(&mut self) {
@@ -91,14 +82,17 @@ impl World {
         }
     }
 
-    /// Every state the unit at `u` is in. One dead is in none but dead and
-    /// falling ([`World::stance_states`]), and one off the map without
+    /// Every state the unit at `u` is in, structure normal always among
+    /// them ([triggers#structure-normal-holders]). One dead is otherwise in
+    /// none but dead and falling ([`World::stance_states`]), and one off the
+    /// map without
     /// having died, gone by unpacking or yet to arrive, in none. One standing is in its activity, or
     /// engaged in its place, and any of under siege and falling; a boat is
     /// also unloading while what it put out walks to its place, and a lone
     /// unit judged for supply may be out of it ([triggers#state-holders]).
     ///
     /// [triggers#state-holders]: ../../../docs/spec/triggers.toml
+    /// [triggers#structure-normal-holders]: ../../../docs/spec/triggers.toml
     pub fn unit_states(&self, u: usize) -> Vec<Id> {
         let unit = &self.units[u];
         if !unit.alive() && unit.died.is_none() {
@@ -116,21 +110,25 @@ impl World {
             .into_iter()
             .chain(held)
             .chain(unloading)
-            .chain(lacking))
+            .chain(lacking)
+            .chain([STRUCTURE_NORMAL]))
         .map(Id::from)
         .collect()
     }
 
-    /// Every state the organization at `r` is in. One destroyed is in none
-    /// but dead, though one unpacked into its building isn't destroyed
-    /// but unpacked. Any other is in the one activity it's carrying out,
+    /// Every state the organization at `r` is in, structure normal always
+    /// among them ([triggers#structure-normal-holders]). One destroyed is
+    /// otherwise in none but dead, though one unpacked into its building
+    /// isn't destroyed but unpacked. Any other is in the one activity it's carrying out,
     /// and any of exhausted, out of supply, entrenched, unpacked,
     /// targeted, missing its primary unit, and attached to an HQ.
+    ///
+    /// [triggers#structure-normal-holders]: ../../../docs/spec/triggers.toml
     pub fn organization_states(&self, r: usize) -> Vec<Id> {
         let organization = &self.organizations[r];
         let unpacked = organization.unpacked_into.is_some();
         if self.destroyed(r) && !unpacked {
-            return vec![Id::from(DEAD)];
+            return [DEAD, STRUCTURE_NORMAL].map(Id::from).into();
         }
         let primary = organization.primary.and_then(|p| organization.units.get(p));
         let also = [
@@ -147,6 +145,7 @@ impl World {
                 primary.is_some_and(|&u| !self.units[u].alive()),
             ),
             (HQ_ATTACHED, organization.hq.is_some()),
+            (STRUCTURE_NORMAL, true),
         ];
         let also = also.into_iter().filter_map(|(s, on)| on.then_some(s));
         (std::iter::once(self.activity(r)).chain(also))
@@ -281,7 +280,10 @@ mod tests {
     fn a_regiment_is_in_its_activity_and_what_holds_alongside() {
         let mut w = regiment();
         let r = 0;
-        assert_eq!(w.organization_states(r), [Id::from(RESTING)]);
+        assert_eq!(
+            w.organization_states(r),
+            [RESTING, STRUCTURE_NORMAL].map(Id::from)
+        );
         w.organizations[r].in_supply = false;
         w.organizations[r].entrenched = Some(Vec::new());
         w.organizations[r].targeted = true;
@@ -293,7 +295,8 @@ mod tests {
                 OUT_OF_SUPPLY,
                 tgdata::ENTRENCHED,
                 TARGETED,
-                HQ_ATTACHED
+                HQ_ATTACHED,
+                STRUCTURE_NORMAL
             ]
             .map(Id::from)
         );
@@ -332,23 +335,32 @@ mod tests {
         for &u in &w.organizations[r].units.clone() {
             w.units[u].died = Some(0.0);
         }
-        assert_eq!(w.organization_states(r), [Id::from(DEAD)]);
+        assert_eq!(
+            w.organization_states(r),
+            [DEAD, STRUCTURE_NORMAL].map(Id::from)
+        );
         w.organizations[r].unpacked_into = Some(0);
-        assert_eq!(w.organization_states(r), [RESTING, UNPACKED].map(Id::from));
+        assert_eq!(
+            w.organization_states(r),
+            [RESTING, UNPACKED, STRUCTURE_NORMAL].map(Id::from)
+        );
     }
 
     #[test]
     fn a_unit_engaged_is_in_that_instead_of_its_activity() {
         let mut w = regiment();
         let u = 0;
-        assert_eq!(w.unit_states(u), [Id::from(RESTING)]);
+        assert_eq!(w.unit_states(u), [RESTING, STRUCTURE_NORMAL].map(Id::from));
         w.units[u].besieged = Some(0.0);
-        assert_eq!(w.unit_states(u), [RESTING, UNDER_SIEGE].map(Id::from));
+        assert_eq!(
+            w.unit_states(u),
+            [RESTING, UNDER_SIEGE, STRUCTURE_NORMAL].map(Id::from)
+        );
         assert_eq!(reads(&w, w.unit_states(u)), UNDER_SIEGE);
         w.units[u].target = Some(crate::Target::Unit(1));
         assert_eq!(
             w.unit_states(u),
-            ["mind_engaged", UNDER_SIEGE].map(Id::from)
+            ["mind_engaged", UNDER_SIEGE, STRUCTURE_NORMAL].map(Id::from)
         );
         assert_eq!(
             reads(&w, w.unit_states(u)),
@@ -356,7 +368,7 @@ mod tests {
             "ties with under siege, and is numbered first"
         );
         w.units[u].died = Some(0.0);
-        assert_eq!(w.unit_states(u), [Id::from(DEAD)]);
+        assert_eq!(w.unit_states(u), [DEAD, STRUCTURE_NORMAL].map(Id::from));
     }
 
     #[test]

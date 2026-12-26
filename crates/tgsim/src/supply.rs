@@ -909,7 +909,7 @@ mod tests {
     }
 
     #[test]
-    fn a_relay_stored_out_of_supply_enters_it_only_once_back_in_and_out_again() {
+    fn a_relay_stored_out_of_supply_is_until_its_back_in() {
         let mut w = chain();
         let out = Id::from(crate::states::OUT_OF_SUPPLY);
         let corps = w.buildings[2].clone();
@@ -917,14 +917,15 @@ mod tests {
         w.buildings[0].stored = vec![out.clone()];
         run(&mut w, 1.0);
         assert!(w.building_states(0).contains(&out));
-        assert!(!w.entered_building_states(0).contains(&out));
+        assert!(w.buildings[0].stored.contains(&out));
         // Reached, and cut off again once its stockpile's spent.
         w.buildings.push(corps);
         run(&mut w, 2.0);
         assert!(w.buildings[0].stored.is_empty());
         w.buildings[2].state = State::Disabled;
         run(&mut w, 5.0);
-        assert!(w.entered_building_states(0).contains(&out));
+        assert!(w.building_states(0).contains(&out));
+        assert!(w.buildings[0].stored.is_empty());
     }
 
     #[test]

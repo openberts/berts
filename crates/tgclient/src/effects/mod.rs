@@ -98,6 +98,8 @@ pub struct Effects {
     night: bool,
     /// A scripted scene plays, which some effects aren't shown in.
     film: bool,
+    /// What the map or save it began with placed has been seen.
+    begun: bool,
     /// Seconds since a site's health last changed that it's still being
     /// worked on, if the game says.
     at_work: Option<f32>,
@@ -318,6 +320,7 @@ impl Effects {
             detail: 1.0,
             night,
             film: false,
+            begun: false,
             at_work: game.active_construction_seconds(),
             rng: Random::new(0x9e37_79b9_7f4a_7c15),
         }
@@ -467,12 +470,36 @@ impl Effects {
         }
     }
 
+    /// Queues what lasts of the commands `me`, of `template`, has for
+    /// entering `states`, which it was loaded in
+    /// ([effects](../../../../docs/spec/effects.toml#stored-states-on-load)).
+    fn load(&mut self, me: Target, template: &str, states: &[Id], at: When) {
+        let all = Arc::clone(&self.objects);
+        let Some(o) = all.get(&Id::from(template)) else {
+            return;
+        };
+        for state in states {
+            let mut cues = by_state(&o.entered, state.as_str());
+            cues.retain(|c| !c.stop && lasts(&self.vfx, c));
+            self.queue_passing(at, &cues, Source::Thing(me), None, |_| true);
+        }
+    }
+
     /// Queues the commands of what `me`, of `template`, did since it was
-    /// `seen`, and notes what it's doing `now`.
-    fn witness(&mut self, me: Target, template: &str, seen: &mut Seen, now: Now, at: When) {
+    /// `seen`, and notes what it's doing `now`; the animations of its own
+    /// that has it play.
+    fn witness(
+        &mut self,
+        me: Target,
+        template: &str,
+        seen: &mut Seen,
+        now: Now,
+        at: When,
+    ) -> Vec<Id> {
         let all = Arc::clone(&self.objects);
         let objects = all.get(&Id::from(template));
         let mut now = now;
+        let mut animations = Vec::new();
         let site = now.states.contains(&Id::from(CONSTRUCTION));
         if site {
             if now.health != seen.health {
@@ -491,17 +518,16 @@ impl Effects {
         }
         if let Some(o) = objects {
             let (entered, left) = changes(&seen.states, &now.states);
-            let on_it = |c: &VfxCue| c.attached && matches!(c.at.as_str(), "SELF" | "TARGET_THING");
             let vfx = Arc::clone(&self.vfx);
-            let lasting = |c: &VfxCue| {
-                c.duration.is_none() && on_it(c) && vfx.get(&c.vfx).is_some_and(|v| v.permanent)
-            };
+            let lasting = |c: &VfxCue| lasts(&vfx, c);
             let ending = |c: &VfxCue| VfxCue {
                 stop: true,
                 delay: 0.0,
                 ..c.clone()
             };
             for state in entered {
+                let plays = o.animated.iter().filter(|(s, _)| s == state);
+                animations.extend(plays.map(|(_, ids)| ids.clone()));
                 let cues = by_state(&o.entered, state.as_str());
                 self.queue_passing(at, &cues, Source::Thing(me), None, lasting);
                 if *state == DEAD {
@@ -596,6 +622,7 @@ impl Effects {
         seen.health = now.health;
         seen.states = now.states;
         seen.finished |= now.finished;
+        animations
     }
 
     /// Queues what `me`'s last attack `now` plays as it starts, if it
@@ -702,6 +729,13 @@ impl Effects {
             }
         }
     }
+}
+
+/// Whether what a command starts, one of `vfx`, lasts on its thing till
+/// something stops it.
+fn lasts(vfx: &HashMap<Id, Vfx>, c: &VfxCue) -> bool {
+    let on_it = c.attached && matches!(c.at.as_str(), "SELF" | "TARGET_THING");
+    on_it && c.duration.is_none() && vfx.get(&c.vfx).is_some_and(|v| v.permanent)
 }
 
 /// A command that plays `vfx` `at` a place, as it is, each time.
@@ -1662,6 +1696,7 @@ mod tests {
             detail: 1.0,
             night: false,
             film: false,
+            begun: false,
             at_work: Some(2.5),
             rng: Random::new(1),
         }
@@ -2013,6 +2048,99 @@ mod tests {
         let played = [("flag", false), ("lamp", false)];
         let ended = [("flag", true), ("sinking", false)];
         assert_eq!(queued, [played, ended].concat());
+    }
+
+    /// A boat as AA's data has them: its cargo on deck from the start,
+    /// fading as its ramp plays once it unloads.
+    fn landing_craft() -> Effects {
+        let on = |state: &str, cue| (Id::from(state), cue);
+        let off = VfxCue {
+            stop: true,
+            ..cue("solid")
+        };
+        let boat = ObjectEffects {
+            entered: vec![
+                on("structure_normal", cue("solid")),
+                on(DEAD, off.clone()),
+                on("unloading", off),
+                on("unloading", cue("fade")),
+            ],
+            animated: vec![(Id::from("unloading"), Id::from("Unload"))],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("boat"), boat)]));
+        effects.vfx = Arc::new(HashMap::from([
+            (Id::from("solid"), vfx(true, None)),
+            (Id::from("fade"), vfx(false, None)),
+        ]));
+        effects
+    }
+
+    /// What a boat in `states` does since it was `seen`: the effects it
+    /// starts and stops, and the animations it plays.
+    fn boat_plays(
+        effects: &mut Effects,
+        seen: &mut Seen,
+        states: &[&str],
+    ) -> (Vec<(String, bool)>, Vec<Id>) {
+        let now = Now {
+            states: states.iter().map(|&s| Id::from(s)).collect(),
+            health: 1.0,
+            shot: None,
+            weapon: None,
+            target: None,
+            applied: &[],
+            finished: true,
+            held: Vec::new(),
+            attack: Attacked::default(),
+            defended: Shot::default(),
+        };
+        let plays = effects.witness(Target::Unit(0), "boat", seen, now, at(0.0));
+        let queued = std::mem::take(&mut effects.queued);
+        let cues = (queued.iter()).map(|(_, p)| (p.cue.vfx.to_string(), p.cue.stop));
+        (cues.collect(), plays)
+    }
+
+    #[test]
+    fn a_boats_cargo_fades_from_deck_as_it_unloads_and_doesnt_come_back() {
+        // `deliveries#boat-cargo-on-deck`
+        let mut effects = landing_craft();
+        let mut seen = Seen {
+            health: 1.0,
+            ..Seen::default()
+        };
+        let s = |v: &str, stop| (v.to_string(), stop);
+        let mut plays = |states: &[&str]| boat_plays(&mut effects, &mut seen, states);
+        let sailing = ["mind_moving", "structure_normal"];
+        let unloading = ["mind_resting", "unloading", "structure_normal"];
+        assert_eq!(plays(&sailing), (vec![s("solid", false)], vec![]));
+        let swapped = vec![s("solid", true), s("fade", false)];
+        assert_eq!(plays(&unloading), (swapped, vec![Id::from("Unload")]));
+        // Another passenger out starts nothing again, nor does going home.
+        assert_eq!(plays(&unloading), (vec![], vec![]));
+        assert_eq!(plays(&sailing), (vec![], vec![]));
+    }
+
+    #[test]
+    fn states_a_thing_is_loaded_in_start_only_what_lasts() {
+        // `effects#stored-states-on-load`, `saved-games#load-boat-cargo`
+        let mut effects = landing_craft();
+        let stored = ["unloading", "structure_normal"].map(Id::from);
+        effects.load(Target::Unit(0), "boat", &stored, at(0.0));
+        let queued: Vec<String> = (std::mem::take(&mut effects.queued).iter())
+            .map(|(_, p)| p.cue.vfx.to_string())
+            .collect();
+        assert_eq!(queued, ["solid"]);
+        // Entered again, they start it all.
+        let mut seen = Seen {
+            health: 1.0,
+            states: stored.to_vec(),
+            ..Seen::default()
+        };
+        let mut plays = |states: &[&str]| boat_plays(&mut effects, &mut seen, states).1;
+        assert!(plays(&["unloading", "structure_normal"]).is_empty());
+        assert!(plays(&["structure_normal"]).is_empty());
+        assert_eq!(plays(&["unloading", "structure_normal"]), ["Unload"]);
     }
 
     #[test]

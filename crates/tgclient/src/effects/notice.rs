@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
-use tgrender::MapObject;
+use tgrender::{MapObject, Playing};
 use tgsim::{Attack, Landing, Operated, Scripted, Target, World};
 
 use crate::sound::Spot;
@@ -186,6 +186,14 @@ pub(super) fn on_shot(every: u32, before: u32) -> bool {
     before.is_multiple_of(every.max(1))
 }
 
+/// What's read of a thing's view, a `V`, to notice what it does.
+type Noticed<V> = (
+    Entity,
+    &'static V,
+    Option<&'static mut Seen>,
+    Option<&'static mut Playing>,
+);
+
 /// Queues the effect commands of what units and buildings did since last
 /// seen, and of scenery for being there.
 #[allow(clippy::too_many_arguments)]
@@ -197,8 +205,8 @@ pub(super) fn notice(
     mut effects: ResMut<Effects>,
     mut sounds: ResMut<crate::sound::Sounds>,
     numbers: Res<super::DamageNumbers>,
-    mut units: Query<(Entity, &UnitView, Option<&mut Seen>)>,
-    mut buildings: Query<(Entity, &BuildingView, Option<&mut Seen>), Without<UnitView>>,
+    mut units: Query<Noticed<UnitView>>,
+    mut buildings: Query<Noticed<BuildingView>, Without<UnitView>>,
     scenery: Query<(Entity, &MapObject), NewScenery>,
 ) {
     // Only what the sim does sets anything off, so on a frame it hasn't
@@ -217,18 +225,15 @@ pub(super) fn notice(
     }
     // Before the first step, all there is the map placed.
     let placed = sim.steps == 0;
-    for (e, view, seen) in &mut units {
+    let loaded = !std::mem::replace(&mut effects.begun, true);
+    for (e, view, seen, playing) in &mut units {
         if !moved && seen.is_some() {
             continue;
         }
         let unit = &sim.units[view.unit];
         let fighter = unit.fighter.as_ref();
         let now = Now {
-            states: sim
-                .stance_states(view.unit)
-                .into_iter()
-                .map(Id::from)
-                .collect(),
+            states: sim.unit_states(view.unit),
             health: share(unit.health, sim.max_health(view.unit)),
             shot: unit.shot,
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
@@ -248,7 +253,12 @@ pub(super) fn notice(
             }),
         };
         let me = Target::Unit(view.unit);
-        see(
+        let stored = if loaded {
+            now.states.clone()
+        } else {
+            Vec::new()
+        };
+        let plays = see(
             &mut commands,
             &mut effects,
             e,
@@ -258,15 +268,17 @@ pub(super) fn notice(
             now,
             at,
             placed,
+            &stored,
         );
+        play_over(playing, &plays);
     }
-    for (e, view, seen) in &mut buildings {
+    for (e, view, seen, playing) in &mut buildings {
         if !moved && seen.is_some() {
             continue;
         }
         let b = &sim.buildings[view.building];
         let now = Now {
-            states: sim.entered_building_states(view.building),
+            states: sim.building_states(view.building),
             health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
@@ -278,7 +290,7 @@ pub(super) fn notice(
             defended: Shot::default(),
         };
         let me = Target::Building(view.building);
-        see(
+        let plays = see(
             &mut commands,
             &mut effects,
             e,
@@ -288,7 +300,9 @@ pub(super) fn notice(
             now,
             at,
             placed,
+            &b.stored,
         );
+        play_over(playing, &plays);
     }
     for (e, object) in &scenery {
         effects.create(Source::Scenery(e), &object.0.head.template, at);
@@ -300,6 +314,15 @@ pub(super) fn notice(
             && let Some(target) = play.target
         {
             play.aimed = Some(Spot::aimed(sim, ground, target).in_world(Some(ground)));
+        }
+    }
+}
+
+/// Has the model `playing` poses play each of `animations` over the rest.
+fn play_over(playing: Option<Mut<Playing>>, animations: &[Id]) {
+    if let (Some(mut playing), false) = (playing, animations.is_empty()) {
+        for ids in animations {
+            playing.play_over(ids.as_str());
         }
     }
 }
@@ -399,7 +422,8 @@ pub(super) fn first_seen(now: &Now, placed: bool) -> Seen {
 }
 
 /// Witnesses what a view's thing did, seeing it first as [`first_seen`]
-/// has it.
+/// has it, in those of the states it was `stored` in that it's still in;
+/// the animations of its own that has it play.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn see(
     commands: &mut Commands,
@@ -411,14 +435,19 @@ pub(super) fn see(
     now: Now,
     at: When,
     placed: bool,
-) {
+    stored: &[Id],
+) -> Vec<Id> {
     match seen {
         Some(mut seen) => effects.witness(me, template, &mut seen, now, at),
         None => {
             let mut seen = first_seen(&now, placed);
             effects.create(Source::Thing(me), template, at);
-            effects.witness(me, template, &mut seen, now, at);
+            let held = now.states.iter().filter(|s| stored.contains(s));
+            seen.states = held.cloned().collect();
+            effects.load(me, template, &seen.states, at);
+            let plays = effects.witness(me, template, &mut seen, now, at);
             commands.entity(e).insert(seen);
+            plays
         }
     }
 }

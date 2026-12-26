@@ -29,6 +29,8 @@ pub struct Rig {
     own_file: bool,
     /// What it plays in each look that has its own, by the look's ids.
     looks: Vec<(String, ClipSet)>,
+    /// What it plays over the rest when told to, by the animation's ids.
+    over: Vec<(String, Clip)>,
 }
 
 /// The animations a rig plays in one look.
@@ -154,6 +156,9 @@ pub struct Clips {
     pub deaths: Vec<(String, Arc<Nif>, f32)>,
     /// What it plays in each look that has its own, by the look's ids.
     pub looks: Vec<(String, Clips)>,
+    /// What it plays over the rest when told to, whatever its look, by the
+    /// animation's ids.
+    pub over: Vec<(String, Arc<Nif>, f32)>,
     /// Its nodes are turned, as turrets are, so it's a rig even if it
     /// plays nothing.
     pub turned: bool,
@@ -297,6 +302,7 @@ impl Nodes {
         let looks = (clips.looks.iter())
             .filter_map(|(look, clips)| Some((look.clone(), self.clip_set(nif, clips)?)))
             .collect();
+        let over = self.bound(&clips.over);
         let meshes = meshes
             .into_iter()
             .filter_map(|(part, i)| {
@@ -330,6 +336,7 @@ impl Nodes {
             own,
             own_file: clips.idle.is_none(),
             looks,
+            over,
         })
     }
 
@@ -345,18 +352,20 @@ impl Nodes {
             Some((kf, length)) => self.clip(kf, *length)?,
             None => self.own_clip(nif, clips.turned)?,
         };
-        let bound = |list: &[(String, Arc<Nif>, f32)]| {
-            (list.iter())
-                .filter_map(|(ids, kf, length)| Some((ids.clone(), self.clip(kf, *length)?)))
-                .collect()
-        };
         Some(ClipSet {
             idle,
-            idles: bound(&clips.idles),
+            idles: self.bound(&clips.idles),
             moving,
-            abilities: bound(&clips.abilities),
-            deaths: bound(&clips.deaths),
+            abilities: self.bound(&clips.abilities),
+            deaths: self.bound(&clips.deaths),
         })
+    }
+
+    /// Those of `list` that move any of these nodes, bound to them.
+    fn bound(&self, list: &[(String, Arc<Nif>, f32)]) -> Vec<(String, Clip)> {
+        (list.iter())
+            .filter_map(|(ids, kf, length)| Some((ids.clone(), self.clip(kf, *length)?)))
+            .collect()
     }
 
     /// Binds the mesh of a skinned shape under rig node `node`, at `model`
@@ -722,6 +731,8 @@ pub struct Playing {
     scale: f32,
     /// An animation it's playing once instead.
     once: Option<Once>,
+    /// What it's been told to play over the rest.
+    over: Vec<Over>,
     pace: Pace,
     /// Replaces its controllers' own phases, as [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
@@ -749,6 +760,28 @@ impl Once {
     /// `clip` from its start.
     fn start(clip: OnceClip) -> Once {
         Once { clip, time: 0.0 }
+    }
+}
+
+/// An animation of [`Rig::over`] it's been told to play
+/// ([effects](../../../docs/spec/effects.toml#object-animation-command)).
+struct Over {
+    /// Index into [`Rig::over`].
+    clip: usize,
+    /// Seconds into it, while it plays.
+    time: Option<f32>,
+    /// It's to play once from the start, after any play it's in.
+    asked: bool,
+}
+
+impl Over {
+    /// Moves it on by `dt` seconds, it taking `length` to play. It starts
+    /// only while `drawn`.
+    fn advance(&mut self, dt: f32, length: f32, drawn: bool) {
+        self.time = self.time.map(|t| t + dt).filter(|t| *t < length);
+        if self.time.is_none() && self.asked && drawn {
+            (self.time, self.asked) = (Some(0.0), false);
+        }
     }
 }
 
@@ -846,6 +879,7 @@ impl Playing {
             moving: None,
             scale: 1.0,
             once: None,
+            over: Vec::new(),
             pace: Pace::default(),
             phase: None,
             held: false,
@@ -880,6 +914,23 @@ impl Playing {
         true
     }
 
+    /// Plays the animation with these ids once over whatever else it's
+    /// playing, if it has it: from when it's next drawn, or once it ends if
+    /// it's playing it already.
+    pub fn play_over(&mut self, ids: &str) {
+        let Some(clip) = named(&self.rig.over, ids) else {
+            return;
+        };
+        match self.over.iter_mut().find(|o| o.clip == clip) {
+            Some(over) => over.asked = true,
+            None => self.over.push(Over {
+                clip,
+                time: None,
+                asked: true,
+            }),
+        }
+    }
+
     /// Plays the death with these ids, from `into` seconds into it, and
     /// stays at its end; without one it can play, it stops where it is.
     pub fn die(&mut self, ids: Option<&str>, into: f32) {
@@ -898,6 +949,9 @@ impl Playing {
     pub fn revive(&mut self) {
         if self.dying() || self.held {
             (self.once, self.moving, self.idling) = (None, None, None);
+            for over in &mut self.over {
+                (over.time, over.asked) = (None, false);
+            }
             self.time = 0.0;
             self.held = false;
             self.posed = false;
@@ -989,8 +1043,11 @@ impl Playing {
         }
     }
 
-    /// Moves its clocks on by `dt` seconds.
-    fn advance(&mut self, dt: f32) {
+    /// Moves its clocks on by `dt` seconds, while it's `drawn` or not.
+    fn advance(&mut self, dt: f32, drawn: bool) {
+        for over in &mut self.over {
+            over.advance(dt, self.rig.over[over.clip].1.length, drawn);
+        }
         let set = set_of(&self.rig, self.look);
         if let Some(once) = self.once.as_mut().filter(|_| !self.held) {
             once.time += dt;
@@ -1060,10 +1117,19 @@ impl Playing {
         Some(placed)
     }
 
-    /// Node `node`'s transform below its parent, `t` into `clip`'s keys.
+    /// Node `node`'s transform below its parent, `t` into `clip`'s keys, or
+    /// as what's playing over that has it.
     fn posed_node(&self, clip: &Clip, t: f32, node: usize) -> Transform {
+        let over = self.over.iter().find_map(|o| {
+            let clip = &self.rig.over[o.clip].1;
+            let moves = clip.channels.iter().any(|c| c.node == node);
+            let time = o.time?;
+            moves.then_some((clip, time * clip.speed, None))
+        });
+        // The phase is the model's own keyframes', not a clip's.
+        let (clip, t, phase) = over.unwrap_or((clip, t, self.phase));
         let channels = clip.channels.iter().filter(|c| c.node == node);
-        bevy_transform(&pose(channels, self.rig.nodes[node].rest, t, self.phase))
+        bevy_transform(&pose(channels, self.rig.nodes[node].rest, t, phase))
     }
 
     /// The same, turned by `yaw` about the model's up.
@@ -1095,6 +1161,14 @@ impl Playing {
             }
             put(self.joints[node], transform);
         }
+        // Those of one that's ended go back to how the rest has them.
+        for over in &self.over {
+            let channels = &self.rig.over[over.clip].1.channels;
+            for channels in channels.chunk_by(|a, b| a.node == b.node) {
+                let node = channels[0].node;
+                put(self.joints[node], self.posed_node(clip, t, node));
+            }
+        }
         for &(node, yaw) in &self.turned {
             put(self.joints[node], self.turned_node(clip, t, node, yaw));
         }
@@ -1124,8 +1198,9 @@ pub fn play(
             continue;
         }
         let p = &mut *p;
-        p.advance(dt);
-        if on.is_some_and(|on| !on.0) {
+        let drawn = on.is_none_or(|on| on.0);
+        p.advance(dt, drawn);
+        if !drawn {
             p.posed = false;
             continue;
         }
@@ -1388,6 +1463,7 @@ mod tests {
             own,
             own_file: false,
             looks: Vec::new(),
+            over: Vec::new(),
         }
     }
 
@@ -1664,7 +1740,7 @@ mod tests {
         };
         p.use_ability("attack1");
         p.set_idle(Some("IdleAttack"));
-        p.advance(1.0);
+        p.advance(1.0, true);
         assert!(!p.busy());
         assert_eq!((idling(&p), p.time), (0.5, 1.0));
         // Told the same again, it goes on.
@@ -1672,8 +1748,8 @@ mod tests {
         assert_eq!(p.time, 1.0);
         // The next shot starts it over.
         p.use_ability("attack1");
-        p.advance(0.5);
-        p.advance(0.5);
+        p.advance(0.5, true);
+        p.advance(0.5, true);
         assert!(p.time <= 0.5);
         // A new look has its own.
         p.set_look(Some("kneel"));
@@ -1681,7 +1757,7 @@ mod tests {
         // One it doesn't have is its idle, as is none.
         p.set_idle(Some("idlemeleeattack"));
         assert_eq!((idling(&p), p.time), (3.0, 0.0));
-        p.advance(1.0);
+        p.advance(1.0, true);
         p.set_idle(None);
         assert_eq!((idling(&p), p.time), (3.0, 1.0));
     }
@@ -1713,12 +1789,12 @@ mod tests {
         p.scale = 2.0;
         // Walking at 1.5 a second, twice the size: half a stride a second.
         p.set_moving(Some(1.5));
-        p.advance(1.0);
+        p.advance(1.0, true);
         assert_eq!(p.time, 0.5);
         // Jogging at 5 carries on from there, a stride a second.
         p.set_moving(Some(5.0));
         assert_eq!(p.time, 0.5);
-        p.advance(0.5);
+        p.advance(0.5, true);
         assert_eq!(p.time, 1.0);
     }
 
@@ -1733,12 +1809,12 @@ mod tests {
         let rig = rig(Vec::new(), own);
         let mut p = Playing::new(Arc::new(rig), Vec::new(), 2.0);
         assert!(p.use_ability("fidget5"));
-        p.advance(1.0);
+        p.advance(1.0, true);
         p.set_moving(Some(4.0));
         assert!(!p.busy());
         assert_eq!(p.time, 0.0);
         // Nothing of it comes back once he stops.
-        p.advance(0.5);
+        p.advance(0.5, true);
         p.set_moving(None);
         assert!(!p.busy());
         assert_eq!(p.time, 0.0);
@@ -1746,6 +1822,76 @@ mod tests {
         p.die(Some("die1"), 0.0);
         p.set_moving(Some(4.0));
         assert!(p.busy());
+    }
+
+    #[test]
+    fn what_plays_over_the_rest_plays_once_and_once_more_if_asked_meanwhile() {
+        // `effects#object-animation-command`
+        let ramp = Clip {
+            channels: vec![Channel {
+                node: 1,
+                controller: Controller {
+                    kind: ControllerKind::Keyframe,
+                    next: None,
+                    flags: 0,
+                    frequency: 1.0,
+                    phase: 0.0,
+                    start: 0.0,
+                    stop: 4.0,
+                    target: None,
+                    data: None,
+                },
+                keys: Moves::Keys(Keyframes {
+                    translation: linear(&[(0.0, [0.0; 3]), (4.0, [4.0, 0.0, 0.0])]),
+                    ..Default::default()
+                }),
+                hold: None,
+            }],
+            // Four seconds of keys in two.
+            speed: 2.0,
+            length: 2.0,
+        };
+        let nodes = vec![
+            rig_node("Scene Root", None, [0.0; 3]),
+            rig_node("Ramp", Some(0), [0.0; 3]),
+        ];
+        let own = ClipSet {
+            moving: vec![(1.0, still(1.0))],
+            ..idling(still(3.0))
+        };
+        let rig = Rig {
+            own_file: true,
+            over: vec![("Unload".into(), ramp)],
+            ..rig(nodes, own)
+        };
+        let mut p = Playing::new(Arc::new(rig), Vec::new(), 0.0);
+        let at = |p: &Playing| p.point("Ramp").unwrap().translation.x;
+        // Where the model's own keyframes are is nothing to it.
+        p.set_clock(Pace::default(), 0.0, Some(-50.0));
+        p.play_over("Recoil1");
+        assert!(p.over.is_empty());
+        // Off screen it waits to be drawn.
+        p.play_over("unload");
+        p.advance(1.0, false);
+        assert_eq!(p.over[0].time, None);
+        p.advance(1.0, true);
+        assert_eq!((p.over[0].time, at(&p)), (Some(0.0), 0.0));
+        // Setting off doesn't cut it short, nor being asked again, however
+        // often, start it over.
+        p.set_moving(Some(1.0));
+        p.play_over("Unload");
+        p.play_over("Unload");
+        p.advance(1.0, true);
+        assert_eq!((p.over[0].time, at(&p)), (Some(1.0), 2.0));
+        p.advance(1.0, true);
+        assert_eq!(p.over[0].time, Some(0.0));
+        // Once started it goes on off screen.
+        p.advance(1.5, false);
+        assert_eq!(p.over[0].time, Some(1.5));
+        p.advance(1.0, true);
+        assert_eq!((p.over[0].time, at(&p)), (None, 0.0));
+        p.advance(1.0, true);
+        assert_eq!(p.over[0].time, None);
     }
 
     #[test]
