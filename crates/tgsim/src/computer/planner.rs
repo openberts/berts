@@ -139,6 +139,10 @@ pub(super) enum Approach {
     Move,
     /// Onto the thing there, attacking it if they can.
     Onto(Piece),
+    /// To guard the place.
+    Guard,
+    /// To guard the thing there.
+    GuardPiece(Piece),
 }
 
 impl Approach {
@@ -155,6 +159,15 @@ impl Approach {
                 facing: None,
             },
             Approach::Onto(piece) => Command::MoveOnto {
+                organization: r,
+                piece,
+            },
+            Approach::Guard => Command::Guard {
+                organization: r,
+                to,
+                facing: None,
+            },
+            Approach::GuardPiece(piece) => Command::GuardPiece {
                 organization: r,
                 piece,
             },
