@@ -32,8 +32,9 @@ enum Load {
     /// The building it's dropped, by index into [`World::buildings`], and
     /// the ground it takes up once it's down, wherever that is.
     Building(usize, Option<Obstacle>),
-    /// Nothing, its cargo lost with it shot down.
-    Lost,
+    /// Nothing, what it brought of this template lost with it shot down,
+    /// gone, or not let appear.
+    Lost(Id),
 }
 
 /// Hashed as what it's dropped, its cargo being its template's.
@@ -42,7 +43,7 @@ impl crate::hash::Digest for Load {
         let (organization, building) = match *self {
             Load::Organization(r) => (Some(r), None),
             Load::Building(b, _) => (None, Some(b)),
-            Load::Cargo(_) | Load::Lost => (None, None),
+            Load::Cargo(_) | Load::Lost(_) => (None, None),
         };
         organization.digest(h);
         building.digest(h);
@@ -146,8 +147,8 @@ pub struct SavedRun {
     /// whether it's circling.
     pub path: tgmap::FlightPath,
     pub circling: bool,
-    /// The template of what it brings, if it hasn't lost it.
-    pub cargo: Option<Id>,
+    /// The template of what it brings, or brought.
+    pub cargo: Id,
     /// How many it has let go.
     pub released: usize,
     /// The thing id of the regiment it's dropping, or has.
@@ -774,10 +775,10 @@ impl World {
     pub fn saved_run(&self, d: usize) -> SavedRun {
         let delivery = &self.deliveries[d];
         let cargo = match &delivery.load {
-            Load::Cargo(cargo) => Some(cargo.template().clone()),
-            &Load::Organization(r) => Some(self.organizations[r].template.clone()),
-            &Load::Building(b, _) => Some(self.buildings[b].template.clone()),
-            Load::Lost => None,
+            Load::Cargo(cargo) => cargo.template().clone(),
+            &Load::Organization(r) => self.organizations[r].template.clone(),
+            &Load::Building(b, _) => self.buildings[b].template.clone(),
+            Load::Lost(template) => template.clone(),
         };
         // A single thing is no regiment to put more into.
         let regiment = (delivery.organization())
@@ -807,7 +808,7 @@ impl World {
             Load::Cargo(cargo) => cargo.members(),
             &Load::Organization(r) => self.organizations[r].units.len(),
             Load::Building(..) => 1,
-            Load::Lost => 0,
+            Load::Lost(_) => 0,
         }
     }
 
@@ -827,7 +828,7 @@ impl World {
     ) -> (Load, usize) {
         let regiment = regiment.and_then(|id| self.organizations.iter().position(|o| o.id == id));
         let Some(r) = regiment else {
-            return (Load::Lost, delivered as usize);
+            return (Load::Lost(cargo.clone()), delivered as usize);
         };
         // Whichever have died, none is let go again.
         if all_out {
@@ -1005,8 +1006,8 @@ impl World {
     /// it was flying, level, starting to fall.
     fn shot_down(&mut self, d: usize) {
         let delivery = &mut self.deliveries[d];
-        if let Load::Cargo(_) = delivery.load {
-            delivery.load = Load::Lost;
+        if let Load::Cargo(cargo) = &delivery.load {
+            delivery.load = Load::Lost(cargo.template().clone());
         }
         // Its flight is level.
         delivery.plunge = Some(Plunge::new(delivery.speed, 0.0));
@@ -1124,18 +1125,19 @@ impl World {
     /// of where the tick has it, putting its organization on the map with the
     /// first.
     fn release(&mut self, d: usize, past: f32) {
-        let load = &mut self.deliveries[d].load;
-        let cargo = match std::mem::replace(load, Load::Lost) {
-            Load::Cargo(cargo) => Some(cargo),
-            kept => {
-                *load = kept;
-                None
-            }
-        };
+        let cargo = self.deliveries[d].carried().cloned();
         if let Some(Cargo::Building(building)) = cargo {
             return self.release_building(d, *building, past);
         }
         if let Some(Cargo::Organization(mut cargo)) = cargo {
+            let (owner, name) = (self.deliveries[d].owner, self.deliveries[d].name.clone());
+            if self.refused_its_name(owner, &cargo, &name) {
+                let delivery = &mut self.deliveries[d];
+                // None of it's left to let go, in a save either.
+                delivery.released = cargo.members.len();
+                delivery.load = Load::Lost(cargo.template);
+                return;
+            }
             let delivery = &self.deliveries[d];
             let (target, line, hq) = (delivery.target, delivery.line, delivery.hq);
             cargo.owner = delivery.owner;
@@ -1150,12 +1152,7 @@ impl World {
                 self.units[u].awaited = true;
             }
             self.deliveries[d].load = Load::Organization(r);
-            // Only a regiment takes the name, not a single thing.
-            let name = self.deliveries[d].name.clone();
-            if !name.is_empty() && !self.lone(r) {
-                let id = self.organizations[r].id;
-                self.triggers.names.push((name, id));
-            }
+            self.name_delivered(r, name);
             log::debug!(
                 "{} {} dropping from {} {}",
                 self.organizations[r].template,
@@ -1433,6 +1430,45 @@ mod tests {
                 .iter()
                 .any(|n| matches!(n, Notice::Recruited { .. }))
         );
+    }
+
+    #[test]
+    fn a_regiment_whose_name_is_taken_as_it_would_drop_never_appears() {
+        // `deliveries#trigger-delivery-name`
+        let mut w = airfield_with_plane();
+        let company = Id::from("company");
+        for _ in 0..2 {
+            assert!(w.fly_in_named(1, &company, [5.0, 5.0], [60.0, 60.0], "Relief"));
+        }
+        // One on its way takes no name.
+        assert!(!w.name_taken("relief"));
+        let before = w.organizations.len();
+        run_until(&mut w, 60.0, |w| w.deliveries[1].released > 0);
+        let dropped = w.deliveries[0].organization().unwrap();
+        assert_eq!(w.deliveries[1].organization(), None);
+        let refused = Notice::NotCreated {
+            player: 1,
+            template: company.clone(),
+        };
+        assert_eq!(w.notices.iter().filter(|n| **n == refused).count(), 1);
+        // Saved now, it still has nothing to let go once loaded.
+        let mut loaded = w.clone();
+        let saved = saved_plane(&w, 1);
+        loaded.deliveries.clear();
+        loaded.resume_deliveries(&[saved]);
+        loaded.triggers.names.clear();
+        for (w, d) in [(&mut w, 1), (&mut loaded, 0)] {
+            run_until(w, 120.0, |w| w.deliveries[d].left.is_some());
+            assert_eq!(w.deliveries[d].organization(), None);
+        }
+        let companies = |w: &World| {
+            (w.organizations[before..].iter())
+                .filter(|o| o.template == company)
+                .count()
+        };
+        assert_eq!((companies(&w), companies(&loaded)), (1, 1));
+        let holder = w.organizations[dropped].id;
+        assert_eq!(w.triggers.names, [("Relief".to_string(), holder)]);
     }
 
     #[test]
@@ -1993,7 +2029,7 @@ mod tests {
             },
             transport: Some(Transport {
                 version: 6,
-                template: run.cargo.unwrap().to_string(),
+                template: run.cargo.to_string(),
                 layout: None,
                 destination: delivery.target,
                 started: run.released > 0,

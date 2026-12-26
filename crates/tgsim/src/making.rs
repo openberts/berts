@@ -6,7 +6,7 @@ use tgmap::pathing::CELL_SIZE;
 use tgmap::triggers::{Parameter, Value};
 
 use crate::summons::{FACING, rings};
-use crate::{Prop, World};
+use crate::{Notice, Prop, World};
 
 /// How many rings round the place a clear spot is looked for in, a half
 /// tile apart.
@@ -135,10 +135,49 @@ impl World {
         self.first_clear_on(spots, FACING, shape, domain, &self.blocking())
     }
 
-    /// Whether something still in the world bears `name`.
+    /// Whether something still in the world bears `name`, of any kind: the
+    /// map's areas, cameras and sides too ([triggers#create-failures]).
+    ///
+    /// [triggers#create-failures]: ../../../docs/spec/triggers.toml
     pub(crate) fn name_taken(&self, name: &str) -> bool {
-        (self.triggers.names.iter())
-            .any(|(n, id)| n.eq_ignore_ascii_case(name) && self.found_by_id(*id).is_some())
+        let same = |n: &str| n.eq_ignore_ascii_case(name);
+        self.triggers.areas.iter().any(|a| same(&a.name))
+            || self.triggers.cameras.iter().any(|c| same(&c.name))
+            || self.sides.players.iter().any(|p| same(&p.name))
+            || (self.triggers.names.iter())
+                .any(|(n, id)| same(n) && self.found_by_id(*id).is_some())
+    }
+
+    /// Whether `organization`, which a transport brings to bear `name`,
+    /// can't appear for that being taken, its side told if so. A single
+    /// thing takes no name, so none stops it
+    /// ([deliveries#trigger-delivery-name]).
+    ///
+    /// [deliveries#trigger-delivery-name]: ../../../docs/spec/deliveries.toml
+    pub(crate) fn refused_its_name(
+        &mut self,
+        player: u32,
+        organization: &tgmap::Organization,
+        name: &str,
+    ) -> bool {
+        let template = &organization.template;
+        let single = matches!(&organization.members[..], [m] if m.template == *template);
+        if name.is_empty() || single || !self.name_taken(name) {
+            return false;
+        }
+        log::debug!("{template} can't appear as {name}, which something else is called");
+        let template = template.clone();
+        self.notices.push(Notice::NotCreated { player, template });
+        true
+    }
+
+    /// Gives the regiment at `r`, just put on the map by a transport,
+    /// `name`, unless that's empty or it's a single thing.
+    pub(crate) fn name_delivered(&mut self, r: usize, name: String) {
+        if !name.is_empty() && !self.lone(r) {
+            let id = self.organizations[r].id;
+            self.triggers.names.push((name, id));
+        }
     }
 }
 
@@ -257,5 +296,34 @@ mod tests {
         w.rules.tile_locked.insert("compass".into());
         assert!(w.make_named(&Id::from("compass"), 1, [x + 2.6, y], ""));
         assert_eq!(w.props[1].position, [x + 3.0, y]);
+    }
+
+    #[test]
+    fn a_name_the_maps_areas_cameras_or_sides_bear_is_taken() {
+        // `triggers#create-failures`
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        assert!(!w.name_taken("Beach") && !w.name_taken("kingdom_0"));
+        w.triggers.areas = [tgmap::Area {
+            id: 90,
+            name: "beach".into(),
+            position: [10.0, 10.0],
+            facing: [0.0, 1.0],
+            outline: tgmap::AreaShape::Circle,
+            radius: 5.0,
+        }]
+        .into();
+        w.triggers.cameras = [tgmap::Camera {
+            id: 91,
+            name: "Overlook".into(),
+            position: [0.0; 3],
+            facing: [0.0, 1.0, 0.0],
+            zoom: 1.0,
+        }]
+        .into();
+        w.sides.players[0].name = "kingdom_0".into();
+        for name in ["Beach", "overlook", "Kingdom_0"] {
+            assert!(w.name_taken(name), "{name}");
+        }
+        assert!(!w.name_taken(""));
     }
 }

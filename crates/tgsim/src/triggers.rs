@@ -1195,9 +1195,6 @@ impl World {
                 let from = crate::making::location(p.get(2))?;
                 let to = crate::making::location(p.get(3))?;
                 let name = name(p.get(4)).unwrap_or_default();
-                if !name.is_empty() && self.name_taken(name) {
-                    return None;
-                }
                 let brought = match self.rules.airlifts.contains_key(&template) {
                     true => self.fly_in_named(owner, &template, from, to, name),
                     false => self.sail_in_named(owner, &template, from, to, name),
@@ -1536,7 +1533,7 @@ impl World {
             ("mi_actor_event", _) => self.triggers.event_thing,
             ("mi_actor_condition", _) => self.triggers.condition_thing,
             ("mi_actor_id", Value::Int(id)) => self.found_by_id(*id),
-            // The one that came into being last, if it's still there.
+            // The last given it, if it's still there.
             ("mi_actor_named", Value::String(n)) => (self.triggers.names.iter().rev())
                 .find(|(name, _)| name.eq_ignore_ascii_case(n))
                 .and_then(|&(_, id)| self.found_by_id(id)),
@@ -4061,6 +4058,35 @@ mod tests {
         assert_eq!(w.buildings.len(), before + 1);
         // Far enough off, it stands.
         assert!(w.make_named(&"pole".into(), 1, [60.0, 40.0], ""));
+    }
+
+    #[test]
+    fn a_delivery_sets_out_though_its_name_is_taken() {
+        // `deliveries#trigger-delivery-name`
+        let mut w = crate::testing::headquarters();
+        let company = crate::testing::raised_company(&mut w, 1);
+        w.rules.raisable.insert("company".into(), company);
+        let airlift = crate::testing::airlift();
+        w.rules.airlifts.insert("company".into(), airlift);
+        let bring = element(
+            "actor_create_transported_named",
+            vec![
+                template("company"),
+                kingdom(1),
+                place([5.0, 5.0]),
+                place([30.0, 30.0]),
+                parameter("ma_string", "mi_string", Value::String("Relief".into())),
+            ],
+        );
+        let mut w = with(
+            w,
+            vec![trigger(1, true, false, vec![], vec![bring.clone(), bring])],
+            &[],
+        );
+        w.sides.players[0].name = "relief".into();
+        assert!(w.name_taken("Relief"));
+        w.tick();
+        assert_eq!(w.deliveries.len(), 2);
     }
 
     #[test]
