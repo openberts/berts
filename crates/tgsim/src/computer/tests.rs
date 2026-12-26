@@ -1026,12 +1026,13 @@ fn an_attack_is_worth_more_to_a_side_with_no_source_of_supply() {
     ego.goal_engine.offensive_cv.no_primary_supply_bonus = 500.0;
     let places = [[0.8, 0.5], [0.2, 0.5]];
     let worth = |w: &mut World, attack, set: &[usize]| fight_worth(&ego, w, places, attack, set);
-    // After its units' directions are weighed, and with no units at all.
+    // After its units' directions are weighed, and with no units at all,
+    // which count as a strength of 0.01 coming from every side.
     assert_eq!(worth(&mut w, true, &[0]), 1500.0);
     assert_eq!(worth(&mut w, true, &[0, 1]), 1100.0);
-    assert_eq!(worth(&mut w, true, &[]), 500.0);
+    assert_eq!(worth(&mut w, true, &[]), 506.0);
     assert_eq!(worth(&mut w, false, &[0]), 1000.0);
-    assert_eq!(worth(&mut w, false, &[]), 0.0);
+    assert_eq!(worth(&mut w, false, &[]), 10.0);
     // A relay is no source.
     w.add_buildings(&[testing::building(9, 1, [10.0, 10.0])]);
     let supply = |relay| tgdata::Supply {
@@ -1043,7 +1044,7 @@ fn an_attack_is_worth_more_to_a_side_with_no_source_of_supply() {
     assert_eq!(worth(&mut w, true, &[0]), 1500.0);
     (w.rules.supplies).insert(Id::from("house"), supply(false));
     assert_eq!(worth(&mut w, true, &[0]), 1000.0);
-    assert_eq!(worth(&mut w, true, &[]), 0.0);
+    assert_eq!(worth(&mut w, true, &[]), 6.0);
     // Disabled, it's a source still.
     w.buildings[0].state = crate::State::Disabled;
     assert_eq!(worth(&mut w, true, &[0]), 1000.0);
@@ -1283,12 +1284,13 @@ fn a_carriers_bomber_air_attacks_too() {
 fn it_waits_before_air_attacking_the_same_target_again() {
     let mut w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
-    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
+    // Both its bombers are on the one target.
+    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 2);
     // Nothing went, but it plans again before 120 seconds are out.
     w.time += 90.0;
     assert!(air_attacks(&p.thought(&w, 1)).is_empty());
     w.time += 30.0;
-    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
+    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 2);
 }
 
 #[test]
@@ -1338,7 +1340,10 @@ fn a_bomber_thats_out_isnt_taken_by_another_air_attack() {
     use crate::airfields::tests::BASE;
     let mut w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
-    for order in p.thought(&w, 1) {
+    // Only the first of its two bombers gets away.
+    let orders = p.thought(&w, 1);
+    let first = (orders.iter()).position(|o| matches!(o, Command::AirAttack { .. }));
+    for order in orders.into_iter().take(first.unwrap() + 1) {
         w.apply(1, order).unwrap();
     }
     let hangar = &w.airbase(BASE).hangar;
@@ -1370,7 +1375,7 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     // With room again, it sends it at the next think.
     let mut q = Planner::new(Arc::new(profile(100)), 1, 0.0);
     std::mem::swap(&mut p.air, &mut q.air);
-    assert_eq!(air_attacks(&q.thought(&w, 1)).len(), 1);
+    assert_eq!(air_attacks(&q.thought(&w, 1)).len(), 2);
 }
 
 fn air_recons(orders: &[Command]) -> Vec<&Command> {
@@ -1626,14 +1631,14 @@ fn a_building_in_reach_holds_a_bombard_goal_but_shells_nothing() {
     ego.goal_engine.combat.attack_commit_distance = 0;
     let orders = planner(vec![ego]).thought(&w, 1);
     assert!(bombards(&orders).is_empty(), "{orders:?}");
-    // Holding its one bombarder, the goal keeps off a mortarman that
-    // could shell the house.
+    // Holding the one bombarder it wants, the goal still gets a mortarman
+    // that could shell the house, left over.
     let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
     let mut p = planner(vec![mood()]);
     p.serve(Member::Building(1), shelling.clone());
     let serving = shared_out(&p, &w, vec![shell_house(50.0)]);
     assert_eq!(serving.get(&Member::Building(1)), Some(&shelling));
-    assert_eq!(serving.get(&Member::Organization(0)), None);
+    assert_eq!(serving.get(&Member::Organization(0)), Some(&shelling));
 }
 
 #[test]
@@ -3821,6 +3826,184 @@ fn neither_ships_nor_units_worth_nothing_in_a_fight_are_escorts() {
     assert_eq!(joins(&mut planner(vec![mood()]), &w, goal).0, [0]);
 }
 
+/// What `goal` is worth to `ego` with each of the first of `on` on it, then
+/// the first two, and so on.
+fn worths(ego: &Ego, w: &World, goal: &Goal, on: &[Member]) -> Vec<f32> {
+    let p = planner(vec![ego.clone()]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    (0..=on.len())
+        .map(|n| super::choosing::worth_with(&p, &picture, vec![goal.clone()], 0, &on[..n]))
+        .collect()
+}
+
+// computer-players#air-attack-worth
+#[test]
+fn each_further_plane_on_an_air_attack_adds_less() {
+    use crate::airfields::tests::BASE;
+    let w = airfield(60.0);
+    let goal = Goal {
+        key: Key::AirAttack(Piece::Building(2)),
+        priority: 100.0,
+        cost: 0.0,
+        work: Work::AirAttack {
+            target: Piece::Building(2),
+            at: [80.0, 50.0],
+            seen: true,
+        },
+    };
+    let planes = [0, 1].map(|berth| Member::Plane { base: BASE, berth });
+    let mut ego = mood();
+    assert_eq!(worths(&ego, &w, &goal, &planes), [0.0, 100.0, 150.0]);
+    let air = &mut ego.goal_engine.combat.air_attacks;
+    air.extra_planes_multiplier_max = 3.0;
+    assert_eq!(worths(&ego, &w, &goal, &planes), [0.0, 100.0, 200.0]);
+}
+
+// computer-players#builder-factor
+#[test]
+fn each_further_builder_on_a_repair_adds_less() {
+    let mut w = contested();
+    second_engineer(&mut w, 1);
+    w.buildings[0].health = 50.0;
+    let goal = Goal {
+        key: Key::Repair(0),
+        priority: 100.0,
+        cost: 0.0,
+        work: Work::Repair {
+            piece: Piece::Building(0),
+            at: w.buildings[0].position,
+        },
+    };
+    let mut ego = mood();
+    ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+    ego.goal_engine.construction.construct_max_multiplier = 3.0;
+    let builders = [0, 1].map(Member::Organization);
+    assert_eq!(worths(&ego, &w, &goal, &builders), [0.0, 100.0, 200.0]);
+}
+
+// computer-players#bombard-worth
+#[test]
+fn a_bombard_goals_worth_adds_up_its_bombarders() {
+    let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    let on = [Member::Building(1), Member::Organization(0)];
+    let [none, one, two] = worths(&mood(), &w, &shell_house(1.0), &on)[..] else {
+        unreachable!()
+    };
+    assert_eq!(none, 0.0);
+    assert!(one > 0.0 && two > one);
+    let alone = worths(&mood(), &w, &shell_house(1.0), &on[1..])[1];
+    assert!(
+        (two - one - alone).abs() < 0.01 * two,
+        "{one} {alone} {two}"
+    );
+}
+
+// computer-players#units-shared-again
+#[test]
+fn a_builder_left_over_joins_a_construct_goal_that_gains_by_it() {
+    let mut w = contested();
+    second_engineer(&mut w, 1);
+    let joined = |most: f32| {
+        let mut ego = mood();
+        ego.goal_engine.construction.construct_max_multiplier = most;
+        joins(&mut planner(vec![ego]), &w, building_goal(vec![0, 1], None)).0
+    };
+    assert!(!joined(1.0).contains(&1));
+    assert!(joined(3.0).contains(&1));
+}
+
+/// [`strips`] with a regiment of player 1's at each end, each on a fight
+/// at the other end, `attack` or not, and a mood by which how far they
+/// have to go counts.
+fn crossed(attack: bool) -> (World, Planner, Vec<Goal>) {
+    let w = strips(&[1, 1], &[(0, 5.0), (3, 7.0)]);
+    let mut ego = mood();
+    let far = w.regions.travel(0)[3];
+    ego.goal_engine.travel_time.max_travel_time = 2.0 * far / w.unhurried_speed(0);
+    ego.goal_engine.combat.linked_region_distance = 0;
+    let goals = vec![fight(3, attack, 1000.0, &w), fight(0, attack, 900.0, &w)];
+    let mut p = planner(vec![ego]);
+    for (r, goal) in goals.iter().enumerate() {
+        p.serve(Member::Organization(r), goal.key.clone());
+    }
+    (w, p, goals)
+}
+
+// computer-players#unit-trades
+#[test]
+fn units_each_nearer_the_others_goal_are_swapped() {
+    let (w, p, goals) = crossed(false);
+    let serving = shared_out(&p, &w, goals);
+    let on = |r: usize| serving.get(&Member::Organization(r));
+    assert_eq!(
+        [on(0), on(1)],
+        [Some(&Key::Defend(0)), Some(&Key::Defend(3))]
+    );
+}
+
+// computer-players#units-not-traded
+#[test]
+fn units_locked_on_to_their_attacks_arent_swapped() {
+    for (ordered, on) in [(false, [0, 3]), (true, [3, 0])] {
+        let (w, mut p, goals) = crossed(true);
+        if ordered {
+            p.fighting
+                .told([(0, Told::Orders), (1, Told::Orders)].into());
+        }
+        let serving = shared_out(&p, &w, goals);
+        for (r, region) in on.into_iter().enumerate() {
+            let served = serving.get(&Member::Organization(r));
+            assert_eq!(served, Some(&Key::Attack(region)), "{ordered}");
+        }
+    }
+}
+
+// computer-players#units-not-traded
+#[test]
+fn an_explore_goal_takes_no_second_explorer() {
+    let mut w = fogged_allies();
+    // Each further one is better at it than the last.
+    for r in 0..w.organizations.len() {
+        w.organizations[r].owner = 1;
+        w.organizations[r].speed *= 1.0 + r as f32;
+    }
+    let mut p = planner(vec![exploring_mood()]);
+    p.thought(&w, 1);
+    let on = (0..w.organizations.len())
+        .filter(|&r| p.serving_of(r) == Some(&Key::Explore(0)))
+        .count();
+    assert!(w.organizations.len() > 1);
+    assert_eq!(on, 1);
+}
+
+// computer-players#own-thing-handed-over
+#[test]
+fn a_building_to_give_away_goes_to_a_goal_that_gains_more_by_it() {
+    let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let bunker = Member::Building(1);
+    let served = |give: f32| {
+        let mut p = planner(vec![mood()]);
+        // It has the one bombarder it wants.
+        p.serve(Member::Organization(0), shelling.clone());
+        let gift = Goal {
+            key: Key::GiveThing(3, Piece::Building(1)),
+            priority: give,
+            cost: 0.0,
+            work: Work::GiveThing {
+                to: 3,
+                piece: Piece::Building(1),
+                member: Some(bunker),
+            },
+        };
+        let serving = shared_out(&p, &w, vec![gift, shell_house(1.0)]);
+        serving.get(&bunker).cloned()
+    };
+    assert_eq!(served(10.0), Some(shelling.clone()));
+    assert_eq!(served(1e9), Some(Key::GiveThing(3, Piece::Building(1))));
+}
+
 // computer-players#escort-units
 #[test]
 fn a_builder_is_found_behind_a_regiment_on_a_goal_ranked_above() {
@@ -5211,8 +5394,46 @@ fn no_goal_takes_a_unit_off_its_recover_goal_before_thats_settled() {
     let mut p = planner(vec![locks_on_there()]);
     p.serve(Member::Organization(ours), Key::Recover(ours));
     p.fighting.mark(&w, ours);
-    chooses(&mut p, &w, vec![fight(0, false, 1000.0, &w)]);
+    // With no builder by the time it's settled, the goal is dropped.
+    chooses(&mut p, &w, vec![building_goal(vec![ours], None)]);
     assert_eq!(p.serving_of(ours), None);
+    // One on no recover goal is taken.
+    p.release(Member::Organization(ours));
+    p.fighting.forget(ours);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let goal = building_goal(vec![ours], None);
+    let key = goal.key.clone();
+    p.choose(&picture, vec![goal]);
+    assert_eq!(p.serving_of(ours), Some(&key));
+}
+
+// computer-players#carried-out-goals
+#[test]
+fn a_fight_nobody_joins_is_carried_out_with_nobody_to_order() {
+    let mut w = two_riflemen();
+    for o in &mut w.organizations {
+        o.owner = 2;
+    }
+    let p = planner(vec![mood()]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let chosen = super::choosing::choose(&p, &picture, vec![fight(0, false, 1000.0, &w)]);
+    assert_eq!(chosen.orders, []);
+    assert_eq!(chosen.carried, [Key::Defend(0)]);
+}
+
+// computer-players#allies-strength-counted
+#[test]
+fn a_unit_adds_only_its_own_strength_to_what_its_allies_give_a_fight() {
+    let w = two_riflemen();
+    let mut goal = fight(0, false, 1000.0, &w);
+    let Work::Force { strength, .. } = &mut goal.work else {
+        unreachable!()
+    };
+    (strength.target, strength.enough) = (100.0, 100.0);
+    strength.allied = 50.0;
+    assert_eq!(worths(&mood(), &w, &goal, &[]), [500.0]);
 }
 
 // computer-players#recover-whole-goal
