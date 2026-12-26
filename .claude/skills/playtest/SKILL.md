@@ -1,6 +1,6 @@
 ---
 name: playtest
-description: Playtests a map of AA or K2 as a person would. This skill starts the game, a playtester agent plays it through the game's own MCP, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [modern|original] [haiku|sonnet|opus|fable]" or a request to playtest a map.
+description: Playtests a map of AA or K2 as a person would. This skill starts the game, a playtester agent plays it through the game's own MCP, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [modern|original] [haiku|sonnet|opus|fable] [window]" or a request to playtest a map.
 ---
 
 # Playtest
@@ -21,6 +21,10 @@ Pick the playtester's model: the one named, else `sonnet`.
    ```sh
    python3 tools/playtest/playtest.py start MAP --hud modern --model claude-sonnet-5-6 --judge claude-opus-5-5
    ```
+
+   Add `--window` if a window was asked for, or the run is to measure how fast the game draws.
+   Tell the user to leave the window uncovered and the mouse and keyboard off it, since it takes
+   theirs too.
 
    It answers with the run's folder and the notes to give the playtester.
 2. Start the `playtester` agent with the Agent tool, giving `model` the model picked, and
@@ -59,9 +63,10 @@ Read the run's `report.json` and look at its screenshots. Then:
   objective moving on. Say why for those that matter, from the calls and screenshots of their
   surveys: the game, the map, the playtester or the machine.
 - **How the game ran**: the report's `perf`: the average frame rate, the dips, when each came
-  and what held it up, and the ticks. Go by the ticks more than the frames, since a run has no
-  window. Dips held up by a different part each time, or by nothing in the ticks, look like the
-  machine's stalls rather than the game's.
+  and what held it up, and the ticks. If the report's `window` is false, the
+  game paced its own frames, so the average says nothing of its speed: say so wherever you give
+  it, and go by the ticks and the dips. Dips held up by a different part each time, or by
+  nothing in the ticks, look like the machine's stalls rather than the game's.
 - **Shots**: copy any screenshot good enough for the README, whether or not the playtester
   picked it, to the `shots` folder `docs/playtesting.md` describes: something happening, well
   framed, with no "Paused" or panel over it. Most runs have none or a few.
@@ -103,6 +108,6 @@ Don't record a run that was only a check, or that failed for the tools' or the m
 
 Then say in the conversation whether the run passed, which objectives were completed, the
 findings you'd keep in a line each, where time was lost, how the playtester did and how the game
-ran, with its average frame rate and worst dips, and link to the run's `report.html` by its full
-path. Don't publish it as an artifact. Show the debriefing's screenshot, and those of the
-findings you kept, sent as files if you can.
+ran, with its worst dips and its average frame rate (with that caveat if it had no window), and
+link to the run's `report.html` by its full path. Don't publish it as an artifact. Show
+the debriefing's screenshot, and those of the findings you kept, sent as files if you can.

@@ -1,5 +1,5 @@
-"""Starts a match with no window and talks to it through the game's own MCP,
-for the scripts here.
+"""Starts a match and talks to it through the game's own MCP, for the
+scripts here.
 
 The game folder comes from AA_INSTALL, or K2_INSTALL for K2.
 """
@@ -142,10 +142,11 @@ def build(game):
     return ROOT / "target/release" / game
 
 
-def start(map, game, port, dir, seed=1, hud="modern", args=()):
+def start(map, game, port, dir, seed=1, hud="modern", window=False, args=()):
     """Builds a game and starts it on a map, paused, serving its MCP on a
     port in a session of its own, so it goes on once this script ends.
-    Its options file and log go in dir. Answers with its pid."""
+    Its options file and log go in dir. It has no window unless asked for
+    one. Answers with its pid."""
     data = os.environ.get(f"{game.upper()}_INSTALL")
     if not data:
         raise Failed(f"no game folder: set {game.upper()}_INSTALL")
@@ -155,8 +156,8 @@ def start(map, game, port, dir, seed=1, hud="modern", args=()):
     with open(log, "w") as logged:
         # It runs from the checkout's root.
         running = subprocess.Popen(
-            [program, os.path.expanduser(data), map, "--seed", str(seed), "--headless",
-             *args, "--mcp", str(port), "--options", options],
+            [program, os.path.expanduser(data), map, "--seed", str(seed),
+             *([] if window else ["--headless"]), *args, "--mcp", str(port), "--options", options],
             cwd=ROOT, stdin=subprocess.DEVNULL, stdout=logged, stderr=logged,
             start_new_session=True)
     try:

@@ -82,6 +82,8 @@ dialog img { display: block; max-width: 100%; max-height: 66vh; margin: 0 auto 1
 <script>
 "use strict";
 const R = /*REPORT*/null;
+/* What to make of the frame rate, which a run with no window paces itself. */
+const PACED = "no window, so not the game's real speed";
 const T = R.timeline, S = T.spent, P = R.perf, J = R.judgement || {};
 const main = document.getElementById("main"), tip = document.getElementById("tip");
 const viewer = document.getElementById("viewer");
@@ -178,7 +180,8 @@ main.append(h("section", { class: "tiles" },
   tile(S ? clock(S.real) : `${R.minutes} min`, "Real time", S ? "to the last survey" : "start to finish"),
   tile(clock(R.time), "Game time"),
   P && tile(P.fps.mean.toFixed(1), "Average fps",
-    `1% low ${P.fps.low.toFixed(1)}, ${P.dip_count} dip${P.dip_count === 1 ? "" : "s"}`),
+    `1% low ${P.fps.low.toFixed(1)}, ${P.dip_count} dip${P.dip_count === 1 ? "" : "s"}` +
+    (R.window ? "" : `; ${PACED}`)),
   tile(R.surveys, "Surveys"),
   tile(R.failed_requests, "Requests refused")));
 
@@ -363,7 +366,7 @@ if (P) {
   const over = Object.entries(P.ticks);
   section("How the game ran",
     h("div", { class: "tiles" },
-      tile(P.fps.mean.toFixed(1), "Average fps", "while the match played"),
+      tile(P.fps.mean.toFixed(1), "Average fps", R.window ? "while the match played" : PACED),
       tile(P.fps.median.toFixed(1), "Typical fps", "the median frame"),
       tile(P.fps.low.toFixed(1), "1% low fps"),
       tile(ms(P.frames.worst), "Longest frame")),
@@ -374,8 +377,13 @@ if (P) {
         ms(d.worst_ms), ms(d.ticks_ms), d.part || "something outside the ticks"]))
       : h("p", {}, "None."),
     h("p", { class: "soft", style: "margin:10px 0 0" },
-      `A dip is a run of frames of ${P.dip_ms} ms or more. A run plays with no window, on a ` +
-      "machine that may be doing other things, so go by the ticks before the frames."),
+      `A dip is a run of frames of ${P.dip_ms} ms or more. ` + (R.window
+        ? "This run played in a window, which draws no faster than its screen refreshes, and " +
+          "can slow down while it's covered."
+        : "This run had no window, so it held itself to at most 60 frames a second and lands " +
+          "somewhat under that however fast the game is: go by the ticks and the dips, and " +
+          "measure the frame rate from a run with a window.") +
+      " The machine may have been doing other things."),
     h("h3", {}, "Ticks"),
     table(["Copy", "#Ticks", "#Median", "#Mean", "#99% under", "#Worst",
       `#Over ${P.budget_ms} ms`],
