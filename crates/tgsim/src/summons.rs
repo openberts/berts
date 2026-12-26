@@ -292,6 +292,7 @@ impl World {
         match r {
             Some(r) => {
                 self.organizations[r].uncommanded = !summon.controllable;
+                self.score_raised(r);
                 self.summoned.push(Summoned {
                     player,
                     operation: operation.clone(),

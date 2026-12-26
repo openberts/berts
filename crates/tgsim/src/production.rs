@@ -186,6 +186,7 @@ impl World {
         self.organizations[r].hq = self.hq_of(b);
         let template = self.organizations[r].template.clone();
         self.recruited(self.buildings[b].owner, template);
+        self.score_raised(r);
         self.notices.push(Notice::PutOut {
             player: self.buildings[b].owner,
             building: b,

@@ -533,7 +533,7 @@ impl World {
         };
         self.deliveries[d].paid = paid;
         // Heard as it sets off, not as it lands.
-        self.recruited(player, template);
+        self.happen(crate::triggers::Happening::Recruited { player, template });
         self.notices.push(Notice::Recruited {
             player,
             building: b,
@@ -1191,7 +1191,7 @@ impl World {
         (unit.awaited, unit.health) = (false, full);
         unit.stand_at(at, line);
         unit.descent = Some(Descent::new(from, at, lands));
-        self.score_joined(u);
+        self.score_made(u);
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];
@@ -2219,6 +2219,30 @@ mod tests {
         let (paid, upkeep) = w.saved_run(0).cargo_cost.expect("aboard");
         assert_eq!((paid, upkeep.get("oil")), (0.0, 5.0));
         assert_eq!(w.ledger(1).upkeep.get("oil"), before + 5.0);
+    }
+
+    #[test]
+    fn a_delivered_regiment_counts_its_units_as_theyre_let_go_but_not_as_recruited() {
+        // `scoring#delivered-not-recruited`
+        use tgdata::{Count, CountedAs};
+        let mut w = airfield();
+        let organization = CountedAs {
+            organization: true,
+            ..Default::default()
+        };
+        let unit = CountedAs {
+            unit: true,
+            ..Default::default()
+        };
+        w.rules.counted_as.insert("company".into(), organization);
+        w.rules.counted_as.insert("soldier".into(), unit);
+        let count = |w: &World, c| w.statistic(1, &tgdata::Statistic::Count(c)).unwrap();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        run_until(&mut w, 60.0, |w| !w.organizations.is_empty());
+        assert_eq!(count(&w, Count::UnitsProduced), 1.0);
+        run(&mut w, 20.0);
+        assert_eq!(count(&w, Count::UnitsProduced), 3.0);
+        assert_eq!(count(&w, Count::OrganizationsRecruited), 0.0);
     }
 
     #[test]

@@ -81,6 +81,7 @@ impl World {
                 self.summon_regiment(organization, to, FACING)?
             }
         };
+        self.score_raised(r);
         Some(self.organizations[r].id)
     }
 

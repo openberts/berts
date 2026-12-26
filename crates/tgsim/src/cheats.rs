@@ -37,6 +37,7 @@ impl World {
                 if let Some(commander) = self.commanders.get_mut(&player) {
                     let has = commander.experience;
                     commander.set(has + gain);
+                    self.count(player, tgdata::Count::ExperienceGained, gain.max(0.0));
                 }
             }
             Cheat::NoWait => self.no_wait = !self.no_wait,
@@ -82,6 +83,9 @@ mod tests {
         assert_eq!(w.experience(1), Some(300.0));
         cheat(&mut w, Cheat::Experience(-1000.0));
         assert_eq!(w.experience(1), Some(0.0));
+        // What didn't fit counts as gained, but not what was taken.
+        let gained = tgdata::Statistic::Count(tgdata::Count::ExperienceGained);
+        assert_eq!(w.statistic(1, &gained), Some(400.0));
         assert!(w.organizations.iter().all(|r| r.experience == 0.0));
     }
 

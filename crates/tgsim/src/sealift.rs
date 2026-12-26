@@ -353,7 +353,7 @@ impl World {
             name: String::new(),
         });
         // Heard as it sets off, not as it lands.
-        self.recruited(player, template);
+        self.happen(crate::triggers::Happening::Recruited { player, template });
         self.notices.push(Notice::Launched { player, boat });
     }
 
@@ -854,7 +854,7 @@ impl World {
         (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
         unit.stepped_from = Some((made, facing));
         self.boats[b].walkers.sent(1);
-        self.score_joined(u);
+        self.score_made(u);
         true
     }
 
