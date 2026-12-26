@@ -182,12 +182,11 @@ impl World {
     /// Sets the unit at `u` down, as it faces, at the first spot with
     /// room for it among its place in its regiment's formation and the
     /// rings round that, inside the regiment's zone; with none it stays
-    /// where it is ([movement#stray-teleport], [movement#stray-teleport-spot]).
-    /// What it was doing goes on ([movement#stray-teleport-after]).
+    /// where it is ([movement#stray-teleport-spot]). What it was doing goes
+    /// on ([movement#stray-teleport]).
     ///
     /// [movement#stray-teleport]: ../../../docs/spec/movement.toml
     /// [movement#stray-teleport-spot]: ../../../docs/spec/movement.toml
-    /// [movement#stray-teleport-after]: ../../../docs/spec/movement.toml
     fn jump_back(&mut self, u: usize) {
         let unit = &self.units[u];
         let r = unit.organization;
@@ -619,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_resting_member_set_down_is_listed_for_its_regiment_to_take_up() {
-        // `movement#stray-teleport-after`
+        // `movement#stray-teleport`
         let mut w = strayed();
         w.jump_back(1);
         assert!(w.with_regiment(1));
