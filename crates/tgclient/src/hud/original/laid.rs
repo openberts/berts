@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::text::Font as Face;
 use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Button, ScrollArea};
-use tgdata::widgets::{Rect, Tiles, ViewElement, Widget};
+use tgdata::widgets::{RESTING, Rect, Tiles, ViewElement, Widget};
 use tgrender::textures;
 
 use super::Pictures;
@@ -145,7 +145,19 @@ pub(crate) fn elements(
     within: Rect,
     kit: &mut Kit,
 ) {
-    if !element.shown(&tgdata::widgets::RESTING) {
+    elements_in(commands, parent, element, within, &RESTING, kit);
+}
+
+/// [`elements`], for a widget the states in `holding` hold for.
+fn elements_in(
+    commands: &mut Commands,
+    parent: Entity,
+    element: &ViewElement,
+    within: Rect,
+    holding: &[&str],
+    kit: &mut Kit,
+) {
+    if !element.shown(holding) {
         return;
     }
     let at = element.bounds.place(within);
@@ -177,8 +189,66 @@ pub(crate) fn elements(
         );
     }
     for child in &element.children {
-        elements(commands, parent, child, at, kit);
+        elements_in(commands, parent, child, at, holding, kit);
     }
+}
+
+/// A toggle button over `at` in the stage or what else holds it, drawn as
+/// it is while `on` or off, [`called`](crate::ui::called) `id`. Gives it
+/// and where its words go in it, for a [`label`].
+pub(crate) fn toggle<'w>(
+    commands: &mut Commands,
+    parent: Entity,
+    (widget, at): (&'w Widget, Rect),
+    id: impl Into<String>,
+    on: bool,
+    kit: &mut Kit,
+) -> (Entity, Option<(Rect, &'w ViewElement)>) {
+    let button = commands
+        .spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            Button,
+            Hovered::default(),
+            crate::ui::called(id),
+            crate::ui::Blocks,
+            RelativeCursorPosition::default(),
+            ChildOf(parent),
+        ))
+        .id();
+    if let Some(click) = pressed(widget, crate::ui::Click::TOGGLE) {
+        commands.entity(button).insert(click);
+    }
+    let own = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: at.width(),
+        bottom: at.height(),
+    };
+    let holding = RESTING.map(|s| match s {
+        "UNSELECTED" if on => "SELECTED",
+        s => s,
+    });
+    for child in widget.view.iter().flat_map(|v| &v.children) {
+        elements_in(commands, button, child, own, &holding, kit);
+    }
+    let words = widget.child("Client").and_then(|client| {
+        let mut at = client.bounds(own);
+        // Moved as it's pressed, which one that's on stays.
+        let moved = |key: &str, from: f32| {
+            let to = widget.fields.number::<f32>(key).filter(|_| on);
+            to.map_or(0.0, |to| to - from)
+        };
+        let (x, y) = (
+            moved("pressed_client_L", at.left),
+            moved("pressed_client_T", at.top),
+        );
+        (at.left, at.right) = (at.left + x, at.right + x);
+        (at.top, at.bottom) = (at.top + y, at.bottom + y);
+        let label = client.label_part()?;
+        Some((label.bounds.place(at), label))
+    });
+    (button, words)
 }
 
 /// A label's `words`, laid as `at`, in its font and colour and lined up as
@@ -594,11 +664,7 @@ pub(crate) fn scroller(
                     let picture = child
                         .find("Grip")
                         .and_then(|g| g.view.as_ref())
-                        .and_then(|v| {
-                            v.children
-                                .iter()
-                                .find(|c| c.shown(&tgdata::widgets::RESTING))
-                        });
+                        .and_then(|v| v.children.iter().find(|c| c.shown(&RESTING)));
                     if let Some((image, size)) = picture
                         .and_then(|p| p.texture.as_deref())
                         .and_then(|p| pictures.sized(p))

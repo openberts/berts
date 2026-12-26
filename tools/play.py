@@ -99,13 +99,15 @@ class Mcp:
 
 
 def debrief(mcp, file):
-    """Leaves a match that's over for its debriefing, as a player would,
-    pressing End Mission, and saves the debriefing, which says how each
-    objective came out, to a PNG file. The match can't be played after."""
+    """Leaves a match that's over as a player would, pressing End Mission,
+    and saves what it leaves for to a PNG file: a campaign mission's
+    debriefing, which says how each objective came out, or any other
+    match's score. The match can't be played after."""
     until = time.monotonic() + DEBRIEF_WAIT
     # A mission a scripted scene ends goes to its debriefing unasked, and
     # the dialog that asks comes a frame after the match is over.
-    while "debriefing.exit" not in (buttons := [b["id"] for b in mcp.ask("ui")["buttons"]]):
+    while not {"debriefing.exit", "score.exit"}.intersection(
+            buttons := [b["id"] for b in mcp.ask("ui")["buttons"]]):
         if time.monotonic() > until:
             raise Failed(f"no debriefing came up; there's {', '.join(buttons) or 'nothing'}")
         if "outcome.end" in buttons:

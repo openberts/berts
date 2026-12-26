@@ -970,6 +970,7 @@ fn spawn(
     mut commands: Commands,
     staged: Option<Res<Staged>>,
     words: Res<crate::random_map::Words>,
+    (data, results): (Res<Data>, Option<Res<crate::score::Results>>),
 ) {
     commands.spawn((Camera2d, DespawnOnExit(Screen::Lobby)));
     let root = commands
@@ -1068,6 +1069,22 @@ fn spawn(
             crate::scenario::open,
         );
         commands.spawn_button(right, "Saved Game", Font::Large, "lobby.saved", open_saved);
+    }
+    if staged.is_none() {
+        let score = data
+            .0
+            .strings()
+            .or("staging_ActionPanel_ScoreButton_Client_View_text", "Score");
+        if results.is_some() {
+            let on = crate::score::open_from_lobby;
+            commands.spawn_button(right, score, Font::Large, "lobby.score", on);
+        } else {
+            commands.spawn((
+                crate::ui::disabled(score, Font::Large),
+                crate::ui::called("lobby.score"),
+                ChildOf(right),
+            ));
+        }
     }
     if staged.is_some() {
         commands.spawn((

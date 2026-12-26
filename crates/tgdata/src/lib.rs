@@ -122,7 +122,9 @@ pub use recruiting::{
 };
 pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};
-pub use scoring::{BuildingKind, Count, CountedAs, Score, Statistic};
+pub use scoring::{
+    BuildingKind, Count, CountedAs, Score, ScoreColumn, ScoreTab, ShownAs, Statistic,
+};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
 pub use stances::Stance;
 pub use strikes::{Affliction, Lookout, Strike, StrikeHit};

@@ -1,5 +1,6 @@
-//! Leaving a match for its debriefing, and putting the match away behind
-//! it so the menus, and another match, can follow. `docs/spec/outcome.toml` and
+//! Leaving a match for its score, or a campaign mission for its
+//! debriefing, and putting the match away behind it so the menus, and
+//! another match, can follow. `docs/spec/outcome.toml` and
 //! `docs/spec/objectives.toml` say what the debriefing shows.
 
 use std::collections::HashSet;
@@ -11,21 +12,25 @@ use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
 use crate::hud::original::laid;
-use crate::lan::Staged;
 use crate::orders::Orders;
+use crate::score::Kind;
 use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
 
 mod original;
 
+pub(crate) use original::Drawer;
+
 pub struct LeavingPlugin;
 
 impl Plugin for LeavingPlugin {
     fn build(&self, app: &mut App) {
+        let laid_out = || in_state(Screen::Debriefing).or_else(in_state(Screen::Score));
         app.add_systems(OnExit(Screen::Match), put_away)
             .add_systems(Update, note_people.run_if(resource_added::<Sim>))
             .add_systems(OnEnter(Screen::Debriefing), spawn)
             .add_systems(OnExit(Screen::Debriefing), original::leave)
+            .add_systems(OnExit(Screen::Score), original::leave)
             .add_systems(
                 PostUpdate,
                 (
@@ -35,7 +40,7 @@ impl Plugin for LeavingPlugin {
                 )
                     .chain()
                     .before(bevy::ui::UiSystems::Prepare)
-                    .run_if(in_state(Screen::Debriefing))
+                    .run_if(laid_out())
                     .run_if(any_with_component::<laid::Stage>),
             )
             .add_systems(
@@ -45,7 +50,7 @@ impl Plugin for LeavingPlugin {
                     (laid::whole_rows, laid::show_bars).chain(),
                     laid::let_go,
                 )
-                    .run_if(in_state(Screen::Debriefing))
+                    .run_if(laid_out())
                     .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
             );
         // A match can also be left, or fail to load, before it's begun.
@@ -75,33 +80,20 @@ pub(crate) struct Mission {
 /// left, for the debriefing.
 #[derive(Resource, Clone, Debug)]
 pub(crate) struct Debrief {
-    /// The match's own name, its mission's or else its map's.
-    title: String,
     /// Lost, or still playing when left, is a defeat.
     pub(crate) won: bool,
     pub(crate) objectives: Vec<Objective>,
     /// The boxes a completed objective and any other are drawn behind.
     icons: [Option<String>; 2],
-    /// The campaign mission it was, if one.
+    /// The campaign mission it was, if one: only those have a debriefing.
     campaign: Option<Debriefed>,
-    /// Whether it was a match between machines, which goes back to the
-    /// game's lobby, or else to the LAN screen for one no longer in it.
-    multiplayer: bool,
-}
-
-impl Debrief {
-    /// What it's headed with: a campaign mission's by its campaign's name
-    /// (campaigns#debriefing-title), any other match by its own.
-    fn heading(&self) -> &str {
-        self.campaign.as_ref().map_or(&self.title, |c| &c.name)
-    }
 }
 
 /// What the debriefing of a campaign mission adds.
 #[derive(Clone, Debug)]
 struct Debriefed {
     playing: Playing,
-    /// The campaign's name.
+    /// The campaign's name, which heads it (campaigns#debriefing-title).
     name: String,
     /// What the campaign says of it, won or not.
     said: String,
@@ -135,28 +127,28 @@ type InCampaign<'w> = (
     Option<ResMut<'w, Progress>>,
 );
 
-/// Leaves the match for its debriefing, or for the menus with none if
-/// it hasn't begun.
+/// Leaves the match, as [`leave_match`] does.
 pub(crate) fn end_mission(_: On<Activate>, mut commands: Commands) {
     commands.run_system_cached(leave_match);
 }
 
-/// Leaves the match for its debriefing, or for the menus with none if
-/// it hasn't begun. A campaign mission won is complete from here, and
-/// a match hosted here for others that's over ends for everyone.
+/// Leaves the match for its score, or a campaign mission for its
+/// debriefing, or for the menus if it hasn't begun. A campaign mission
+/// won is complete from here, and a match hosted here for others that's
+/// over ends for everyone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn leave_match(
     mut commands: Commands,
-    sim: Option<Res<Sim>>,
+    sim: Option<ResMut<Sim>>,
     local: Res<Local>,
     loaded: Option<Res<Loaded>>,
-    mission: Option<Res<Mission>>,
+    rows: crate::score::Rows,
     opposed: Option<Res<PeopleOpposed>>,
     campaign: InCampaign<'_>,
     mut orders: Option<ResMut<Orders>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
-    let (Some(sim), Some(loaded)) = (sim, loaded) else {
+    let (Some(mut sim), Some(loaded)) = (sim, loaded) else {
         next.set(Screen::MainMenu);
         return;
     };
@@ -179,15 +171,19 @@ pub(crate) fn leave_match(
         }
         _ => None,
     };
+    let (kind, screen) = match (&debriefed, multiplayer) {
+        (Some(_), _) => (Kind::Mission, Screen::Debriefing),
+        (None, true) => (Kind::Multiplayer, Screen::Score),
+        (None, false) => (Kind::Single, Screen::Score),
+    };
     commands.insert_resource(Debrief {
-        title: mission.map_or_else(|| loaded.map.title.clone(), |m| m.title.clone()),
         won,
         objectives: held.map(|h| h.0.clone()).unwrap_or_default(),
         icons: [looks.completed.icon, looks.failed.icon],
         campaign: debriefed,
-        multiplayer,
     });
-    next.set(Screen::Debriefing);
+    crate::score::keep(&mut commands, &mut sim, &loaded.game, &rows, kind);
+    next.set(screen);
 }
 
 /// Whether the people in the match started it on opposing sides, noted
@@ -305,6 +301,7 @@ fn put_away(world: &mut World) {
     world.remove_resource::<crate::sunlight::Sunlight>();
     world.remove_resource::<crate::fog::Fog>();
     world.remove_resource::<Mission>();
+    world.remove_resource::<crate::loading::Places>();
     // Its thread is left to finish on its own.
     world.remove_resource::<crate::loading::Preparing>();
     world.insert_resource(Local(None));
@@ -315,7 +312,7 @@ fn put_away(world: &mut World) {
 
 /// The objectives the debriefing lists: not those taken away, which the
 /// side no longer holds, nor the line a side with none is shown.
-fn debriefed(objectives: &[Objective], primary: bool) -> impl Iterator<Item = &Objective> {
+fn listed(objectives: &[Objective], primary: bool) -> impl Iterator<Item = &Objective> {
     objectives.iter().filter(move |o| o.primary == primary)
 }
 
@@ -331,10 +328,10 @@ fn spawn(
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let game = &data.0;
-    // The original's is drawn from its layout, which is only a campaign's.
-    if *hud == crate::hud::Hud::Original
-        && let Some(debriefed) = &debrief.campaign
-    {
+    let Some(debriefed) = &debrief.campaign else {
+        return;
+    };
+    if *hud == crate::hud::Hud::Original {
         let (images, faces) = (&mut *images, &mut *faces);
         original::spawn(
             &mut commands,
@@ -396,7 +393,7 @@ fn spawn(
     };
     let name = block(&mut commands, said("debriefing_Label_text", "Mission Name"));
     commands.spawn((
-        label(debrief.heading().to_owned(), Font::Body, Ink::Body),
+        label(debriefed.name.clone(), Font::Body, Ink::Body),
         ChildOf(name),
     ));
     let status = block(
@@ -415,9 +412,7 @@ fn spawn(
         label(result.clone(), Font::Body, Ink::Body),
         ChildOf(status),
     ));
-    if let Some(debriefed) = &debrief.campaign
-        && !debriefed.said.is_empty()
-    {
+    if !debriefed.said.is_empty() {
         commands.spawn((
             label(debriefed.said.clone(), Font::Body, Ink::Body),
             ChildOf(status),
@@ -432,7 +427,7 @@ fn spawn(
     ];
     for (heading, primary) in headings {
         let list = block(&mut commands, heading);
-        for objective in debriefed(&debrief.objectives, primary) {
+        for objective in listed(&debrief.objectives, primary) {
             // One still active at the end counts as failed.
             let done = objective.standing == Standing::Completed;
             let icon = if done { &completed } else { &failed };
@@ -470,68 +465,45 @@ fn spawn(
             },
         ))
         .id();
-    let mut exit = Screen::MainMenu;
-    if let Some(Debriefed { playing, next, .. }) = &debrief.campaign {
-        exit = Screen::Campaign;
-        let Playing { campaign, mission } = *playing;
-        if *next {
-            commands.spawn_button(
-                right,
-                said("debriefing_Client_View_text_4", "Next Mission"),
-                Font::Large,
-                "debriefing.next",
-                move |_: On<Activate>, mut commands: Commands| {
-                    commands.queue(move |world: &mut World| {
-                        crate::campaigns::play(world, campaign, mission + 1, false)
-                    });
-                },
-            );
-        }
+    let Playing { campaign, mission } = debriefed.playing;
+    if debriefed.next {
         commands.spawn_button(
             right,
-            said("debriefing_Client_View_text_3", "Replay Mission"),
+            said("debriefing_Client_View_text_4", "Next Mission"),
             Font::Large,
-            "debriefing.replay",
+            "debriefing.next",
             move |_: On<Activate>, mut commands: Commands| {
                 commands.queue(move |world: &mut World| {
-                    crate::campaigns::play(world, campaign, mission, true)
+                    crate::campaigns::play(world, campaign, mission + 1, false)
                 });
             },
         );
     }
-    if debrief.multiplayer {
-        commands.spawn_button(
-            right,
-            said("debriefing_Client_View_text_5", "Exit"),
-            Font::Large,
-            "debriefing.exit",
-            back_to_lobby,
-        );
-        return;
-    }
+    commands.spawn_button(
+        right,
+        said("debriefing_Client_View_text_3", "Replay Mission"),
+        Font::Large,
+        "debriefing.replay",
+        move |_: On<Activate>, mut commands: Commands| {
+            commands.queue(move |world: &mut World| {
+                crate::campaigns::play(world, campaign, mission, true)
+            });
+        },
+    );
+    commands.spawn_button(
+        right,
+        said("debriefing_Client_View_text_2", "Score"),
+        Font::Large,
+        "debriefing.score",
+        crate::menu::go(Screen::Score),
+    );
     commands.spawn_button(
         right,
         said("debriefing_Client_View_text_5", "Exit"),
         Font::Large,
         "debriefing.exit",
-        crate::menu::go(exit),
+        crate::menu::go(Screen::Campaign),
     );
-}
-
-/// Leaves a multiplayer match's debriefing for the game's lobby, if the
-/// game is back in it, or else the LAN screen
-/// ([multiplayer#left-before-end]).
-///
-/// [multiplayer#left-before-end]: ../../../docs/spec/multiplayer.toml
-fn back_to_lobby(
-    _: On<Activate>,
-    staged: Option<Res<Staged>>,
-    mut next: ResMut<NextState<Screen>>,
-) {
-    next.set(match staged {
-        Some(_) => Screen::Lobby,
-        None => Screen::Lan,
-    });
 }
 
 #[cfg(test)]
@@ -557,32 +529,9 @@ mod tests {
             objective("Hold the town", true, Standing::Failed),
         ];
         let texts =
-            |primary| -> Vec<_> { debriefed(&all, primary).map(|o| o.text.as_str()).collect() };
+            |primary| -> Vec<_> { listed(&all, primary).map(|o| o.text.as_str()).collect() };
         assert_eq!(texts(true), ["Take the bridge", "Hold the town"]);
         assert_eq!(texts(false), ["Save the tanks"]);
-    }
-
-    #[test]
-    fn the_debriefing_is_headed_with_the_campaign_s_name() {
-        let mut debrief = Debrief {
-            title: "Battle of Stalingrad".into(),
-            won: true,
-            objectives: Vec::new(),
-            icons: [None, None],
-            campaign: None,
-            multiplayer: false,
-        };
-        assert_eq!(debrief.heading(), "Battle of Stalingrad");
-        debrief.campaign = Some(Debriefed {
-            playing: Playing {
-                campaign: 0,
-                mission: 2,
-            },
-            name: "Axis Campaign".into(),
-            said: String::new(),
-            next: false,
-        });
-        assert_eq!(debrief.heading(), "Axis Campaign");
     }
 
     #[derive(Component)]

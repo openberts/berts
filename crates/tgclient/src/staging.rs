@@ -244,7 +244,7 @@ fn open_log(
     mut chatting: ResMut<Chatting>,
 ) {
     let left = moves.read().last().and_then(|m| m.exited);
-    let from_match = matches!(left, Some(Screen::Loading | Screen::Debriefing));
+    let from_match = matches!(left, Some(Screen::Loading | Screen::Score));
     log.0 = match history.filter(|_| from_match) {
         Some(history) => history.lines.iter().map(|l| l.text.clone()).collect(),
         None => Vec::new(),
@@ -1191,7 +1191,7 @@ mod tests {
             .push("Cy has joined the game".into());
         go(&mut app, Screen::Loading);
         go(&mut app, Screen::Match);
-        go(&mut app, Screen::Debriefing);
+        go(&mut app, Screen::Score);
         // What was said before the launch has gone with it.
         assert_eq!(go(&mut app, Screen::Lobby), ["Ann: gg", "Bob: gg"]);
         // As after a match that never began.

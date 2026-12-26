@@ -1,0 +1,589 @@
+//! The score screen: each side's statistics by tab, over a graph of one of
+//! them, which every match but a campaign mission leaves for, and a
+//! mission's debriefing opens. [scoring](../../../docs/spec/scoring.toml)
+//! says what it shows, under "Score screen".
+
+use std::collections::BTreeSet;
+
+use bevy::ecs::system::SystemParam;
+use bevy::image::CompressedImageFormatSupport;
+use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
+use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs};
+use tgsim::Recorded;
+
+use crate::campaigns::Playing;
+use crate::hud::Hud;
+use crate::lan::Staged;
+use crate::loading::{Again, Places};
+use crate::messages::MessageLog;
+use crate::ui::{Chosen, Font, Gem, Ink, SpawnButton, Surface, label, panel};
+use crate::{Leaders, Screen, Sim};
+
+mod graph;
+mod original;
+
+pub struct ScorePlugin;
+
+impl Plugin for ScorePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(Screen::Lobby), |mut commands: Commands| {
+            commands.remove_resource::<Again>()
+        })
+        .add_systems(OnEnter(Screen::Score), spawn)
+        // Ahead of everything else in the frame, so that nothing asks for
+        // changes to what this takes down.
+        .add_systems(
+            First,
+            spawn
+                .run_if(in_state(Screen::Score))
+                .run_if(resource_exists_and_changed::<Viewing>),
+        );
+    }
+}
+
+/// What the match just left was scored.
+#[derive(Resource, Clone, Debug)]
+pub(crate) struct Results {
+    pub(crate) tabs: Vec<ScoreTab>,
+    pub(crate) sides: Vec<Side>,
+    kind: Kind,
+}
+
+/// What was played, which says where the screen goes on to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Mission,
+    Single,
+    Multiplayer,
+}
+
+/// A side's row of the table, and its line on the graph.
+#[derive(Clone, Debug)]
+pub(crate) struct Side {
+    id: u32,
+    pub(crate) name: String,
+    rgb: [f32; 3],
+    /// Whether its place among the map's sides is an odd one, counting
+    /// from 1.
+    odd: bool,
+    recorded: Vec<Recorded>,
+}
+
+impl Side {
+    /// Each value `id` was recorded at, oldest first.
+    fn values<'a>(&'a self, id: &'a Id) -> impl Iterator<Item = f32> + 'a {
+        let of = move |r: &Recorded| r.values.iter().find(|(i, _)| i == id).map(|v| v.1);
+        self.recorded.iter().filter_map(of)
+    }
+
+    /// What the table says of `column`: its value as last recorded.
+    pub(crate) fn said(&self, column: &ScoreColumn) -> String {
+        let last = self.values(&column.ids).last();
+        last.map_or(String::new(), |v| written(v, column.shown))
+    }
+}
+
+/// What's being looked at: a tab, one of its columns, on the graph, and
+/// the sides whose lines are hidden.
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct Viewing {
+    tab: usize,
+    column: usize,
+    hidden: BTreeSet<u32>,
+    /// Whether it was opened from the lobby, which it then goes back to.
+    from_lobby: bool,
+}
+
+/// What else of the match being left its rows need: its sides' names and
+/// their places on the map.
+#[derive(SystemParam)]
+pub(crate) struct Rows<'w> {
+    leaders: Option<Res<'w, Leaders>>,
+    log: Option<Res<'w, MessageLog>>,
+    places: Option<Res<'w, Places>>,
+}
+
+/// Keeps what `sim` was scored, as it's left, for the screen to show.
+pub(crate) fn keep(
+    commands: &mut Commands,
+    sim: &mut Sim,
+    game: &tgdata::GameData,
+    rows: &Rows,
+    kind: Kind,
+) {
+    sim.0.record_leaving();
+    let map = rows.log.as_ref().map(|l| l.map_strings());
+    let map = map.unwrap_or_default();
+    let named = |player: &tgmap::Player| match &rows.leaders {
+        Some(leaders) => leaders.owner(player, &sim.0.sides, &map),
+        None => player.name.clone(),
+    };
+    let places = rows.places.as_ref().map_or(&[][..], |p| &p.0);
+    let sides = sides(&sim.0, places, named);
+    commands.insert_resource(Results {
+        tabs: numbered(game.score_tabs()),
+        sides,
+        kind,
+    });
+    commands.insert_resource(Viewing::default());
+}
+
+/// `tabs` without the favourites, which the `score-favourites` divergence
+/// leaves out, nor any tab that has nothing else.
+fn numbered(mut tabs: Vec<ScoreTab>) -> Vec<ScoreTab> {
+    for tab in &mut tabs {
+        tab.columns.retain(|c| c.shown != ShownAs::Name);
+    }
+    tabs.retain(|t| !t.columns.is_empty());
+    tabs
+}
+
+/// The rows of `world`'s sides, `named` so, in the map's order, `places`
+/// being all the map has ([scoring#score-rows]).
+///
+/// [scoring#score-rows]: ../../../docs/spec/scoring.toml
+fn sides(
+    world: &tgsim::World,
+    places: &[u32],
+    named: impl Fn(&tgmap::Player) -> String,
+) -> Vec<Side> {
+    let row = |(i, player): (usize, &tgmap::Player)| {
+        let place = places.iter().position(|&p| p == player.id).unwrap_or(i);
+        Side {
+            id: player.id,
+            name: named(player),
+            rgb: player.rgb,
+            odd: place.is_multiple_of(2),
+            recorded: (world.tallies.get(&player.id))
+                .map(|t| t.recorded.clone())
+                .unwrap_or_default(),
+        }
+    };
+    (tgmap::sides(&world.sides.players).enumerate())
+        .map(row)
+        .collect()
+}
+
+/// `value` as the screen writes it ([scoring#score-values]).
+///
+/// [scoring#score-values]: ../../../docs/spec/scoring.toml
+fn written(value: f32, shown: ShownAs) -> String {
+    let whole = match shown {
+        ShownAs::Rounded => value.round(),
+        _ => value.floor(),
+    };
+    (whole as i64).to_string()
+}
+
+/// Where the screen's Exit goes, or its Back ([scoring#score-way-out]).
+///
+/// [scoring#score-way-out]: ../../../docs/spec/scoring.toml
+fn way_out(kind: Kind, from_lobby: bool, staged: bool) -> Screen {
+    match kind {
+        _ if from_lobby => Screen::Lobby,
+        Kind::Mission => Screen::Debriefing,
+        Kind::Single => Screen::Lobby,
+        Kind::Multiplayer if staged => Screen::Lobby,
+        Kind::Multiplayer => Screen::Lan,
+    }
+}
+
+/// Has a button leave the screen.
+fn leave(
+    _: On<Activate>,
+    results: Res<Results>,
+    viewing: Res<Viewing>,
+    staged: Option<Res<Staged>>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    next.set(way_out(results.kind, viewing.from_lobby, staged.is_some()));
+}
+
+/// Opens the screen from the lobby, on the match just left.
+pub(crate) fn open_from_lobby(
+    _: On<Activate>,
+    mut viewing: ResMut<Viewing>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    viewing.from_lobby = true;
+    next.set(Screen::Score);
+}
+
+/// Plays the same thing again, at once ([scoring#score-replay]).
+///
+/// [scoring#score-replay]: ../../../docs/spec/scoring.toml
+fn replay(_: On<Activate>, mut commands: Commands) {
+    commands.queue(|world: &mut World| {
+        let mission = (world.get_resource::<Results>()).is_some_and(|r| r.kind == Kind::Mission);
+        if let Some(&Playing { campaign, mission }) =
+            (world.get_resource::<Playing>()).filter(|_| mission)
+        {
+            crate::campaigns::play(world, campaign, mission, true);
+            return;
+        }
+        let Some(again) = world.remove_resource::<Again>() else {
+            return;
+        };
+        world.insert_resource(again.pending(Screen::Lobby));
+        (world.resource_mut::<NextState<Screen>>()).set(Screen::Loading);
+    });
+}
+
+fn show_tab(tab: usize) -> impl Fn(On<Activate>, ResMut<Viewing>) {
+    move |_, mut viewing| (viewing.tab, viewing.column) = (tab, 0)
+}
+
+fn show_column(column: usize) -> impl Fn(On<Activate>, ResMut<Viewing>) {
+    move |_, mut viewing| viewing.column = column
+}
+
+/// Shows or hides `side`'s line on the graph.
+fn show_side(side: u32) -> impl Fn(On<Activate>, ResMut<Viewing>) {
+    move |_, mut viewing| {
+        if !viewing.hidden.remove(&side) {
+            viewing.hidden.insert(side);
+        }
+    }
+}
+
+/// What each of the screen's toggles is [`called`](crate::ui::called).
+fn tab_id(tab: &ScoreTab) -> String {
+    format!("score.tab.{}", crate::ui::slug(&tab.name))
+}
+
+fn column_id(column: &ScoreColumn) -> String {
+    format!("score.column.{}", crate::ui::slug(column.ids.as_str()))
+}
+
+fn side_id(side: &Side) -> String {
+    format!("score.side.{}", side.id)
+}
+
+const REPLAY: &str = "score.replay";
+
+/// What the way out is [`called`](crate::ui::called).
+fn exit_id(back: bool) -> &'static str {
+    if back { "score.back" } else { "score.exit" }
+}
+
+/// Everything on the screen, to draw it afresh.
+#[derive(Component)]
+struct Shown;
+
+/// What the screen shows, as it's drawn.
+struct Page<'a> {
+    results: &'a Results,
+    viewing: &'a Viewing,
+    /// The columns of the tab it's on.
+    columns: &'a [ScoreColumn],
+    chart: graph::Chart,
+    /// Whether the match can be played again from here.
+    replay: bool,
+    /// Whether it leads back to a debriefing.
+    back: bool,
+}
+
+/// Draws the screen, afresh each time what's looked at changes.
+#[allow(clippy::too_many_arguments)]
+fn spawn(
+    mut commands: Commands,
+    results: Option<Res<Results>>,
+    viewing: Res<Viewing>,
+    again: Option<Res<Again>>,
+    (data, hud, gem): (Res<crate::Data>, Res<Hud>, Res<Gem>),
+    drawn: Query<Entity, With<Shown>>,
+    mut images: ResMut<Assets<Image>>,
+    mut faces: ResMut<Assets<bevy::text::Font>>,
+    formats: Res<CompressedImageFormatSupport>,
+) {
+    drawn.iter().for_each(|e| commands.entity(e).despawn());
+    let Some(results) = results else {
+        return;
+    };
+    let widgets = data.0.menu_widgets(original::FILE);
+    let columns = (results.tabs.get(viewing.tab)).map_or(&[][..], |t| &t.columns);
+    let lines = columns.get(viewing.column).map(|c| {
+        let of = |s: &Side| s.values(&c.ids).collect::<Vec<_>>();
+        results.sides.iter().map(of).collect::<Vec<_>>()
+    });
+    let page = Page {
+        results: &results,
+        viewing: &viewing,
+        columns,
+        chart: graph::Chart::of(lines.unwrap_or_default(), original::most_marks(&widgets)),
+        replay: again.is_some() && results.kind != Kind::Multiplayer,
+        back: way_out(results.kind, viewing.from_lobby, false) == Screen::Debriefing,
+    };
+    match *hud {
+        Hud::Original => original::spawn(
+            &mut commands,
+            &page,
+            (&data.0, &widgets),
+            &gem,
+            &mut images,
+            &mut faces,
+            formats.0,
+        ),
+        Hud::Modern => modern(&mut commands, &page, &data.0.strings(), &gem),
+    }
+}
+
+/// How big the graph is in this project's own interface, and the room left
+/// of it and below it for what its marks say.
+const GRAPH: Vec2 = Vec2::new(860.0, 220.0);
+const GUTTER: Vec2 = Vec2::new(70.0, 34.0);
+/// How far a mark sticks out of the graph.
+const TICK: f32 = 8.0;
+const NAME_WIDTH: f32 = 230.0;
+const COLUMN_WIDTH: f32 = 150.0;
+
+/// Draws the screen in this project's own interface.
+fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: &Gem) {
+    let said = crate::ui::said(strings);
+    commands.spawn((Camera2d, Shown, DespawnOnExit(Screen::Score)));
+    let root = commands
+        .spawn((
+            Shown,
+            DespawnOnExit(Screen::Score),
+            Node {
+                width: percent(100),
+                height: percent(100),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: px(12),
+                padding: UiRect::all(px(16)),
+                ..default()
+            },
+        ))
+        .id();
+    let row = |commands: &mut Commands, parent: Entity| {
+        let node = Node {
+            column_gap: px(8),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.0,
+            ..default()
+        };
+        commands.spawn((node, ChildOf(parent))).id()
+    };
+    let boxed = |commands: &mut Commands| {
+        let node = Node {
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::all(px(12)),
+            row_gap: px(4),
+            width: px(GRAPH.x + GUTTER.x + 48.0),
+            flex_shrink: 0.0,
+            ..default()
+        };
+        let boxed = panel(Surface::Panel, node);
+        commands.spawn((ChildOf(root), boxed)).id()
+    };
+    let tabs = row(commands, root);
+    for (i, tab) in page.results.tabs.iter().enumerate() {
+        commands
+            .spawn((
+                crate::ui::toggle(tab.name.clone(), Font::Body),
+                crate::ui::called(tab_id(tab)),
+                ChildOf(tabs),
+            ))
+            .insert(Chosen(i == page.viewing.tab))
+            .observe(show_tab(i));
+    }
+    let table = boxed(commands);
+    let cell = |width: f32| Node {
+        width: px(width),
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    let headings = row(commands, table);
+    commands.spawn((cell(NAME_WIDTH), ChildOf(headings)));
+    for (i, column) in page.columns.iter().enumerate() {
+        let held = commands.spawn((cell(COLUMN_WIDTH), ChildOf(headings))).id();
+        commands
+            .spawn((
+                crate::ui::toggle(column.name.clone(), Font::Body),
+                crate::ui::called(column_id(column)),
+                ChildOf(held),
+            ))
+            .insert(Chosen(i == page.viewing.column))
+            .observe(show_column(i));
+    }
+    for side in &page.results.sides {
+        let line = row(commands, table);
+        let name = commands
+            .spawn((
+                Node {
+                    column_gap: px(6),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Start,
+                    ..cell(NAME_WIDTH)
+                },
+                ChildOf(line),
+            ))
+            .id();
+        commands
+            .spawn((
+                crate::ui::checkbox(Node::default(), "", Font::Body),
+                crate::ui::called(side_id(side)),
+                ChildOf(name),
+            ))
+            .insert(Chosen(!page.viewing.hidden.contains(&side.id)))
+            .observe(show_side(side.id));
+        let mark = Node {
+            width: px(crate::ui::GEM),
+            height: px(crate::ui::GEM),
+            flex_shrink: 0.0,
+            ..default()
+        };
+        commands.spawn((crate::ui::side_mark(gem, side.rgb, mark), ChildOf(name)));
+        let words = label(side.name.clone(), Font::Body, Ink::Body);
+        commands.spawn((words, TextLayout::no_wrap(), ChildOf(name)));
+        for column in page.columns {
+            let held = commands.spawn((cell(COLUMN_WIDTH), ChildOf(line))).id();
+            let words = label(side.said(column), Font::Body, Ink::Body);
+            commands.spawn((words, ChildOf(held)));
+        }
+    }
+    let graphed = boxed(commands);
+    let area = Node {
+        width: px(GRAPH.x + GUTTER.x),
+        height: px(GRAPH.y + GUTTER.y),
+        ..default()
+    };
+    let area = commands.spawn((area, ChildOf(graphed))).id();
+    let at = tgdata::widgets::Rect {
+        left: GUTTER.x,
+        top: 0.0,
+        right: GUTTER.x + GRAPH.x,
+        bottom: GRAPH.y,
+    };
+    let placed = |at: tgdata::widgets::Rect| Node {
+        position_type: PositionType::Absolute,
+        left: px(at.left),
+        top: px(at.top),
+        width: px(at.width()),
+        height: px(at.height()),
+        ..default()
+    };
+    for axis in page.chart.axes(at, [TICK; 2]) {
+        commands.spawn((placed(axis), Surface::Accent, ChildOf(area)));
+    }
+    for (stroke, colour) in page.strokes(at) {
+        commands.spawn((
+            placed(stroke.at),
+            stroke.turned(),
+            BackgroundColor(colour),
+            ChildOf(area),
+        ));
+    }
+    let mark = |commands: &mut Commands, node: Node, said: String| {
+        let words = label(said, Font::Small, Ink::Body);
+        commands.spawn((node, ChildOf(area))).with_child(words);
+    };
+    for (x, said) in page.chart.across(at) {
+        let node = Node {
+            position_type: PositionType::Absolute,
+            left: px(x - 25.0),
+            top: px(GRAPH.y + TICK + 4.0),
+            width: px(50),
+            justify_content: JustifyContent::Center,
+            ..default()
+        };
+        mark(commands, node, said);
+    }
+    for (y, said) in page.chart.up(at) {
+        let node = Node {
+            position_type: PositionType::Absolute,
+            top: px(y - 10.0),
+            height: px(20),
+            width: px(GUTTER.x - TICK - 4.0),
+            justify_content: JustifyContent::End,
+            align_items: AlignItems::Center,
+            ..default()
+        };
+        mark(commands, node, said);
+    }
+    let buttons = row(commands, root);
+    if page.replay {
+        let words = said("scoring_Client_View_text_4", "Replay");
+        commands.spawn_button(buttons, words, Font::Large, REPLAY, replay);
+    }
+    let words = match page.back {
+        true => said("scoring_Client_View_text_5", "Back"),
+        false => said("scoring_Client_View_text_3", "Exit"),
+    };
+    commands.spawn_button(buttons, words, Font::Large, exit_id(page.back), leave);
+}
+
+impl Page<'_> {
+    /// The lines of the sides that show theirs, over `at`, in their colours.
+    fn strokes(&self, at: tgdata::widgets::Rect) -> Vec<(graph::Stroke, Color)> {
+        (self.results.sides.iter().enumerate())
+            .filter(|(_, s)| !self.viewing.hidden.contains(&s.id))
+            .flat_map(|(i, s)| {
+                let colour = Color::srgb_from_array(s.rgb);
+                (self.chart.line(i, at).into_iter()).map(move |stroke| (stroke, colour))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_written_whole_as_its_statistic_says() {
+        // `scoring#score-values`
+        assert_eq!(written(12.9, ShownAs::Whole), "12");
+        assert_eq!(written(-0.5, ShownAs::Whole), "-1");
+        assert_eq!(written(12.5, ShownAs::Rounded), "13");
+        assert_eq!(written(-0.4, ShownAs::Rounded), "0");
+    }
+
+    #[test]
+    fn the_way_out_follows_what_was_played_and_where_it_was_opened() {
+        // `scoring#score-way-out`, `scoring#score-from-lobby`
+        let out = |kind, staged| way_out(kind, false, staged);
+        assert_eq!(out(Kind::Mission, false), Screen::Debriefing);
+        assert_eq!(out(Kind::Single, false), Screen::Lobby);
+        assert_eq!(out(Kind::Multiplayer, true), Screen::Lobby);
+        assert_eq!(out(Kind::Multiplayer, false), Screen::Lan);
+        assert_eq!(way_out(Kind::Mission, true, false), Screen::Lobby);
+    }
+
+    #[test]
+    fn a_tab_of_nothing_but_favourites_is_left_out() {
+        let column = |ids: &str, shown| ScoreColumn {
+            ids: ids.into(),
+            name: ids.into(),
+            shown,
+        };
+        let tab = |name: &str, columns| ScoreTab {
+            name: name.into(),
+            columns,
+        };
+        let kills = column("kills", ShownAs::Whole);
+        let best = column("best", ShownAs::Name);
+        let tabs = numbered(vec![
+            tab("Kills", vec![best.clone(), kills.clone()]),
+            tab("Favorites", vec![best]),
+        ]);
+        assert_eq!(tabs, [tab("Kills", vec![kills])]);
+    }
+
+    #[test]
+    fn rows_are_every_side_by_its_place_on_the_map_as_made() {
+        // `scoring#score-rows`
+        let world = crate::orders::testing::fresh();
+        let ids: Vec<u32> = (tgmap::sides(&world.sides.players).map(|p| p.id)).collect();
+        let first = ids[0];
+        let odd = |places: &[u32]| sides(&world, places, |p| p.name.clone())[0].odd;
+        assert_eq!(sides(&world, &ids, |p| p.name.clone()).len(), ids.len());
+        assert!(odd(&ids));
+        // After a place nobody took.
+        assert!(!odd(&[first + 1000, first]));
+    }
+}

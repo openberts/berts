@@ -100,6 +100,7 @@ mod resource_bar;
 mod saved;
 mod saves;
 mod scenario;
+mod score;
 mod scripted_camera;
 mod scrolling;
 mod selection;
@@ -217,6 +218,7 @@ enum Screen {
     Loading,
     Match,
     Debriefing,
+    Score,
     Campaign,
     WorldWar,
     WorldMap,
@@ -912,6 +914,7 @@ fn plays(app: &mut App) {
             lan::LanPlugin,
             staging::StagingPlugin,
             leaving::LeavingPlugin,
+            score::ScorePlugin,
             returning::ReturningPlugin,
             times::TimesPlugin,
             politics::PoliticsPlugin,

@@ -45,6 +45,55 @@ pub(crate) struct Pending {
     pub(crate) joined: Option<(orders::Line, Welcome, HostedAt)>,
 }
 
+/// What the match just played was launched with, to play it again
+/// ([scoring#score-replay]).
+///
+/// [scoring#score-replay]: ../../../docs/spec/scoring.toml
+#[derive(Resource)]
+pub(crate) struct Again {
+    setup: tghost::Setup,
+    title: String,
+    description: String,
+    pictures: Option<[String; 2]>,
+    person: Option<u32>,
+    from_menu: bool,
+    mission: bool,
+}
+
+impl Again {
+    fn of(pending: &Pending) -> Again {
+        Again {
+            setup: pending.setup.clone(),
+            title: pending.title.clone(),
+            description: pending.description.clone(),
+            pictures: pending.pictures.clone(),
+            person: pending.person,
+            from_menu: pending.from_menu,
+            mission: pending.mission,
+        }
+    }
+
+    /// What loads it once more, a failed load going `back`.
+    pub(crate) fn pending(self, back: Screen) -> Pending {
+        Pending {
+            setup: self.setup,
+            title: self.title,
+            description: self.description,
+            pictures: self.pictures,
+            person: self.person,
+            from_menu: self.from_menu,
+            mission: self.mission,
+            back: Some(back),
+            joined: None,
+        }
+    }
+}
+
+/// The map's sides as made, by player id in its order, those nobody took
+/// included.
+#[derive(Resource)]
+pub(crate) struct Places(pub(crate) Vec<u32>);
+
 /// Where the host of a match between machines is.
 pub(crate) enum HostedAt {
     /// Elsewhere, at this address.
@@ -172,6 +221,7 @@ pub(crate) struct Progress {
 /// What [`prepare`] sets a match up with.
 pub(crate) struct Prepared {
     loaded: Loaded,
+    places: Vec<u32>,
     /// Those of a match hosted here; a match hosted elsewhere has had its
     /// own since it began loading.
     orders: Option<Orders>,
@@ -264,6 +314,7 @@ pub(crate) fn prepare(
         map,
         raising,
         world: sim,
+        places,
         factions,
         computers,
         profiles,
@@ -313,6 +364,7 @@ pub(crate) fn prepare(
     game.property_looks();
     Ok(Prepared {
         loaded: Loaded { game, map },
+        places,
         // The host's copy, made here to keep it off the window's thread.
         // A host elsewhere is heard from while the match is set up.
         orders: (!elsewhere).then(|| {
@@ -334,6 +386,7 @@ pub(crate) fn prepare(
 pub(crate) fn begin(world: &mut bevy::ecs::world::World, prepared: Prepared) {
     let Prepared {
         loaded,
+        places,
         orders,
         sim,
         raising,
@@ -363,6 +416,7 @@ pub(crate) fn begin(world: &mut bevy::ecs::world::World, prepared: Prepared) {
     }
     world.insert_resource(Local(lineup.person()));
     world.insert_resource(leaders);
+    world.insert_resource(Places(places));
     world.insert_resource(lineup);
     world.insert_resource(computers);
     if let Some(orders) = orders {
@@ -508,6 +562,11 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
         let side = *world.resource::<Side>();
         let name = world.resource::<Nickname>().0.clone();
         let (from_menu, back) = (pending.from_menu, pending.back);
+        // A match between machines isn't played again.
+        match &pending.joined {
+            None => world.insert_resource(Again::of(&pending)),
+            Some(_) => _ = world.remove_resource::<Again>(),
+        }
         world.insert_resource(crate::leaving::Mission {
             title: pending.title.clone(),
         });
