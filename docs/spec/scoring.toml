@@ -1,7 +1,7 @@
 subject = "Scoring"
-summary = '''Each side's statistics: what the game counts during a match, when each count changes, the production and rate figures, and the scores built from them. The score screen and computer players' mood filters read them.'''
+summary = '''Each side's statistics: what the game counts during a match, when each count changes, the production and rate figures, the scores built from them, the favourites, and the score screen that shows them. That screen and computer players' mood filters read them.'''
 games = '''traced in AA's engine and data. Kohan II's counting is the same code with the same fixed list; only its `Scoring/scoring.tgi` differs.'''
-intro = '''Every side keeps its own statistics from the moment play starts; a saved game keeps them. A statistic belongs to the side that owns the thing when the event happens, so a thing that changes hands counts for its new side from then on.'''
+intro = '''Every side keeps its own statistics from the moment play starts; a saved game keeps them. A statistic belongs to the side that owns the thing when the event happens, so a thing that changes hands counts for its new side from then on. What's on the map as play starts counts as held, not as made or recruited; what happens to it afterwards counts like anything else's.'''
 
 [[topic]]
 title = "Statistics"
@@ -12,7 +12,7 @@ tags = ["code", "data"]
 text = '''
 `Scoring/Scoring.tgi` defines the statistics (`[Statistic]`, by `ids`), each of one kind, named by its template:
 - `Statistic`: one of the game's own counts, whose ids form a fixed list ([fixed-counts](#fixed-counts)).
-- `FavoriteStatistic`: one of the game's favourites (`FAVORITE_UNIT`, `FAVORITE_HERO`, `FAVORITE_BUILDING`, `FAVORITE_ENEMY`, `FAVORITE_ORGANIZATION`), a name rather than a number. It must have `display_type` `STRING`, and no other kind may.
+- `FavoriteStatistic`: one of the game's favourites (`FAVORITE_UNIT`, `FAVORITE_HERO`, `FAVORITE_BUILDING`, `FAVORITE_ENEMY`, `FAVORITE_ORGANIZATION`), a name rather than a number. It must have `display_type` `STRING`, and no other kind may. How each is chosen is in [Favourites](#favourites).
 - `ResourceProductionStatistic` and `ResourceRateStatistic`: one per resource each, naming it in `resource_ids` ([production-total](#production-total), [rate](#rate)).
 - `ScoreStatistic`: a weighted sum of other statistics ([score](#score)).
 '''
@@ -48,7 +48,7 @@ tags = ["code"]
 text = '''
 - A structure is a thing with a `[StructureComponent]` that belongs to a settlement (so AA, which has no settlements, has none).
 - A building is a thing with a `[ConstructionComponent]` that isn't such a structure. It is a tech building if its `[StructureComponent]` offers technologies (a `TechnologyProperty` list), else a resource building if it must stand on a given object (`required_object_ids`, which AA's data never sets), else a defence building if it has a `[DenizenComponent]`, else just a building.
-- A settlement is a thing with a `[SettlementComponent]`, and a city one with a `[CityComponent]`.
+- A settlement is a thing with a `[SettlementComponent]`, and a city one whose `[CityComponent]` has a `zone_radius` above 0: a city centre. A town's blocks, banks, factories and refineries have one of 0, so they're just buildings.
 '''
 
 [[topic]]
@@ -85,11 +85,28 @@ intro = '''Every other count only ever grows during a match.'''
 id = "recruited-produced"
 tags = ["code"]
 text = '''
-When a side's recruiting finishes:
+When a side's recruiting finishes and what was recruited comes out of its building:
 - an organization adds 1 to `ORGANIZATIONS_RECRUITED`;
-- a unit adds 1 to `UNITS_PRODUCED`, except a truck that unpacks into a building; a tech unit adds 1 to `TECH_UNITS_PRODUCED` as well, truck or not.
-A selectable unit put into a regiment's place (a reinforcement, or one coming off a transport into its regiment) also adds 1 to `UNITS_PRODUCED`, and to `TECH_UNITS_PRODUCED` if it's a tech unit. A hero adds 1 to `HEROES_PRODUCED` each time it joins the side.
+- a lone unit adds 1 to `UNITS_PRODUCED`, except a truck that unpacks into a building; a tech unit adds 1 to `TECH_UNITS_PRODUCED` as well, truck or not.
+Anything made another way (by a trigger or a special operation, say) adds to neither, but for a regiment's units ([regiment-units-produced](#regiment-units-produced)).
 '''
+
+[[topic.rule]]
+id = "delivered-not-recruited"
+tags = ["code"]
+text = '''A recruit that is delivered ([deliveries](deliveries.toml)) isn't counted as in [recruited-produced](#recruited-produced), neither as it sets off nor as it lands: a delivered regiment never adds to `ORGANIZATIONS_RECRUITED`, nor a lone thing to `UNITS_PRODUCED`.'''
+quirk = '''The side ordered and paid for it like any other recruit, so it looks forgotten: the same regiment counts if it walks out of the building.'''
+
+[[topic.rule]]
+id = "regiment-units-produced"
+tags = ["code"]
+text = '''Every unit made for a place in a regiment adds 1 to `UNITS_PRODUCED` as it's made, if the regiment is selectable: the units a new regiment comes out with, each one a transport lets out, those of a regiment a trigger or special operation makes, and each replacement for a lost one. An HQ's units count too. None of them adds to `TECH_UNITS_PRODUCED`, even a tech unit.'''
+quirk = '''Whether it's a tech unit is asked of the regiment, which never is one, rather than of the unit.'''
+
+[[topic.rule]]
+id = "heroes-produced"
+tags = ["code"]
+text = '''A hero adds 1 to `HEROES_PRODUCED` each time it becomes the side's: when it's made for the side, by whatever means, and when it changes hands to it.'''
 
 [[topic.rule]]
 id = "built-upgraded"
@@ -110,9 +127,17 @@ When a thing is destroyed, its side adds 1 to the matching `*_LOST` count, and t
 '''
 
 [[topic.rule]]
+id = "unfinished-building-destroyed"
+tags = ["code"]
+text = '''A building destroyed before it's finished counts as lost and killed like a finished one, except a defence building: until it's finished it's only a plain building, so it counts nowhere. A site the player cancels isn't destroyed and doesn't count.'''
+
+[[topic.rule]]
 id = "captured-surrendered"
 tags = ["code"]
-text = '''When a thing is captured, the side that loses it adds 1 to `SETTLEMENTS_SURRENDERED`, `CITIES_SURRENDERED` or `TECH_BUILDINGS_SURRENDERED`, and the side that takes it 1 to `SETTLEMENTS_CAPTURED`, `CITIES_CAPTURED` or `TECH_BUILDINGS_CAPTURED`, for a settlement, a city and a tech building respectively ([capture](buildings.toml#capture-by-damage)). Other things change hands without a count.'''
+text = '''
+When a settlement, a city or a tech building is captured, by an attack ([capture](buildings.toml#capture-by-damage)) or, for a city, by holding its zone, the side that loses it adds 1 to `SETTLEMENTS_SURRENDERED`, `CITIES_SURRENDERED` or `TECH_BUILDINGS_SURRENDERED`, and the side that takes it 1 to `SETTLEMENTS_CAPTURED`, `CITIES_CAPTURED` or `TECH_BUILDINGS_CAPTURED`. If nobody held it, only the taker counts it.
+Any other change of hands counts as neither: a tech building going with the city it belongs to, a trigger's hand-over, a gift to an ally. Only the counts held now follow it.
+'''
 
 [[topic.rule]]
 id = "research-experience-counts"
@@ -121,6 +146,7 @@ text = '''
 - `TECHS_RESEARCHED`: 1 for each research the side completes.
 - `ORGANIZATION_XP_TOTAL_EARNED`: every experience gain of the side's organizations, and `ORGANIZATION_XP_MAX` the most experience any of them has reached; `HERO_XP_TOTAL_EARNED` and `HERO_XP_MAX` likewise for heroes.
 - `EXPERIENCE_GAINED`, `EXPERIENCE_SPENT` and `FACTION_ABILITIES_USED`: the side's own experience gained, the experience it pays for its operations, and 1 for each operation that costs something ([special operations](special-ops.toml#experience-scoring)).
+Every gain of the side's counts in `EXPERIENCE_GAINED`, the steady one and a cheat's included, and in full: what doesn't fit under `experience_max` is lost to the side but still counted.
 '''
 
 [[topic.rule]]
@@ -145,14 +171,117 @@ text = '''A `ResourceRateStatistic` is its resource's production (capped) less i
 id = "score"
 tags = ["code"]
 text = '''
-A `ScoreStatistic` lists statistics (`[Statistic]`, each `stat_ids` and `factor`); its value is the sum of each one's value × its factor. A score may list any statistic but a favourite (a load error, as is a score listing none). Scores are worked out only when the side's statistics are recorded for the score graph: when play starts, then every minute of game time, and when the match ends. A score is the one last recorded.
+A `ScoreStatistic` lists statistics (`[Statistic]`, each `stat_ids` and `factor`); its value is the sum of each one's value × its factor. A score may list any statistic but a favourite (a load error, as is a score listing none). Scores are worked out only when the side's statistics are [recorded](#recording). A score is the one last recorded.
 In that record each rate is reckoned by its resource's kind: a limit provided (a resource something else is `limited_by`) counts its production alone, a limit consumed the amount used (a positive number), and any other resource its production less its upkeep.
 '''
 
+[[topic.rule]]
+id = "recording"
+tags = ["code"]
+text = '''Each side's statistics are recorded when play starts, then every minute of game time, and once more when the match is left (End Mission, Abort Mission and the like), not when it's decided: a player who chooses [Keep Playing](outcome.toml#keep-playing) goes on adding to them. A side that has lost is still counted for and recorded to the end like any other.'''
+
+[[topic]]
+title = "Favourites"
+intro = '''Each favourite is what the side has the highest tally of, kept as the match goes on. One overtakes another only by beating its tally, so of equals the one that got there first stays.'''
+
+[[topic.rule]]
+id = "favourite-tallies"
+tags = ["code"]
+text = '''
+- `FAVORITE_UNIT`: the type recruited most. A lone unit adds 1 to its type. A regiment adds 1 to the type in each `[Slot]` of its formation, however many men the slot has, but nothing for the `PrimarySlot`, its leader's. A truck that unpacks into a building doesn't count here.
+- `FAVORITE_ORGANIZATION`: the regiment type recruited most. HQs don't count, here or in `FAVORITE_UNIT`.
+- `FAVORITE_BUILDING`: the building type made most. A building adds 1 when its construction finishes, unless it's a wall (`[WallComponent]`). A truck, or an HQ regiment whose leader is one, adds 1 to the building it unpacks into, once, when its recruiting finishes.
+- `FAVORITE_HERO`: the hero type with the most time in play, adding up every hero of the type.
+- `FAVORITE_ENEMY`: the side it has traded most unit kills with. Each kill that counts in `UNITS_KILLED` adds 1 both to the killer's tally of the victim's side and to the victim's tally of the killer's.
+Recruits count at the same moment as in [recruited-produced](#recruited-produced), so a delivered one doesn't.
+'''
+
+[[topic.rule]]
+id = "favourite-shown"
+tags = ["code", "data"]
+text = '''A favourite is shown as the type's name, or for `FAVORITE_ENEMY` the side's name after its gem glyph as in [message lines](messages.toml). While nothing has been tallied it's "None" (`score_graph_none`).'''
+
+[[topic]]
+title = "Score screen"
+intro = '''The screen after a match (`UI/Menus/scoring.tgi`): a table of statistics by side, on tabs, over a graph of one of them. Its positions are the layout's. What leads to it is in [campaigns](campaigns.toml#debriefing-campaigns-only) and [multiplayer](multiplayer.toml#after-match-scoring).'''
+
+[[topic.rule]]
+id = "score-screen-look"
+tags = ["code", "data"]
+text = '''The screen has no title, no name on either axis of the graph, no [menu background video](campaigns.toml#menu-background-screens) and no music of its own ([menu-music](music.toml#menu-music)). The layout has places for the first two (`Header`, `XLabel`, `YLabel`), but the title and the statistic's name beside the graph show only if `UIScoringScreenUseTitle` and `UIScoringGraphUseYAxisLabel` are on, which they aren't by default or in the data, and `XLabel` is never used.'''
+
+[[topic.rule]]
+id = "score-tabs"
+tags = ["code", "data"]
+text = '''The tabs are those of `Scoring.tgi`'s `scoring_panel`: its `default_tab`, then its `[Tab]`s in order, left to right from `tab_left_border`, `tab_width` apart. In AA they read Scores, Favorites, Production, Rate, Regiments, Cities, Experience. One is always pressed; the screen opens on the first after each match.'''
+
+[[topic.rule]]
+id = "score-columns"
+tags = ["code", "data"]
+text = '''A tab's columns are its `default_graphed_stat`, then its `[Statistic]`s in order, each headed by the statistic's `name`, from `column_left_border`, `column_width` apart. Clicking a heading presses it and graphs its statistic; opening a tab graphs its first.'''
+
+[[topic.rule]]
+id = "score-rows"
+tags = ["code", "data"]
+text = '''
+There's a row for every side that was in the match, whether it won, lost or left, in the map's order of sides, never by score. Independent sides have none, nor do places nobody took.
+A row is headed by the side's name after its gem glyph in the side's colour, with a tick box, ticked to begin with, that shows or hides the side's line on the graph. Rows take `DataRowOdd` and `DataRowEven` by the side's place in the map's order, the first being odd; a place nobody took still uses up its turn, so two neighbouring rows can look alike.
+'''
+
+[[topic.rule]]
+id = "score-values"
+tags = ["code"]
+text = '''Every value is the one last [recorded](#recording). `display_type` says how it's written: `INT` as a whole number, rounded down; `FIXED` as a whole number too, rounded to the nearest; `STRING` as a name ([favourite-shown](#favourite-shown)).'''
+
+[[topic.rule]]
+id = "score-graph"
+tags = ["code", "data"]
+text = '''
+The graph has a line for each ticked side, in the side's colour, joining its recorded values. The records are spaced evenly, so the last one, made when the match was left, is drawn a full minute after the one before whatever the time between. With only one record there are no lines, and a favourite has none.
+- Along the bottom the marks are minutes from 0, one every 1, 2, 5, 10, 20, 50 and so on. There are as many as the number of records ÷ that step, rounded down, but never fewer than 2; the step is the smallest that keeps them to `x_max_ticks` (20). So 21 records, 20 minutes, get 10 marks, 0 to 18.
+- Up the side the marks are whole values, 0 always among them, at the smallest step of the same series that lets no more than `y_max_ticks` (5) marks reach the highest value recorded and, if any is below 0, the lowest. The scale runs from the lowest mark to the highest, so a highest value of 130 gives marks to 150; with nothing but 0 recorded it runs from 0 to 1. It covers every side, so hiding a line doesn't change it.
+'''
+
+[[topic.rule]]
+id = "score-buttons"
+tags = ["code", "data"]
+text = '''
+Its buttons, each hidden when it doesn't apply, never greyed:
+- Save Film, when there's a film to keep ([save-film](multiplayer.toml#save-film));
+- Replay, after any single-player match or film, but not in multiplayer, nor once the custom game lobby has been shown since the match;
+- Back (`Debriefing` in the layout) in a campaign mission, Exit otherwise, in the same place.
+'''
+
+[[topic.rule]]
+id = "score-way-out"
+tags = ["code"]
+text = '''
+- Back returns to the mission's debriefing.
+- Exit after a skirmish goes to the custom game lobby.
+- Exit after a multiplayer match goes to that game's lobby, or for someone no longer in the game to the LAN screen ([multiplayer](multiplayer.toml#back-to-the-lobby)).
+- Exit after a World War II battle goes to the campaign map, where the battle is settled ([match-result](world-war-battles.toml#match-result)).
+- Exit after a film goes to the film list.
+'''
+
+[[topic.rule]]
+id = "score-replay"
+tags = ["code"]
+text = '''Replay loads the same thing again at once, with no lobby or briefing on the way: the campaign mission, the skirmish with the settings it was launched with, or the film from its start.'''
+
+[[topic.rule]]
+id = "score-from-lobby"
+tags = ["code", "data"]
+text = '''The lobby's Score button ("View game results") opens the score screen again on the match just left, as long as the game still has it, and is greyed when there's none. Exit then returns to the lobby.'''
+
 [[open]]
-q = '''What the score screen shows of these statistics (its tabs come from `Scoring.tgi`'s `[ScoringTab]`s and `scoring_panel`), and how the favourites are chosen, hasn't been traced.'''
+q = '''What is seen behind the score screen's panels, with no background video (black?), hasn't been watched in the running game.'''
 by = "analysis"
-asked = 2026-12-17
+asked = 2026-12-26
+
+[[open]]
+q = '''Replay after a World War II battle starts the same battle again, but whether the campaign map then settles by the second match hasn't been followed to the end.'''
+by = "analysis"
+asked = 2026-12-26
 
 [[open]]
 q = '''What `HERO_INVENTORY_SIZE` holds (a Kohan II figure) hasn't been traced.'''
