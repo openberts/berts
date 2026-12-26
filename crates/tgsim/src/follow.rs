@@ -90,8 +90,8 @@ impl World {
     }
 
     /// Whether the organization at `r` is within reach of `piece`, which
-    /// it was moved onto. A regiment is by its own position, which trails
-    /// its leader, with the thing in its control zone, as an attack has
+    /// it was moved onto. A regiment is by its own position, with
+    /// the thing in its control zone, as an attack has
     /// it ([movement#regiment-onto-thing]). A unit on its own is close
     /// enough to a thing that can move by the gap between their soft
     /// bounding circles, and never to a building in no regiment, which
@@ -289,7 +289,7 @@ impl World {
             let moving = organization.route_end.is_some() || organization.task.pending.is_some();
             organization.task.pending = None;
             if moving {
-                let (here, facing) = (self.centre(r), self.organizations[r].facing);
+                let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
                 self.send_now(r, here, facing);
             }
             if matches!(piece, Piece::Building(_)) {
@@ -299,7 +299,9 @@ impl World {
         }
         let (to, facing) = self.near(r, piece);
         if drifted(self.sent_to(r), to, self.centre(r)) {
+            let since = self.set_off_at(r);
             self.send(r, to, facing);
+            self.keep_time(r, since);
         }
         false
     }
@@ -371,7 +373,7 @@ mod tests {
         w.plan_pending();
         assert_eq!(w.organizations[0].route_end, Some([10.0, 40.0]));
         // Its members beside the other regiment, its own position still
-        // trailing out of reach, it isn't there yet.
+        // out of reach, it isn't there yet.
         w.units[0].position = [10.0, 35.0];
         w.organizations[0].banner.at = [10.0, 29.1];
         assert!(!w.in_reach(0, Piece::Organization(1)));

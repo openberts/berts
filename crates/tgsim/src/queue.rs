@@ -224,19 +224,23 @@ impl World {
             && organization.task.explore.is_none()
             && !self.locked(organization.id)
             && !fighting
-            && self.doing_nothing(r)
+            && self.nothing_to_do(r)
     }
 
     /// Has each regiment that's run out of orders take those it has
     /// queued, in the order given, carrying out the first it can and
     /// dropping any before it that it can't. Each is only tried: whether
-    /// it could be given now isn't asked.
+    /// it could be given now isn't asked. One whose last order ended this
+    /// step looks at the next in it too ([movement#order-first-look]).
+    ///
+    /// [movement#order-first-look]: ../../../docs/spec/movement.toml
     pub(crate) fn take_queued(&mut self) {
         self.take_group_queued();
         for r in 0..self.organizations.len() {
             if self.organizations[r].queue.is_empty() || !self.takes_queued(r) {
                 continue;
             }
+            let looking = self.looking(r);
             let mut queue = std::mem::take(&mut self.organizations[r].queue);
             let owner = self.organizations[r].owner;
             while !queue.is_empty() {
@@ -246,6 +250,9 @@ impl World {
                 }
             }
             self.organizations[r].queue = queue;
+            if looking {
+                self.plan_at_once(r);
+            }
         }
     }
 
@@ -314,7 +321,7 @@ mod tests {
     fn reaches(w: &mut World, at: [f32; 2]) -> bool {
         (0..400).any(|_| {
             w.tick();
-            distance(w.centre(0), at) < 1.0 && !w.underway(0)
+            distance(w.units[0].position, at) < 1.0
         })
     }
 
@@ -345,6 +352,7 @@ mod tests {
         assert!(reaches(&mut w, [30.0, 30.0]));
         assert!(reaches(&mut w, [30.0, 10.0]));
         assert!(w.organizations[0].queue.is_empty());
+        run(&mut w, 2.0);
         assert!(w.marked_orders(0).is_empty());
     }
 

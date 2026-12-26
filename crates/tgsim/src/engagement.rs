@@ -724,7 +724,7 @@ impl World {
         }
         let reach = self.reach_of(r);
         let in_control = self.pursued_in_control(r, enemy);
-        // Both regiments' own positions, trailing on the march, not where
+        // Both regiments' own positions, not where
         // their members stand.
         let there = match (self.organizations[r].task.quarry, enemy) {
             (Some(u), _) => self.units[u].position,
@@ -754,7 +754,13 @@ impl World {
         if !afresh && !drifted(self.sent_to(r), there, here) {
             return false;
         }
+        let since = self.set_off_at(r);
         self.send_along(r, there);
+        // Turning after it, its time before it may give up still runs from
+        // the order.
+        if !afresh {
+            self.keep_time(r, since);
+        }
         true
     }
 
@@ -918,10 +924,13 @@ impl World {
         // A pursuit takes up its enemy afresh instead.
         if !matches!(organization.order, Order::Pursue(_)) {
             // A move it's yet to plan is the one it carries on with.
-            let sent = (organization.task.pending)
-                .map_or((organization.position, organization.facing), |p| {
-                    (p.to, p.facing)
-                });
+            let sent = (organization.task.pending).map_or(
+                (
+                    organization.position,
+                    organization.turn_to.unwrap_or(organization.facing),
+                ),
+                |p| (p.to, p.facing),
+            );
             organization.task.resume = Some(sent);
         }
         let facing = heading(here, there);
@@ -1322,10 +1331,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(w.organizations[0].current_formation(), 1);
-        // In the tiles its control range of 18 takes in once its own
-        // position, trailing its man, is at 14, after 3s; its rifle reaches
-        // from 18.
-        run(&mut w, 2.5);
+        // In the tiles its control range of 18 takes in once it's at 14,
+        // after 2s; its rifle reaches from 18.
+        run(&mut w, 1.5);
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
@@ -1460,7 +1468,7 @@ mod tests {
         );
         assert_eq!(w.organizations[0].current_formation(), 1);
         // Away to 38 by 4s; in the tiles its control range of 18 takes in
-        // round its own position, which trails its man, after 6.5s.
+        // round its own position, after 6s.
         move_to(&mut w, 2, 1, [10.0, 38.0]);
         w.plan_pending();
         run(&mut w, 5.5);
@@ -1706,13 +1714,12 @@ mod tests {
         // Its rifle can't bear on it this near, so it never draws it in.
         w.units[0].fighter_mut().weapons[0].min_range = 25.0;
         w.apply(1, pursue(0, 1)).unwrap();
-        // Within 0.6 of its control range of 18, by its own position
-        // trailing its man, from 19.4 after 5.4s, with him at 20.6.
-        run(&mut w, 5.0);
+        // Within 0.6 of its control range of 18 from 19.2, after 4.6s.
+        run(&mut w, 4.4);
         assert!(w.organizations[0].engaged.is_empty());
-        run(&mut w, 0.5);
+        run(&mut w, 0.6);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        assert!((20.0..21.0).contains(&w.units[0].position[1]));
+        assert!((19.0..20.0).contains(&w.units[0].position[1]));
     }
 
     #[test]
@@ -1728,13 +1735,13 @@ mod tests {
         w.apply(1, attack).unwrap();
         assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(0)));
         assert_eq!(w.activity(0), "mind_attacking");
-        // Within 0.6 of its control range of 18 of the centre, by its own
-        // position, from 19.4.
-        run(&mut w, 5.0);
+        // Within 0.6 of its control range of 18 of the centre from 19.2,
+        // after 4.6s.
+        run(&mut w, 4.4);
         assert!(w.organizations[0].engaged.is_empty());
-        run(&mut w, 0.5);
+        run(&mut w, 0.6);
         assert_eq!(w.organizations[0].engaged, [Piece::Building(0)]);
-        assert!((20.0..21.0).contains(&w.units[0].position[1]));
+        assert!((19.0..20.0).contains(&w.units[0].position[1]));
         // Gone, the attack's over.
         w.buildings[0].state = State::Destroyed(w.time);
         run(&mut w, 1.0);
@@ -2454,10 +2461,10 @@ mod tests {
         run(&mut w, 1.0);
         order(&mut w, 7, Command::Stop { organization: 0 });
         run(&mut w, 5.0);
-        // Under way, it stops round where its members stand on average.
-        // Members end within a tenth of their places.
+        // Under way, it stops round where its leader is. Members end within
+        // a tenth of their places.
         let at = w.organizations[0].position;
-        assert!(distance(at, [10.5, 12.0]) < 0.1, "{at:?}");
+        assert!(distance(at, [10.0, 12.0]) < 0.1, "{at:?}");
         assert!(distance(w.units[0].position, at) < 0.1);
         assert!(distance(w.units[1].position, [at[0] + 1.0, at[1]]) < 0.1);
         assert!(!w.units.iter().any(Unit::moving));

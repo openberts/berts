@@ -386,7 +386,7 @@ impl World {
         r.unpacked_into = None;
         r.take_order(Order::Move);
         r.engaged.clear();
-        r.position = position;
+        (r.position, r.banner) = (position, crate::Banner::at(position));
         r.facing = facing;
         let offsets: Vec<[f32; 2]> = (0..r.offsets().len()).map(|p| r.offset_of(p)).collect();
         for (&u, &offset) in r.units.iter().zip(&offsets) {

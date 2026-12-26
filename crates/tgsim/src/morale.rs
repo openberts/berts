@@ -419,7 +419,10 @@ impl World {
     /// Has each member of the organization at `r` keep where it stands
     /// from its leader, on the map's own axes, while it has no formation.
     pub(crate) fn break_formation(&mut self, r: usize) {
-        let [lx, ly] = self.leader_position(r);
+        // Whoever leads in a lost leader's place has the regiment's own
+        // position for his, as the leader would.
+        let leader = self.pacer_unit(r).map(|l| self.units[l].position);
+        let [lx, ly] = leader.unwrap_or_else(|| self.leader_position(r));
         let places = (self.organizations[r].units.iter())
             .map(|&u| {
                 let [x, y] = self.units[u].position;

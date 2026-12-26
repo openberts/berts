@@ -581,7 +581,7 @@ impl World {
     }
 
     /// Where a saved game should put the organization at `r`: its own
-    /// position, trailing its leader's, round which loading judges which
+    /// position, round which loading judges which
     /// members are with it ([saved-state#members-with-regiment-on-load]).
     /// One unpacked is where it was put, and a unit on its own is where
     /// that's saved.
@@ -854,6 +854,8 @@ mod tests {
         for (r, o) in w.organizations.iter().enumerate() {
             let loaded = &mut fresh.organizations[r];
             (loaded.morale, loaded.morale_max) = (o.morale, o.morale_max);
+            loaded.banner = crate::Banner::at(w.saved_regiment_position(r));
+            loaded.facing = w.regiment_facing(r);
             orders.insert(o.id, w.orders(r));
             underway.insert(o.id, w.midway(r));
             for &u in &o.units {
@@ -1028,14 +1030,13 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_loaded_on_the_move_trails_its_leader_and_faces_along_its_leg() {
+    fn a_regiment_loaded_on_the_move_faces_along_its_leg() {
         let pathing = || Pathing::uniform(40, Domain::Land);
         let mut w = world(pathing());
         move_to(&mut w, 7, 0, [30.0, 30.0]);
         run(&mut w, 2.0);
-        let (at, facing) = (w.saved_regiment_position(0), w.regiment_facing(0));
-        assert_eq!(at, w.organizations[0].banner.at);
-        assert_ne!(at, w.saved_leader_position(0));
+        let facing = w.regiment_facing(0);
+        assert_eq!(w.saved_regiment_position(0), w.organizations[0].banner.at);
 
         let mut fresh = world(pathing());
         fresh.organizations[0].facing = facing;

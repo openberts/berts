@@ -268,7 +268,7 @@ impl World {
         facing: [f32; 2],
     ) -> usize {
         let r = &mut self.organizations[organization];
-        r.position = to;
+        (r.position, r.banner) = (to, crate::Banner::at(to));
         r.facing = facing;
         let offsets: Vec<[f32; 2]> = (0..r.offsets().len()).map(|p| r.offset_of(p)).collect();
         let mut walking = 0;
