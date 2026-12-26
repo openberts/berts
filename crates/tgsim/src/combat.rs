@@ -2202,7 +2202,7 @@ fn centred_on_user(weapon: &Weapon) -> bool {
 
 /// How far apart two outlines are, edge to edge, each with whether it's a
 /// square; `None` where one stands on the other.
-fn gap_between(
+pub(crate) fn gap_between(
     (from, from_square): (Obstacle, bool),
     (to, to_square): (Obstacle, bool),
 ) -> Option<f32> {

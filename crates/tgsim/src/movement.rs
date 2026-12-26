@@ -49,6 +49,14 @@ pub(crate) const SAME_POINT: f32 = 0.0002;
 /// The least speed a regiment hands its members that has them move.
 const REGIMENT_SPEED_MIN: f32 = 0.1;
 
+/// How far short of its next point a unit counts as level with it at a
+/// look.
+const LEVEL: f32 = 0.0001;
+
+/// How long a unit off the line of its straight leg to somewhere close by
+/// stands before it plans again.
+const MISSED_WAIT: f32 = 1.0;
+
 /// How far to the side of its leg a unit gets before making for it again.
 const OFF_LINE: f32 = 1.0;
 
@@ -59,8 +67,8 @@ const LOOKS: [f32; 2] = [1.0, 1.3];
 /// sets off ([movement#herding-formation-routes]).
 const HERD_MILLING: f32 = 5.0;
 /// How far ahead, in seconds at its speed, a unit looking at its move
-/// sweeps its shape for enemies it would run into.
-pub(crate) const SWEEP: f32 = 1.5;
+/// sweeps its shape for what's in its way.
+const SWEEP: f32 = 1.5;
 const LOOKS_STRAIGHT: [f32; 2] = [0.3, 0.6];
 
 /// The pace, in world units a second, at or below which a member ahead of
@@ -205,32 +213,6 @@ impl Unit {
         Some(Obstacle::new(at, self.facing, shape))
     }
 
-    /// Its blocking shape swept ahead along its leg as far as it would go
-    /// in [`SWEEP`] at its speed, at least a step's travel and no further
-    /// than its next route point, as it looks at its move while driving
-    /// straight along the leg: a band and the shape at each end.
-    pub(crate) fn sweep(&self, step: f32) -> Vec<Obstacle> {
-        let (Some(shape), Some(leg), Some(&next)) =
-            (self.shape, self.course.leg, self.course.path.last())
-        else {
-            return Vec::new();
-        };
-        let travel = self.step_travel(step);
-        if self.look > 0.0 || travel <= 0.0 || self.facing != leg.heading {
-            return Vec::new();
-        }
-        let far = (self.speed * self.course.pace * SWEEP)
-            .min(distance(self.position, next))
-            .max(travel);
-        let end = ahead(self.position, leg.heading, far);
-        let mid = ahead(self.position, leg.heading, far / 2.0);
-        vec![
-            Obstacle::new(self.position, leg.heading, shape),
-            Obstacle::new(mid, leg.heading, band(shape, far)),
-            Obstacle::new(end, leg.heading, shape),
-        ]
-    }
-
     /// How far it travels in a step of `step` seconds at its speed.
     fn step_travel(&self, step: f32) -> f32 {
         self.speed * self.course.pace * step
@@ -238,6 +220,15 @@ impl Unit {
 
     pub fn moving(&self) -> bool {
         !self.course.path.is_empty()
+    }
+
+    /// Whether another unit takes it for one on the move: one held up by a
+    /// blocked step still is, one that's stopped to wait and look again
+    /// isn't ([movement#unit-in-the-way]).
+    ///
+    /// [movement#unit-in-the-way]: ../../../docs/spec/movement.toml
+    pub(crate) fn driving(&self) -> bool {
+        self.moving() && self.course.wait <= 0.0
     }
 
     /// World units a second it's travelling at: its speed as its place in
@@ -324,7 +315,9 @@ impl Unit {
             self.told = false;
         }
         let goal = path.first().copied();
+        let driving = self.driving() && self.speed > 0.0;
         self.course = Course {
+            kept_heading: self.course.leg.filter(|_| driving).map(|l| l.heading),
             path,
             goal,
             ..Course::default()
@@ -363,12 +356,14 @@ impl Unit {
         }
         self.course.sources.truncate(self.course.path.len());
         self.course.detours = self.course.detours.saturating_sub(1);
-        // Past its last point on the way round, it drives on along its
-        // route's own heading, so going round can leave the next point
-        // behind ([movement#unit-in-the-way]).
+        self.course.turn_ins = self.course.turn_ins.saturating_sub(1);
+        // Past its last point on the way round or back to its line, it
+        // drives on along its route's own heading, so going round can leave
+        // the next point behind ([movement#unit-in-the-way]).
         //
         // [movement#unit-in-the-way]: ../../../docs/spec/movement.toml
         if self.course.detours == 0
+            && self.course.turn_ins == 0
             && let Some(from) = self.course.rejoin.take()
         {
             self.from = from;
@@ -393,6 +388,36 @@ impl Unit {
         if let Some(attack) = &mut self.attack {
             attack.ends = f32::INFINITY;
         }
+    }
+
+    /// Leaves it with no route, to be judged where it stands and plan
+    /// again if it isn't there.
+    pub(crate) fn drop_path(&mut self) {
+        let course = &mut self.course;
+        course.path.clear();
+        course.sources.clear();
+        (course.leg, course.rejoin) = (None, None);
+        (course.detours, course.turn_ins) = (0, 0);
+        (course.detour, course.straight) = (false, false);
+        (course.missed, course.wait) = (false, 0.0);
+    }
+
+    /// Gives up turning onto its last leg if that ends somewhere it can't
+    /// turn onto, facing along it at once. Whether it does.
+    fn snap_onto_last(&mut self) -> bool {
+        let course = &self.course;
+        let (&[last], Some(leg), 0) = (&course.path[..], course.leg, course.detours) else {
+            return false;
+        };
+        if leg.snapped || !self.too_tight(last) {
+            return false;
+        }
+        self.facing = leg.heading;
+        self.course.leg = Some(Leg {
+            snapped: true,
+            ..leg
+        });
+        true
     }
 
     /// Stops it where it is, with nowhere left to go.
@@ -527,23 +552,23 @@ impl Unit {
         reach: f32,
         step: f32,
         blocker: impl Fn(&Unit, [f32; 2], [f32; 2]) -> Option<Blocker>,
-    ) -> Result<bool, Blocker> {
+    ) -> Result<Option<Look>, Blocker> {
         self.take_leg(reach);
         let Some(leg) = self.course.leg.filter(|_| !self.course.path.is_empty()) else {
             self.speed = 0.0;
-            return Ok(false);
+            return Ok(None);
         };
         // Stopped for a while, it looks again when the while is up.
         if self.course.wait > 0.0 {
             self.speed = 0.0;
             self.course.wait = (self.course.wait - step).max(0.0);
-            return Ok(self.course.wait == 0.0);
+            return Ok((self.course.wait == 0.0).then_some(Look::Due));
         }
         // Waiting for its place, it still looks again when its time comes.
         if self.course.pace <= 0.0 {
             self.speed = 0.0;
             self.look = (self.look - step).max(0.0);
-            return Ok(false);
+            return Ok(None);
         }
         // What it overlaps as the step begins, before it turns, is no
         // obstacle to it.
@@ -566,9 +591,10 @@ impl Unit {
         let travel = self.step_travel(step);
         let left = left_to(self.position, leg.aim, leg.heading);
         let ends = left <= travel;
-        // Only one going straight along the leg stops level with its end.
-        let go = match ends && self.facing == leg.heading {
-            true => left.max(0.0),
+        // Only one going straight along the leg stops level with its end,
+        // and only an end ahead of it.
+        let go = match ends && self.facing == leg.heading && left > 0.0 {
+            true => left,
             false => travel,
         };
         let to = ahead(self.position, self.facing, go);
@@ -587,25 +613,50 @@ impl Unit {
         }
         self.position = to;
         if ends || within(self.position, leg.aim, AT_AIM) {
+            self.course.kept_heading = Some(leg.heading);
             self.pass();
-            // Past a point on its way round, the next such point within a
-            // step of where it stands goes too.
+            // Past a point on its way round, any next one within a step of
+            // where it stands goes too, its route's own included
+            // ([movement#sidestep-legs]).
+            //
+            // [movement#sidestep-legs]: ../../../docs/spec/movement.toml
             while round
-                && self.course.detours > 0
                 && (self.course.path.last()).is_some_and(|&p| within(self.position, p, travel))
             {
                 self.pass();
             }
             self.course.leg = None;
             self.course.detour = false;
+            if round {
+                self.take_leg(reach);
+            }
             if self.course.path.is_empty() {
                 self.speed = 0.0;
             }
-            return Ok(false);
+            // It tests its new leg a step ahead there and then.
+            if let Some(leg) = self.course.leg {
+                let to = ahead(self.position, leg.heading, travel);
+                if let Some(b) = blocker(self, to, self.facing) {
+                    self.look = 0.0;
+                    return Err(b);
+                }
+            }
+            return Ok(self.moving().then_some(Look::Passed));
         }
         self.look = (self.look - step).max(0.0);
-        Ok(self.look == 0.0)
+        Ok((self.look == 0.0).then_some(Look::Due))
     }
+}
+
+/// Why a unit looks at its move at the end of a step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Look {
+    /// Its time has come.
+    Due,
+    /// It's passed a point of its route.
+    Passed,
+    /// Its step was blocked.
+    Blocked(Blocker),
 }
 
 /// What `shape` covers driven `far` the way it faces, but for a round
@@ -1045,32 +1096,15 @@ impl World {
         }
     }
 
-    /// Has each unit of the organization at `r`, just handed a route, that
-    /// was blocked this step go round what's in its way afresh, if it
-    /// already faces along the route's first leg
-    /// ([movement#new-route-first-look]). Facing another way, it turns
-    /// first.
-    ///
-    /// [movement#new-route-first-look]: ../../../docs/spec/movement.toml
+    /// Has each unit of the organization at `r`, just handed a route, take
+    /// its [first look](Self::first_look) at it.
     fn look_at_handed(&mut self, r: usize) {
-        let reach = self.rules.leg_reach;
-        let blocked: Vec<_> = (self.organizations[r].units.iter())
-            .filter_map(|&u| Some((u, self.units[u].blocked?)))
-            .filter(|&(u, _)| {
-                let unit = &self.units[u];
-                // One on an errand of its own was handed nothing.
-                unit.alive() && unit.moving() && unit.errand.is_none()
-            })
-            .collect();
-        if blocked.is_empty() {
-            return;
-        }
-        let around = Surroundings::new(self);
-        for (u, b) in blocked {
-            let unit = &mut self.units[u];
-            unit.take_leg(reach);
-            if unit.course.leg.is_some_and(|l| l.heading == unit.facing) {
-                self.blocked(&around, u, b);
+        let mut around = None;
+        for u in self.organizations[r].units.clone() {
+            let unit = &self.units[u];
+            // One on an errand of its own was handed nothing.
+            if unit.alive() && unit.moving() && unit.errand.is_none() {
+                self.first_look(&mut around, u);
             }
         }
     }
@@ -1510,6 +1544,7 @@ impl World {
         let unit = &mut self.units[l];
         unit.take_route(route, end, exact);
         unit.end_facing = facing;
+        self.first_look(&mut None, l);
     }
 
     /// Where the organization at `r` is: its own position, or for a unit on
@@ -1645,6 +1680,9 @@ impl World {
         }
         unit.closing = None;
         unit.end_facing = facing;
+        if joining {
+            self.first_look(&mut None, u);
+        }
     }
 
     /// Puts the organization at `r`, given back a move it's yet to plan
@@ -2433,6 +2471,7 @@ impl World {
             .map(|r| self.regiment_moving(r))
             .collect();
         let (now, step) = (self.time, self.step());
+        self.keep_footings();
         // Members judged with their regiments this step share its zone.
         let mut zones = BTreeMap::new();
         let around = Surroundings::new(self);
@@ -2451,7 +2490,7 @@ impl World {
             let alone = self.lone(r);
             let unit = &mut self.units[u];
             unit.previous = unit.position;
-            unit.blocked = None;
+            (unit.blocked, unit.swept) = (None, None);
             // A move's count of time away from its regiment starts as it's
             // first driven.
             if unit.kept_up.is_none() && unit.course.goal.is_some() {
@@ -2499,26 +2538,20 @@ impl World {
                 around.blocker(pathing, others, unit, probe, Some(&here), Others::All)
             };
             let stood = !unit.set_off;
-            let looked = match unit.drive((top.min(limit), own), reach, step, blocker) {
-                Ok(looked) => looked,
+            let look = match unit.drive((top.min(limit), own), reach, step, blocker) {
+                Ok(look) => look,
                 Err(b) => {
-                    self.units[u].blocked = Some(b);
-                    // With its stage done it plans the next instead
-                    // ([movement#stage-before-blocked-step]).
-                    //
-                    // [movement#stage-before-blocked-step]: ../../../docs/spec/movement.toml
-                    if !self.in_stage_area(u) || self.leads_route(u) {
-                        self.blocked(&around, u, b);
-                    }
-                    true
+                    unit.blocked = Some(b);
+                    Some(Look::Blocked(b))
                 }
             };
+            self.keep_footing(u);
             let unit = &mut self.units[u];
             if stood && unit.set_off && now < unit.summoning_till {
                 unit.summoning_till = f32::INFINITY;
             }
-            if looked {
-                self.think(u);
+            if let Some(why) = look {
+                self.look_at_move(&around, u, why);
                 // One going back is back from its first look inside, not
                 // only once it stops.
                 if self.units[u].errand == Some(Errand::Rejoin) {
@@ -2530,10 +2563,10 @@ impl World {
             }
             // It judges its stage done only when it looks, or checks where
             // it is on running out of route.
-            if looked || self.units[u].course.path.is_empty() {
+            if look.is_some() || self.units[u].course.path.is_empty() {
                 self.end_area_stage(u);
             }
-            self.arrive_or_try_again(u, (!alone).then_some(facing));
+            self.arrive_or_try_again(&around, u, (!alone).then_some(facing));
             if !self.units[u].moving() {
                 self.units[u].set_off = false;
             }
@@ -2553,7 +2586,7 @@ impl World {
     /// Has the unit at `u`, once it's run out of path short of where it was
     /// to stop, find another way from where it is, until it's tried enough;
     /// otherwise it stops, turning to `facing` if it got there.
-    fn arrive_or_try_again(&mut self, u: usize, facing: Option<[f32; 2]>) {
+    fn arrive_or_try_again(&mut self, around: &Surroundings, u: usize, facing: Option<[f32; 2]>) {
         let unit = &self.units[u];
         let (true, Some(goal)) = (unit.course.path.is_empty(), unit.course.goal) else {
             return;
@@ -2567,8 +2600,18 @@ impl World {
         // the end of a stage: planning on from there is another try.
         let done = unit.stage_done;
         let ways = if done { 0 } else { ways };
+        // Near enough for a move that has to end right there, it works its
+        // way in by a short-range route instead
+        // ([movement#close-exact-destination]).
+        //
+        // [movement#close-exact-destination]: ../../../docs/spec/movement.toml
+        let close = exact && within_strictly(self.units[u].position, goal, STRAIGHT_REACH);
         let again = (!there && ways < WAYS_TRIED)
             .then(|| match onto {
+                _ if close => Some(Route {
+                    points: vec![goal],
+                    ..Route::default()
+                }),
                 Some(t) => self.plan_onto(u, goal, t, false),
                 // Only a unit on its own plans its own way onto what it
                 // was moved onto.
@@ -2596,6 +2639,9 @@ impl World {
                 unit.take_route(route, goal, exact);
                 (unit.ways, unit.shelling) = (ways + 1, shelling);
                 (unit.course.onto, unit.approaching) = (onto, approaching);
+                if close {
+                    self.short_route(around, u);
+                }
             }
         }
     }
@@ -2617,9 +2663,7 @@ impl World {
             return;
         }
         // Planned again at once, as when it's run out of route.
-        unit.course.path.clear();
-        unit.course.sources.clear();
-        (unit.course.leg, unit.course.detours) = (None, 0);
+        unit.drop_path();
         (unit.course.stage_area, unit.stage_done) = (None, true);
     }
 
@@ -2667,41 +2711,122 @@ impl World {
         fewest + next_chance(&mut seed) * (most - fewest)
     }
 
+    /// Has the unit at `u`, driving, look at its move: with the stage it
+    /// planned for itself done it ends that before anything else
+    /// ([movement#stage-before-blocked-step]), then sees to `why` it looks.
+    ///
+    /// [movement#stage-before-blocked-step]: ../../../docs/spec/movement.toml
+    pub(crate) fn look_at_move(&mut self, around: &Surroundings, u: usize, why: Look) {
+        // It's stood its while off its straight leg, and plans again.
+        if self.units[u].course.missed {
+            self.units[u].drop_path();
+            return;
+        }
+        if self.in_stage_area(u) && !self.leads_route(u) {
+            self.end_area_stage(u);
+            return;
+        }
+        match why {
+            Look::Blocked(b) => {
+                self.blocked(around, u, b);
+                self.units[u].snap_onto_last();
+            }
+            Look::Due => self.think(around, u),
+            Look::Passed => {
+                if self.keeps_heading(u) {
+                    self.think(around, u);
+                }
+            }
+        }
+    }
+
+    /// Has the unit at `u`, handed a route or past a point of its own, look
+    /// at the leg it's now on: at once if it's going the way it was already,
+    /// or else on the next step ([movement#new-route-first-look]).
+    /// `around` is worked out if it's needed and not yet there.
+    ///
+    /// [movement#new-route-first-look]: ../../../docs/spec/movement.toml
+    fn first_look(&mut self, around: &mut Option<Surroundings>, u: usize) {
+        if self.keeps_heading(u) {
+            let around = around.get_or_insert_with(|| Surroundings::new(self));
+            self.think(around, u);
+        }
+    }
+
+    /// Whether the leg the unit at `u` is now on goes the way it was going
+    /// already. If not, it's put off to look at it next step.
+    fn keeps_heading(&mut self, u: usize) -> bool {
+        let (reach, step) = (self.rules.leg_reach, self.step());
+        let unit = &mut self.units[u];
+        unit.take_leg(reach);
+        let Some(leg) = unit.course.leg else {
+            return false;
+        };
+        let keeps = unit.course.kept_heading == Some(leg.heading);
+        match keeps {
+            true => unit.look = 0.0,
+            // It takes it up again as it drives, to pace itself by it.
+            false => (unit.look, unit.course.leg) = (step, None),
+        }
+        keeps
+    }
+
     /// Has the unit at `u` look at how the leg it's driving is going:
     /// gives up turning onto a last leg that ends somewhere it can't turn
-    /// onto, and, once it's done turning but is left well to the side of
-    /// its leg, makes for the leg again at an angle, or straight for the
-    /// leg's end where that comes first, unless something's in the way.
-    fn think(&mut self, u: usize) {
-        let unit = &self.units[u];
+    /// onto, and, once it's done turning, [gets back](Self::back_to_line)
+    /// to its leg if it's left well to the side of it, or else
+    /// [looks ahead](Self::look_ahead). Only on its route's own legs: one
+    /// going straight for a spot of its own that's as far off drops that
+    /// leg ([movement#getting-back-on-line]).
+    ///
+    /// [movement#getting-back-on-line]: ../../../docs/spec/movement.toml
+    fn think(&mut self, around: &Surroundings, u: usize) {
+        let unit = &mut self.units[u];
+        if unit.snap_onto_last() {
+            return;
+        }
         let (Some(&next), Some(leg)) = (unit.course.path.last(), unit.course.leg) else {
             return;
         };
-        // On its way round something, it keeps to that way.
-        if unit.course.detours > 0 {
-            return;
-        }
-        if unit.course.path.len() == 1 && !leg.snapped && unit.too_tight(next) {
-            let unit = &mut self.units[u];
-            unit.facing = leg.heading;
-            unit.course.leg = Some(Leg {
-                snapped: true,
-                ..leg
-            });
-            return;
-        }
         if unit.facing != leg.heading {
             return;
         }
-        let at = unit.position;
-        let [hx, hy] = leg.heading;
-        let back = displacement(next, at);
-        // How far to the leg's left it is, and short of its end.
-        let aside = cross(leg.heading, back);
-        let short = -dot(leg.heading, back);
-        if aside.abs() < OFF_LINE {
+        // How far to the leg's left it is.
+        let aside = cross(leg.heading, displacement(next, unit.position));
+        let off = aside.abs() >= OFF_LINE;
+        if unit.going_straight() {
+            if off && unit.course.detours > 0 {
+                self.drop_detours(u);
+            } else if off && unit.course.straight {
+                (unit.course.missed, unit.course.wait) = (true, MISSED_WAIT);
+                unit.speed = 0.0;
+            }
             return;
         }
+        if !(off && self.back_to_line(around, u, next, leg.heading)) {
+            self.look_ahead(around, u, next, leg.heading);
+        }
+    }
+
+    /// Has the unit at `u`, facing along the leg to `next` but off its
+    /// line, make for the line again at an angle, or for `next` where that
+    /// comes first, unless something's in the way where that ends or on
+    /// its first stretch ([movement#no-detour-when-blocked]). Whether it
+    /// does.
+    ///
+    /// [movement#no-detour-when-blocked]: ../../../docs/spec/movement.toml
+    fn back_to_line(
+        &mut self,
+        around: &Surroundings,
+        u: usize,
+        next: [f32; 2],
+        heading: [f32; 2],
+    ) -> bool {
+        let unit = &self.units[u];
+        let (at, [hx, hy]) = (unit.position, heading);
+        let back = displacement(next, at);
+        let aside = cross(heading, back);
+        let short = -dot(heading, back);
         // At 45°, or as much less as turning in and back out again leaves
         // room for.
         let room = match unit.turn_radius > 0.0 {
@@ -2710,31 +2835,85 @@ impl World {
         };
         let angle = libm::acosf(room.max(-1.0)).min(FRAC_PI_4);
         let along = aside.abs() / libm::tanf(angle);
-        let dash = along >= short;
-        let to = match dash {
-            true => next,
-            false => [
-                at[0] + hy * aside + hx * along,
-                at[1] - hx * aside + hy * along,
-            ],
+        let past = along >= short;
+        let (start, to) = match past {
+            true => (at, next),
+            false => {
+                // Its turn in leaves it this far on and across.
+                let (sin, cos) = (libm::sinf(angle), libm::cosf(angle));
+                let r = unit.turn_radius.max(0.0);
+                let (on, over) = (r * sin, (r * (1.0 - cos)).copysign(aside));
+                let from_here =
+                    |on: f32, over: f32| [at[0] + hy * over + hx * on, at[1] - hx * over + hy * on];
+                (from_here(on, over), from_here(along, aside))
+            }
         };
-        // What's clear as it is stays so without what it's caught on.
-        let clear = |pathing: &Pathing| path::clear(pathing, unit.domain, at, to);
-        if !clear(&self.pathing) && !clear(&self.pathing_for(u)) {
-            return;
+        let seen = unit.travel_speed() * SWEEP;
+        let left = distance(start, to);
+        let way = crate::geometry::heading(start, to).unwrap_or(unit.facing);
+        let onto = self.onto_left_out(u).map(Blocker::Building);
+        let stretch = (start, ahead(start, way, left.min(seen)));
+        if self.in_way_along(around, u, stretch, onto).is_some()
+            || self.in_way_at(around, u, to, way, onto).is_some()
+        {
+            return false;
         }
         let unit = &mut self.units[u];
-        unit.from = at;
+        let line = std::mem::replace(&mut unit.from, at);
         unit.course.leg = None;
-        if dash {
-            unit.facing = heading(at, next).unwrap_or(unit.facing);
-            unit.course.detour = true;
-            return;
+        if past {
+            // Further off it's just another leg
+            // ([movement#detour-past-point]).
+            //
+            // [movement#detour-past-point]: ../../../docs/spec/movement.toml
+            if left <= seen {
+                (unit.facing, unit.course.detour) = (way, true);
+            }
+            return true;
         }
+        unit.course.turn_ins += 1;
+        // Off the way to one such point, it's still its route's own line
+        // that it gets back to in the end.
+        unit.course.rejoin.get_or_insert(line);
         unit.course.path.push(to);
         // Made from the same point of the leader's as the one it leads to.
         if let Some(&source) = unit.course.sources.last() {
             unit.course.sources.push(source);
+        }
+        true
+    }
+
+    /// Has the unit at `u`, driving straight along the leg to `next`, sweep
+    /// its shape ahead as far as it goes in [`SWEEP`] at its speed, and
+    /// deal with what's there as if it had just been stopped by it
+    /// ([movement#look-ahead]).
+    ///
+    /// [movement#look-ahead]: ../../../docs/spec/movement.toml
+    fn look_ahead(&mut self, around: &Surroundings, u: usize, next: [f32; 2], heading: [f32; 2]) {
+        let travel = self.units[u].step_travel(self.step());
+        let unit = &mut self.units[u];
+        let at = unit.position;
+        let left = left_to(at, next, heading);
+        if left < LEVEL {
+            unit.pass();
+            unit.course.leg = None;
+            return;
+        }
+        if travel <= 0.0 {
+            return;
+        }
+        let far = (unit.travel_speed() * SWEEP).max(travel).min(left);
+        let onto = self.onto_left_out(u).map(Blocker::Building);
+        let end = ahead(at, heading, far);
+        // Its far end before anything nearer
+        // ([movement#which-thing-blocks]).
+        //
+        // [movement#which-thing-blocks]: ../../../docs/spec/movement.toml
+        let met = (self.in_way_at(around, u, end, heading, onto))
+            .or_else(|| self.in_way_along(around, u, (at, end), onto));
+        self.units[u].swept = met;
+        if let Some(b) = met {
+            self.blocked(around, u, b);
         }
     }
 
@@ -2821,42 +3000,45 @@ mod tests {
     use tgdata::Shape;
     use tgmap::{Domain, Obstacle, Pathing, Tile};
 
+    use crate::bumping::Surroundings;
     use crate::{
         ARRIVAL_REACH, Command, EXACT_REACH, Sides, TICK, Unit, World, distance, heading, within,
     };
 
+    /// Has the unit at `u` look at how its leg is going.
+    fn think(w: &mut World, u: usize) {
+        let around = Surroundings::new(w);
+        w.think(&around, u);
+    }
+
     #[test]
     fn units_looking_at_their_move_sweep_their_shape_a_second_and_a_half_ahead() {
-        let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
-        let unit = &mut w.units[0];
-        (unit.position, unit.facing) = ([10.0, 10.0], [0.0, 1.0]);
-        unit.shape = Some(Shape::Circle { radius: 0.5 });
-        let send = |unit: &mut Unit, to: [f32; 2]| {
+        // What a man at 10,10 going 2 a second north for `to` meets with a
+        // rock at `rock`.
+        let met = |to: [f32; 2], rock: [f32; 2], facing: [f32; 2], speed: f32| {
+            let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+            let round = Shape::Circle { radius: 0.5 };
+            w.scenery = vec![Obstacle::new(rock, [0.0, 1.0], round)];
+            let unit = &mut w.units[0];
+            (unit.position, unit.facing) = ([10.0, 10.0], facing);
+            unit.shape = Some(round);
             unit.take(vec![to], false);
-            unit.take_leg(0.5);
-            (unit.speed, unit.look) = (2.0, 0.0);
+            unit.take_leg(0.1);
+            unit.speed = speed;
+            think(&mut w, 0);
+            w.units[0].swept.is_some()
         };
-        let blocked = |unit: &Unit, at: [f32; 2]| {
-            let enemy = Obstacle::new(at, [0.0, 1.0], Shape::Circle { radius: 0.5 });
-            unit.sweep(TICK).iter().any(|o| o.overlaps(&enemy))
-        };
-        send(unit, [10.0, 30.0]);
+        let (far, north) = ([10.0, 30.0], [0.0, 1.0]);
         // 3 ahead at 2 a second, its front at 13.5.
-        assert!(blocked(unit, [10.0, 13.8]));
-        assert!(!blocked(unit, [10.0, 14.2]));
-        assert!(!blocked(unit, [11.2, 12.0]));
+        assert!(met(far, [10.0, 13.8], north, 2.0));
+        assert!(!met(far, [10.0, 14.2], north, 2.0));
+        assert!(!met(far, [11.2, 12.0], north, 2.0));
         // No further than its next point.
-        send(unit, [10.0, 11.0]);
-        assert!(!blocked(unit, [10.0, 12.2]));
-        // Only as it looks, driving straight along its leg.
-        send(unit, [10.0, 30.0]);
-        unit.look = 3.0 * TICK;
-        assert!(unit.sweep(TICK).is_empty());
-        (unit.look, unit.facing) = (0.0, [0.6, 0.8]);
-        assert!(unit.sweep(TICK).is_empty());
+        assert!(!met([10.0, 11.0], [10.0, 12.2], north, 2.0));
+        // Only driving straight along its leg.
+        assert!(!met(far, [10.0, 12.0], [0.6, 0.8], 2.0));
         // Nor while it stands, its route still set.
-        (unit.facing, unit.speed) = ([0.0, 1.0], 0.0);
-        assert!(unit.sweep(TICK).is_empty() && unit.next_step(TICK).is_none());
+        assert!(!met(far, [10.0, 12.0], north, 0.0));
     }
 
     #[test]
@@ -4112,8 +4294,9 @@ mod tests {
         unit.position = [14.0, 12.0];
         unit.look = 1.0;
         for _ in 0..=crate::testing::steps_in(unit.look) {
-            if w.units[1].drive((2.0, 2.0), 0.1, TICK, |_, _, _| None) == Ok(true) {
-                w.think(1);
+            if w.units[1].drive((2.0, 2.0), 0.1, TICK, |_, _, _| None) == Ok(Some(super::Look::Due))
+            {
+                think(&mut w, 1);
             }
         }
         // It turns in at 45 degrees, to a point on its line.
@@ -4612,13 +4795,14 @@ mod tests {
     }
 
     /// The lone vehicle at 10,10 facing north on a leg north along x = 12,
-    /// 2 to its right, with `blocked` tiles.
+    /// 2 to its right, with water on `blocked` tiles.
     fn off_its_line(blocked: &[(i32, i32)]) -> World {
         let mut w = lone_vehicle();
         for &(x, y) in blocked {
-            w.pathing.set_blocked(Tile::new(x, y));
+            w.pathing.set(Tile::new(x, y), Domain::Naval);
         }
         let u = &mut w.units[0];
+        u.shape = Some(Shape::Circle { radius: 0.65 });
         u.course.path = vec![[12.0, 36.0]];
         u.from = [12.0, 0.0];
         u.course.goal = Some([12.0, 36.0]);
@@ -4629,18 +4813,139 @@ mod tests {
     #[test]
     fn units_off_their_line_make_no_detour_through_what_is_in_the_way() {
         let mut w = off_its_line(&[]);
-        w.think(0);
+        think(&mut w, 0);
         assert_eq!(
             w.units[0].course.path.len(),
             2,
             "{:?}",
             w.units[0].course.path
         );
-        // The turn-in point, 2 ahead at 45°, is on a blocked tile.
+        // The turn-in point, 2 ahead at 45°, is in the water.
         let mut w = off_its_line(&[(6, 6)]);
-        w.think(0);
+        think(&mut w, 0);
         assert_eq!(w.units[0].course.path, [[12.0, 36.0]]);
         assert!(w.units[0].course.leg.is_some());
+    }
+
+    /// The lone vehicle at 10,10 facing north at `speed` on a leg north to
+    /// `next`, taking up ground.
+    fn facing_north_for(next: [f32; 2], speed: f32) -> World {
+        let mut w = lone_vehicle();
+        let u = &mut w.units[0];
+        u.shape = Some(Shape::Circle { radius: 0.65 });
+        u.take(vec![next], false);
+        u.from = [next[0], 0.0];
+        u.speed = speed;
+        u.take_leg(0.1);
+        w
+    }
+
+    #[test]
+    fn a_unit_dashes_only_at_a_point_within_a_second_and_a_halfs_travel() {
+        // 4 to the side and 2 short of its point, 4.47 off: the way back
+        // would meet the line beyond it.
+        let next = [14.0, 12.0];
+        let mut w = facing_north_for(next, 3.0);
+        think(&mut w, 0);
+        let to = heading([10.0, 10.0], next).unwrap();
+        assert!(w.units[0].course.detour && near(w.units[0].facing, to));
+        // Slower it's further off than that, and turns onto the way there.
+        let mut w = facing_north_for(next, 2.0);
+        think(&mut w, 0);
+        let u = &mut w.units[0];
+        assert!(!u.course.detour && u.facing == [0.0, 1.0]);
+        u.take_leg(0.1);
+        assert!(near(u.course.leg.unwrap().heading, to));
+        assert_eq!(u.course.path, [next]);
+    }
+
+    #[test]
+    fn a_detour_is_judged_by_a_units_shape_where_it_ends_and_as_it_starts() {
+        let rock = |at| Obstacle::new(at, [0.0, 1.0], Shape::Circle { radius: 0.5 });
+        let turns_in = |rocks: &[[f32; 2]]| {
+            let mut w = facing_north_for([20.0, 60.0], 2.0);
+            w.scenery = rocks.iter().map(|&at| rock(at)).collect();
+            think(&mut w, 0);
+            w.units[0].course.turn_ins > 0
+        };
+        assert!(turns_in(&[]));
+        // It'd meet its line at 20,20: a rock its shape would clip there,
+        // or 2 along the way, keeps it from it.
+        assert!(!turns_in(&[[21.0, 20.0]]));
+        assert!(!turns_in(&[[12.3, 12.2]]));
+        // One further along it finds when it gets there.
+        assert!(turns_in(&[[16.0, 16.0]]));
+    }
+
+    #[test]
+    fn a_unit_off_its_straight_leg_stands_a_second_then_plans_again() {
+        let mut w = facing_north_for([12.0, 11.5], 2.0);
+        let u = &mut w.units[0];
+        (u.course.straight, u.exact) = (true, true);
+        think(&mut w, 0);
+        let u = &w.units[0];
+        assert!(u.course.missed && u.course.path == [[12.0, 11.5]]);
+        // Stopped to look again, it's no unit on the move.
+        assert!(u.moving() && !u.driving());
+        run(&mut w, 0.9);
+        assert_eq!(w.units[0].position, [10.0, 10.0]);
+        assert_eq!(w.units[0].ways, 1);
+        // Close by, it works its way in by a short-range route.
+        run(&mut w, 0.2);
+        assert_eq!(w.units[0].ways, 2);
+        assert!(w.units[0].short_route_at.is_some());
+        run(&mut w, 3.0);
+        assert!(within(w.units[0].position, [12.0, 11.5], EXACT_REACH));
+    }
+
+    #[test]
+    fn a_unit_steps_on_in_full_past_an_aim_behind_it() {
+        // A corner after 1 round a radius of 2 is led into 2 early.
+        let mut w = lone_vehicle();
+        let u = &mut w.units[0];
+        u.course.path = vec![[30.0, 11.0], [10.0, 11.0]];
+        let looked = u.drive((2.0, 2.0), 0.1, TICK, |_, _, _| None);
+        assert_eq!(looked, Ok(Some(super::Look::Passed)));
+        assert_eq!(u.position, [10.0, 10.0 + 2.0 * TICK]);
+        // Blocked, it doesn't pass the point.
+        u.course.leg = None;
+        u.course.path = vec![[30.0, 11.0], [10.0, 11.0]];
+        u.from = u.position;
+        let rock = crate::Blocker::Scenery(0);
+        let looked = u.drive((2.0, 2.0), 0.1, TICK, |_, _, _| Some(rock));
+        assert_eq!(looked, Err(rock));
+        assert_eq!(u.course.path.len(), 2);
+    }
+
+    #[test]
+    fn a_member_handed_a_route_gets_back_to_its_line_from_the_next_step() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        // 3 to the side of its place, facing the way they'll go.
+        w.units[1].position = [14.0, 10.0];
+        for u in &mut w.units {
+            u.facing = [0.0, 1.0];
+        }
+        move_to(&mut w, 7, 0, [9.0, 60.0]);
+        w.plan_pending();
+        assert!(w.units[1].course.turn_ins == 0);
+        w.tick();
+        w.tick();
+        assert!(
+            w.units[1].course.turn_ins > 0,
+            "{:?}",
+            w.units[1].course.path
+        );
+        // Handed it again going the same way, it looks there and then.
+        w.units[1].position[0] += 3.0;
+        w.units[1].facing = [0.0, 1.0];
+        let u = &mut w.units[1];
+        u.course.leg = Some(crate::Leg {
+            heading: [0.0, 1.0],
+            aim: [11.0, 60.0],
+            snapped: false,
+        });
+        w.take_places(0);
+        assert!(w.units[1].course.turn_ins > 0);
     }
 
     #[test]
@@ -5027,13 +5332,16 @@ mod tests {
         pathing
     }
 
-    /// Whether the unit at `u` is ever blocked by the ground on a stage of
-    /// the way, as `w` plays on for a minute.
+    /// Whether the unit at `u` ever finds closed ground in its way on a stage
+    /// of the way, as `w` plays on for a minute.
     fn clips(w: &mut World, u: usize) -> bool {
         let mut clipped = false;
         for _ in 0..crate::testing::steps_in(60.0) {
             w.tick();
-            let ground = matches!(w.units[u].blocked, Some(crate::Blocker::Ground(_)));
+            let unit = &w.units[u];
+            let ground = [unit.blocked, unit.swept]
+                .iter()
+                .any(|b| matches!(b, Some(crate::Blocker::Ground(_))));
             clipped |= ground && w.organizations[w.units[u].organization].stage;
         }
         clipped
@@ -5231,7 +5539,7 @@ mod tests {
     /// [movement#short-range-route]: ../../../docs/spec/movement.toml
     #[test]
     fn a_short_range_route_starts_clear_of_the_corner_it_is_for() {
-        let truck = organization(1, "truck", 7, truck_at(10, [35.0, 72.0]));
+        let truck = organization(1, "truck", 7, truck_at(10, [30.0, 67.0]));
         let lakes = with_lakes(&[(7, 2, 12, 13), (20, 13, 11, 6)]);
         let mut w = World::from_organizations(Sides::default(), lakes, &[truck]);
         w.units[0].turn_radius = 1.0;
@@ -5284,7 +5592,8 @@ mod tests {
         let t = crate::Target::Building(b);
         w.units[0].course.goal = Some([10.0, 30.0]);
         (w.units[0].course.onto, w.units[0].approaching) = (Some(t), Some(t));
-        w.arrive_or_try_again(0, None);
+        let around = Surroundings::new(&w);
+        w.arrive_or_try_again(&around, 0, None);
         let unit = &w.units[0];
         assert!(!unit.course.path.is_empty());
         assert_eq!((unit.course.onto, unit.approaching), (Some(t), Some(t)));
