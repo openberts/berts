@@ -96,6 +96,9 @@ pub struct Delivery {
     pub attitude: Attitude,
     /// Where it was sent to drop its organization.
     pub target: [f32; 2],
+    /// Where its organization's banner stood as it appeared, its target
+    /// until then.
+    appeared: [f32; 2],
     /// The HQ whose place it holds for its organization, by its
     /// organization's object id.
     pub hq: Option<u32>,
@@ -615,6 +618,7 @@ impl World {
             level,
             attitude: Attitude::level(level + airlift.height, line),
             target: to,
+            appeared: to,
             hq,
             load: Load::Cargo(cargo),
             paid: 0.0,
@@ -709,6 +713,16 @@ impl World {
                 true => 0.0,
                 false => self.saved_money(&transport.cargo_cost),
             };
+            // Still by its target and going nowhere, its regiment is where
+            // it appeared.
+            let appeared = match load {
+                Load::Organization(r) if !self.on_its_way(r) => {
+                    let at = self.organizations[r].position;
+                    let by = distance(at, target) <= crate::making::BANNER_RINGS as f32 + 0.01;
+                    if by { at } else { target }
+                }
+                _ => target,
+            };
             let dropping = released < self.carrying(&load);
             let mark = along(run.state.release);
             let level = self.pathing.height(target);
@@ -746,6 +760,7 @@ impl World {
                 level,
                 attitude: Attitude::level(plane.at[2], facing),
                 target,
+                appeared,
                 hq,
                 load,
                 paid,
@@ -1131,20 +1146,25 @@ impl World {
         }
         if let Some(Cargo::Organization(mut cargo)) = cargo {
             let (owner, name) = (self.deliveries[d].owner, self.deliveries[d].name.clone());
-            if self.refused_its_name(owner, &cargo, &name) {
+            let delivery = &self.deliveries[d];
+            let (target, line, hq) = (delivery.target, delivery.line, delivery.hq);
+            let back = line.map(|c| -c);
+            let stand = match self.refused_its_name(owner, &cargo, &name) {
+                true => None,
+                false => self.banner_spot(owner, &cargo, target, line, back),
+            };
+            let Some(stand) = stand else {
                 let delivery = &mut self.deliveries[d];
                 // None of it's left to let go, in a save either.
                 delivery.released = cargo.members.len();
                 delivery.load = Load::Lost(cargo.template);
                 return;
-            }
-            let delivery = &self.deliveries[d];
-            let (target, line, hq) = (delivery.target, delivery.line, delivery.hq);
-            cargo.owner = delivery.owner;
-            cargo.place(target, line);
+            };
+            cargo.owner = owner;
+            cargo.place(stand, line);
             let r = self.add_new_organization(*cargo);
             let organization = &mut self.organizations[r];
-            (organization.position, organization.facing) = (target, line);
+            (organization.position, organization.facing) = (stand, line);
             (organization.hq, organization.arriving) = (hq, true);
             // With its aircraft, so out of supply from the start.
             organization.in_supply = false;
@@ -1152,6 +1172,7 @@ impl World {
                 self.units[u].awaited = true;
             }
             self.deliveries[d].load = Load::Organization(r);
+            self.deliveries[d].appeared = stand;
             self.name_delivered(r, name);
             log::debug!(
                 "{} {} dropping from {} {}",
@@ -1171,7 +1192,7 @@ impl World {
             delivery.released = self.organizations[r].units.len();
             return;
         }
-        let (line, target) = (delivery.line, delivery.target);
+        let (line, appeared) = (delivery.line, delivery.appeared);
         let at = delivery.drop_point(past);
         delivery.released += 1;
         // Its marks are set by its plain speed.
@@ -1193,7 +1214,7 @@ impl World {
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];
         let leads = organization.leader_unit() == Some(u);
-        if leads && organization.position == target {
+        if leads && organization.position == appeared {
             let organization = &mut self.organizations[r];
             (organization.position, organization.banner) = (lands, crate::Banner::at(lands));
             self.take_places(r);
@@ -1370,7 +1391,7 @@ pub(crate) fn spot(at: [f32; 2], facing: [f32; 2], shape: Option<Shape>) -> Obst
 }
 
 crate::hash::digest!(Delivery {
-    id, template, owner, position, previous, facing, height, level, attitude, target, hq, load,
+    id, template, owner, position, previous, facing, height, level, attitude, target, appeared, hq, load,
     paid, left, entry, line, mark, leg, homeward, speed, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
@@ -1469,6 +1490,80 @@ mod tests {
         assert_eq!((companies(&w), companies(&loaded)), (1, 1));
         let holder = w.organizations[dropped].id;
         assert_eq!(w.triggers.names, [("Relief".to_string(), holder)]);
+    }
+
+    /// `w` with a rock of `radius` at `at`.
+    fn with_rock(w: &mut World, at: [f32; 2], radius: f32) {
+        let shape = tgdata::Shape::Circle { radius };
+        w.scenery.push(super::spot(at, [0.0, 1.0], Some(shape)));
+    }
+
+    #[test]
+    fn a_regiment_dropped_on_a_blocked_spot_appears_back_towards_the_plane() {
+        // `deliveries#regiment-appears`
+        let mut w = airfield();
+        let to = [60.0, 40.0];
+        assert!(w.fly_in_named(1, &Id::from("company"), [5.0, 40.0], to, ""));
+        with_rock(&mut w, to, 1.2);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].organization().is_some());
+        let r = w.deliveries[0].organization().unwrap();
+        assert!(near(w.organizations[r].position, [58.0, 40.0]));
+        assert_eq!(w.organizations[r].facing, [1.0, 0.0]);
+        // It still forms up round where its leader lands.
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
+        let leader = w.organizations[r].leader_unit().unwrap();
+        let lands = w.units[leader].descent.expect("falling").lands();
+        assert_eq!(w.organizations[r].position, lands);
+    }
+
+    #[test]
+    fn a_regiment_saved_mid_drop_where_it_appeared_forms_up_round_its_leader() {
+        let mut w = airfield_with_plane();
+        let to = [60.0, 40.0];
+        assert!(w.fly_in_named(1, &Id::from("company"), [5.0, 40.0], to, ""));
+        with_rock(&mut w, to, 1.2);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 1);
+        let r = w.deliveries[0].organization().unwrap();
+        let saved = saved_plane(&w, 0);
+        w.deliveries.clear();
+        w.resume_deliveries(&[saved]);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
+        let leader = w.organizations[r].leader_unit().unwrap();
+        let lands = w.units[leader].descent.expect("falling").lands();
+        assert_eq!(w.organizations[r].position, lands);
+    }
+
+    #[test]
+    fn a_regiment_sent_on_with_all_those_out_dead_still_goes() {
+        let mut w = airfield();
+        assert!(w.fly_in_named(1, &Id::from("company"), [5.0, 40.0], [60.0, 40.0], ""));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 2);
+        w.kill(0);
+        w.kill(1);
+        let to = [60.0, 65.0];
+        move_to(&mut w, 1, 0, to);
+        run(&mut w, 30.0);
+        assert!(distance(w.units[2].position, to) < 1.0);
+    }
+
+    #[test]
+    fn a_regiment_with_no_open_spot_to_drop_at_never_appears() {
+        // `deliveries#regiment-appears`
+        let mut w = airfield_with_plane();
+        let (company, entry) = (Id::from("company"), [5.0, 5.0]);
+        assert!(w.fly_in_named(1, &company, entry, [60.0, 60.0], "Relief"));
+        with_rock(&mut w, [60.0, 60.0], 8.0);
+        let before = w.organizations.len();
+        run_until(&mut w, 60.0, |w| w.deliveries[0].left.is_some());
+        let refused = Notice::NotCreated {
+            player: 1,
+            template: company,
+        };
+        assert_eq!(w.notices.iter().filter(|n| **n == refused).count(), 1);
+        assert_eq!(w.deliveries[0].organization(), None);
+        assert_eq!(w.organizations.len(), before);
+        assert!(!w.name_taken("Relief"));
+        assert!(distance(w.deliveries[0].position, entry) < 0.5);
     }
 
     #[test]
@@ -2471,6 +2566,9 @@ mod tests {
         }
         let to = [40.0, 50.0];
         move_to(&mut w, 1, 0, to);
+        // Its leader, the last let go, doesn't call it back.
+        run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
+        assert_eq!(w.organizations[0].position, to);
         run(&mut w, 45.0);
         let at: Vec<_> = w.units.iter().map(|u| (u.alive(), u.position)).collect();
         assert!(

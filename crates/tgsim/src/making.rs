@@ -12,6 +12,10 @@ use crate::{Notice, Prop, World};
 /// tile apart.
 const RINGS: u32 = 8;
 
+/// How many rings round where a transport brings a regiment its banner
+/// may stand in instead, a world unit apart.
+pub(crate) const BANNER_RINGS: u32 = 4;
+
 impl World {
     /// Makes `template` for the side `owner` at the clear spot nearest
     /// `at`, giving it `name` unless that's empty. Whether anything was
@@ -169,6 +173,30 @@ impl World {
         let template = template.clone();
         self.notices.push(Notice::NotCreated { player, template });
         true
+    }
+
+    /// Where the banner of `organization`, which a transport of `player`'s
+    /// brings to `at`, stands as it appears facing `facing`: there, or
+    /// the nearest open spot, each ring looked round starting the way
+    /// `first` points; none, with the side told, where none is open.
+    pub(crate) fn banner_spot(
+        &mut self,
+        player: u32,
+        organization: &tgmap::Organization,
+        at: [f32; 2],
+        facing: [f32; 2],
+        first: [f32; 2],
+    ) -> Option<[f32; 2]> {
+        let leader = organization.primary.unwrap_or(0);
+        let shape = organization.members.get(leader)?.shape;
+        let spots = rings(at, first, 1.0, BANNER_RINGS);
+        let stand = self.first_clear(spots, facing, shape, &self.blocking());
+        if stand.is_none() {
+            let template = organization.template.clone();
+            log::debug!("{template} can't appear at {at:?}, with no open spot near");
+            self.notices.push(Notice::NotCreated { player, template });
+        }
+        stand
     }
 
     /// Gives the regiment at `r`, just put on the map by a transport,
