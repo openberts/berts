@@ -60,6 +60,14 @@ where they differ, and note what you saw.
   building; packed, it produces less.
 - A Division HQ holds a few regiments (three to six, by kind): one that's full refuses more.
 
+## Repairs
+
+- A city's buildings mend by themselves. For your base's, have an engineer regiment `repair` them,
+  which costs nothing. An Infantry Division HQ recruits engineers once you have an Engineer
+  Brigade, which starts as a truck from the Corps HQ.
+- Have both before you need them: the enemy can hit your base at any time, such as with Carpet
+  Bombing on the Corps HQ, even when you're about to win.
+
 ## Objectives
 
 - Once the secondary objectives are done, or one can't be got any further, go for the main one

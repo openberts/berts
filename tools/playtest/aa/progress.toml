@@ -80,6 +80,7 @@ name = "Axis campaign"
 [[campaign.mission]]
 map = "axis01_crete"
 name = "Crete"
+human = "2026-12-26"
 
 [[campaign.mission]]
 map = "axis02_el_alamein"
