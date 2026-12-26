@@ -16,8 +16,8 @@ const MOUNTAIN_LIMIT: f32 = 0.0001;
 
 impl World {
     /// Looks at the terrain under every organization that can move and under
-    /// its members. A regiment's is that under its own position, which
-    /// trails its leader on the march, and a member with it, as supply
+    /// its members. A regiment's is that under its own position, and a
+    /// member with it, as supply
     /// judges that, shares it: only a straggler has that of its own tile.
     /// What an organization can't move for, such as being unpacked, keeps
     /// what it had.

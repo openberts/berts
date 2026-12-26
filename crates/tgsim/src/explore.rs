@@ -118,10 +118,10 @@ impl World {
             }
             let near = explore
                 .heading
-                .is_some_and(|to| within(self.centre(r), to, close));
+                .is_some_and(|to| within(self.standing_point(r), to, close));
             match explore.heading {
                 Some(to) if explore.fought && !near => self.head_on(r, to),
-                _ if explore.fought || near || !self.underway(r) => self.explore_on(r),
+                _ if explore.fought || near || !self.on_its_way(r) => self.explore_on(r),
                 _ => {}
             }
         }

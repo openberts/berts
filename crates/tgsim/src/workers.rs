@@ -33,6 +33,12 @@ impl World {
     /// Whether the organization at `r` is carrying out no order, isn't
     /// fighting or getting over a fight, and isn't on its way anywhere.
     pub(crate) fn doing_nothing(&self, r: usize) -> bool {
+        self.nothing_to_do(r) && !self.underway(r)
+    }
+
+    /// Whether the organization at `r` has done what it was told, though
+    /// its members may still be walking to their places.
+    pub(crate) fn nothing_to_do(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         matches!(organization.mind, Mind::Steady | Mind::Exhausted)
             && organization.order == Order::Move
@@ -47,7 +53,7 @@ impl World {
             && !organization.task.bombarding
             && !organization.arriving
             && !organization.travelling
-            && !self.underway(r)
+            && !self.on_its_way(r)
             && !self.destroyed(r)
     }
 }

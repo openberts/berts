@@ -188,6 +188,11 @@ impl World {
         self.advance(organization, to, Order::Move, None, None);
         let task = &mut self.organizations[organization].task;
         (task.mending, task.at_work) = (Some(piece), false);
+        // Within reach already, it never sets off; in a fight, it looks once
+        // that's over.
+        if self.organizations[organization].engaged.is_empty() {
+            self.close_on_work(organization, piece);
+        }
     }
 
     pub(crate) fn may_cancel_construction(
@@ -357,7 +362,7 @@ impl World {
             // places.
             if !was && self.underway(r) {
                 let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
-                self.send(r, here, facing);
+                self.send_now(r, here, facing);
             }
             return true;
         }
@@ -382,8 +387,7 @@ impl World {
         self.underway(r)
     }
 
-    /// Whether the organization at `r`'s own position, trailing its
-    /// leader, not its members' average, is within its reach of `piece`.
+    /// Whether the organization at `r`'s own position, not its members' average, is within its reach of `piece`.
     fn within_work_reach(&self, r: usize, piece: Piece) -> bool {
         let here = self.organizations[r].banner.at;
         within(here, self.middle(piece), self.reach_of(r))
@@ -962,14 +966,41 @@ pub(crate) mod tests {
     #[test]
     fn an_engineers_way_to_a_site_runs_onto_it_and_ends_at_its_centre() {
         let mut w = engineers();
-        w.units[0].position = [10.0, 30.0];
-        put_organization(&mut w, 0, [10.0, 30.0]);
+        // Near enough to start it, but not to work on it.
+        w.units[0].position = [10.0, 34.0];
+        put_organization(&mut w, 0, [10.0, 34.0]);
         w.apply(1, build([10.0, 20.0])).unwrap();
         run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
         run_until(&mut w, 10.0, |w| !w.units[0].course.path.is_empty());
         let unit = &w.units[0];
         assert_eq!(unit.course.path[0], [10.0, 20.0]);
         assert_eq!(unit.course.goal, Some([10.0, 20.0]));
+    }
+
+    #[test]
+    fn engineers_told_to_repair_something_within_reach_never_set_off() {
+        let mut w = engineers();
+        w.add_buildings(&[building(9, 1, [10.0, 20.0])]);
+        w.buildings[0].health /= 2.0;
+        let at = w.organizations[0].banner.at;
+        w.order_repair(0, Piece::Building(0));
+        assert!(w.organizations[0].task.at_work);
+        w.tick();
+        let o = &w.organizations[0];
+        assert!(o.route_end.is_none() && !o.travelling && o.position == at);
+    }
+
+    #[test]
+    fn engineers_told_to_repair_something_while_fighting_fight_on() {
+        let mut w = engineers();
+        w.add_buildings(&[building(9, 1, [10.0, 20.0])]);
+        w.buildings[0].health /= 2.0;
+        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        // Away from its place after its target.
+        w.units[0].position[0] += 3.0;
+        w.order_repair(0, Piece::Building(0));
+        assert!(!w.organizations[0].task.at_work);
+        assert!(!w.units[0].moving());
     }
 
     #[test]

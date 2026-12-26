@@ -437,12 +437,9 @@ impl World {
         self.organizations[r].candidates = Some((self.time, near.collect()));
     }
 
-    /// Whether the organization at `r`'s own position is moving: along a
-    /// route, or still sliding after its leader.
+    /// Whether the organization at `r`'s own position is moving.
     fn position_moving(&self, r: usize) -> bool {
-        let organization = &self.organizations[r];
-        let banner = &organization.banner;
-        organization.route_end.is_some() || banner.at != banner.aim
+        self.organizations[r].route_end.is_some()
     }
 
     /// Whether `t` is near enough the organization at `r` for its units to

@@ -1197,7 +1197,8 @@ impl World {
         let organization = &self.organizations[r];
         let leads = organization.leader_unit() == Some(u);
         if leads && organization.position == target {
-            self.organizations[r].position = lands;
+            let organization = &mut self.organizations[r];
+            (organization.position, organization.banner) = (lands, crate::Banner::at(lands));
             self.take_places(r);
         }
     }

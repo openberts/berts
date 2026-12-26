@@ -1006,8 +1006,7 @@ mod tests {
     fn a_marching_regiment_takes_a_member_back_only_once_it_returns() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
         w.organizations[0].operational_range = 5.0;
-        // Wide enough to hold it as the regiment's position trails its
-        // leader.
+        // Wide enough to hold it as the regiment marches.
         w.organizations[0].control_range = 6.0;
         order(
             &mut w,

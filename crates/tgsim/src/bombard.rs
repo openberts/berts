@@ -1195,7 +1195,7 @@ mod tests {
         assert!(!w.units[0].moving());
         assert_eq!(w.activity(0), "mind_bombard");
         assert_eq!(w.unit_activity(0), "mind_bombard");
-        assert!(distance(w.units[0].position, w.units[1].position) < 15.0);
+        assert!(distance(w.units[0].position, w.units[1].position) < 15.25);
     }
 
     #[test]

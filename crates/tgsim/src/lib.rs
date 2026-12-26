@@ -616,15 +616,17 @@ pub struct Organization {
     pub efficiency: f32,
 }
 
-/// An organization's own position, chasing its leader's: [movement](../../../docs/spec/movement.toml#regiment-position).
+/// An organization's own position, its leader's while it's on its way
+/// anywhere: [movement](../../../docs/spec/movement.toml#regiment-position).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Banner {
     pub at: [f32; 2],
-    /// Where its leader was at its last look, which it slides towards.
-    aim: [f32; 2],
+    /// Whether it's caught up with its leader since it set off, and moves
+    /// with him from then on.
+    with_leader: bool,
 }
 
-digest!(Banner { at, aim });
+digest!(Banner { at, with_leader });
 
 /// When an organization looks at how its move is going, and its members
 /// at keeping their places: [movement](../../../docs/spec/movement.toml#regiment-look-times).
@@ -2019,16 +2021,12 @@ pub enum Target {
 }
 
 impl World {
-    /// Where an organization stands, for stopping it there: where its
-    /// formation's anchored while it isn't on its way anywhere, so that
-    /// stopping one already standing doesn't shift it; otherwise, or for
-    /// a unit on its own, which goes after what it fights by itself, its
-    /// members' [`World::centre`].
+    /// Where an organization stands, for stopping it there: its own
+    /// position, or for a unit on its own, wherever that is.
     pub(crate) fn standing_point(&self, organization: usize) -> [f32; 2] {
-        let r = &self.organizations[organization];
-        match r.travelling || self.lone(organization) {
+        match self.lone(organization) {
             true => self.centre(organization),
-            false => r.position,
+            false => self.regiment_position(organization),
         }
     }
 
@@ -2085,9 +2083,20 @@ impl World {
     pub fn underway(&self, organization: usize) -> bool {
         let r = &self.organizations[organization];
         r.task.resume.is_some()
-            || r.hand_out
+            || r.hand_out && r.route_end.is_some()
             || r.task.pending.is_some()
             || self.survivors(organization).any(|u| self.units[u].moving())
+    }
+
+    /// Whether an organization is on its way somewhere as a whole, or
+    /// fighting before it carries on: its members walking to their places
+    /// once it's there don't count.
+    pub(crate) fn on_its_way(&self, organization: usize) -> bool {
+        let r = &self.organizations[organization];
+        match self.lone(organization) {
+            true => self.underway(organization),
+            false => r.task.resume.is_some() || r.task.pending.is_some() || r.route_end.is_some(),
+        }
     }
 
     /// Whether an organization has lost every member, which one with
@@ -2860,7 +2869,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xf0d8_31ab_26ad_9492,
+            0xa3b1_6987_23b3_729b,
             "{played}"
         );
     }
