@@ -96,7 +96,7 @@ def record(campaigns, run, report, result, blocked_by=()):
     mission["agent"] = kept
 
 
-def playable(mission):
+def playtested(mission):
     """Whether anyone, person or agent, has won a mission."""
     return bool(mission.get("human")) or mission.get("agent", {}).get("result") == "won"
 
@@ -114,19 +114,19 @@ def last_played(mission):
 
 
 def readme(campaigns, text):
-    """The README with each campaign's row showing which missions are playable."""
+    """The README with each campaign's row showing which missions are playtested."""
     lines = text.split("\n")
     for campaign in campaigns:
         rows = [i for i, line in enumerate(lines)
                 if line.startswith("|") and line.split("|")[1].strip() == campaign["name"]]
         if len(rows) != 1:
             raise Wrong(f"the README has {len(rows)} rows for {campaign['name']}, not one")
-        through = [playable(m) for m in campaign["mission"]]
+        through = [playtested(m) for m in campaign["mission"]]
         squares = "".join(SQUARES["won" if t else None] for t in through)
         # GitHub's own anchor for the campaign's heading on the page.
         anchor = campaign["name"].lower().replace(" ", "-")
         lines[rows[0]] = (f"| {campaign['name']:<17} | {squares} [{sum(through)} of "
-                          f"{len(through)} playable](docs/progress.md#{anchor}) |")
+                          f"{len(through)} playtested](docs/progress.md#{anchor}) |")
     return "\n".join(lines)
 
 

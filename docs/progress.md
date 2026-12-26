@@ -1,7 +1,7 @@
 # Development progress
 
-How much of AA's campaigns and scenario maps is known to be playable, from people playing them and
-from agents playtesting them.
+How much of AA's campaigns and scenario maps has been playtested, by people and by agents. One that
+hasn't been may still be playable.
 
 - 🟩 **Won**: all objectives completed, without cheats. A scenario map has none: it's won by beating
   the computer players, who may be on the lobby's Easy handicap.
@@ -9,8 +9,8 @@ from agents playtesting them.
 - 🟨 **Played**: not won, with nothing known to stop it.
 - ⬜ **Not played**: it starts and runs its triggers, videos and objectives.
 
-A mission or map is playable, and green in the [README](../README.md), once a person or an agent
-has won it. [Playtesting](playtesting.md) says how agents play, and
+A mission or map counts as playtested, and is green in the [README](../README.md), once a person or
+an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 [`progress.py`](../tools/playtest/progress.py) how to record a result.
 
 <!-- tools/playtest/progress.py writes the rest -->

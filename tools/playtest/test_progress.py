@@ -57,11 +57,11 @@ class Progress(unittest.TestCase):
             self.record({**run(), "began": run()["began"] - 3 * 86400}, LOST, "blocked", [7])
         self.assertEqual(self.one["agent"]["result"], "won")
 
-    def test_the_readme_shows_only_wins_as_playable(self):
+    def test_the_readme_shows_only_wins_as_playtested(self):
         self.record(run(), WON, "won")
         self.record(run(map="two"), LOST, "played")
         self.assertEqual(progress.readme(self.campaigns, "a\n| Allies campaign | old |\nb"),
-                         "a\n| Allies campaign   | 🟩⬜ [1 of 2 playable](docs/progress.md#allies-campaign) |\nb")
+                         "a\n| Allies campaign   | 🟩⬜ [1 of 2 playtested](docs/progress.md#allies-campaign) |\nb")
 
     def test_last_played_is_the_latest_of_a_persons_and_an_agents(self):
         self.record(run(commit="abc1234"), WON, "won")
@@ -84,12 +84,12 @@ class Progress(unittest.TestCase):
         self.assertEqual(progress.last_played(campaigns[0]["mission"][0]), "2026-12-22")
         self.assertIn('human = "2026-12-22"', progress.dump(campaigns))
 
-    def test_a_persons_play_counts_as_playable_but_not_as_an_agents_win(self):
+    def test_a_persons_play_counts_as_playtested_but_not_as_an_agents_win(self):
         self.one["human"] = True
         self.record(run(), LOST, "blocked", [7])
         self.assertEqual(progress.tomllib.loads(progress.dump(self.campaigns))["campaign"],
                          self.campaigns)
-        self.assertIn("🟩⬜ [1 of 2 playable]",
+        self.assertIn("🟩⬜ [1 of 2 playtested]",
                       progress.readme(self.campaigns, "| Allies campaign | old |"))
         self.assertIn("| One | 🟩 | 🟥 |", progress.page(self.campaigns, progress.WRITTEN))
 
