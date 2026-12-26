@@ -436,7 +436,7 @@ text = '''Pressing an entry starts placing the building: [construction](construc
 [[topic.rule]]
 id = "build-structure-menu"
 tags = ["code", "data"]
-text = '''Kohan II only: Build Structure (`build_structure`, "Opens the Build Structure menu.", slot 1) is a settlement's menu of what it can put up. AA never shows it.'''
+text = '''Kohan II only: Build Structure (`build_structure`, "Opens the Build Structure menu.", slot 1) is a settlement's menu of what it can put up: when it shows and what it lists are in [settlements](settlements.toml#building-structures). AA never shows it.'''
 
 [[topic.rule]]
 id = "construction-cancel"

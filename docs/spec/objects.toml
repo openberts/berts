@@ -145,7 +145,7 @@ text = '''So a shape too small to block any tile still needs its own tile passab
 [[topic.rule]]
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
-text = '''The placement check also has settlement and spacing conditions, which the shipped data never sets off; see [buildings](buildings.toml).'''
+text = '''Kohan II only: the placement check also has settlement zones and their spacing to satisfy ([settlements](settlements.toml#settlement-zones)). AA's data never sets them off.'''
 
 [[topic]]
 title = "Shapes overlapping"

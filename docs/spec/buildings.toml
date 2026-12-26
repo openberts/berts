@@ -146,18 +146,7 @@ title = "Settlements and spacing"
 [[topic.rule]]
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
-text = '''
-The placement check has settlement-area and spacing conditions on top of room to stand, but the shipped data never sets them off:
-- They concern settlements (things whose template has a `SettlementComponent`, with the zone a settlement claims) and templates flagged `needs_space_for_settlement_zone`. That flag defaults to `false` in the base object template and no shipped template sets it; no shipped template is a settlement, and no shipped map holds one.
-- The zone's size comes from the settlement templates, so with none it's
-  0. Nothing in the settings files sets it.
-- A `CityComponent`'s `zone_radius` plays no part in placement.
-'''
-
-[[topic.rule]]
-id = "no-settlement-refusal"
-tags = ["code", "data"]
-text = '''So nothing is refused for settlement areas or spacing anywhere: not when unpacking, not as a map loads, not in the editor, nor anywhere else that places a building. Spacing isn't even tested when unpacking or loading a map. Building these conditions isn't needed for this game.'''
+text = '''Settlements claim a zone that limits where buildings and other settlements may go: [settlements](settlements.toml#settlement-zones). AA's data has no settlements and flags nothing `needs_space_for_settlement_zone`, so in AA nothing is ever refused for either. A `CityComponent`'s `zone_radius` plays no part in placement.'''
 
 [[topic]]
 title = "Towns from layouts"
@@ -532,9 +521,10 @@ text = '''It happens at once. The owner is paid `SellFactor` (0.5, base SVars) o
 id = "building-worth"
 tags = ["code", "data"]
 text = '''
-A building's worth is the `[Cost]` of its own template, unmodified: not what was paid for it or for the truck it came from, and no `RECRUIT_COST` or `STRUCTURE_COST` modifier or handicap applies. Every resource in that cost is paid back (money, ammo or oil alike), whatever the building's health.
+In AA a building's worth is the `[Cost]` of its own template, unmodified: not what was paid for it or for the truck it came from, and no `RECRUIT_COST` or `STRUCTURE_COST` modifier or handicap applies. Every resource in that cost is paid back (money, ammo or oil alike), whatever the building's health.
 - So an unpacked Infantry Division HQ (`ger_hq_infantry`, 250 money) sells for 125 money, and a Corps HQ (500) for 250.
 - A template with no cost sells for nothing.
+- In Kohan II a building's worth is what was paid for it, the side's cost adjustments included. One nobody paid for (on the map from the start, or placed whole) is worth its template's `[Cost]` plus that of every template it's an upgrade of.
 '''
 
 [[topic.rule]]

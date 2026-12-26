@@ -1,5 +1,5 @@
 subject = "Settlements"
-summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, and the walls round a settlement; layouts, structure building and upgrades are left out for now. AA's data has no settlements, but the rules are the same engine's.'''
+summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, the walls round a settlement, the zone it claims, and the structures built in it; upgrades are left out. AA's data has no settlements, but the rules are the same engine's.'''
 games = '''traced in Kohan II. AA's data has no settlements or denizens.'''
 
 [[topic]]
@@ -32,7 +32,7 @@ id = "placing-centre"
 tags = ["code"]
 text = '''
 Whenever a centre is placed whole (a placeholder replaced at match start, or placed in the editor), in this order:
-- it's refused if the spot is already inside another settlement, with a line in the message log;
+- it's refused if the ground is another settlement's, in some cases with a line in the message log ([settlement-refusal-lines](#settlement-refusal-lines));
 - its required object (`required_object_ids = marker_settlement` on every Kohan II nation's centre) is created at the spot first, unless one is already there for it;
 - the centre is created;
 - the settlement is created at the centre's position, owned by the same side, with the centre as its centre;
@@ -49,13 +49,18 @@ title = "When a centre goes"
 
 [[topic.rule]]
 id = "centre-dies"
-tags = ["code"]
-text = '''When a centre dies, the settlement's other structures are sold (those still being built are cancelled) and its walls are removed.'''
+tags = ["code", "data"]
+text = '''When a centre dies, at that moment its settlement's sites are cancelled and its finished structures sold ([structures-cleared](#structures-cleared)), and its walls are removed.'''
 
 [[topic.rule]]
 id = "settlement-removed"
-tags = ["code", "guess"]
-text = '''The settlement itself goes when its centre is removed from the map. Whether that's the moment the centre dies or only once its wreck has gone hasn't been settled (Open questions).'''
+tags = ["code", "data"]
+text = '''The settlement itself goes only when its centre leaves the map: for one that died, once its wreck is gone (`rot_time` and `sink_time`, 3 each on Kohan II's buildings). Until then it still keeps its side alive.'''
+
+[[topic.rule]]
+id = "centre-captured"
+tags = ["code", "data"]
+text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre that changes side any other way, such as by a trigger, takes its structures along unsold.'''
 
 [[topic]]
 title = "Denizens"
@@ -129,7 +134,7 @@ tags = ["code"]
 text = '''
 Workers (`WORKER`) come out for these jobs, the building or its settlement taking them most urgent first:
 1. razing the building itself, when it's being razed;
-2. razing structures that aren't the settlement's but stand inside its zone (looked for every 10 seconds);
+2. razing structures that aren't the settlement's but stand inside its walls' line, built or not (looked for every 10 seconds);
 3. building or upgrading a structure (the building, or one of the settlement's structures, while it's under construction or being upgraded and below full health);
 4. repairing the building itself when it's damaged;
 5. repairing one of the settlement's damaged structures;
@@ -306,10 +311,175 @@ id = "gate-open-shown"
 tags = ["code", "data"]
 text = '''A gate with `can_gate_close` (the default; Haroun walls set it false) is shown opening and closing: once a second it's open while a friendly unit within `GateZoneRadius` (5) of it has a route crossing the wall line (from inside the settlement's wall to outside or back), else closed. That changes only its animation, never who can pass. One that can't close is always shown open.'''
 
+[[topic]]
+title = "Settlement zones"
+intro = '''The ground a Kohan II settlement claims. It isn't drawn, and it's wider than the walls.'''
+
+[[topic.rule]]
+id = "zone-size"
+tags = ["code", "data"]
+text = '''
+A zone is a circle round the settlement's position, the same size for every settlement whatever its nation, level or facing. Its radius is the largest, over all settlement definitions in the data, of:
+
+the wall's radius once its segments fit ([wall-shape](#wall-shape), from `[Shape]` `wall_diameter`, `num_wall_sides` and `num_wall_gates`) + the `blocking_radius` of the level-1 wallset's corner piece + 2
+
+By nation that comes to: human 24.21, Drauga 23.54, Gauri 25.00, Shadow and Haroun 23.47, Undead 25.12. So every stock zone has the Undead's radius, 25.12 (worked out from the data, not measured in play).
+'''
+
+[[topic.rule]]
+id = "zone-claimed"
+tags = ["code", "data"]
+text = '''
+Two sorts of thing claim a zone, from the moment they're on the map until they leave it:
+- a settlement;
+- a thing flagged `needs_space_for_settlement_zone` that isn't itself standing on its own required object: `marker_settlement`, the `placeholder_settlement*` things and the `random_settlement_*` things.
+
+So a bare settlement marker keeps its ground clear for a settlement to come.
+'''
+
+[[topic.rule]]
+id = "zone-spacing"
+tags = ["code", "data"]
+text = '''
+A thing that brings a settlement with it must have clear ground: a flagged thing, a settlement, a centre, and anything whose `required_object_ids` names a flagged thing (settlement camps). It's refused when a circle of the zone's radius round its place:
+- goes over the map's edge;
+- overlaps another zone, so two must be at least two radii (50.24 in the stock data) apart, whoever owns them. A thing already standing on its marker isn't tested for this, and for a centre or camp the zones of bare markers don't count;
+- covers any tile that isn't land;
+- overlaps a blocking thing that can be captured by damage ([captureable](buildings.toml#captureable), so not a site) or is `invulnerable` (the default for plain things such as scenery). Settlement centres and wall placeholders don't count, nor do its own marker and its own settlement's parts. Any other blocking thing in the circle is no obstacle: the thing only needs room for its own shape, as everything does ([objects](objects.toml#room-to-stand)).
+
+Every shipped map keeps to this: the closest two are 53.6 apart, and no circle covers a tile that isn't land.
+'''
+
+[[topic.rule]]
+id = "zone-spacing-tested"
+tags = ["code"]
+text = '''
+The spacing is tested when the thing is made: a centre's site appearing, a placeholder or random thing being replaced, a trigger creating it, the editor placing or moving it, and a map's own things loading (one that fails is left off the map). Aiming tests it too, unless part of the ground isn't in sight, when it's left until the site appears.
+
+The editor's check of a map lists each thing that fails as a warning only.
+'''
+
+[[topic.rule]]
+id = "centre-on-marker"
+tags = ["code", "data"]
+text = '''A regiment's centre can only be aimed at a free `marker_settlement` (its `required_object_ids`): while the preview overlaps one it snaps to the marker's position, and anywhere else is invalid. A marker with a building already on it isn't free.'''
+
+[[topic]]
+title = "Buildings near settlements"
+intro = '''What a settlement's zone means for other blocking things that don't move, on top of room to stand. As a map's own things load, only the last test of [other-buildings-near-settlements](#other-buildings-near-settlements) holds.'''
+
+[[topic.rule]]
+id = "structure-inside-walls"
+tags = ["code", "data"]
+text = '''A settlement structure (anything some settlement's `[AvailableStructures]` lists) must stand in a settlement of its own side, an ally's not being good enough: its position inside the line of the walls, built or not, and every tile under its shape in that one settlement's zone.'''
+
+[[topic.rule]]
+id = "other-buildings-near-settlements"
+tags = ["code", "data"]
+text = '''
+Any other blocking thing that doesn't move, centres and wall pieces apart (outposts, forts, mines, camps, lairs, and scenery that blocks):
+- is refused with its position inside any settlement's walls line, its own side's included;
+- is refused if its shape touches the zone of a settlement placeholder or random settlement;
+- may stand in the rest of a zone, a settlement's or a bare marker's, whoever owns it, unless it can be captured by damage or is `invulnerable`. Outposts and forts can't be captured, so they may; capturable lairs, and blocking scenery (`invulnerable` by default), may not.
+'''
+
+[[topic.rule]]
+id = "settlement-refusal-lines"
+tags = ["code", "data"]
+text = '''
+Lines posted when a centre or a structure is placed whole (a placeholder replaced at match start, or the editor) and refused, each at the settlement in the way:
+
+| Line | When |
+|---|---|
+| "Cannot create center %s in another settlement's zone (%s)" (`settlement_error_center`) | a centre inside another settlement's walls line, or touching the zone of another marker, placeholder or random settlement |
+| "Cannot create structure %s in another kingdom's settlement zone (%s)" (`settlement_error_another_kingdom`) | a structure inside another side's walls |
+| "Structure %s must be completely within the settlement zone (%s)" (`settlement_error_within_zone`) | a structure inside its own side's walls but partly outside the zone |
+| "Cannot create structure %s in a full settlement (%s)" (`settlement_error_full`) | a structure whose settlement already has `max_structures` |
+
+Anything else that refuses them does so without a line: a centre in the part of a zone outside the walls, a structure in no settlement or in a marker's zone. In play only `settlement_error_within_zone` is ever seen, by the side giving a Build Structure order ([structure-order](#structure-order)).
+'''
+
+[[topic]]
+title = "Building structures"
+intro = '''How a Kohan II settlement puts up the structures its `[SettlementComponent]` `[AvailableStructures]` lists.'''
+
+[[topic.rule]]
+id = "build-structure-offered"
+tags = ["code", "data"]
+text = '''
+Selecting a settlement's centre offers Build Structure (`build_structure`). The button is missing, never greyed, while:
+- the centre is still being built (it has no settlement yet);
+- the settlement is under siege;
+- the centre is being razed;
+- the settlement is full ([max-structures](#max-structures)).
+'''
+
+[[topic.rule]]
+id = "max-structures"
+tags = ["code", "data"]
+text = '''A settlement is full when it has as many structures as its level's `max_structures`. Sites count from the moment they appear, the centre never does, and a structure's place is free again once it leaves the map. By level (village, town, city, citadel): human, Shadow, Undead and Drauga 1, 3, 5, 7; Gauri and Haroun 2, 4, 6, 7.'''
+
+[[topic.rule]]
+id = "build-structure-entries"
+tags = ["code", "data"]
+text = '''The menu lists `[AvailableStructures]` in the data's order from slot 0, at most 11 of them, brought up to date once a second. An entry leaves its slot empty when the map's restrictions bar it, or when the settlement already has that structure or one upgraded from it, sites included. No entry is ever greyed. Pressing one the side can't afford posts "Insufficient funds for %s. Requires %s." (`construct_error_affording`) and does nothing else.'''
+
+[[topic.rule]]
+id = "structure-place-choice"
+tags = ["code", "data"]
+text = '''What pressing an entry does depends on the player's `UIStructureAutoPlacement` setting (`UVars.tgi`, on by default; a toggle in the Options and on the city panel, "Toggles automatic structure placement."). On, the game picks the place ([auto-placed-structures](#auto-placed-structures)) and the order is given at once; if it finds none, "Failed to autoplace %s" (`settlement_auto_placement_failed`) is posted and nothing is ordered. Off, the player aims ([structure-aiming](#structure-aiming)).'''
+
 [[topic.rule]]
 id = "auto-placed-structures"
 tags = ["code", "data"]
-text = '''A structure ordered built in a settlement without a spot goes at the first of the settlement's layout spots that has room. Failing those, it's sought in random directions from the centre out to the wall, at least `MinAutoConstructDistanceFromSettlementCenter` (1.2) × (the structure's size + the centre's) from the centre; that floor holds for two tries and is dropped on the third.'''
+text = '''
+Automatic placing uses the settlement's layout. A settlement is given one when it's made: one of its `[StructureLayouts]` layouts at random, and a random position in it to start from, both kept for good. A layout is a list of positions (`pos`, seven in each stock layout), offsets from the settlement's position that never turn.
+- Each search carries on from the position after the last one tried, going round the list and trying each once. It takes the first where the structure has room and may stand ([structure-inside-walls](#structure-inside-walls)), snapped to the tiles.
+- With none, up to three times it picks a random point, in a random direction from the settlement's position and up to the walls' radius away, and looks outward from it over rings (half the structure's smaller dimension apart, at least half a tile; ring n has 6n points) for the nearest ring with a place where the structure may stand. The first two times the place must be at least `MinAutoConstructDistanceFromSettlementCenter` (1.2) × (the structure's size + the centre's) from the centre; the third time anywhere will do.
+'''
+
+[[topic.rule]]
+id = "structure-aiming"
+tags = ["code", "data"]
+text = '''Aiming a structure works as aiming a regiment's building does ([construction](construction.toml#placing)), except that it can't be turned (`axis_locked`). The place is valid where the ground is explored and all in sight, the structure has room, and it may stand there as part of the selected settlement ([structure-inside-walls](#structure-inside-walls)). An enemy's guard zone doesn't show as invalid: only the order is refused. Clicking an invalid place does nothing and the aiming goes on; a right click ends it.'''
+
+[[topic.rule]]
+id = "structure-order"
+tags = ["code"]
+text = '''
+As the order is carried out it's all judged again. It's dropped without a word if the command is no longer offered, the settlement is full, the structure is barred or it's already there; and with a line to the side that gave it if:
+- the place is in an enemy's guard zone ([enemies-nearby](construction.toml#enemies-nearby));
+- the place isn't inside this settlement's walls line: "Structure %s must be completely within the settlement zone (%s)" (`settlement_error_within_zone`, the structure and the settlement);
+- the side can't afford it: `construct_error_affording`;
+- the site can't be made there, for want of room or for lying partly outside the zone: "Could not create %s" (`construct_error_creating`).
+
+Otherwise the site appears at once, with 1 health and facing as the centre does, and only then is its cost paid, whole, with the side's cost adjustments.
+'''
+
+[[topic.rule]]
+id = "structure-raising"
+tags = ["code", "data"]
+text = '''
+A site doesn't grow by itself and needs no regiment: the settlement's own workers come out of the centre and raise it ([worker-jobs](#worker-jobs)), by the same work as any builder's ([construction](construction.toml#building-and-repairing-work)). Each use adds the worker's `[Effect HealEffect]` `amount`: 10 for a human `worker` or a Drauga `laborer`, 15 for a Gauri `forge`. So a `human_market` (500 health) takes 50 uses, shared among the workers out.
+- Under siege the workers stay in and the site stands still ([workers-under-siege](#workers-under-siege)).
+- Being short of a resource doesn't stop it ([jobs-while-short](#jobs-while-short)).
+- While the centre is being razed no structure is worked on.
+'''
+
+[[topic.rule]]
+id = "structure-cancel"
+tags = ["code"]
+text = '''A site, selected, offers only Cancel, under siege or not. It works as on any site ([construction](construction.toml#cancel)): the site goes at once and all that was paid comes back.'''
+
+[[topic.rule]]
+id = "structure-belongs"
+tags = ["code"]
+text = '''A structure belongs to its settlement from the moment its site appears until it leaves the map. It's under siege whenever its settlement is.'''
+
+[[topic.rule]]
+id = "structures-cleared"
+tags = ["code", "data"]
+text = '''When a settlement's centre dies or is captured, each of its sites is cancelled for all that was paid, and each finished structure that `can_sell` (every stock one) is sold for the usual half ([sell-factor](buildings.toml#sell-factor)). The money goes to the side that owned the settlement, not the attacker. A structure that can't be sold stays standing.'''
 
 [[topic]]
 title = "Data"
@@ -317,7 +487,7 @@ title = "Data"
 [[topic.rule]]
 id = "data-left-out"
 tags = ["data"]
-text = '''What the rules above read. Everything else in these definitions is left out here: `[AvailableStructures]`, each level's `max_structures` and `wallset_ids`, `[StructureLayouts]`, `connected_wall`, `wall_neighbor_damage_factor`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
+text = '''What the rules above read. Everything else in these definitions is left out here: each level's `wallset_ids`, `connected_wall`, `wall_neighbor_damage_factor`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
 
 [[topic.rule]]
 id = "settlement-component"
@@ -338,16 +508,6 @@ text = '''`[ConstructionComponent]` `required_object_ids`: the thing the buildin
 id = "placeholders-random-actors"
 tags = ["data"]
 text = '''A nation's `[Placeholder]` list (`placeholder_IDS`, `thing_IDS`) and a thing's `[RandomActor]` (`random_actor_ids`, `weight`) are in [match start](match-start.toml).'''
-
-[[open]]
-q = '''Is a settlement removed the moment its centre dies, or only once the centre's wreck is gone (`rot_time` and `sink_time` 3 each on Kohan II's buildings)? It keeps its side alive until then.'''
-by = "analysis"
-asked = 2026-11-15
-
-[[open]]
-q = '''When a centre is captured, does its settlement change side with it, and so keep the captor alive instead?'''
-by = "analysis"
-asked = 2026-11-15
 
 [[open]]
 q = '''Whether a wounded denizen that comes out short (under siege) comes out with its wounds or at full health.'''
