@@ -274,6 +274,7 @@ pub(crate) fn prepare(
     pending: Pending,
     joined: Option<(Vec<u32>, String)>,
     side: Side,
+    enemies: Option<tgdata::Id>,
     name: String,
     progress: &Progress,
 ) -> Result<Prepared, String> {
@@ -305,6 +306,11 @@ pub(crate) fn prepare(
                     _ => lobby::default_person(&brief.players, side),
                 };
                 setup.computers = lobby::computer_sides(&brief.players, person);
+                if let (Some(handicap), Some(person)) = (enemies, person) {
+                    setup.handicaps = against(&brief, person)
+                        .map(|side| (side, handicap.clone()))
+                        .collect();
+                }
             }
             Err(e) => warn!("{e}: no computer players"),
         }
@@ -560,6 +566,7 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
             return;
         };
         let side = *world.resource::<Side>();
+        let enemies = world.resource::<crate::Enemies>().0.clone();
         let name = world.resource::<Nickname>().0.clone();
         let (from_menu, back) = (pending.from_menu, pending.back);
         // A match between machines isn't played again.
@@ -595,8 +602,9 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
             stage: stage.clone(),
             pictures: pictures.clone(),
         };
-        let thread =
-            std::thread::spawn(move || prepare(game, pending, joined, side, name, &progress));
+        let thread = std::thread::spawn(move || {
+            prepare(game, pending, joined, side, enemies, name, &progress)
+        });
         world.insert_resource(Preparing {
             thread,
             stage,
@@ -831,6 +839,15 @@ pub(crate) fn start(
     time.unpause();
 }
 
+/// The sides at war with `person`'s, by player id.
+fn against(brief: &tgmap::Brief, person: u32) -> impl Iterator<Item = u32> {
+    tgmap::sides(&brief.players)
+        .map(|p| p.id)
+        .filter(move |&p| {
+            tgmap::relation(&brief.players, &brief.teams, person, p) == tgmap::Relation::Enemy
+        })
+}
+
 /// The sides a random map played straight from the command line leaves
 /// open, taken out of `players`: all but as few as its size suits.
 fn few_sides(
@@ -854,6 +871,25 @@ fn few_sides(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_sides_at_war_with_the_person_are_against_them() {
+        use tgmap::Relation::{Ally, Enemy, Itself};
+        let mut players: Vec<_> = (1..=4).map(crate::tests::player).collect();
+        players[0].relations = vec![Itself, Ally, Enemy, Enemy];
+        players[3].independent = true;
+        let brief = tgmap::Brief {
+            name: String::new(),
+            description: String::new(),
+            size: None,
+            players,
+            teams: Vec::new(),
+            rules: Default::default(),
+            local: None,
+            named: Vec::new(),
+        };
+        assert_eq!(against(&brief, 1).collect::<Vec<_>>(), [3]);
+    }
 
     #[test]
     fn the_loading_screen_stays_up_until_the_first_tick_has_been_played() {

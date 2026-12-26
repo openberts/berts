@@ -168,7 +168,8 @@ document.title = `${R.map}: playtest ${R.began}`;
 main.append(h("header", {},
   h("h1", {}, `${R.won ? "✓ Passed" : "✕ Didn’t pass"}: ${R.map}, ${R.hud} interface`),
   h("p", { class: "soft" }, [R.began, R.model && `played by ${R.model}`,
-    R.judge && `judged by ${R.judge}`, `seed ${R.seed}`].filter(Boolean).join(" · ")),
+    R.judge && `judged by ${R.judge}`, `seed ${R.seed}`,
+    R.enemies && `enemies on ${R.enemies}`].filter(Boolean).join(" · ")),
   h("p", {}, R.outcome),
   R.debriefing && h("p", {}, `No debriefing: ${R.debriefing}`)));
 

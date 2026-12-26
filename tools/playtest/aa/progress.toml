@@ -1,4 +1,4 @@
-# How agents' playtests of each campaign mission came out, by interface, and
+# How agents' playtests of each mission and scenario map came out, by interface, and
 # whether a person has won it (human), with the caption of its screenshot (shot).
 # progress.py records a run here; docs/progress.md says what the results mean.
 
@@ -126,3 +126,31 @@ name = "Midway"
 [[campaign.mission]]
 map = "axis12_hawaii"
 name = "Hawaii"
+
+[[campaign]]
+name = "Scenario maps"
+
+[[campaign.mission]]
+map = "(2v2)Kursk"
+name = "Battle of Kursk"
+
+[[campaign.mission]]
+map = "(3v3)Stalingrad"
+name = "Battle of Stalingrad"
+
+[[campaign.mission]]
+map = "(2v2)Berlin"
+name = "Fall of Berlin"
+modern = { result = "won", played = "2026-12-26", commit = "887b14d" }
+
+[[campaign.mission]]
+map = "(3v3)Saint_lo"
+name = "Normandy Breakout"
+
+[[campaign.mission]]
+map = "(2v2)Market_Garden"
+name = "Operation Market Garden"
+
+[[campaign.mission]]
+map = "(2v2)Moscow"
+name = "The Burning of Moscow"

@@ -4,6 +4,7 @@ match through the game's own MCP tools in between.
 
     tools/playtest/playtest.py start MAP [--game aa|k2] [--hud modern|original]
                                          [--seed N] [--window]
+                                         [--enemies HANDICAP]
                                          [--model ID] [--judge ID]
     tools/playtest/playtest.py watch RUN [--every SECONDS]
     tools/playtest/playtest.py finish RUN [--answer FILE]
@@ -65,7 +66,7 @@ MOMENT = 3
 
 
 def start(map, game="aa", hud="modern", seed=1, model=None, judge=None,
-          window=False):
+          window=False, enemies=None):
     """Starts a run, answering with its folder and the notes for playing it."""
     try:
         play.Mcp(PORT)
@@ -86,9 +87,11 @@ def start(map, game="aa", hud="modern", seed=1, model=None, judge=None,
         except FileExistsError:
             dir = played / f"{hud}-{stamp}-{n}"
     pid = play.start(map, game, PORT, dir, seed=seed, hud=hud, window=window,
-                     args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl"])
+                     args=["--mcp-log", dir / "log", "--perf", dir / "perf.jsonl",
+                           *(["--enemies", enemies] if enemies else [])])
     run = {"map": map, "game": game, "hud": hud, "seed": seed, "window": window,
-           "model": model, "judge": judge, "began": began, "pid": pid, "commit": on_main()}
+           "enemies": enemies, "model": model, "judge": judge,
+           "began": began, "pid": pid, "commit": on_main()}
     (dir / "run.json").write_text(json.dumps(run, indent=1))
     PLAYING.parent.mkdir(parents=True, exist_ok=True)
     PLAYING.write_text(f"{dir}\n")
@@ -402,7 +405,8 @@ def written_up(dir, run, ended, answer):
             ("ended.png", "The end"), ("debriefing.png", "The debriefing")]
     return {**{k: run[k] for k in ("map", "game", "hud", "seed", "model", "judge")},
             # A run from before there was a choice had none.
-            "window": run.get("window", False), **ended, "surveys": len(surveys),
+            "window": run.get("window", False), "enemies": run.get("enemies"),
+            **ended, "surveys": len(surveys),
             "failed_requests": sum(refusals(c["answer"]) for c in called),
             **analysed(dir), "pictures": pictures(dir),
             "minutes": round((time.time() - run["began"]) / 60, 1),
@@ -476,6 +480,9 @@ def main():
     starting.add_argument("--seed", type=int, default=1)
     starting.add_argument("--window", action="store_true",
                           help="play in a window, for a frame rate worth measuring")
+    starting.add_argument("--enemies", metavar="HANDICAP",
+                          help="a handicap for the computer players against the playtester, "
+                               "to test that a map can be won rather than how well it's played")
     starting.add_argument("--model", help="the model playing, for the map's history")
     starting.add_argument("--judge", help="the model judging the run, for the map's history")
     watching = asked.add_parser("watch", help="say every so often how a run stands")
@@ -493,7 +500,7 @@ def main():
     try:
         if args.step == "start":
             print(json.dumps(start(args.map, args.game, args.hud, args.seed, args.model,
-                                   args.judge, args.window)))
+                                   args.judge, args.window, args.enemies)))
         elif args.step == "watch":
             watch(args.run, args.every)
         elif args.step == "report":

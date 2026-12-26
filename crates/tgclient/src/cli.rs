@@ -33,6 +33,8 @@ options:
   --side <n>                play the map's nth player instead of the first one
                             a person may play; 0 to watch computer players play
                             every side
+  --enemies <handicap>      give the computer players against the one played a
+                            handicap the lobby offers, e.g. handicap_easy
   --mcp [<port>]            take requests of what a player does and sees as MCP
                             tools, on stdin and stdout, or over HTTP on a port
                             of this machine, at /mcp, or /playtest for only what
@@ -124,6 +126,8 @@ fn take_mcp(args: &mut Vec<String>) -> Option<Mcp> {
 /// What the command line asks for besides the game and map.
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
+    /// The handicap of the computer players against the one played.
+    pub(crate) enemies: Option<tgdata::Id>,
     pub(crate) mcp: Option<Mcp>,
     /// Where how the match was played over MCP is kept.
     pub(crate) mcp_log: Option<std::path::PathBuf>,
@@ -158,6 +162,11 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         Some(n) => Some(n.parse().ok()?),
         None => None,
     };
+    let enemies = take_option(args, "--enemies")?.map(tgdata::Id::from);
+    // With nobody played, nobody is against them.
+    if side == Some(0) && enemies.is_some() {
+        return None;
+    }
     let mcp_log = take_option(args, "--mcp-log")?.map(std::path::PathBuf::from);
     let mcp = take_mcp(args);
     if mcp_log.is_some() && mcp.is_none() {
@@ -211,16 +220,19 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     // the option's.
     let settings = take_settings(args);
     // Its host set the match up.
-    let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
+    let hosted =
+        side.is_some() || enemies.is_some() || fog.is_some() || seed.is_some() || random.is_some();
     if join.is_some() && (hosted || load.is_some() || mcp.is_some()) {
         return None;
     }
-    // A saved game keeps its own map, fog and chances.
-    if load.is_some() && (random.is_some() || fog.is_some() || seed.is_some()) {
+    // A saved game keeps its own map, fog, chances and handicaps.
+    let fresh = random.is_some() || fog.is_some() || seed.is_some() || enemies.is_some();
+    if load.is_some() && fresh {
         return None;
     }
     Some(Options {
         side,
+        enemies,
         mcp,
         mcp_log,
         screenshot,
@@ -287,7 +299,22 @@ mod tests {
             &["game", "--join", "127.0.0.1:4000", "--seed", "5"],
             &["game", "--join", "127.0.0.1:4000", "--side", "2"],
             &["game", "--join", "127.0.0.1:4000", "--fog", "none"],
+            &[
+                "game",
+                "--join",
+                "127.0.0.1:4000",
+                "--enemies",
+                "handicap_easy",
+            ],
             &["game", "berlin", "--players", "1"],
+            &[
+                "game",
+                "berlin",
+                "--side",
+                "0",
+                "--enemies",
+                "handicap_easy",
+            ],
         ] {
             assert!(asked(words).is_none(), "{words:?}");
         }
@@ -339,6 +366,7 @@ mod tests {
             &["game", "--load"][..],
             &["game", "--load", "a.RSG", "--random", "rmc_france"],
             &["game", "--load", "a.RSG", "--fog", "none"],
+            &["game", "--load", "a.RSG", "--enemies", "handicap_easy"],
             &["game", "--load", "a.RSG", "--seed", "5"],
             &["game", "--load", "a.RSG", "--join", "127.0.0.1:4000"],
         ] {

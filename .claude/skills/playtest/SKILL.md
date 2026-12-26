@@ -26,6 +26,9 @@ Pick the playtester's model: the one named, else `sonnet`.
    Tell the user to leave the window uncovered and the mouse and keyboard off it, since it takes
    theirs too.
 
+   For a custom game's map, add `--enemies handicap_easy`: the run is to see that the map works and
+   can be won, not whether the playtester can beat the computer.
+
    It answers with the run's folder and the notes to give the playtester.
 2. Start the `playtester` agent with the Agent tool, giving `model` the model picked, and
    telling it the notes' files to read. It answers with JSON: its findings, shots and notes,
@@ -90,14 +93,14 @@ Then put it in the report:
 python3 tools/playtest/playtest.py report RUN
 ```
 
-For one of AA's campaign missions or tutorials, record how it came out, which updates the README
-and `docs/progress.md`:
+For one of AA's campaign missions, tutorials or scenario maps, record how it came out, which
+updates the README and `docs/progress.md`:
 
 ```sh
 python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
 ```
 
-- `won`: the debriefing shows the mission won.
+- `won`: the debriefing shows the mission won, or the outcome dialog the custom game.
 - `blocked`: a finding that's the game's fault stops anyone winning, with the issues it's tracked
   in. With no issue for it yet, say so and ask before opening one. A run that fell short of what
   blocked an earlier one is `blocked` too, while that issue is open.
