@@ -1166,32 +1166,32 @@ fn a_goals_preferences_count_as_their_entries_say() {
     assert_eq!(once, 2.0);
 }
 
+// computer-players#attack-commit-distance
 #[test]
 fn a_unit_stays_on_its_attack_when_one_nearby_is_ranked_higher() {
     use super::planner::Key;
     let mut w = testing::skirmish();
     rated_halves(&mut w);
-    let goals = |w: &World| vec![fight(0, true, 1000.0, w), fight(1, true, 500.0, w)];
-    let mut p = planner(vec![mood()]);
-    p.serve(Member::Organization(0), Key::Attack(1));
-    // It's locked on to its own.
-    assert_eq!(
-        shared_out(&p, &w, goals(&w)).get(&Member::Organization(0)),
-        Some(&Key::Attack(1))
-    );
-    // Not locked, it stays while the higher shares its strength, and goes
-    // where it's worth more once that doesn't.
-    for (linked, goes) in [(2, Key::Attack(1)), (0, Key::Attack(0))] {
+    let goes = |ordered: bool, commit: u32, linked: u32| {
         let mut ego = mood();
+        ego.goal_engine.combat.attack_commit_distance = commit;
         ego.goal_engine.combat.linked_region_distance = linked;
-        ego.goal_engine.combat.attack_commit_distance = 0;
         let mut p = planner(vec![ego]);
         p.serve(Member::Organization(0), Key::Attack(1));
-        assert_eq!(
-            shared_out(&p, &w, goals(&w)).get(&Member::Organization(0)),
-            Some(&goes)
-        );
-    }
+        if ordered {
+            p.fighting.told([(0, Told::Orders)].into());
+        }
+        let goals = vec![fight(0, true, 1000.0, &w), fight(1, true, 500.0, &w)];
+        shared_out(&p, &w, goals)
+            .get(&Member::Organization(0))
+            .cloned()
+    };
+    // It's locked on to its own once that has given it orders, while near.
+    assert_eq!(goes(true, 3, 0), Some(Key::Attack(1)));
+    assert_eq!(goes(false, 3, 0), Some(Key::Attack(0)));
+    assert_eq!(goes(true, 0, 0), Some(Key::Attack(0)));
+    // Not locked, it still stays while the higher shares its strength.
+    assert_eq!(goes(true, 0, 2), Some(Key::Attack(1)));
 }
 
 /// [`crate::airfields::tests::field`], cut into halves, with player 2's
@@ -1579,10 +1579,17 @@ fn a_bombard_goal_takes_its_bombarder_from_a_fight_ranked_above() {
     let serving = shared_out(&p, &w, goals);
     let shelling = Some(&Key::Bombard(Piece::Building(0)));
     assert_eq!(serving.get(&Member::Organization(0)), shelling);
-    // But not from an attack it's held to.
-    let goals = vec![fight(1, true, 1000.0, &w), shell_house(50.0)];
-    let serving = shared_out(&p, &w, goals);
-    assert_eq!(serving.get(&Member::Organization(0)), Some(&Key::Attack(1)));
+    // But not from an attack nearby that has given it orders.
+    for (ordered, on) in [(false, shelling), (true, Some(&Key::Attack(1)))] {
+        let mut p = planner(vec![mood()]);
+        p.serve(Member::Organization(0), Key::Attack(1));
+        if ordered {
+            p.fighting.told([(0, Told::Orders)].into());
+        }
+        let goals = vec![fight(1, true, 1000.0, &w), shell_house(50.0)];
+        let serving = shared_out(&p, &w, goals);
+        assert_eq!(serving.get(&Member::Organization(0)), on);
+    }
 }
 
 /// [`mortar_and_house`], the mortar reaching `mortar`, with the house at
