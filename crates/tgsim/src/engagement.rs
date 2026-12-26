@@ -234,21 +234,27 @@ impl World {
 
     /// The enemy unit or building the unit at `u` runs into, if it has a
     /// weapon for it and its organization can engage it: its blocking shape against the enemy's, where this
-    /// step takes it or, as it looks at its move, swept ahead.
+    /// step takes it, or what it met sweeping ahead at a look.
     fn run_into(&self, u: usize) -> Option<Target> {
         let step = self.step();
         let unit = &self.units[u];
-        let bodies: Vec<Obstacle> = unit
-            .next_step(step)
-            .into_iter()
-            .chain(unit.sweep(step))
-            .collect();
-        if bodies.is_empty() {
+        let swept = match unit.swept {
+            Some(Blocker::Unit(v)) => {
+                let other = &self.units[v];
+                (other.alive() && !other.in_air()).then_some(Target::Unit(v))
+            }
+            Some(Blocker::Building(b)) => {
+                (self.buildings[b].standing()).then_some(Target::Building(b))
+            }
+            _ => None,
+        };
+        let body = unit.next_step(step);
+        if body.is_none() && swept.is_none() {
             return None;
         }
         let r = unit.organization;
         let blocks = |o: &Obstacle| {
-            bodies.iter().any(|body| {
+            body.as_ref().is_some_and(|body| {
                 let reach = bounding_radius(body.shape) + bounding_radius(o.shape);
                 distance(body.position, o.position) <= reach && o.overlaps(body)
             })
@@ -270,7 +276,7 @@ impl World {
             let o = building.obstacle.as_ref().filter(|_| building.standing())?;
             blocks(o).then_some(Target::Building(b))
         });
-        units.chain(buildings).find(|&t| can(t))
+        units.chain(buildings).chain(swept).find(|&t| can(t))
     }
 
     /// The enemy the organization at `r`'s attack order names, if it
@@ -2241,6 +2247,27 @@ mod tests {
         w.units[0].speed = 2.0;
         w.units[0].halt();
         assert!(!ran_into(&mut w));
+    }
+
+    #[test]
+    fn an_enemy_met_ahead_but_dead_since_is_not_run_into() {
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![rifle(2.0, 50.0)]),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        // The last is of the same regiment as the one met.
+        w.units[2].organization = 1;
+        w.organizations[2].units.clear();
+        w.organizations[1].units.push(2);
+        w.units[0].swept = Some(crate::bumping::Blocker::Unit(1));
+        assert_eq!(w.run_into(0), Some(Target::Unit(1)));
+        w.units[1].died = Some(w.time);
+        assert_eq!(w.run_into(0), None);
     }
 
     #[test]

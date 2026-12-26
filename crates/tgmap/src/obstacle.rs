@@ -188,6 +188,16 @@ impl Obstacle {
         spanned(self.bounds(self.soft))
     }
 
+    /// The first and last of the tiles under its blocking shape's box.
+    pub fn tiles(&self) -> (Tile, Tile) {
+        span(self.bounds(self.shape))
+    }
+
+    /// The first and last of the tiles of its [`footprint`](Self::footprint).
+    pub fn footing(&self) -> (Tile, Tile) {
+        span(self.bounds(self.soft))
+    }
+
     /// The low and high corners of the box `shape` takes up standing as it
     /// does.
     pub fn bounds(&self, shape: Shape) -> ([f32; 2], [f32; 2]) {
