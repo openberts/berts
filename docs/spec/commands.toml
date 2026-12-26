@@ -573,12 +573,23 @@ A command given on the minimap is always for a place, never for a thing marked t
 [[topic.rule]]
 id = "minimap-right-click"
 tags = ["code"]
-text = '''With nothing armed, a right click on the minimap gives the selection its plain [right-click command](#right-click-command) for that place, with no facing: a Move in stock data.'''
+text = '''
+With nothing armed, a right click on the minimap gives the selection what the same click on open ground at that place would, sent at once as the button goes down, with no [facing](#order-facing) to drag out:
+- a plain right click gives the [right-click command](#right-click-command), a Move in stock data, or sets a lone selected building's [rally point](#right-click-rally-point);
+- Alt + right click gives the [named command](#alt-right-click), stock Run, and `SwapRightClickWithAltRightClick` [swaps the two](#alt-right-click-swap) here too.
+
+A command that takes a facing is given with none, whatever else the selection can do: the map's need for a drag ([alt-right-click-facing](#alt-right-click-facing)) doesn't apply.
+'''
 
 [[topic.rule]]
 id = "right-click-command"
 tags = ["code", "data"]
 text = '''A plain right click with regiments selected never arms Attack: it gives the first command, in the order `kill`, `bombard`, `guard`, `repair`, `move`, that the selection has, that allows right-click use on what was clicked (`can_hot_command_actor` for a thing, `can_hot_command_location` for a place) and whose demands the target meets. Stock data allows `move` on both and `repair` on things. So a right click on one of the player's own or an ally's regiments or buildings is a Move to it (or a Repair, for a selection that can repair and a damaged building, [right-click-repair](#right-click-repair)), with no buzzer and no line; a right click on an enemy is also a Move, which the regiment turns into an attack if it can attack it ([combat](combat.toml#move-onto-enemy)).'''
+
+[[topic.rule]]
+id = "right-click-rally-point"
+tags = ["code", "data"]
+text = '''A plain right click on a place with a building selected that offers [Set Rally Point](#set-rally-point) sets its rally point there (stock `set_rally_point` has `can_hot_command_location`); on a thing it does nothing. The building has to be the only thing selected, since `set_rally_point` is a `non_group_command`: with anything else selected too, no rally point is set.'''
 
 [[topic.rule]]
 id = "right-click-repair"
@@ -613,7 +624,7 @@ text = '''The command's own right-click switches (`can_hot_command_actor`, `can_
 [[topic.rule]]
 id = "alt-right-click-facing"
 tags = ["code"]
-text = '''On the ground the drag is the plain right click's: it happens when some selected regiment has a command that a right click may give on a place and that takes a facing (stock: Move), whatever Alt chooses, and Run is given on release with the dragged facing ([facing](#order-facing)). A command that takes a facing is given on a place only through that drag, so with no such command in the selection the Alt click gives nothing.'''
+text = '''On the ground the drag is the plain right click's: it happens when some selected regiment has a command that a right click may give on a place and that takes a facing (stock: Move), whatever Alt chooses, and Run is given on release with the dragged facing ([facing](#order-facing)). On the map a command that takes a facing is given on a place only through that drag (the minimap needs none, [minimap-right-click](#minimap-right-click)), so with no such command in the selection the Alt click gives nothing.'''
 
 [[topic.rule]]
 id = "alt-right-click-nothing"
