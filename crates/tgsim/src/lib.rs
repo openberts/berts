@@ -297,6 +297,8 @@ pub struct World {
     pub sorties: Vec<Sortie>,
     /// The wave the next planes sent out together share.
     next_wave: u32,
+    /// How many times a unit has come onto other tiles than it was on.
+    arrivals: u32,
     /// The obstacles that aren't buildings, such as trees and rocks.
     pub scenery: Vec<Obstacle>,
     /// The buildings and scenery that block, as last listed by tile.
@@ -1197,6 +1199,14 @@ pub struct Unit {
     /// What was in the way of the step it tried last tick, which it didn't
     /// take: told by [`World::motion`], and read by nothing a tick does.
     pub(crate) blocked: Option<Blocker>,
+    /// What it met sweeping its shape ahead of it at a look this step
+    /// ([movement#look-ahead]).
+    ///
+    /// [movement#look-ahead]: ../../../docs/spec/movement.toml
+    pub(crate) swept: Option<Blocker>,
+    /// The tiles it's on, row by row, each with when it came onto it, as
+    /// [`World::arrivals`] counts.
+    footing: Vec<(Tile, u32)>,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
     /// Whether it's in the air under its own power, as an aircraft
@@ -1262,6 +1272,16 @@ struct Course {
     rejoin: Option<[f32; 2]>,
     /// How much longer it stands before it drives on.
     wait: f32,
+    /// How many of its next waypoints are its own for getting back to its
+    /// route's line, the last of them on it: [`rejoin`](Self::rejoin) is
+    /// where the line starts.
+    turn_ins: u8,
+    /// Whether it's strayed off its straight leg, and drops it once it's
+    /// stood its [`wait`](Self::wait).
+    missed: bool,
+    /// The way along the leg it was driving as it was given this course;
+    /// none if it stood.
+    kept_heading: Option<[f32; 2]>,
 }
 
 impl Default for Course {
@@ -1280,6 +1300,9 @@ impl Default for Course {
             detours: 0,
             rejoin: None,
             wait: 0.0,
+            turn_ins: 0,
+            missed: false,
+            kept_heading: None,
         }
     }
 }
@@ -2317,7 +2340,7 @@ impl Sides {
 }
 
 digest!(World {
-    organizations, units, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
+    organizations, units, arrivals, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
     groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
@@ -2442,7 +2465,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, short_route_at, ignoring, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, short_route_at, ignoring, footing, descent,
     aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
     // Its template's.
@@ -2452,6 +2475,8 @@ digest!(Unit {
     terrain,
     // Only told.
     blocked,
+    // Set and used up within a step.
+    swept,
 });
 
 digest!(Course {
@@ -2468,6 +2493,9 @@ digest!(Course {
     detours,
     rejoin,
     wait,
+    turn_ins,
+    missed,
+    kept_heading,
 });
 
 digest!(Defender {
@@ -2869,7 +2897,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xa3b1_6987_23b3_729b,
+            0xbb4e_cf61_37f7_6a90,
             "{played}"
         );
     }

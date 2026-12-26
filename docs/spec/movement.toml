@@ -568,7 +568,11 @@ title = "Second thoughts"
 [[topic.rule]]
 id = "look-interval"
 tags = ["code"]
-text = '''While it drives, a unit looks at its move again every 1.0 to 1.3 seconds (uniform), and every 0.3 to 0.6 seconds on a leg it is driving straight for a spot of its own: a destination close by ([A destination close by](#a-destination-close-by)) or the dash of a detour (above). A leg it was snapped onto keeps 1.0 to 1.3 seconds. Between looks it just carries on as under Driving a leg.'''
+text = '''
+While it drives, a unit looks at its move again every 1.0 to 1.3 seconds (uniform), and every 0.3 to 0.6 seconds on a leg it is driving straight for a spot of its own: a destination close by ([A destination close by](#a-destination-close-by)) or the dash of a detour (above). A leg it was snapped onto keeps 1.0 to 1.3 seconds. Between looks it just carries on as under Driving a leg.
+
+Passing a point of its route brings a look in that same step, which works as the first look at a route handed out does ([new-route-first-look](#new-route-first-look)): a next leg with another heading is only taken up, and looked at in full on the next step.
+'''
 
 [[topic.rule]]
 id = "last-leg-snap"
@@ -594,17 +598,17 @@ quirk = '''A point further off was evidently meant to get a dash of 1.5 seconds 
 id = "no-detour-when-blocked"
 tags = ["code"]
 text = '''
-No detour is made when something would be in its way, tested by its blocking shape as a step is ([step-tested](#step-tested)), the thing its move is to left out:
-- where the detour ends: standing where it meets the line, or on the leg's point for a dash straight at it;
-- along the detour's first stretch: the strip its blocking shape would cover going as far as 1.5 seconds at its current speed would take it (no further than where the detour ends), from where the 45-degree turn would leave it, or for a dash from where it stands.
+No detour is made, whether by the 45-degree turn or straight for the leg's point ([detour-past-point](#detour-past-point)), when something would be in its way, tested by its blocking shape as a step is ([step-tested](#step-tested)), the thing its move is to left out:
+- where the detour ends: standing where it meets the line, or on the leg's point when it heads straight for that;
+- along the detour's first stretch: the strip its blocking shape would cover going as far as 1.5 seconds at its current speed would take it (no further than where the detour ends), from where the 45-degree turn would leave it, or straight from where it stands towards the leg's point when it heads for that.
 
-Nothing else on the way is tested. A look that comes straight after a blocked step deals with that step ([blocked-step](#blocked-step)) and makes no detour, so a unit whose every step is blocked is never given one, however far it is off its line. Only a finished stage comes before the blocked step ([stage-before-blocked-step](#stage-before-blocked-step)). Without a detour, the look goes on as [look-ahead](#look-ahead) has it.
+Heading straight for the point is tested the same whether it is near enough to dash at or further off and turned to at the usual rate. Nothing else on the way is tested, nor the swing of that turn. A look that comes straight after a blocked step deals with that step ([blocked-step](#blocked-step)) and makes no detour, so a unit whose every step is blocked is never given one, however far it is off its line. Only a finished stage comes before the blocked step ([stage-before-blocked-step](#stage-before-blocked-step)). Without a detour, the look goes on as [look-ahead](#look-ahead) has it.
 '''
 
 [[topic.rule]]
 id = "look-ahead"
 tags = ["code"]
-text = '''At a look that makes no detour, a unit on a planned route that faces its leg's heading exactly sweeps its blocking shape ahead along that heading, the thing its move is to left out ([blocked-by-own-destination](#blocked-by-own-destination)), as far as 1.5 seconds at its current speed would take it (at least one step's travel, and no further than level with its leg's point). Something in that sweep is dealt with as if a step had just been blocked by it ([blocked-step](#blocked-step)), though the unit was never stopped: it goes round it, waits for it or fights it as that has it. A unit already level with its leg's point or past it along the heading (less than 0.0001 short of it) has passed the point instead. A unit not yet facing its heading makes no sweep. A truck at a speed of 3 sweeps 4.5 ahead.'''
+text = '''At a look that makes no detour, a unit on a planned route that faces its leg's heading exactly sweeps its blocking shape ahead along that heading, the thing its move is to left out ([blocked-by-own-destination](#blocked-by-own-destination)), as far as 1.5 seconds at its current speed would take it (at least one step's travel, and no further than level with its leg's point). One thing in that sweep, not always the nearest ([which-thing-blocks](#which-thing-blocks)), is dealt with as if a step had just been blocked by it ([blocked-step](#blocked-step)), though the unit was never stopped: it goes round it, waits for it or fights it as that has it. A unit already level with its leg's point or past it along the heading (less than 0.0001 short of it) has passed the point instead. A unit not yet facing its heading makes no sweep. A truck at a speed of 3 sweeps 4.5 ahead.'''
 
 [[topic.rule]]
 id = "stage-before-blocked-step"
@@ -629,7 +633,9 @@ It looks at the new route in the same step, as at any ordinary look:
 - If the first leg's heading is exactly the one it was already driving or turning to, the look is a full one: a unit facing that heading exactly gets back on line if it is off it, or else sweeps ahead ([look-ahead](#look-ahead)). What the sweep meets it goes round there and then, by temporary points ahead of the new route's own.
 - If the heading differs at all, or the unit was standing still, it only takes the leg up, and has its full look on the next step.
 
-A new route doesn't slow a moving unit: it keeps its speed and moves its full step on the step it's handed it too. That goes for a lone unit planning at its own looks as well.
+A unit that plans a route for itself (one in no regiment given a move, or any unit planning again at a look of its own) gets no such early look. In the step it plans, it only takes up the first leg, and its first full look is its next scheduled one, 1.0 to 1.3 seconds later ([look-interval](#look-interval)). Until then it neither gets back on line nor sweeps ahead, even if the first leg's heading is the one it was already driving. Two things bring a look sooner: a blocked step, which that look then deals with, and passing the first leg's point ([look-interval](#look-interval)).
+
+A new route doesn't slow a moving unit, handed or its own: it keeps its speed and moves its full step on the step it gets it too.
 '''
 
 [[topic]]
@@ -648,6 +654,28 @@ A thing flagged `ethereal` makes no test and passes through everything. A truck'
 
 Turning is never tested, on the move or in place (a member taking its regiment's facing as its move ends, a unit turning to use an ability): only the step's move is. Every AA unit's blocking shape is a circle, so turning never changes what it covers.
 '''
+
+[[topic.rule]]
+id = "which-thing-blocks"
+tags = ["code"]
+text = '''
+When a step or a sweep meets several things at once, the unit deals with only one of them ([blocked-step](#blocked-step)) and takes no notice of the rest. It isn't picked by distance, nor by kind.
+
+A sweep ahead ([look-ahead](#look-ahead)) is tested in two parts, and the second only if the first meets nothing:
+1. the unit's blocking shape standing at the sweep's far end;
+2. the strip from where the unit stands to the far end, as long as the sweep and as wide as the blocking shape (a `RECT`'s lesser side), square at both ends.
+
+So something at the far end comes before anything nearer. A step has only the one part, the shape where the step would put it.
+
+Within a part, the map's tiles under the bounding box of the shape or strip ([bounding-box-tiles](objects.toml#bounding-box-tiles)) are gone through row by row, from the lowest y and, within a row, the lowest x, whichever way the unit is going. The first tile to give something settles it. On each tile:
+1. the tile itself, if it is closed to the unit and the shape or strip overlaps it. If a building or scenery blocks that tile too, it is that thing the unit deals with, not the tile;
+2. then the things on the tile whose blocking shapes overlap the shape or strip, buildings, scenery and units alike, the last to come onto the tile first. A thing is on every tile under its soft shape's bounding box, so a big one can be found at a tile well away from where it is overlapped. A unit whose box moves to other tiles counts as coming afresh onto those it keeps too, if the old and new boxes share no more than one row or one column.
+
+What the unit's steps ignore ([already-overlapping-ignored](#already-overlapping-ignored), [ignored-units](#ignored-units), [moving-allies-pass](#moving-allies-pass)) is passed over here too.
+
+For example, a truck sweeping 4.5 ahead with a tree 1 ahead, a parked truck 2 ahead and a building across the sweep's far end goes round the building. With nothing at the far end, the tree or the parked truck is met first by whichever is on the lower row of tiles: the nearer when it drives towards higher y, the further when it drives towards lower y.
+'''
+quirk = '''Something further off being dealt with before what is right in front looks unintended: a unit can start round a building 4 ahead by way of a tree 1 ahead. It was evidently meant to deal with the first thing it would run into.'''
 
 [[topic.rule]]
 id = "already-overlapping-ignored"

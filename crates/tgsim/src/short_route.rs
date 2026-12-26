@@ -89,6 +89,8 @@ impl World {
     /// failing its move.
     pub(crate) fn short_route(&mut self, around: &Surroundings, u: usize) {
         let limits = self.rules.short_routes;
+        // It's to the next point of its own route.
+        self.drop_detours(u);
         let unit = &self.units[u];
         let Some(goal) = unit.course.path.last().copied().or(unit.course.goal) else {
             return;
@@ -102,7 +104,6 @@ impl World {
         match self.short_way(around, u, goal) {
             Some(points) => self.detour_by(u, &points),
             None => {
-                self.drop_detours(u);
                 let unit = &mut self.units[u];
                 unit.speed = 0.0;
                 let next = unit.course.path.last().copied();
@@ -126,17 +127,20 @@ impl World {
         let origin = at.map(|c| (c - span / 2.0).clamp(0.0, (size - span).max(0.0)));
         let edge = into_grid(at, goal, origin, span);
         let beyond = edge != goal;
-        let shape = unit.shape?;
+        // Nothing's in the way of one that takes up no ground.
+        let Some(shape) = unit.shape else {
+            return Some(vec![goal]);
+        };
         let here = Obstacle::new(at, unit.facing, shape);
         let units = |v: usize| (v != u).then(|| &self.units[v]);
         let room = |p: [f32; 2], facing: [f32; 2], others: Others| {
             (around.blocker(&self.pathing, units, unit, (p, facing), Some(&here), others)).is_none()
         };
-        // Back towards it till it would have room there.
+        // Back towards it a cell at a time till it would have room there.
         let mut goal = edge;
         let mut left = distance(goal, at);
-        while !room(goal, unit.facing, Others::All) && left > CELL / 2.0 {
-            goal = crate::lerp(goal, at, (CELL / 2.0) / left);
+        while !room(goal, unit.facing, Others::All) && left > CELL {
+            goal = crate::lerp(goal, at, CELL / left);
             left = distance(goal, at);
         }
         // Back where it stands there's no route, but for one kept from
@@ -148,7 +152,7 @@ impl World {
         // [movement#short-range-route]: ../../../docs/spec/movement.toml
         if left <= CELL {
             let good = beyond || room(edge, unit.facing, Others::None);
-            if good && !self.drives_clear(around, u, (at, edge), Others::None) {
+            if good && !self.drives_clear(around, u, (at, edge), Others::Ground) {
                 goal = edge;
             } else if !room(goal, unit.facing, Others::All) {
                 return None;

@@ -4,6 +4,7 @@
 //!
 //! [movement#blocked-step]: ../../../docs/spec/movement.toml
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -59,6 +60,8 @@ pub(crate) enum Others {
     /// Those that aren't moving.
     Still,
     None,
+    /// None, nor buildings or scenery: only the ground.
+    Ground,
 }
 
 /// The buildings and scenery that block, buildings first and each by
@@ -106,8 +109,8 @@ impl StaticsKept {
 /// tested against those sharing a tile with it.
 pub(crate) struct Surroundings {
     statics: Arc<Statics>,
-    /// The units that take up ground, by the tile each stood on as the
-    /// step began: none moves a tile in a step.
+    /// The units that take up ground, by the tiles their soft shapes'
+    /// boxes spanned as the step began: none moves a tile in a step.
     units: BTreeMap<Tile, Vec<usize>>,
     /// For each organization that's a regiment on the move, its owner. A
     /// recruit bound for a rally point is on the move as it walks out.
@@ -120,8 +123,10 @@ impl Surroundings {
     pub(crate) fn new(world: &World) -> Surroundings {
         let mut units: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
         for (v, unit) in world.units.iter().enumerate() {
-            if in_the_way(unit) {
-                units.entry(Tile::at(unit.position)).or_default().push(v);
+            if let Some(o) = unit.stood_on().filter(|_| in_the_way(unit)) {
+                for tile in o.footprint() {
+                    units.entry(tile).or_default().push(v);
+                }
             }
         }
         let passing: Vec<Option<u32>> = (0..world.organizations.len())
@@ -211,7 +216,10 @@ impl Surroundings {
     }
 
     /// As [`blocker_but`](Self::blocker_but), for the ground `there`
-    /// covers: `unit`'s shape somewhere, or swept along a line.
+    /// covers: `unit`'s shape somewhere, or swept along a line. Of several
+    /// things in the way it's the one [movement#which-thing-blocks] picks.
+    ///
+    /// [movement#which-thing-blocks]: ../../../docs/spec/movement.toml
     #[allow(clippy::too_many_arguments)]
     fn over<'a>(
         &self,
@@ -226,8 +234,9 @@ impl Surroundings {
         if !pathing.on_map(&there) {
             return Some(Blocker::Ground(Tile::at(there.position)));
         }
-        if let Some(tile) = pathing.closed_under(&there, unit.domain) {
-            return Some(Blocker::Ground(tile));
+        let closed = pathing.closed_under(&there, unit.domain);
+        if others == Others::Ground {
+            return closed.map(Blocker::Ground);
         }
         let caught = |o: &Obstacle| o.blocks(&there) && !here.is_some_and(|h| o.blocks(h));
         let near = |index: &BTreeMap<Tile, Vec<usize>>, grow: f32| {
@@ -240,21 +249,54 @@ impl Surroundings {
             near.dedup();
             near
         };
-        let building = near(&self.statics.by_tile, 0.0).into_iter().find_map(|i| {
+        let (low, _) = there.tiles();
+        // The first of its tiles, row by row, under the thing's box too.
+        let first = |o: &Obstacle| {
+            let (at, _) = o.footing();
+            Tile::new(at.x.max(low.x), at.y.max(low.y))
+        };
+        let statics = near(&self.statics.by_tile, 0.0).into_iter();
+        let statics = statics.filter_map(|i| {
             let (b, o) = &self.statics.things[i];
-            (Some(*b) != except && caught(o)).then_some(*b)
+            (Some(*b) != except && caught(o)).then(|| (first(o), 0, *b))
         });
-        if building.is_some() || others == Others::None {
-            return building;
-        }
         let ignored = |v: usize| unit.ignoring.iter().any(|&(i, _)| i == v);
         // None moves further than a tile in a step.
-        near(&self.units, CELL_SIZE).into_iter().find_map(|v| {
+        let moving = match others {
+            Others::None => Vec::new(),
+            _ => near(&self.units, CELL_SIZE),
+        };
+        let moving = moving.into_iter().filter_map(|v| {
             let other = units(v).filter(|o| in_the_way(o) && !ignored(v))?;
-            let skipped = (others == Others::Still && other.moving()) || self.pass(unit, other);
-            let o = Obstacle::new(other.position, other.facing, other.shape?);
-            (!skipped && caught(&o)).then_some(Blocker::Unit(v))
-        })
+            let skipped = (others == Others::Still && other.driving()) || self.pass(unit, other);
+            let o = other.stood_on()?;
+            (!skipped && caught(&o)).then(|| {
+                let tile = first(&o);
+                (tile, other.came_onto(tile), Blocker::Unit(v))
+            })
+        });
+        // The first tile to give something, and there the last to come.
+        let met = (statics.chain(moving).enumerate())
+            .min_by_key(|&(i, (tile, came, _))| (tile.y, tile.x, Reverse((came, i))))
+            .map(|(_, met)| met);
+        let Some(tile) = closed else {
+            return met.map(|(_, _, b)| b);
+        };
+        match met {
+            Some((t, _, b)) if (t.y, t.x) < (tile.y, tile.x) => Some(b),
+            _ => Some(
+                self.blocking_tile(tile, except)
+                    .unwrap_or(Blocker::Ground(tile)),
+            ),
+        }
+    }
+
+    /// The building or scenery blocking `tile`, other than `except`.
+    fn blocking_tile(&self, tile: Tile, except: Option<Blocker>) -> Option<Blocker> {
+        let on = self.statics.by_tile.get(&tile)?;
+        (on.iter().rev().map(|&i| &self.statics.things[i]))
+            .find(|(b, o)| Some(*b) != except && o.covers(tile))
+            .map(|(b, _)| *b)
     }
 
     /// Whether two units go through each other, as friends in regiments
@@ -267,6 +309,23 @@ impl Surroundings {
             return false;
         };
         self.friends.contains(&(x.min(y), x.max(y)))
+    }
+}
+
+impl Unit {
+    /// Where it stands and its shapes, if it takes up any ground.
+    fn stood_on(&self) -> Option<Obstacle> {
+        let shape = self.shape?;
+        let soft = self.fighter.as_ref().map_or(shape, |f| f.soft);
+        let at = Obstacle::new(self.position, self.facing, shape);
+        Some(Obstacle { soft, ..at })
+    }
+
+    /// When it came onto `tile`, as [`World::keep_footing`] numbers it;
+    /// 0 for one not noted there.
+    fn came_onto(&self, tile: Tile) -> u32 {
+        let on = self.footing.iter().find(|&&(t, _)| t == tile);
+        on.map_or(0, |&(_, came)| came)
     }
 }
 
@@ -371,6 +430,110 @@ impl World {
         })
     }
 
+    /// What's in the way of the unit at `u` on the strip it would cover
+    /// going along the line from `from` to `to`, as wide as its shape's
+    /// lesser side, with what it overlaps now and the building `except` no
+    /// obstacle.
+    pub(crate) fn in_way_along(
+        &self,
+        around: &Surroundings,
+        u: usize,
+        (from, to): ([f32; 2], [f32; 2]),
+        except: Option<Blocker>,
+    ) -> Option<Blocker> {
+        let unit = &self.units[u];
+        let shape = unit.shape.filter(|_| !unit.ethereal && !unit.walking_out)?;
+        let facing = heading(from, to)?;
+        let width = match shape {
+            Shape::Rect { width, height } => width.min(height),
+            _ => width(Some(shape)),
+        };
+        let height = distance(from, to);
+        let strip = Shape::Rect { width, height };
+        let there = Obstacle::new(crate::lerp(from, to, 0.5), facing, strip);
+        let here = Obstacle::new(unit.position, unit.facing, shape);
+        let units = |v: usize| (v != u).then(|| &self.units[v]);
+        let others = Others::All;
+        around.over(
+            &self.pathing,
+            units,
+            unit,
+            there,
+            Some(&here),
+            others,
+            except,
+        )
+    }
+
+    /// Notes which tiles each unit is on, for telling which came last onto
+    /// one ([movement#which-thing-blocks]).
+    ///
+    /// [movement#which-thing-blocks]: ../../../docs/spec/movement.toml
+    pub(crate) fn keep_footings(&mut self) {
+        for u in 0..self.units.len() {
+            self.keep_footing(u);
+        }
+    }
+
+    /// Notes which tiles the unit at `u` is on now, those it wasn't on
+    /// before as come onto last. One moved on so far that it keeps no more
+    /// than a row or a column has come afresh onto those too.
+    pub(crate) fn keep_footing(&mut self, u: usize) {
+        let unit = &mut self.units[u];
+        let on = unit.stood_on().filter(|_| in_the_way(unit));
+        let Some((low, high)) = on.map(|o| o.footing()) else {
+            unit.footing.clear();
+            return;
+        };
+        let ends = (unit.footing.first(), unit.footing.last());
+        let was = match ends {
+            (Some(&(a, _)), Some(&(b, _))) if (a, b) == (low, high) => return,
+            (Some(&(a, _)), Some(&(b, _))) => Some((a, b)),
+            _ => None,
+        };
+        let keeps = was.is_some_and(|(a, b)| {
+            let columns = high.x.min(b.x) - low.x.max(a.x) + 1;
+            let rows = high.y.min(b.y) - low.y.max(a.y) + 1;
+            columns > 1 && rows > 1
+        });
+        self.arrivals += 1;
+        let now = self.arrivals;
+        let before = std::mem::take(&mut unit.footing);
+        let came = |tile: Tile| {
+            let kept = before.iter().find(|&&(t, _)| keeps && t == tile);
+            kept.map_or(now, |&(_, came)| came)
+        };
+        unit.footing = (low.y..=high.y)
+            .flat_map(|y| (low.x..=high.x).map(move |x| Tile::new(x, y)))
+            .map(|tile| (tile, came(tile)))
+            .collect();
+    }
+
+    /// What's in the way of the unit at `u` standing at `at` facing
+    /// `facing`, as [`in_way_along`](Self::in_way_along) has it.
+    pub(crate) fn in_way_at(
+        &self,
+        around: &Surroundings,
+        u: usize,
+        at: [f32; 2],
+        facing: [f32; 2],
+        except: Option<Blocker>,
+    ) -> Option<Blocker> {
+        let unit = &self.units[u];
+        let here = Obstacle::new(unit.position, unit.facing, unit.shape?);
+        let units = |v: usize| (v != u).then(|| &self.units[v]);
+        let (place, others) = ((at, facing), Others::All);
+        around.blocker_but(
+            &self.pathing,
+            units,
+            unit,
+            place,
+            Some(&here),
+            others,
+            except,
+        )
+    }
+
     /// Has the unit at `u`, whose step `b` was in the way of, do what it
     /// does about it.
     pub(crate) fn blocked(&mut self, around: &Surroundings, u: usize, b: Blocker) {
@@ -381,8 +544,16 @@ impl World {
         if self.stays_close_enough(u) {
             return;
         }
+        // A leg straight to somewhere close by it drops, to plan from where
+        // it stands ([movement#blocked-step]).
+        //
+        // [movement#blocked-step]: ../../../docs/spec/movement.toml
+        if self.units[u].course.straight {
+            self.units[u].drop_path();
+            return;
+        }
         match b {
-            Blocker::Unit(v) if self.units[v].moving() => self.unit_in_the_way(around, u, v),
+            Blocker::Unit(v) if self.units[v].driving() => self.unit_in_the_way(around, u, v),
             _ => self.bumped(around, u, b),
         }
     }
@@ -406,13 +577,13 @@ impl World {
             };
             // Clear of each other's way, or as fast its way, it waits a
             // step at a time behind it.
-            if !strip(a).meets(&strip(b)) || b.speed * cos >= a.speed {
+            if !strip(a).meets(&strip(b)) || b.travel_speed() * cos >= a.travel_speed() {
                 return;
             }
-            if a.speed - b.speed <= SLOWER_WAITED {
+            if a.travel_speed() - b.travel_speed() <= SLOWER_WAITED {
                 let reach = bounding_radius(a.shape.unwrap_or(Shape::Point))
                     + bounding_radius(b.shape.unwrap_or(Shape::Point));
-                let travel = a.speed * a.course.pace * self.step();
+                let travel = a.travel_speed() * self.step();
                 if distance(a.position, b.position) - reach <= travel {
                     let unit = &mut self.units[u];
                     (unit.course.wait, unit.speed) = (WAIT_BEHIND, 0.0);
@@ -420,9 +591,14 @@ impl World {
                 return;
             }
         }
-        let soft = |w: usize| self.soft_shape(w).map_or(0.0, bounding_radius);
-        let near = distance(self.units[u].position, self.units[v].position) - soft(u) - soft(v);
-        if near <= CROSSING_NEAR {
+        let soft = |w: usize| {
+            let unit = &self.units[w];
+            let shape = self.soft_shape(w).unwrap_or(Shape::Point);
+            (Obstacle::new(unit.position, unit.facing, shape), false)
+        };
+        // None where they overlap.
+        let gap = crate::combat::gap_between(soft(u), soft(v));
+        if gap.is_none_or(|gap| gap <= CROSSING_NEAR) {
             self.short_route(around, u);
         }
     }
@@ -442,11 +618,14 @@ impl World {
         };
         let own = unit.course.detours > 0;
         let onto = self.onto_left_out(u);
-        if matches!(b, Blocker::Unit(_)) || own || self.room_at(around, u, next, onto) {
-            // Blocked on its way round, it works a way round out afresh.
-            if own {
-                self.drop_detours(u);
-            }
+        // On ground closed to it, it has no stretch of its own to keep to.
+        let kept = (self.pathing).crossable(Tile::at(unit.position), unit.domain);
+        let joined = |p| !kept || self.pathing.joined(unit.domain, unit.position, p);
+        let room = |p: [f32; 2]| joined(p) && self.room_at(around, u, p, onto);
+        if matches!(b, Blocker::Unit(_)) || own || room(next) {
+            // Blocked on its way round, or back to its line, it works a
+            // way round out afresh.
+            self.drop_detours(u);
             self.go_round(around, u, b);
             return;
         }
@@ -459,7 +638,7 @@ impl World {
         };
         let found = crate::movement::pulled_back(next, towards, step)
             .skip(1)
-            .find(|&p| self.room_at(around, u, p, onto))
+            .find(|&p| room(p))
             .filter(|&p| {
                 (p[0] - at[0]).abs() + (p[1] - at[1]).abs() >= crate::movement::SAME_POINT
             });
@@ -492,7 +671,7 @@ impl World {
     /// where it's going onto nothing that blocks tiles.
     ///
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
-    fn onto_left_out(&self, u: usize) -> Option<usize> {
+    pub(crate) fn onto_left_out(&self, u: usize) -> Option<usize> {
         match self.going_onto(u) {
             Some(Target::Building(b)) if self.buildings[b].obstacle.is_some() => Some(b),
             _ => None,
@@ -583,7 +762,7 @@ impl World {
             return;
         };
         let soft = self.soft_shape(u).map_or(0.0, bounding_radius);
-        let step = unit.speed * unit.course.pace * self.step();
+        let step = unit.travel_speed() * self.step();
         // The thing it's going to is no bar to the lines it tests
         // ([movement#blocked-by-own-destination]).
         //
@@ -630,7 +809,7 @@ impl World {
             && self
                 .wielded(u)
                 .any(|w| self.bears_on(u, w, Target::Unit(v)));
-        !b.moving() && !naval && !fights(u) && !fights(v) && !can
+        !b.driving() && !naval && !fights(u) && !fights(v) && !can
     }
 
     /// Puts `points`, first the nearest, ahead of the unit at `u`'s route
@@ -655,13 +834,17 @@ impl World {
     }
 
     /// Drops the points the unit at `u` was to drive to before its route's
-    /// own.
+    /// own, if it has any.
     pub(crate) fn drop_detours(&mut self, u: usize) {
         let unit = &mut self.units[u];
-        let keep = (unit.course.path.len()).saturating_sub(usize::from(unit.course.detours));
+        let own = usize::from(unit.course.detours) + usize::from(unit.course.turn_ins);
+        if own == 0 {
+            return;
+        }
+        let keep = (unit.course.path.len()).saturating_sub(own);
         unit.course.path.truncate(keep);
         unit.course.sources.truncate(keep);
-        unit.course.detours = 0;
+        (unit.course.detours, unit.course.turn_ins) = (0, 0);
         let from = unit.course.rejoin.take().unwrap_or(unit.position);
         (unit.from, unit.course.leg) = (from, None);
     }
@@ -713,8 +896,9 @@ fn sidesteps(
             vec![clear(across, half(width)), clear(along, half(height))]
         }
     };
+    // Behind the option's end, going along the option.
     let behind =
-        |side: [f32; 2]| dot([next[0] - at[0] - side[0], next[1] - at[1] - side[1]], way) < 0.0;
+        |side: [f32; 2]| dot([next[0] - at[0] - side[0], next[1] - at[1] - side[1]], side) < 0.0;
     let mut options: Vec<[f32; 2]> = axes
         .into_iter()
         .filter_map(|(axis, forward, backward)| {
@@ -748,6 +932,10 @@ fn sidesteps(
 /// How much further out than its soft radius a unit's sidestep point is
 /// from a rectangle's corner.
 const CORNER_CLEAR: f32 = 0.0001;
+
+/// The cosine at or below which a sidestep point counts as square to the
+/// way a unit was going: a hair over 0, for rounding.
+const SQUARE_TO_WAY: f32 = 0.0001;
 
 /// The points a unit at `at`, going `way`, drives to on the sidestep
 /// `side` round `obstacle`, if that works: its lines `clear`
@@ -822,7 +1010,7 @@ fn sidestep_points(
     }
     let mut points = vec![point];
     let to = heading(at, point);
-    if to.is_none_or(|to| dot(to, way) < FRAC_1_SQRT_2) {
+    if to.is_none_or(|to| dot(to, way) <= SQUARE_TO_WAY) {
         // Square to the sidestep, on the side the unit was going, far
         // enough to come level with the obstacle's centre or corner.
         let across = turned(dir);
@@ -1000,19 +1188,20 @@ mod tests {
         let out = (0.5 + CORNER_CLEAR) * FRAC_1_SQRT_2;
         let near = |a: [f32; 2], b: [f32; 2]| within(a, b, 1e-4);
         // Along the side to past its west end: off the south-west corner,
-        // then north to come level with it.
+        // which is on ahead, so there's no second point.
         let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, |_| true).unwrap();
-        assert_eq!(points.len(), 2, "{points:?}");
+        assert_eq!(points.len(), 1, "{points:?}");
         assert!(near(points[0], [7.0 - out, 17.0 - out]), "{points:?}");
-        assert!(near(points[1], [7.0 - out, 17.0]), "{points:?}");
         // The line there blocked, the sidestep's own end serves, if the
-        // way to it is clear.
+        // way to it is clear. Square to its way, it's followed by a second
+        // point level with the corner.
         let end_only = |(_, to): ([f32; 2], [f32; 2])| to[1] <= 16.0;
         let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, end_only);
         assert_eq!(points, None);
         let not_corner = |(_, to): ([f32; 2], [f32; 2])| !near(to, [7.0 - out, 17.0 - out]);
         let points = sidestep_points(&house, at, [-2.5, 0.0], north, 0.5, 0.1, not_corner).unwrap();
         assert!(near(points[0], [6.5, 16.0]), "{points:?}");
+        assert!(near(points[1], [6.5, 17.0]), "{points:?}");
         // Straight at the side, the end nearest that side: off the corner
         // a quarter turn from the way it's going.
         let points = sidestep_points(&house, at, [0.0, 0.5], north, 0.5, 0.1, |_| true).unwrap();
@@ -1036,6 +1225,175 @@ mod tests {
         // Its last, out of reach, ends its move where it stands.
         let unit = &w.units[1];
         assert!(unit.course.goal.is_none() && !unit.moving());
+    }
+
+    #[test]
+    fn a_unit_goes_the_shorter_way_along_a_long_side() {
+        // 10 wide, met square on 1.5 from its west end, the point beyond.
+        let house = Obstacle::new(
+            [20.0, 20.0],
+            [0.0, 1.0],
+            Shape::Rect {
+                width: 10.0,
+                height: 4.0,
+            },
+        );
+        for (x, west) in [(16.5, true), (23.5, false)] {
+            // Leaning a little the other way makes no difference.
+            let way = normalised([if west { 0.1 } else { -0.1 }, 1.0]).unwrap();
+            let ways = sidesteps(&house, [x, 17.0], way, [x, 40.0], 0.5, 0.1);
+            let along = ways.iter().find(|w| w[1].abs() < 1e-4).unwrap();
+            assert_eq!(along[0] < 0.0, west, "{ways:?}");
+        }
+    }
+
+    #[test]
+    fn units_go_round_what_they_see_ahead_without_being_stopped_by_it() {
+        let mut w = tanks(7, &[[10.0, 10.0], [10.0, 24.0]]);
+        w.units[0].speed_max = 3.0;
+        move_to(&mut w, 7, 0, [10.0, 36.0]);
+        let mut turned = None;
+        for _ in 0..steps_in(20.0) {
+            w.tick();
+            let unit = &w.units[0];
+            assert_eq!(unit.blocked, None, "at {:?}", unit.position);
+            if turned.is_none() && unit.course.detours > 0 {
+                turned = Some(unit.position[1]);
+            }
+        }
+        // Well short of standing against it, at 22.
+        assert!(turned.is_some_and(|y| y < 21.7), "{turned:?}");
+        let at = w.units[0].position;
+        assert!(within(at, [10.0, 36.0], 0.5), "at {at:?}");
+    }
+
+    #[test]
+    fn the_far_end_of_a_sweep_comes_before_what_is_nearer_and_low_rows_first() {
+        let rock = |y: f32| Obstacle::new([10.0, y], [0.0, 1.0], Shape::Circle { radius: 0.5 });
+        let met = |rocks: &[f32], north: bool| {
+            let (from, to) = if north { (10.0, 30.0) } else { (30.0, 10.0) };
+            let mut w = tanks(7, &[[10.0, from]]);
+            w.scenery = rocks.iter().map(|&y| rock(y)).collect();
+            let way = if north { 1.0 } else { -1.0 };
+            let unit = &mut w.units[0];
+            (unit.facing, unit.speed) = ([0.0, way], 4.0);
+            unit.take(vec![[10.0, to]], false);
+            // Nothing in its way, it takes up the leg.
+            let _ = unit.drive((4.0, 4.0), 0.1, w.rules.tick, |_, _, _| None);
+            unit.look = 0.0;
+            let around = Surroundings::new(&w);
+            w.look_at_move(&around, 0, crate::movement::Look::Due);
+            w.units[0].swept
+        };
+        // 6 ahead: from 10 to 16 and a radius of 1 on.
+        assert_eq!(met(&[12.5, 16.5], true), Some(Blocker::Scenery(1)));
+        assert_eq!(met(&[14.5, 12.5], true), Some(Blocker::Scenery(1)));
+        // Going the other way the lower row is the further.
+        assert_eq!(met(&[27.5, 25.5], false), Some(Blocker::Scenery(1)));
+        assert_eq!(met(&[], true), None);
+    }
+
+    #[test]
+    fn of_two_units_on_a_tile_the_last_to_come_is_in_the_way() {
+        let mut w = tanks(7, &[[10.0, 10.0], [9.6, 13.0], [10.4, 13.0]]);
+        w.keep_footings();
+        let blocker = |w: &World| {
+            let around = Surroundings::new(w);
+            let units = |v: usize| (v != 0).then(|| &w.units[v]);
+            let to = ([10.0, 11.5], [0.0, 1.0]);
+            around.blocker(&w.pathing, units, &w.units[0], to, None, Others::All)
+        };
+        assert_eq!(blocker(&w), Some(Blocker::Unit(2)));
+        // The first goes off and comes back.
+        let home = std::mem::replace(&mut w.units[1].position, [30.0, 30.0]);
+        w.keep_footings();
+        w.units[1].position = home;
+        w.keep_footings();
+        assert_eq!(blocker(&w), Some(Blocker::Unit(1)));
+    }
+
+    #[test]
+    fn a_unit_blocked_on_a_straight_leg_close_by_drops_it_and_plans() {
+        let mut w = tanks(7, &[[10.0, 10.0], [11.8, 12.2]]);
+        w.take_place(0, [10.0, 12.8], [0.0, 1.0], true);
+        assert!(w.units[0].course.straight);
+        run_until(&mut w, 3.0, |w| w.units[0].ways == 2);
+        assert!(!w.units[0].course.straight);
+        assert!(w.units[0].short_route_at.is_some());
+    }
+
+    #[test]
+    fn a_unit_goes_round_one_that_has_stopped_to_wait() {
+        let mut w = tanks(7, &[[10.0, 10.0], [10.0, 12.5]]);
+        w.units[1].take(vec![[30.0, 12.5]], false);
+        (w.units[1].facing, w.units[1].course.wait) = ([1.0, 0.0], 1.0);
+        w.units[0].take(vec![[10.0, 30.0]], false);
+        let around = Surroundings::new(&w);
+        w.blocked(&around, 0, Blocker::Unit(1));
+        assert!(w.units[0].course.detours > 0);
+        assert!(w.units[0].short_route_at.is_none());
+    }
+
+    #[test]
+    fn a_point_across_the_water_is_pulled_back_to_the_units_own_bank() {
+        let mut w = tanks(7, &[[10.0, 10.0]]);
+        for x in 0..20 {
+            for y in 8..10 {
+                w.pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        w.units[0].take(vec![[10.0, 30.0]], false);
+        let around = Surroundings::new(&w);
+        w.blocked(&around, 0, Blocker::Ground(Tile::new(5, 8)));
+        let next = *w.units[0].course.path.last().unwrap();
+        assert!(next[1] <= 15.0, "{next:?}");
+    }
+
+    #[test]
+    fn going_round_drops_the_point_of_a_detour_back_to_its_line() {
+        let mut w = tanks(7, &[[10.0, 10.0], [12.0, 12.0]]);
+        let unit = &mut w.units[0];
+        unit.take(vec![[14.0, 40.0]], false);
+        unit.course.path.push([14.0, 14.0]);
+        (unit.course.turn_ins, unit.course.rejoin) = (1, Some([14.0, 0.0]));
+        unit.speed = 2.0;
+        unit.facing = normalised([1.0, 1.0]).unwrap();
+        let around = Surroundings::new(&w);
+        w.blocked(&around, 0, Blocker::Unit(1));
+        let course = &w.units[0].course;
+        assert!(course.detours > 0 && course.turn_ins == 0);
+        assert!(!course.path.contains(&[14.0, 14.0]), "{:?}", course.path);
+        assert_eq!(course.rejoin, Some([14.0, 0.0]));
+    }
+
+    #[test]
+    fn a_unit_off_its_way_back_to_its_line_still_ends_on_that_line() {
+        let off_twice = || {
+            let mut w = tanks(7, &[[10.0, 10.0]]);
+            let unit = &mut w.units[0];
+            unit.take(vec![[14.0, 40.0]], false);
+            // On its way to a point on its line at x = 14, but 2 off it.
+            unit.course.path.push([14.0, 16.0]);
+            (unit.course.turn_ins, unit.course.rejoin) = (1, Some([14.0, 0.0]));
+            unit.from = [12.0, 10.0];
+            unit.facing = heading([12.0, 10.0], [14.0, 16.0]).unwrap();
+            (unit.speed, unit.speed_max) = (2.0, 2.0);
+            let _ = unit.drive((2.0, 2.0), 0.1, w.rules.tick, |_, _, _| None);
+            let around = Surroundings::new(&w);
+            w.look_at_move(&around, 0, crate::movement::Look::Due);
+            assert_eq!(w.units[0].course.turn_ins, 2);
+            assert_eq!(w.units[0].course.rejoin, Some([14.0, 0.0]));
+            w
+        };
+        // Dropped, they all go.
+        let mut w = off_twice();
+        w.drop_detours(0);
+        assert_eq!(w.units[0].course.path, [[14.0, 40.0]]);
+        assert_eq!(w.units[0].from, [14.0, 0.0]);
+        // Driven, it's back on the line after the last.
+        let mut w = off_twice();
+        run_until(&mut w, 20.0, |w| w.units[0].course.turn_ins == 0);
+        assert_eq!(w.units[0].from, [14.0, 0.0]);
     }
 
     #[test]
