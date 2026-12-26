@@ -1593,7 +1593,7 @@ title = "Back to the lobby"
 [[topic.rule]]
 id = "after-match-scoring"
 tags = ["code"]
-text = '''In multiplayer the screen after a match is the scoring screen, on every machine and whoever won, whether the host ended the match or the player left it. Its way on is Exit; it has Save Film when there's a film to keep ([films](#films)), but no Debriefing or Replay button, which only campaign missions have.'''
+text = '''In multiplayer the screen after a match is the scoring screen, on every machine and whoever won, whether the host ended the match or the player left it. What it shows and its buttons are in [scoring](scoring.toml#score-screen).'''
 
 [[topic.rule]]
 id = "back-to-lobby"
