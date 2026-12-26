@@ -109,6 +109,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("translate", vec![read::<defs::Translate>()]),
         ("vars", vec![read::<defs::AVars>(), read::<defs::UVars>()]),
         ("vfx", vec![read::<defs::Vfx>()]),
+        ("wallset", vec![read::<defs::WallSet>()]),
         ("weather", vec![read::<defs::Weather>()]),
         (
             "worldrule",

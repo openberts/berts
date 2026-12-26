@@ -6403,6 +6403,7 @@ dependencies = [
 name = "tgdata"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "log",
  "serde",
  "smart-default",

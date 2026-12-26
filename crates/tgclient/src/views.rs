@@ -30,6 +30,8 @@ pub(crate) struct Viewed {
     buildings: Vec<Option<Entity>>,
     cleared: usize,
     props: usize,
+    /// The ids of the markers with buildings on them, which aren't drawn.
+    covered: HashSet<u32>,
     /// The map's objects by id, for clearing scenery without searching.
     objects: HashMap<u32, Entity>,
 }
@@ -317,6 +319,10 @@ pub(crate) fn setup(
         cleared: sim.0.cleared.len(),
         // The map's own are drawn with its scenery.
         props: sim.0.props.len(),
+        covered: (sim.0.props.iter())
+            .filter(|p| p.covered())
+            .map(|p| p.id)
+            .collect(),
         objects: HashMap::new(),
     });
     commands.insert_resource(Drawn(models));
@@ -392,6 +398,7 @@ pub(crate) fn thing_at(
         placement: tgck::map::Placement {
             scale: 1.0,
             variation: -1,
+            actor: 0,
             seen_by: 0,
             remembered: Vec::new(),
         },
@@ -463,8 +470,19 @@ pub(crate) fn spawn_views(
         }
         viewed.buildings.push(view);
     }
-    // Drawn as scenery is, so each plays its effects as it's first seen.
-    for prop in &sim.0.props[viewed.props..] {
+    // Drawn as scenery is, so each plays its effects as it's first seen. A
+    // marker is drawn again once what stood on it has gone.
+    let covered: HashSet<u32> = (sim.0.props.iter())
+        .filter(|p| p.covered())
+        .map(|p| p.id)
+        .collect();
+    let was = std::mem::replace(&mut viewed.covered, covered);
+    let made = sim.0.props.iter().skip(viewed.props);
+    let freed = (sim.0.props.iter().take(viewed.props)).filter(|p| was.contains(&p.id));
+    for prop in made.chain(freed.filter(|p| p.there())) {
+        if prop.covered() {
+            continue;
+        }
         let (template, at) = (prop.template.as_str(), prop.position);
         let thing = standing(&drawn.0, &map.ground, prop.id, template, at, prop.facing);
         let mut models = assets.models();
@@ -492,7 +510,7 @@ fn made_at(made: f32, now: f32) -> ModelClock {
 type NewObject = (Added<MapObject>, Without<effects::ProjectileView>);
 
 /// Takes away the scenery the sim has cleared from under new buildings,
-/// and the props it's taken off the map.
+/// and the props it's taken off the map or put a building on.
 pub(crate) fn clear_scenery(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -524,7 +542,7 @@ pub(crate) fn clear_scenery(
     if !sim.is_changed() && added.is_empty() {
         return;
     }
-    for prop in sim.0.props.iter().filter(|p| p.gone) {
+    for prop in (sim.0.props.iter()).filter(|p| p.gone || p.covered()) {
         if let Some(e) = viewed.objects.remove(&prop.id) {
             commands.entity(e).despawn();
         }

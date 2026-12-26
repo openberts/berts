@@ -402,12 +402,12 @@ impl World {
     /// stand there as far as it can tell: what stands where it can't see
     /// now doesn't count against it.
     pub(crate) fn room_seen(&self, player: u32, spot: &Obstacle) -> bool {
-        self.room_in_sight(player, spot, spot, false)
+        self.room_in_sight(player, spot, spot, None, false)
     }
 
     /// As [`World::room_seen`], for something standing on `footprint` that
-    /// needs `spot` clear, with the enemy units `player` sees counting
-    /// against it too when `enemies`
+    /// needs `spot` clear but for `under`, which it stands on, with the
+    /// enemy units `player` sees counting against it too when `enemies`
     /// ([objects#enemy-units-only]).
     ///
     /// [objects#enemy-units-only]: ../../../docs/spec/objects.toml
@@ -416,26 +416,31 @@ impl World {
         player: u32,
         footprint: &Obstacle,
         spot: &Obstacle,
+        under: Option<&Obstacle>,
         enemies: bool,
     ) -> bool {
-        // As the least explored of the ground under it is.
-        let (lo, hi) = footprint.bounds(footprint.shape);
-        let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
-        let under = corners.into_iter().chain([footprint.position]);
-        let seen = under.map(|c| self.seen(player, c)).min();
         let sighted = match enemies {
             true => self.sees_units(player),
             false => Vec::new(),
         };
         let sighted = self
             .unit_spots(|u| sighted.get(u).copied().unwrap_or(false) && self.in_way_of(player, u));
-        match seen.unwrap_or(Seen::Unexplored) {
+        match self.ground_seen(player, footprint) {
             Seen::Unexplored => false,
             Seen::Explored => self.pathing.room_for(spot, Domain::Land, &sighted),
             Seen::Visible => {
-                self.clear(spot) && self.pathing.room_for(spot, Domain::Land, &sighted)
+                self.clear_but(spot, under) && self.pathing.room_for(spot, Domain::Land, &sighted)
             }
         }
+    }
+
+    /// How well `player` sees the ground under `footprint`: as the least
+    /// explored of it is.
+    pub(crate) fn ground_seen(&self, player: u32, footprint: &Obstacle) -> Seen {
+        let (lo, hi) = footprint.bounds(footprint.shape);
+        let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
+        let under = corners.into_iter().chain([footprint.position]);
+        (under.map(|c| self.seen(player, c)).min()).unwrap_or(Seen::Unexplored)
     }
 
     /// Whether the unit at `u` is in the way of a building `player` places:
@@ -458,7 +463,14 @@ impl World {
     /// Whether `spot` is on the map, on land, and clear of everything
     /// that blocks.
     pub(crate) fn clear(&self, spot: &Obstacle) -> bool {
-        self.pathing.room_for(spot, Domain::Land, self.obstacles())
+        self.clear_but(spot, None)
+    }
+
+    /// As [`World::clear`], but for `under`, which what's to go there
+    /// stands on.
+    pub(crate) fn clear_but(&self, spot: &Obstacle, under: Option<&Obstacle>) -> bool {
+        let others = self.obstacles().filter(|&o| Some(o) != under);
+        self.pathing.room_for(spot, Domain::Land, others)
     }
 
     /// Everything on the map that blocks: standing buildings and scenery.

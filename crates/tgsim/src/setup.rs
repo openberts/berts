@@ -58,6 +58,7 @@ impl World {
                 .map(|(t, role)| (role, tgmap::owner(t), t.head.template.as_str())),
         );
         world.settlements = map.settlements.clone();
+        world.claims = map.claims.clone();
         world.badges = (map.things.iter())
             .filter_map(|t| {
                 let badge = usize::try_from(t.hq_badge()?).ok()?;
@@ -254,6 +255,7 @@ impl World {
             rng,
             holdings: Vec::new(),
             settlements: Vec::new(),
+            claims: Vec::new(),
             treasuries: BTreeMap::new(),
             commanders: BTreeMap::new(),
             tallies: BTreeMap::new(),

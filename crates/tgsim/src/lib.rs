@@ -41,6 +41,7 @@ mod guard;
 mod hash;
 mod heroes;
 mod making;
+mod markers;
 pub mod metagame;
 mod morale;
 mod motion;
@@ -334,6 +335,8 @@ pub struct World {
     pub holdings: Vec<(u32, Id)>,
     /// The settlements, which stay for as long as their centres do.
     pub settlements: Vec<tgmap::Settlement>,
+    /// The zones the map claims for good, as [`tgmap::Map::claims`].
+    pub claims: Vec<tgmap::Claim>,
     /// Each side's money, by player id.
     pub treasuries: BTreeMap<u32, Treasury>,
     /// The experience of each side with a faction, by player id.
@@ -2272,6 +2275,7 @@ impl World {
         timed!(self.keep_entrenchment());
         timed!(self.keep_groups());
         timed!(self.keep_company());
+        timed!(self.clear_markers());
         timed!(self.construct());
         timed!(self.close_in());
         timed!(self.occupy());
@@ -2368,10 +2372,10 @@ digest!(World {
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.
-    rules, tile_terrains, scenery, regions, sunlight,
-    // Follow from the buildings standing and the scenery cleared, or from
-    // the terrain alone.
-    pathing, clearable, main_land, statics,
+    rules, tile_terrains, claims, regions, sunlight,
+    // Follow from the buildings standing, the markers free and the scenery
+    // cleared, or from the terrain alone.
+    pathing, scenery, clearable, main_land, statics,
     // Taken by whatever shows them, whenever it does.
     notices,
     // Read by computer players, which only the host runs.

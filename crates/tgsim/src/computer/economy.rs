@@ -899,7 +899,10 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
 
 /// A spot in `region` for a building of `template`, with room for it, clear
 /// of the enemy guard zones `guarded`, and in its side's supply where it
-/// has to be.
+/// has to be: for one that has to stand on something, the first free one
+/// of those ([computer-players#required-object-ids]).
+///
+/// [computer-players#required-object-ids]: ../../../../docs/spec/computer-players.toml
 fn spot_for(
     planner: &mut Planner,
     picture: &Picture,
@@ -920,6 +923,11 @@ fn spot_for(
             && unguarded(guarded, &Obstacle::new(at, facing, placed))
             && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
     };
+    if let Some(needed) = world.rules.zones.required.get(template) {
+        return (world.free_markers(needed))
+            .map(|p| world.props[p].position)
+            .find(|&at| world.regions.at(at) == Some(region) && fits(at));
+    }
     find_spot(planner, world, region, placement_step(&placed), fits)
 }
 

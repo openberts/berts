@@ -53,7 +53,7 @@ impl World {
         };
         let footprint = crate::delivery::spot(at, facing, Some(obstacle.shape));
         let room = Obstacle::new(at, facing, unpacks.room);
-        self.room_in_sight(player, &footprint, &room, true)
+        self.room_in_sight(player, &footprint, &room, None, true)
     }
 
     /// Whether the organization at `r` is unpacking, when it takes no

@@ -153,6 +153,8 @@ pub struct Thing {
     pub description: Option<String>,
     /// Whether a side numbers those it has, as "1st Infantry Regiment".
     pub numbered: Option<bool>,
+    /// Whether it keeps ground clear for a settlement to come.
+    pub needs_space_for_settlement_zone: Option<bool>,
     /// Whether the object display shows its owner's faction's portrait
     /// when it's selected, rather than its own.
     pub show_faction_portrait: Option<bool>,
@@ -778,8 +780,35 @@ impl Runway {
 #[derive(Debug, Clone, Deserialize)]
 pub struct SettlementComponent {
     pub levels: Option<SettlementLevels>,
+    /// How its walls are laid out.
+    pub shape: Option<SettlementShape>,
+    /// What stands where its wall's pieces go, built or not.
+    pub placeholders: Option<WallPlaceholders>,
     /// The structures it can build besides its centres.
     pub available_structures: Option<AvailableStructures>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettlementShape {
+    /// Across the wall's corners, before its pieces are fitted.
+    pub wall_diameter: Option<f32>,
+    pub num_wall_sides: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WallPlaceholders {
+    pub wall_segment_placeholder_ids: Option<Id>,
+    pub wall_corner_placeholder_ids: Option<Id>,
+    pub gate_placeholder_ids: Option<Id>,
+}
+
+/// The pieces a settlement's walls are built of.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WallSet {
+    pub ids: Option<Id>,
+    pub wall_segment_ids: Option<Id>,
+    pub wall_corner_ids: Option<Id>,
+    pub gate_ids: Option<Id>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -804,6 +833,8 @@ pub struct SettlementLevels {
 pub struct SettlementLevel {
     /// The centre building of a settlement at this level.
     pub settlement_center_ids: Option<Id>,
+    /// The [`WallSet`] its walls are built from.
+    pub wallset_ids: Option<Id>,
 }
 
 /// How far a thing sees, in world units.

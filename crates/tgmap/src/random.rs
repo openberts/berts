@@ -558,6 +558,7 @@ fn parts(
         objectives: Vec::new(),
         given,
         warnings,
+        used: Vec::new(),
     };
     Ok((parts, sun))
 }
@@ -663,6 +664,7 @@ fn scenery(
         placement: tgck::map::Placement {
             scale: 1.0,
             variation: -1,
+            actor: 0,
             seen_by: 0,
             remembered: Vec::new(),
         },

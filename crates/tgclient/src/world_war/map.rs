@@ -120,6 +120,7 @@ fn thing(template: &str, id: u32, [x, y]: [f32; 2]) -> Thing {
         placement: Placement {
             scale: 1.0,
             variation: -1,
+            actor: 0,
             seen_by: 0,
             remembered: Vec::new(),
         },

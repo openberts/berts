@@ -240,6 +240,7 @@ impl World {
             self.pathing.unblock(&o);
         }
         self.drop_queue(building);
+        self.clear_markers();
     }
 
     /// Gives a building's owner what it sells for, and tells them.

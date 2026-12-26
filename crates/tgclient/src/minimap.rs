@@ -1366,9 +1366,12 @@ impl Minimap {
     }
 
     /// Whether it marks `prop`, once seen: one with an icon that's on
-    /// the radar, still on the map.
+    /// the radar, still on the map with no building on it.
     fn marks_prop(&self, prop: &tgsim::Prop) -> bool {
-        !prop.gone && self.icons.contains_key(&prop.template) && self.radar.contains(&prop.template)
+        !prop.gone
+            && !prop.covered()
+            && self.icons.contains_key(&prop.template)
+            && self.radar.contains(&prop.template)
     }
 
     /// Notes each prop it marks that's in sight now, every frame rather
