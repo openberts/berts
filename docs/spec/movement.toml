@@ -931,7 +931,7 @@ intro = '''These apply when a unit is given a destination of its own, not when i
 [[topic.rule]]
 id = "close-exact-destination"
 tags = ["code"]
-text = '''On a move that needs exact arrival (see [Arriving](#arriving)), a destination less than 3 away gets a single straight leg from where the unit stands, with no route planned. The unit turns onto it at its turn rate unless the snap above applies, which it does at once for a spot inside a turning circle. That's only while the move hasn't planned a route: a move that has, and plans again with its destination under 3 away, plans a route.'''
+text = '''On a move that needs exact arrival (see [Arriving](#arriving)), a destination less than 3 away gets a single straight leg from where the unit stands, with no route planned. The unit turns onto it at its turn rate unless the snap above applies, which it does at once for a spot inside a turning circle. That's only while the move hasn't planned a route: a move that has, and plans again with its destination under 3 away, works out a [short-range route](#short-range-route).'''
 
 [[topic.rule]]
 id = "destination-inside-turning-circle"
