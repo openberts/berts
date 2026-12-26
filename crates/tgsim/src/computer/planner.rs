@@ -18,6 +18,9 @@ use crate::{Command, Piece, World};
 /// goal wants it for the order not to be given again.
 pub(super) const STILL_HEADED: f32 = 10.0;
 
+/// The least strength a goal's worth is reckoned with.
+const LEAST_STRENGTH: f32 = 0.01;
+
 /// The game seconds between thinks `seconds` apart, at least a tenth.
 fn period(seconds: f32) -> f32 {
     seconds.max(0.1)
@@ -187,14 +190,24 @@ pub(super) enum Work {
     ///
     /// [computer-players#recover-worth]: ../../../../docs/spec/computer-players.toml
     Recover { organization: usize },
-    /// The builder or truck `organization` sent to `region` with this order,
-    /// or left at the work it's already on, which adds `bonus` to the goal's
-    /// worth.
+    /// Building or unpacking in `region`, by any of the builders or the
+    /// truck in `workers` and what escorts them, all given `order`
+    /// ([computer-players#escort-orders]).
+    ///
+    /// [computer-players#escort-orders]: ../../../../docs/spec/computer-players.toml
     Sent {
-        organization: usize,
+        workers: Vec<usize>,
         region: usize,
-        order: Option<Command>,
+        order: Command,
+        /// Those of `workers` carrying the order out already.
+        busy: Vec<usize>,
+        /// What having one of `busy` on it adds to the goal's worth.
         bonus: f32,
+        /// The strength it wants on it, if any
+        /// ([computer-players#construct-escorts]).
+        ///
+        /// [computer-players#construct-escorts]: ../../../../docs/spec/computer-players.toml
+        strength: Option<Wanted>,
     },
     /// One particular organization disbanded to make room for what
     /// `recruit` recruits, which is ordered with it.
@@ -289,9 +302,11 @@ impl Wanted {
     }
 
     /// What a goal's priority is multiplied by with strength `c` of its
-    /// units on it.
+    /// units on it ([computer-players#strength-worth-curve]).
+    ///
+    /// [computer-players#strength-worth-curve]: ../../../../docs/spec/computer-players.toml
     pub fn factor(&self, c: f32) -> f32 {
-        let c = c + self.given + self.allied;
+        let c = (c + self.given + self.allied).max(LEAST_STRENGTH);
         if c < self.target {
             libm::powf(c / self.target, self.exponent)
         } else if c >= self.enough || self.enough <= self.target {

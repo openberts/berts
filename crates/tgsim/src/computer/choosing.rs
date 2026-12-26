@@ -316,6 +316,64 @@ impl<'a> Board<'a> {
             .fold(0.0, f32::max)
     }
 
+    /// What `worth` to goal `g` comes to with the units `set` on it, by how
+    /// it likes them and how far they have to go.
+    fn liked(&self, g: usize, set: &[Member], worth: f32) -> f32 {
+        let ego = self.planner.ego();
+        let (mut value, mut multiplier, mut once) = (0.0, 1.0, 0);
+        let (mut seconds, mut movers) = (0.0, 0);
+        for &r in set {
+            let fit = self.fit(g, r);
+            value += fit.preference.value;
+            multiplier *= fit.preference.multiplier;
+            once |= fit.preference.once;
+            seconds += fit.seconds.unwrap_or(0.0);
+            movers += fit.seconds.is_some() as usize;
+        }
+        let weights = ego.goal_engine.weights(self.goals[g].key.kind());
+        multiplier *= liking::goal_multiplier(weights, once);
+        let travel = liking::travel_factor(ego, seconds / movers.max(1) as f32);
+        (worth + value) * multiplier * travel
+    }
+
+    /// The combat value of the units `set` as goal `g` counts it.
+    fn combat(&self, g: usize, set: &[Member]) -> f32 {
+        set.iter().map(|&r| self.fit(g, r).combat).sum()
+    }
+
+    /// Whether unit `r` could build or unpack for goal `g`.
+    fn works(&self, g: usize, r: Member) -> bool {
+        match (&self.goals[g].work, r) {
+            (Work::Sent { workers, .. }, Member::Organization(r)) => workers.contains(&r),
+            _ => false,
+        }
+    }
+
+    /// Whether unit `r` could join goal `g` as it stands: nothing escorts a
+    /// goal before it has its builder or truck
+    /// ([computer-players#escort-units]).
+    ///
+    /// [computer-players#escort-units]: ../../../../docs/spec/computer-players.toml
+    fn could_join(&self, g: usize, r: Member) -> bool {
+        let led = || self.members[g].iter().any(|&m| self.works(g, m));
+        let escort = matches!(self.goals[g].work, Work::Sent { .. }) && !self.works(g, r);
+        self.serves(g, r) && (!escort || led())
+    }
+
+    /// Whether unit `r` is a builder on construct goal `g`, whose site has
+    /// been placed.
+    fn building(&self, g: usize, r: Member) -> bool {
+        let (Key::Construct(region), Work::Sent { order, .. }) =
+            (&self.goals[g].key, &self.goals[g].work)
+        else {
+            return false;
+        };
+        // One it was sent to place may have been since.
+        self.works(g, r)
+            && (!matches!(order, Command::Build { .. })
+                || economy::site_placed(self.planner, self.picture, *region))
+    }
+
     /// Goal `g`'s worth with the units `set` on it.
     fn worth(&self, g: usize, set: &[Member]) -> f32 {
         let goal = &self.goals[g];
@@ -334,20 +392,33 @@ impl<'a> Board<'a> {
                 }
             }
             // [computer-players#construct-in-progress] adds the bonus before
-            // preferences and travel.
+            // the escorts' curve, preferences and travel.
             //
             // [computer-players#construct-in-progress]: ../../../../docs/spec/computer-players.toml
-            Work::Sent { bonus, .. } => {
+            Work::Sent {
+                workers,
+                busy,
+                bonus,
+                strength,
+                ..
+            } => {
+                let on = |of: &[usize]| organizations(set).filter(|(_, r)| of.contains(r)).count();
+                let working = on(workers);
+                if working == 0 {
+                    return 0.0;
+                }
                 let factor = match goal.key {
-                    // Its builder counts again once the goal holds it.
+                    // Its builders count again once the goal holds them.
                     Key::Construct(_) => {
                         let most = ego.goal_engine.construction.construct_max_multiplier;
                         let held = self.holder.values().filter(|&&h| h == g).count();
-                        builder_factor(most, held + 1)
+                        builder_factor(most, held + working)
                     }
                     _ => 1.0,
                 };
-                self.best_single(g, set, |_| goal.priority * factor + bonus)
+                let bonus = if on(busy) > 0 { *bonus } else { 0.0 };
+                let curve = strength.map_or(1.0, |s| s.factor(self.combat(g, set)));
+                self.liked(g, set, (goal.priority * factor + bonus) * curve)
             }
             // Its one bombarder's worth grows with its strength.
             Work::Bombard { .. } => {
@@ -387,24 +458,9 @@ impl<'a> Board<'a> {
                     true => self.congruency(set, *to),
                     false => 1.0,
                 };
-                let (mut on, mut value, mut multiplier) = (0.0, 0.0, 1.0);
-                let (mut seconds, mut movers) = (0.0, 0);
-                let mut once = 0;
-                for &r in set {
-                    let fit = self.fit(g, r);
-                    on += self.strength(r);
-                    value += fit.preference.value;
-                    multiplier *= fit.preference.multiplier;
-                    once |= fit.preference.once;
-                    seconds += fit.seconds.unwrap_or(0.0);
-                    movers += fit.seconds.is_some() as usize;
-                }
-                multiplier *=
-                    liking::goal_multiplier(ego.goal_engine.weights(goal.key.kind()), once);
-                let travel = liking::travel_factor(ego, seconds / movers.max(1) as f32);
-                let linked = self.linked_strength(g, set);
-                let curve = strength.factor(on + linked);
-                (goal.priority * curve * congruency + bonus + value) * multiplier * travel
+                let on: f32 = set.iter().map(|&r| self.strength(r)).sum();
+                let curve = strength.factor(on + self.linked_strength(g, set));
+                self.liked(g, set, goal.priority * curve * congruency + bonus)
             }
         }
     }
@@ -483,12 +539,15 @@ impl<'a> Board<'a> {
     }
 
     /// Whether no other goal can take unit `r` from goal `h`: it has locked
-    /// on to it, or it's its recover goal
-    /// ([computer-players#recover-worth]).
+    /// on to it, it's its recover goal ([computer-players#recover-worth]),
+    /// or it's building there ([computer-players#escorts-kept]).
     ///
     /// [computer-players#recover-worth]: ../../../../docs/spec/computer-players.toml
+    /// [computer-players#escorts-kept]: ../../../../docs/spec/computer-players.toml
     fn held_to(&self, h: usize, r: Member) -> bool {
-        matches!(self.goals[h].work, Work::Recover { .. }) || self.locked(h, r)
+        matches!(self.goals[h].work, Work::Recover { .. })
+            || self.locked(h, r)
+            || self.building(h, r)
     }
 
     /// Whether goal `h`, which holds unit `r`, is an attack it has locked on
@@ -547,8 +606,12 @@ impl<'a> Board<'a> {
             work @ (Work::Pack { .. } | Work::GiveThing { .. }) => {
                 work.own().is_some() && self.members[g].is_empty()
             }
+            Work::Sent { strength, .. } => {
+                let members = &self.members[g];
+                !members.iter().any(|&r| self.works(g, r))
+                    || strength.is_some_and(|s| s.short(self.combat(g, members)))
+            }
             Work::Recover { .. }
-            | Work::Sent { .. }
             | Work::Replace { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
@@ -617,7 +680,8 @@ impl<'a> Board<'a> {
             let take = self.worth(g, &[r]) > 0.0
                 && match self.holder.get(&r) {
                     None => true,
-                    Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
+                    Some(&h) if h == g || self.building(h, r) => false,
+                    Some(&h) => self.goals[g].priority > self.loss(h, r),
                 };
             if take {
                 self.take(g, r);
@@ -648,9 +712,11 @@ impl<'a> Board<'a> {
         if !self.wants_more(g) || !self.all.iter().any(|&m| self.serves(g, m)) {
             return;
         }
-        let free: Vec<Member> = (self.all.iter().copied())
+        let mut free: Vec<Member> = (self.all.iter().copied())
             .filter(|r| !self.holder.contains_key(r) && self.serves(g, *r))
             .collect();
+        // Escorts can't join before there's someone to escort.
+        free.sort_by_key(|&r| !self.works(g, r));
         self.take_any(g, free);
         let others = |board: &Self, above: bool| {
             let mut out: Vec<usize> = (0..board.goals.len())
@@ -663,9 +729,10 @@ impl<'a> Board<'a> {
             if !self.wants_more(g) {
                 return;
             }
-            let theirs: Vec<Member> = (self.members[h].iter().copied())
+            let mut theirs: Vec<Member> = (self.members[h].iter().copied())
                 .filter(|&r| self.serves(g, r) && !self.held_to(h, r))
                 .collect();
+            theirs.sort_by_key(|&r| !self.works(g, r));
             self.take_any(g, theirs);
         }
         for h in others(self, true) {
@@ -675,7 +742,7 @@ impl<'a> Board<'a> {
                 if !self.wants_more(g) {
                     return;
                 }
-                if !self.serves(g, r) || self.held_to(h, r) {
+                if !self.could_join(g, r) || self.held_to(h, r) {
                     continue;
                 }
                 let loss = match linked {
@@ -831,29 +898,11 @@ impl<'a> Board<'a> {
         if !sends && !key.unmarks() {
             return SentBack::default();
         }
-        // The builder of a site already placed.
-        let placed = match &self.goals[g].work {
-            Work::Sent {
-                organization,
-                order,
-                ..
-            } => match key {
-                // One it was sent to place may have been since.
-                Key::Construct(region)
-                    if !matches!(order, Some(Command::Build { .. }))
-                        || economy::site_placed(self.planner, picture, region) =>
-                {
-                    Some(*organization)
-                }
-                _ => None,
-            },
-            _ => None,
-        };
         let on: Vec<(Member, usize)> = organizations(&self.members[g]).collect();
         let mut held = false;
         let mut units = Vec::new();
         for &(m, r) in &on {
-            if placed == Some(r) || self.locked(g, m) {
+            if self.building(g, m) || self.locked(g, m) {
                 held = true;
                 continue;
             }
@@ -942,13 +991,24 @@ impl<'a> Board<'a> {
             }),
             // Sent apart, a gift once what's left for it is known.
             Work::Gift { .. } | Work::Recover { .. } | Work::GiveThing { .. } => {}
-            Work::Sent {
-                organization,
-                order,
-                ..
-            } => {
-                let order = (order.iter()).filter(|_| !back.units.contains(organization));
-                given.extend(order.cloned());
+            Work::Sent { order, busy, .. } => {
+                let going: Vec<usize> = (organizations(&self.members[g]).map(|(_, r)| r))
+                    .filter(|r| !back.units.contains(r))
+                    .collect();
+                // Those all at it already needn't be told again, unless a
+                // recover order held for one goes out first.
+                let goes_on = |r: &usize| busy.contains(r) && !self.planner.fighting.holds(*r);
+                if !going.iter().all(goes_on) {
+                    given.extend(going.iter().filter_map(|&r| order.to_organization(r)));
+                }
+                // As a group, those that can't take it move there instead,
+                // so long as one can.
+                if given.iter().any(|c| world.check(picture.player, c).is_ok()) {
+                    given.retain(|c| world.stand_in(picture.player, c.clone()).is_some());
+                } else {
+                    given.clear();
+                }
+                return (as_one(given), None);
             }
             Work::Replace {
                 organization,
@@ -1031,18 +1091,7 @@ impl<'a> Board<'a> {
         // Orders the match would refuse, such as to a unit routing, are
         // left out.
         given.retain(|c| world.check(picture.player, c).is_ok());
-        // Several of its regiments are ordered as a group, as a person
-        // would with Group Behavior on.
-        let mut ordered: Vec<usize> = given.iter().filter_map(crate::commands::ordered).collect();
-        ordered.sort_unstable();
-        ordered.dedup();
-        if ordered.len() >= 2 {
-            given = vec![Command::Group {
-                orders: given,
-                selection: None,
-            }];
-        }
-        (given, sent_at)
+        (as_one(given), sent_at)
     }
 
     /// The orders of the goals carried out, highest-ranked first.
@@ -1183,6 +1232,21 @@ impl<'a> Board<'a> {
     }
 }
 
+/// `orders` as a group's, if they're to several regiments, as a person would
+/// give them with Group Behavior on.
+fn as_one(orders: Vec<Command>) -> Vec<Command> {
+    let mut ordered: Vec<usize> = orders.iter().filter_map(crate::commands::ordered).collect();
+    ordered.sort_unstable();
+    ordered.dedup();
+    if ordered.len() < 2 {
+        return orders;
+    }
+    vec![Command::Group {
+        orders,
+        selection: None,
+    }]
+}
+
 /// The building a goal queues something at.
 fn queue_at(goal: &Goal) -> Option<usize> {
     match &goal.work {
@@ -1216,11 +1280,6 @@ pub(super) fn unit_orders(
     let goes_on = !planner.fighting.holds(r);
     let served = goes_on && planner.served(Member::Organization(r)) == Some(key);
     let order = match work {
-        Work::Sent {
-            organization: o,
-            order,
-            ..
-        } if *o == r => order.clone(),
         Work::Force { to, approach, .. } => {
             let order = approach.order(r, *to);
             // On its way in a group, it moves to its place before it guards.
@@ -1494,11 +1553,9 @@ fn goal_fits(
                 .map(|&m| recover_fit(planner, picture, goal, *organization, m))
                 .collect(),
             Work::Sent {
-                organization,
-                region,
-                ..
+                workers, region, ..
             } => (all.iter())
-                .map(|&m| sent_fit(planner, picture, goal, (*organization, *region), m))
+                .map(|&m| sent_fit(planner, picture, goal, (workers, *region), m))
                 .collect(),
             work @ (Work::Pack { .. } | Work::GiveThing { .. }) => (all.iter())
                 .map(|&m| match work.own() == Some(m) {
@@ -1526,28 +1583,31 @@ fn own_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit 
     }
 }
 
-/// How unit `m` fits `goal`, which sends the organization at `sent` to
-/// `region` and takes no other: by how long it takes to get there.
+/// How unit `m` fits `goal`, which sends `workers` to `region`: as one of
+/// them or their escort, by how long it takes to get there.
 fn sent_fit(
     planner: &Planner,
     picture: &Picture,
     goal: &Goal,
-    (sent, region): (usize, usize),
+    (workers, region): (&[usize], usize),
     m: Member,
 ) -> Fit {
-    if m != Member::Organization(sent) {
+    let Member::Organization(r) = m else {
+        return Fit::default();
+    };
+    if !workers.contains(&r) && !picture.escorts(r) {
         return Fit::default();
     }
     let world = picture.world;
     let held = planner.served(m) == Some(&goal.key);
-    let Some(distance) = liking::distance_to(picture, sent, region, held) else {
+    let Some(distance) = liking::distance_to(picture, r, region, held) else {
         return Fit::default();
     };
     Fit {
         serves: true,
-        seconds: liking::travel_time(world, sent, distance),
-        preference: liking::preference(planner.ego(), world, goal.key.kind(), sent),
-        combat: 0.0,
+        seconds: liking::travel_time(world, r, distance),
+        preference: liking::preference(planner.ego(), world, goal.key.kind(), r),
+        combat: combat_value(world, Piece::Organization(r)),
         explorer: 0.0,
     }
 }

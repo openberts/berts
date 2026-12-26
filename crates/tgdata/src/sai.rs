@@ -184,6 +184,7 @@ pub struct GoalEngine {
         ..Strength::default()
     })]
     pub defensive_cv: Strength,
+    pub defend_construct_goal_cv: DefendConstructGoal,
     pub travel_time: TravelTime,
     pub actor_priority: Vec<ActorPriority>,
     #[default(1)]
@@ -205,6 +206,13 @@ pub struct GoalEngine {
     pub general_powers: GeneralPowers,
     pub team_commands: TeamCommands,
     pub internal_flares: InternalFlares,
+}
+
+/// Whether building in a region the enemy has influence in wants escorts.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct DefendConstructGoal {
+    pub disable_construct_goal_defense: bool,
 }
 
 /// The flares a computer player places for itself: each kind's seconds
@@ -1374,6 +1382,7 @@ mod tests {
             \t\t\t\tproperty_ids = ammo\n\t\t\t\tbase_priority = -850\n\t\t\t}\n\t\t}\n\
             \t\t[Research]\n\t\t{\n\t\t\tbase_priority = 20\n\
             \t\t\t[TechPriority]\n\t\t\t{\n\t\t\t\ttech = tech_a\n\t\t\t\tpriority = 50\n\t\t\t}\n\t\t}\n\
+            \t\t[DefendConstructGoalCV]\n\t\t{\n\t\t\tdisable_construct_goal_defense = true\n\t\t}\n\
             \t\t[Combat]\n\t\t{\n\t\t\t[AirAttacks]\n\t\t\t{\n\
             \t\t\t\tmin_time_between_attacks = 90\n\t\t\t}\n\t\t}\n\
             \t}\n}\n";
@@ -1440,6 +1449,11 @@ mod tests {
         assert_eq!(engine.recruiting.num_military_goals, 2);
         assert_eq!(engine.research.priority(&Id::from("tech_a")), 50.0);
         assert_eq!(engine.research.priority(&Id::from("tech_b")), 20.0);
+        assert!(
+            engine
+                .defend_construct_goal_cv
+                .disable_construct_goal_defense
+        );
         let air = &engine.combat.air_attacks;
         assert_eq!(air.min_time_between_attacks, 90.0);
         assert_eq!(air.engaged_bonus, 2.0);
