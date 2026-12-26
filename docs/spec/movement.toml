@@ -991,7 +991,13 @@ A regiment's leader is one of its members:
 [[topic.rule]]
 id = "regiment-position"
 tags = ["code", "game"]
-text = '''A regiment's own position follows its leader's only while the regiment is moving somewhere or unpacking. Then it moves with the leader every simulation step, so on the march it's exactly where the leader is, and it stays there when the leader stops. While the regiment fights, reforms or rests it stays where it was, however far its leader goes from it. When the regiment next moves off, its position slides straight to the leader at `MoverCatchupSpeed` × the regiment's speed R per second, but never slower than `BannerMinCatchupSpeed` (1.75 × R and 0.5 in the stock SVars), and is on it from then on. A regiment sent somewhere plans a route and hands it to its leader, who drives it as above, counting as arrived within 0.5 of the route's last point.'''
+text = '''
+A regiment's own position follows its leader's only while the regiment is moving somewhere or unpacking. Then it moves with the leader every simulation step, so on the march it's exactly where the leader is, and it stays there when the leader stops. While the regiment fights, reforms or rests it stays where it was, however far its leader goes from it. When the regiment next moves off, its position slides straight to the leader at `MoverCatchupSpeed` × the regiment's speed R per second, but never slower than `BannerMinCatchupSpeed` (1.75 × R and 0.5 in the stock SVars), and is on it from then on.
+
+It never jumps to a new leader either. When the leader changes while the regiment is moving or unpacking ([regiment-leader](#regiment-leader)), whether the old one died and another member took over or a replacement filled the `PrimarySlot` and took the lead back, the position slides to the new leader in the same way, starting at once from where it was: straight at wherever the new leader is at each step, back along the march if that's behind, and exactly with him once it reaches him. A change of leader while the regiment fights, reforms or rests leaves the position where it is until the regiment next moves off.
+
+A regiment sent somewhere plans a route and hands it to its leader, who drives it as above, counting as arrived within 0.5 of the route's last point.
+'''
 
 [[topic.rule]]
 id = "regiment-arrival"
