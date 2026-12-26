@@ -340,7 +340,7 @@ text = '''
 So these end it, as soon as the regiment starts out:
 - a move order to anywhere more than 0.5 from where it stands, however close;
 - an attack or bombard order whose target is out of reach, as it closes in; a guard order whose post is more than 0.5 away;
-- a guard on a thing, once that thing moves and the post beside it moves more than 0.5 from the regiment; a move onto a thing to rest beside it, if it's not yet close enough to stop (0.6 × its `control_range`, [movement](movement.toml#several-regiments-ordered-together)), or once the thing moves off and it follows;
+- a guard on a thing, once that thing moves and the post beside it moves more than 0.5 from the regiment; a move onto a thing to rest beside it, if it's not yet within reach of it ([movement](movement.toml#regiment-onto-thing)), or once the thing moves off and it follows;
 - the regiment chasing an enemy that pulled away, retreating, routing, and moving to build, repair, besiege, unpack, explore or join another regiment.
 '''
 
