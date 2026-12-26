@@ -297,12 +297,12 @@ fn width(shape: Option<Shape>) -> f32 {
 impl World {
     /// The units standing where their own driving wouldn't have put them,
     /// each with what's in its way: off the map, over a tile closed to it,
-    /// or in a building or scenery ([movement#driving-keeps-clear]). So
+    /// or in a building or scenery ([movement#already-overlapping-ignored]). So
     /// only units put there show up: in a building unpacked over them, say,
     /// or a recruit whose walk out ended at its building's edge. Those
     /// still walking out are left out.
     ///
-    /// [movement#driving-keeps-clear]: ../../../docs/spec/movement.toml
+    /// [movement#already-overlapping-ignored]: ../../../docs/spec/movement.toml
     pub fn stranded(&self) -> Vec<(usize, Blocker)> {
         let around = Surroundings::new(self);
         let units = |v: usize| Some(&self.units[v]);
@@ -1124,13 +1124,12 @@ mod tests {
         pathing
     }
 
-    /// [movement#beside-destination-settles]: going round a soldier of
+    /// [movement#unit-in-the-way]: going round a soldier of
     /// another regiment standing beside its place leaves that place behind,
     /// so a member sent there settles within a few seconds rather than
-    /// circling it ([movement#blocked-beside-destination]).
+    /// circling it.
     ///
-    /// [movement#beside-destination-settles]: ../../../docs/spec/movement.toml
-    /// [movement#blocked-beside-destination]: ../../../docs/spec/movement.toml
+    /// [movement#unit-in-the-way]: ../../../docs/spec/movement.toml
     #[test]
     fn a_member_blocked_beside_its_place_by_one_standing_settles() {
         for side in [[0.45, 0.38], [-0.45, 0.38], [0.3, 0.51], [0.55, 0.22]] {
@@ -1240,13 +1239,13 @@ mod tests {
         );
     }
 
-    /// [movement#blocked-until-free]: a truck sent to unpack, facing its
+    /// [movement#going-round]: a truck sent to unpack, facing its
     /// leg's heading in a gap between two buildings with one of them across
     /// that heading and the gap too narrow to go round in, works a
     /// short-range route out rather than carry on into it, however clear
     /// the way to its spot, and unpacks there.
     ///
-    /// [movement#blocked-until-free]: ../../../docs/spec/movement.toml
+    /// [movement#going-round]: ../../../docs/spec/movement.toml
     #[test]
     fn a_truck_facing_a_building_across_its_way_in_a_gap_gets_out_to_unpack() {
         let mut t = truck();
