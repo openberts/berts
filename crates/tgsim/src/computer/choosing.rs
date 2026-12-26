@@ -66,11 +66,12 @@ struct SentBack {
     whole: bool,
 }
 
-/// Shares the units out among `goals`, highest first, and carries out
-/// those that come out worth anything, paying for them in turn.
+/// Shares the units out among `goals`, highest first, then again among
+/// those that come out worth anything, which are carried out.
 pub(super) fn choose(planner: &Planner, picture: &Picture, goals: Vec<Goal>) -> Chosen {
     let mut board = Board::new(planner, picture, goals);
     board.settle_all();
+    board.share_again();
     board.carry_out()
 }
 
@@ -317,8 +318,8 @@ impl<'a> Board<'a> {
     }
 
     /// What `worth` to goal `g` comes to with the units `set` on it, by how
-    /// it likes them and how far they have to go.
-    fn liked(&self, g: usize, set: &[Member], worth: f32) -> f32 {
+    /// it likes them and how far those `travelling` have to go.
+    fn liked(&self, g: usize, set: &[Member], travelling: &[Member], worth: f32) -> f32 {
         let ego = self.planner.ego();
         let (mut value, mut multiplier, mut once) = (0.0, 1.0, 0);
         let (mut seconds, mut movers) = (0.0, 0);
@@ -327,6 +328,9 @@ impl<'a> Board<'a> {
             value += fit.preference.value;
             multiplier *= fit.preference.multiplier;
             once |= fit.preference.once;
+        }
+        for &r in travelling {
+            let fit = self.fit(g, r);
             seconds += fit.seconds.unwrap_or(0.0);
             movers += fit.seconds.is_some() as usize;
         }
@@ -376,6 +380,17 @@ impl<'a> Board<'a> {
 
     /// Goal `g`'s worth with the units `set` on it.
     fn worth(&self, g: usize, set: &[Member]) -> f32 {
+        self.worth_as(
+            g,
+            set,
+            set,
+            self.strength_of(set) + self.linked_strength(g, set),
+        )
+    }
+
+    /// Goal `g`'s worth with the units `set` on it, going by how far those
+    /// `travelling` have to go, and for a fight by the strength `on` it.
+    fn worth_as(&self, g: usize, set: &[Member], travelling: &[Member], on: f32) -> f32 {
         let goal = &self.goals[g];
         let ego = self.planner.ego();
         match &goal.work {
@@ -418,24 +433,42 @@ impl<'a> Board<'a> {
                 };
                 let bonus = if on(busy) > 0 { *bonus } else { 0.0 };
                 let curve = strength.map_or(1.0, |s| s.factor(self.combat(g, set)));
-                self.liked(g, set, (goal.priority * factor + bonus) * curve)
+                self.liked(g, set, travelling, (goal.priority * factor + bonus) * curve)
             }
-            // Its one bombarder's worth grows with its strength.
+            // Its worth grows with the strength of its bombarders
+            // ([computer-players#bombard-worth]).
+            //
+            // [computer-players#bombard-worth]: ../../../../docs/spec/computer-players.toml
+            Work::Bombard { .. } if set.is_empty() => 0.0,
             Work::Bombard { .. } => {
                 let balancing = ego.goal_engine.combat.bombardement.balancing_constant;
-                self.best_single(g, set, |fit| {
-                    goal.priority * fit.combat / balancing.max(f32::MIN_POSITIVE)
-                })
+                let shells = self.combat(g, set) / balancing.max(f32::MIN_POSITIVE);
+                self.liked(g, set, travelling, goal.priority * shells)
             }
             // An explore goal is worth what its explorer is to it, nothing
             // with none ([computer-players#explore-worth]).
             //
             // [computer-players#explore-worth]: ../../../../docs/spec/computer-players.toml
             Work::Explore { .. } => self.best_single(g, set, |fit| fit.explorer),
-            // What one unit alone carries out is worth what the best on it
-            // makes it.
-            Work::AirAttack { .. } | Work::Repair { .. } => {
-                self.best_single(g, set, |_| goal.priority)
+            // [computer-players#air-attack-worth].
+            //
+            // [computer-players#air-attack-worth]: ../../../../docs/spec/computer-players.toml
+            Work::AirAttack { .. } if set.is_empty() => 0.0,
+            Work::AirAttack { .. } => {
+                let air = &ego.goal_engine.combat.air_attacks;
+                let each = air.extra_planes_multiplier_per_plane;
+                let factor = nearing(air.extra_planes_multiplier_max, each, set.len());
+                self.liked(g, set, travelling, goal.priority * factor)
+            }
+            Work::Repair { .. } if set.is_empty() => 0.0,
+            Work::Repair { .. } => {
+                let most = ego.goal_engine.construction.construct_max_multiplier;
+                self.liked(
+                    g,
+                    set,
+                    travelling,
+                    goal.priority * builder_factor(most, set.len()),
+                )
             }
             Work::Force {
                 strength,
@@ -451,16 +484,17 @@ impl<'a> Board<'a> {
                     true => ego.goal_engine.offensive_cv.no_primary_supply_bonus,
                     false => 0.0,
                 };
-                if set.is_empty() {
-                    return bonus;
-                }
                 let congruency = match attack {
                     true => self.congruency(set, *to),
                     false => 1.0,
                 };
-                let on: f32 = set.iter().map(|&r| self.strength(r)).sum();
-                let curve = strength.factor(on + self.linked_strength(g, set));
-                self.liked(g, set, goal.priority * curve * congruency + bonus)
+                let curve = strength.factor(on);
+                self.liked(
+                    g,
+                    set,
+                    travelling,
+                    goal.priority * curve * congruency + bonus,
+                )
             }
         }
     }
@@ -486,6 +520,11 @@ impl<'a> Board<'a> {
         least + (1.0 - least) * libm::powf(together, combat.congruency_power)
     }
 
+    /// The strength of the units `set` in a fight.
+    fn strength_of(&self, set: &[Member]) -> f32 {
+        set.iter().map(|&r| self.strength(r)).sum()
+    }
+
     /// The strength of the units on the fights linked to `g`, leaving out
     /// those in `set`.
     fn linked_strength(&self, g: usize, set: &[Member]) -> f32 {
@@ -496,46 +535,39 @@ impl<'a> Board<'a> {
             .sum()
     }
 
-    /// How far goal `g`, and the fights linked to it, which share its
-    /// units' strength, are worth more than their stored worth.
-    fn above_stored(&self, g: usize) -> f32 {
+    /// How far goal `g`, and the fights linked to it, are worth more than
+    /// their stored worth, each with its units as `change` leaves them and
+    /// `strength` more on it ([computer-players#goal-worth]).
+    ///
+    /// [computer-players#goal-worth]: ../../../../docs/spec/computer-players.toml
+    fn above_stored(&self, g: usize, strength: f32, change: impl Fn(&mut Vec<Member>)) -> f32 {
         (std::iter::once(g).chain(self.linked[g].iter().copied()))
-            .map(|k| self.worth(k, &self.members[k]) - self.stored[k])
+            .map(|k| {
+                let on = self.strength_of(&self.members[k]) + self.linked_strength(k, &[]);
+                let mut set = self.members[k].clone();
+                change(&mut set);
+                self.worth_as(k, &set, &set, on + strength) - self.stored[k]
+            })
             .sum()
     }
 
-    /// What moving unit `r` to goal `g` gains it over its stored worth,
-    /// across the fights linked to it, among which a fight it's taken from
-    /// counts its loss.
-    fn gain(&mut self, g: usize, r: Member) -> f32 {
-        let from = self.holder.get(&r).copied().filter(|&h| h != g);
-        let at = from.and_then(|h| self.lift(h, r).map(|i| (h, i)));
-        self.members[g].push(r);
-        let gain = self.above_stored(g);
-        self.members[g].pop();
-        if let Some((h, i)) = at {
-            self.members[h].insert(i, r);
-        }
-        gain
+    /// What unit `r` gains goal `g` over its stored worth, across the fights
+    /// linked to it. One on a linked fight already counts again
+    /// ([computer-players#linked-unit-counted-again]).
+    ///
+    /// [computer-players#linked-unit-counted-again]: ../../../../docs/spec/computer-players.toml
+    fn gain(&self, g: usize, r: Member) -> f32 {
+        self.above_stored(g, self.strength(r), |set| {
+            if !set.contains(&r) {
+                set.push(r);
+            }
+        })
     }
 
     /// What taking unit `r` from goal `h` loses it from its stored worth,
     /// across the fights linked to it.
-    fn loss(&mut self, h: usize, r: Member) -> f32 {
-        let at = self.lift(h, r);
-        let loss = -self.above_stored(h);
-        if let Some(i) = at {
-            self.members[h].insert(i, r);
-        }
-        loss
-    }
-
-    /// Takes unit `r` off goal `h`'s members for a moment: where it was
-    /// among them, to put it back.
-    fn lift(&mut self, h: usize, r: Member) -> Option<usize> {
-        let i = self.members[h].iter().position(|&m| m == r)?;
-        self.members[h].remove(i);
-        Some(i)
+    fn loss(&self, h: usize, r: Member) -> f32 {
+        -self.above_stored(h, -self.strength(r), |set| set.retain(|&m| m != r))
     }
 
     /// Whether no other goal can take unit `r` from goal `h`: it has locked
@@ -641,10 +673,13 @@ impl<'a> Board<'a> {
             }
             if self.visits[h] < MOST_VISITS {
                 self.settled[h] = false;
-            } else if self.rank[h] <= 0.0 {
-                // Not met again, it isn't carried out, and what's left on
-                // it is free for the rest.
-                self.release(h);
+            } else {
+                self.stored[h] = self.rank[h];
+                if self.rank[h] <= 0.0 {
+                    // Not met again, it isn't carried out, and what's left
+                    // on it is free for the rest.
+                    self.release(h);
+                }
             }
         }
     }
@@ -736,8 +771,6 @@ impl<'a> Board<'a> {
             self.take_any(g, theirs);
         }
         for h in others(self, true) {
-            // A linked fight's loss is already counted in the gain.
-            let linked = self.linked[g].contains(&h);
             for r in self.members[h].clone() {
                 if !self.wants_more(g) {
                     return;
@@ -745,11 +778,7 @@ impl<'a> Board<'a> {
                 if !self.could_join(g, r) || self.held_to(h, r) {
                     continue;
                 }
-                let loss = match linked {
-                    true => 0.0,
-                    false => self.loss(h, r),
-                };
-                if self.gain(g, r) <= loss {
+                if self.gain(g, r) <= self.loss(h, r) {
                     break;
                 }
                 if !self.way_clear(g, r) {
@@ -840,6 +869,215 @@ impl<'a> Board<'a> {
                 self.refund(g);
             }
             self.rank[g] = worth;
+        }
+    }
+
+    /// Gives each goal carried out another turn at the units, highest worth
+    /// first: at the free ones, then at those of each goal below it
+    /// ([computer-players#units-shared-again]). None has to be paid for
+    /// again, since what they cost was met together.
+    ///
+    /// [computer-players#units-shared-again]: ../../../../docs/spec/computer-players.toml
+    fn share_again(&mut self) {
+        let order = self.by_rank();
+        for (i, &g) in order.iter().enumerate() {
+            if self.rank[g] <= 0.0 {
+                continue;
+            }
+            if self.goals[g].work.own().is_some() {
+                self.hand_over(g, &order);
+                continue;
+            }
+            if !self.shares(g) {
+                continue;
+            }
+            self.take_free(g);
+            for &h in &order[i + 1..] {
+                if self.rank[g] <= 0.0 {
+                    break;
+                }
+                if self.rank[h] > 0.0 && self.shares(h) {
+                    self.trade(g, h);
+                    self.drop_worthless(g);
+                    self.drop_worthless(h);
+                }
+            }
+        }
+    }
+
+    /// The goals carried out, highest worth first.
+    fn by_rank(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.goals.len())
+            .filter(|&g| self.rank[g] > 0.0)
+            .collect();
+        order.sort_by(|&a, &b| self.rank[b].total_cmp(&self.rank[a]));
+        order
+    }
+
+    /// Whether goal `g` shares units with others, rather than using none or
+    /// one particular one.
+    fn shares(&self, g: usize) -> bool {
+        matches!(
+            self.goals[g].work,
+            Work::Force { .. }
+                | Work::Sent { .. }
+                | Work::Explore { .. }
+                | Work::AirAttack { .. }
+                | Work::Bombard { .. }
+                | Work::Repair { .. }
+        )
+    }
+
+    /// Whether goal `g` can use unit `r` as it stands: an explore goal has no
+    /// use for a second explorer ([computer-players#units-not-traded]).
+    ///
+    /// [computer-players#units-not-traded]: ../../../../docs/spec/computer-players.toml
+    fn usable(&self, g: usize, r: Member) -> bool {
+        let explores = matches!(self.goals[g].work, Work::Explore { .. });
+        self.serves(g, r) && !(explores && !self.members[g].is_empty())
+    }
+
+    /// Has goal `g` take every free unit it gains by, all measured against
+    /// the worth its turn found it with.
+    fn take_free(&mut self, g: usize) {
+        let mut took = false;
+        for r in self.all.clone() {
+            if !self.holder.contains_key(&r)
+                && self.usable(g, r)
+                && self.gain(g, r) > 0.0
+                && self.way_clear(g, r)
+            {
+                self.shift(g, r);
+                took = true;
+            }
+        }
+        if took {
+            self.weigh_again(g);
+            self.drop_worthless(g);
+        }
+    }
+
+    /// Has goals `g` and `h` trade units, trying each of `g`'s once, then
+    /// each of `h`'s ([computer-players#unit-trades]).
+    ///
+    /// [computer-players#unit-trades]: ../../../../docs/spec/computer-players.toml
+    fn trade(&mut self, g: usize, h: usize) {
+        for (from, to) in [(g, h), (h, g)] {
+            // From the last to join it to the first.
+            for r in self.members[from].clone().into_iter().rev() {
+                if self.held_to(from, r) || !self.usable(to, r) {
+                    continue;
+                }
+                let gain = self.gain(to, r);
+                if gain > 0.0 && gain > self.loss(from, r) && self.way_clear(to, r) {
+                    self.shift(to, r);
+                } else if let Some(other) = self.best_swap(from, r, to) {
+                    self.shift(to, r);
+                    self.shift(from, other);
+                } else {
+                    continue;
+                }
+                self.weigh_again(from);
+                self.weigh_again(to);
+            }
+        }
+    }
+
+    /// The unit of goal `to` that it's best to swap for unit `r` of goal
+    /// `from`, if any swap makes the two goals' worths together greater.
+    fn best_swap(&mut self, from: usize, r: Member, to: usize) -> Option<Member> {
+        let mut best: Option<(f32, Member)> = None;
+        for other in self.members[to].clone().into_iter().rev() {
+            if self.held_to(to, other) || !self.usable(from, other) {
+                continue;
+            }
+            let more = self.swapped(from, r, to, other);
+            let better = more > best.map_or(0.0, |(most, _)| most);
+            if better && self.way_clear(to, r) && self.way_clear(from, other) {
+                best = Some((more, other));
+            }
+        }
+        best.map(|(_, other)| other)
+    }
+
+    /// How far goals `a` and `b` would together be worth more than their
+    /// stored worths with `a`'s unit `r` swapped for `b`'s unit `s`. How far
+    /// the one coming has to go isn't counted
+    /// ([computer-players#swap-travel-time]).
+    ///
+    /// [computer-players#swap-travel-time]: ../../../../docs/spec/computer-players.toml
+    fn swapped(&mut self, a: usize, r: Member, b: usize, s: Member) -> f32 {
+        let put = |board: &mut Self, g: usize, out: Member, into: Member| {
+            for m in &mut board.members[g] {
+                if *m == out {
+                    *m = into;
+                }
+            }
+        };
+        put(self, a, r, s);
+        put(self, b, s, r);
+        let more = [(a, r, s), (b, s, r)].map(|(g, leaving, coming)| {
+            let set = &self.members[g];
+            let on = self.strength_of(set) + self.linked_strength(g, set);
+            let mut travelling = set.clone();
+            if self.fit(g, leaving).seconds.is_some() {
+                travelling.retain(|&m| m != coming);
+            }
+            self.worth_as(g, set, &travelling, on) - self.stored[g]
+        });
+        put(self, a, s, r);
+        put(self, b, r, s);
+        more[0] + more[1]
+    }
+
+    /// Hands what goal `g` is about over to the first goal of `order` that
+    /// gains more by it than `g`'s priority, in place of `g`
+    /// ([computer-players#own-thing-handed-over]).
+    ///
+    /// [computer-players#own-thing-handed-over]: ../../../../docs/spec/computer-players.toml
+    fn hand_over(&mut self, g: usize, order: &[usize]) {
+        let Some(&r) = self.members[g].first() else {
+            return;
+        };
+        for &h in order {
+            let about = self.goals[h].work.own() == Some(r);
+            if h == g || self.rank[h] <= 0.0 || !(about || self.shares(h) && self.usable(h, r)) {
+                continue;
+            }
+            let gain = match about {
+                true => self.worth(h, &[r]),
+                false => self.gain(h, r),
+            };
+            if gain > 0.0 && gain > self.goals[g].priority && self.way_clear(h, r) {
+                self.shift(h, r);
+                self.weigh_again(h);
+                self.weigh_again(g);
+                self.drop_worthless(g);
+                return;
+            }
+        }
+    }
+
+    /// Moves unit `r` to goal `g` from whatever holds it.
+    fn shift(&mut self, g: usize, r: Member) {
+        self.kept.remove(&r);
+        if let Some(h) = self.holder.insert(r, g) {
+            self.members[h].retain(|&m| m != r);
+        }
+        self.members[g].push(r);
+    }
+
+    /// Sets goal `g`'s worth again by the units now on it.
+    fn weigh_again(&mut self, g: usize) {
+        self.stored[g] = self.worth(g, &self.members[g]);
+        self.rank[g] = self.stored[g];
+    }
+
+    /// Lets goal `g`'s units go if it's no longer worth carrying out.
+    fn drop_worthless(&mut self, g: usize) {
+        if self.rank[g] <= 0.0 {
+            self.release(g);
+            self.refund(g);
         }
     }
 
@@ -1097,10 +1335,7 @@ impl<'a> Board<'a> {
     /// The orders of the goals carried out, highest-ranked first.
     fn carry_out(mut self) -> Chosen {
         let picture = self.picture;
-        let mut order: Vec<usize> = (0..self.goals.len())
-            .filter(|&g| self.rank[g] > 0.0)
-            .collect();
-        order.sort_by(|&a, &b| self.rank[b].total_cmp(&self.rank[a]));
+        let order = self.by_rank();
         let mut orders = Vec::new();
         let mut serving = HashMap::new();
         let mut carried = Vec::new();
@@ -1341,7 +1576,13 @@ pub(super) fn unit_orders(
 ///
 /// [computer-players#builder-factor]: ../../../../docs/spec/computer-players.toml
 fn builder_factor(most: f32, n: usize) -> f32 {
-    most - (most - 1.0) * libm::powf(0.5, n as f32 - 1.0)
+    nearing(most, 0.5, n)
+}
+
+/// 1 for an `n` of one, each more leaving `share` of what's left of the way
+/// to `most`.
+fn nearing(most: f32, share: f32, n: usize) -> f32 {
+    most - (most - 1.0) * libm::powf(share, n as f32 - 1.0)
 }
 
 /// The organizations among `members`, each with it as a member.
