@@ -4,7 +4,8 @@
 //! A button goes by its [`ButtonId`]. Clicking one activates it directly,
 //! with nothing hovered; right-clicking one has it take a right click
 //! where it stands. Either only where a person could: not one under
-//! whatever [`Covers`] the screen, nor one that's disabled.
+//! whatever [`Covers`] the screen, though one drawn over that will do, nor
+//! one that's disabled.
 
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input::ButtonState;
@@ -227,31 +228,45 @@ fn pressable(world: &mut World, id: &str) -> Result<(Entity, Vec2), Refused> {
     Ok((button, middle))
 }
 
-/// What covers the screen topmost, which only what's on it can be reached
-/// past, if anything does.
-fn topmost_cover(world: &mut World) -> Option<Entity> {
+/// What covers the screen topmost, if anything does, and the layer it's
+/// drawn at: only what's on it or drawn over it can be reached.
+fn topmost_cover(world: &mut World) -> Option<(Entity, i32)> {
     let mut covers =
         world.query_filtered::<(Entity, &GlobalZIndex, &InheritedVisibility), With<Covers>>();
     let shown = covers.iter(world).filter(|(.., shown)| shown.get());
-    shown.max_by_key(|(_, z, _)| z.0).map(|(e, ..)| e)
+    shown.map(|(e, z, _)| (e, z.0)).max_by_key(|&(_, z)| z)
 }
 
 /// Whether a person could reach `entity`: it's shown, has a size, and is
-/// on `cover`, if something covers the screen.
+/// on `cover` or drawn over it, if something covers the screen.
 fn within_reach(
     world: &World,
-    cover: Option<Entity>,
+    cover: Option<(Entity, i32)>,
     entity: Entity,
     node: &ComputedNode,
     shown: &InheritedVisibility,
 ) -> bool {
-    shown.get() && node.size.min_element() > 0.0 && cover.is_none_or(|c| on(world, c, entity))
+    let past = |(cover, z)| on(world, cover, entity) || layer(world, entity) > z;
+    shown.get() && node.size.min_element() > 0.0 && cover.is_none_or(past)
 }
 
 /// Whether `entity` is on `cover`.
 fn on(world: &World, cover: Entity, entity: Entity) -> bool {
-    let parent = |e: Entity| world.get::<ChildOf>(e).map(ChildOf::parent);
-    std::iter::successors(parent(entity), |&e| parent(e)).any(|e| e == cover)
+    lineage(world, entity).skip(1).any(|e| e == cover)
+}
+
+/// The layer `entity` is drawn at: its own, or else that of the nearest
+/// thing it's on that has one.
+fn layer(world: &World, entity: Entity) -> i32 {
+    let mut layers = lineage(world, entity).filter_map(|e| world.get::<GlobalZIndex>(e));
+    layers.next().map_or(0, |z| z.0)
+}
+
+/// `entity`, then each thing it's on, outwards.
+fn lineage(world: &World, entity: Entity) -> impl Iterator<Item = Entity> {
+    std::iter::successors(Some(entity), |&e| {
+        world.get::<ChildOf>(e).map(ChildOf::parent)
+    })
 }
 
 /// The button with id `id`, or else the part of the interface with that
@@ -480,7 +495,8 @@ mod tests {
         world.run_system_cached(hold_on_minimap).unwrap();
         assert!(!cursor(&world, minimap).cursor_over, "let go of");
     }
-    use crate::ui::{called, scrim};
+    use crate::ui::{called, layer, scrim};
+    use crate::{Screen, confirm};
 
     #[derive(Resource, Default)]
     struct Clicked(Vec<&'static str>);
@@ -616,6 +632,28 @@ mod tests {
         assert!(click(&mut world, "launch").is_err(), "it's covered");
         world.entity_mut(over).despawn();
         assert_eq!(ids(&mut world), ["pause.quit"]);
+    }
+
+    #[test]
+    fn a_question_over_the_menu_can_be_answered_though_it_covers_nothing() {
+        let mut world = world();
+        let menu = (scrim(layer::DIALOG), InheritedVisibility::VISIBLE);
+        let menu = world.spawn(menu).id();
+        let quit = spawn(&mut world, "pause.quit", Vec2::new(5.0, 5.0));
+        world.entity_mut(quit).insert(ChildOf(menu));
+        let asked = confirm::ask(&mut world.commands(), Screen::Match, "Exit?");
+        world.flush();
+        assert!(world.get::<Covers>(asked.root()).is_none());
+        let ok = spawn(&mut world, "confirm.ok", Vec2::new(5.0, 30.0));
+        world.entity_mut(ok).insert(ChildOf(asked.dialog()));
+        // The interface under the menu stays out of reach.
+        let hud = world.spawn(GlobalZIndex(layer::HUD)).id();
+        let under = spawn(&mut world, "hud", Vec2::new(5.0, 70.0));
+        world.entity_mut(under).insert(ChildOf(hud));
+        assert_eq!(ids(&mut world), ["pause.quit", "confirm.ok"]);
+        click(&mut world, "confirm.ok").unwrap();
+        assert_eq!(world.resource::<Clicked>().0, ["confirm.ok"]);
+        assert!(click(&mut world, "launch").is_err(), "it's covered");
     }
 
     #[test]
