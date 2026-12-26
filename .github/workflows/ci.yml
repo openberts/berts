@@ -44,6 +44,8 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
+          # The cache's own key leaves out the root manifest, which sets the profile.
+          key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Bevy dependencies
         if: runner.os == 'Linux'
