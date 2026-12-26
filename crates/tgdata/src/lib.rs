@@ -2056,11 +2056,14 @@ mod tests {
     }
 
     /// Every block of `kind` in `text`, read as `T`.
-    pub(crate) fn read_all<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> Vec<T> {
+    pub(crate) fn read_all<T: serde::de::DeserializeOwned + 'static>(
+        text: &str,
+        kind: &str,
+    ) -> Vec<T> {
         let parsed = tgi::parse(text);
         let templates = tgi::Templates::new([&parsed.root]);
         let blocks = parsed.root.blocks_of(kind);
-        blocks.map(|b| templates.deserialize(b).unwrap()).collect()
+        (blocks.map(|b| reads::decode(b, Some(&templates)).unwrap())).collect()
     }
 
     /// The warnings `f` logs on this thread, which is its own for each test.

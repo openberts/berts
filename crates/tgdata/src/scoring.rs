@@ -478,7 +478,7 @@ mod tests {
             \t[Statistic]\n\tstat_ids = kills\n\t[Statistic]\n\tstat_ids = missing\n}\n\
             [ScoringTab]\n{\n\tids = unlisted\n\tdefault_graphed_stat = kills\n}\n\
             [ScoringPanel]\n{\n\tdefault_tab = main\n\t[Tab]\n\ttab_ids = first\n}\n";
-        fn all<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> Vec<T> {
+        fn all<T: serde::de::DeserializeOwned + 'static>(text: &str, kind: &str) -> Vec<T> {
             crate::tests::read_all(text, kind)
         }
         let mut strings = Strings::default();
