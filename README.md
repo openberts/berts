@@ -30,8 +30,6 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Axis and Allies
 
-Started with this because this is the game I know and love.
-
 <p>
 <a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu"></a>
 <a href="docs/screenshots/stalingrad.jpg"><img src="docs/screenshots/stalingrad.jpg" width="32%" alt="A match on the Stalingrad map"></a>
@@ -55,13 +53,7 @@ Started with this because this is the game I know and love.
 | Multiplayer       | 🟡 LAN games and a standalone server, with computer players, map sending, saved games and host handover |
 | Map editor        | 🟡 Basic viewing of maps and placed objects |
 
-Each square is a mission or a map: 🟩 once it's been played through from start to finish.
-
 ## Kohan II
-
-Plays on the same engine as AA, so K2's maps, buildings and companies already draw, move and
-fight. What's K2's own, such as designing and recruiting companies and building structures, is
-tracked in [K2's issues](https://github.com/rowanseymour/aak2/issues?q=is%3Aissue%20state%3Aopen%20label%3AK2).
 
 <p>
 <a href="docs/screenshots/k2-main-menu.jpg"><img src="docs/screenshots/k2-main-menu.jpg" width="32%" alt="K2's main menu"></a>
