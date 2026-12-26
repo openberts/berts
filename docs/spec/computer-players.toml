@@ -839,24 +839,67 @@ text = '''The computer player's centre is the average position of its buildings 
 [[topic.rule]]
 id = "supplied-buildings-worth"
 tags = ["code"]
-text = '''S, for a thing whose template has a `supply_range` above 0: the economic worth of each of the computer player's own things that needs supply (`supply_required`) and stands strictly nearer the spot than that range (straight line, centre to centre), apart from the thing itself and its own regiment or settlement. Each is reckoned by its own side's income. Since that's economic worth only, a relay counts what it supplies, never what those supply in turn. For a building not yet standing, only those that are out of supply now count. Nothing counts when the side whose worth it is is neither the computer player's nor an ally's, so an enemy's supply source has no S.'''
+text = '''S, for a thing whose template has a `supply_range` above 0: the economic worth of each of the computer player's own things that needs supply (`supply_required`) and stands within that range of the spot (at that distance included), counted as [things-near-spot](#things-near-spot) has it. Each is reckoned by its own side's income. Since that's economic worth only, a relay counts what it supplies, never what those supply in turn. For a building not yet standing, only those that are out of supply now count. Nothing counts when the side whose worth it is is neither the computer player's nor an ally's, so an enemy's supply source has no S.'''
+
+[[topic.rule]]
+id = "things-near-spot"
+tags = ["code"]
+text = '''The computer player's own things that a supply source supplies ([supplied-buildings-worth](#supplied-buildings-worth)) or a defence covers ([static-military-worth](#static-military-worth)) are those that stand in their own right ([counted-as-wholes](#counted-as-wholes)), apart from the thing being weighed and its own regiment or settlement. The distance is a straight line from the spot to the thing's position. A regiment is one thing at the regiment's own position ([movement](movement.toml#regiment-position)): in or out as a whole, wherever its members stand. Its economic worth is its own, from what its own template makes and uses (its upkeep), plus that of every member ([worth-factors](#worth-factors)); planes in stock add nothing. Whether it needs supply, and is out of it, is likewise asked of the regiment and not its members.'''
 
 [[topic.rule]]
 id = "mobile-military-worth"
 tags = ["code", "data"]
-text = '''M for a thing whose template can move (a unit, a truck), and for any thing weighed at a spot off the map: its template's own combat value at full health × `military_cv_mult` (5) × `military_value_scaling_mult` (1). Whether it can move goes by its template, not by its regiment ([unpacked-regiment-counted](#unpacked-regiment-counted)): a regiment's members each count by their own. A template with no combat value of its own adds nothing.'''
+text = '''M for a thing whose template can move (a unit, a truck), and for any thing weighed at a spot off the map: its template's own combat value at full health × `military_cv_mult` (5) × `military_value_scaling_mult` (1). Whether it can move goes by its template, not by its regiment ([unpacked-regiment-counted](#unpacked-regiment-counted)): a regiment's members each count by their own, and the regiment itself adds nothing. So a regiment whose truck has unpacked has its building weighed once, by [static-military-worth](#static-military-worth), from when the truck becomes a building until it has packed up again. A template with no combat value of its own adds nothing.'''
 
 [[topic.rule]]
 id = "static-military-worth"
 tags = ["code", "data"]
 text = '''
-M for a thing whose template can't move, weighed on the map. Nothing unless it has strength, its template's combat value plus that of its garrison stock (each `[Inventory]` entry's count × that kind's combat value), above 0, and a reach r above 0: its garrison's `guard_range` if it has a garrison, else its defence's `control_range`. Then, with q = N ÷ F, N being the influence in its region of the computer player's enemies and F that of the side whose worth it is (mobile and static, allies not counted; [Regions and strength](#regions-and-strength)):
+M for a thing whose template can't move, weighed on the map. Nothing unless it has strength, its template's combat value plus that of its garrison stock (each `[Inventory]` entry's count × that kind's combat value), above 0, and a reach r above 0: its garrison's `guard_range` if it has a garrison (10 when the garrison gives none, as for all AA's headquarters, whose defence's 20 isn't used), else its defence's `control_range`. A regiment's own control range plays no part. Then, with q = N ÷ F, N being the influence in its region of the computer player's enemies and F that of the side whose worth it is (mobile and static, allies not counted), both as the computer player's own picture has them, so an enemy's F includes what it has learnt of that enemy's things ([Regions and strength](#regions-and-strength)); where both are 0, see [static-worth-no-strength](#static-worth-no-strength):
 - q is 0 when below `military_value_influence_ratio_min` (0.5); above `…_max` (2), or infinite (F is 0, N isn't), it's held at 2 for a thing that stands, and 0 for a building only being weighed for building; then f = q^`…_exponent` (2). So a new defence is worth nothing where the enemy is weak, or more than twice as strong;
-- + f × the economic worth, reckoned by the income of the side whose worth it is, of each of the computer player's own things, units and buildings, within r × `military_value_radius_mult` (0.6) of the spot (at that distance included), apart from the thing itself and its own regiment or settlement;
+- + f × the economic worth, reckoned by the income of the side whose worth it is, of each of the computer player's own things, units and buildings, within r × `military_value_radius_mult` (0.6) of the spot (at that distance included), counted as [things-near-spot](#things-near-spot) has it;
 - + f × `military_value_marker_value` (200) for each marker in its region (the whole region, not only within reach) that nothing stands on, other than one at its own spot;
 - + `military_value_enemy_traffic_value` (20) for each note of an enemy thing leaving its region ([learning-departures](#learning-departures)), without f;
 - + f × `military_value_bottleneck_value` (200) if the region is a bottleneck ([bottleneck-regions](#bottleneck-regions));
 - all × `military_value_scaling_mult` (1).
+'''
+
+[[topic.rule.example]]
+given = { defence = "a Division HQ standing in a quiet home region", enemy_influence = 0, own_influence = 50, enemy_departures = 2 }
+then = { ratio = 0, M = 40 }
+note = "its own weapon gives its region strength, so this isn't 0 ÷ 0"
+
+[[topic.rule]]
+id = "static-worth-no-strength"
+tags = ["code"]
+text = '''
+With no influence of either side in the region (N and F both 0), f in [static-military-worth](#static-military-worth) has no value. M is then the enemy traffic term alone, an ordinary number, when the defence covers nothing, its region has no free marker and isn't a bottleneck. If any of the three applies, even a covered thing worth 0, the whole worth has no value, traffic included, and each use of it goes as [worth-without-value](#worth-without-value) has it.
+
+It arises for:
+- a new defence, where its side has only unarmed buildings (a motor pool, say) and no strength reaches the region;
+- a standing one only until the strength picture is next worked out ([strength-refresh](#strength-refresh)) after it appears or changes hands: from then on its own strength, a building site's too, makes F above 0, so with no enemy about q is 0;
+- an airfield whose stock has no strength left, since that is all the strength it has.
+'''
+quirk = '''Dividing nothing by nothing was evidently not thought of: a region with no enemy should give q = 0, as it does wherever the side has any strength at all.'''
+
+[[topic.rule]]
+id = "worth-without-value"
+tags = ["code"]
+text = '''
+What a worth without a value ([static-worth-no-strength](#static-worth-no-strength)) comes to in each use:
+
+| use | outcome |
+|---|---|
+| building, choosing afresh ([building-choice](#building-choice)) | that building drops out: it isn't built there and no builder is sought for it, but another can still win |
+| building, a choice being kept ([building-kept](#building-kept)) | the goal goes on with it. Its site, once standing, is itself one of the covered things, so this lasts from placing it until the picture is next worked out |
+| repairing, selling or disbanding, attacking a thing, air attack, bombardment | the goal's priority has no value either (below) |
+| defending ([defend-worth](#defend-worth)) | passed over, as at 0 |
+| a region attack's target ([region-attack-target](#region-attack-target)) | counts as the least a target can, 0.0001, its `[ActorPriority]` included, so it's the target only when nothing there is worth more |
+| a request for a particular thing ([specific-request-priority](#specific-request-priority)) | never arises: even a defence is weighed there as a thing that can move |
+| giving a building to an ally | none in AA, whose multiplier for the worth is 0, so it isn't looked at |
+| a special operation's `[ActorValue]` ([score-factors](#score-factors)) | with a `maximum` of 0 or more the sum counts as that maximum; with none, as for all AA's, the location is never chosen. A thing whose multiplier is 0 can't cause this |
+
+No mood number, random amount, inertia or flare gives such a priority a value. A goal that was idle stays idle: a damaged defence isn't newly repaired, nor one sold, nor anything newly sent at an enemy's. A goal that wasn't idle, or is new this think, counts as carried out. It keeps the units it has and gains none; a goal ranked above it can still take them as from any goal below ([goal-filling](#goal-filling)), but none goes to one ranked below or in a trade ([unit-trades](#unit-trades)). Nothing settles its own place in the order, so any will do.
 '''
 
 [[topic]]
@@ -1180,7 +1223,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "region-attack-target"
 tags = ["code"]
-text = '''A region's attack goal targets the most valuable enemy thing it knows of there: a unit or building it can see, or one it remembers seeing. A thing counts if its side is at war with the computer player's, it's alive and it can be attacked. Its units are each given a move onto the target ([move onto an enemy](combat.toml#move-onto-enemy)), which becomes an attack for those that can attack it; a remembered target, having no thing to aim at, gives a plain move to the region's centre. A target that has died by the time orders are given is picked afresh, and with nothing left to attack in the region no orders go out.'''
+text = '''A region's attack goal targets the most valuable enemy thing it knows of there: a unit or building it can see, or one it remembers seeing. A thing counts if its side is at war with the computer player's, it's alive and it can be attacked; a value (worth + `[ActorPriority]`, [attack-priority](#attack-priority)) below 0.0001 counts as 0.0001, so even one it would rather leave alone is a target when there's nothing better. Its units are each given a move onto the target ([move onto an enemy](combat.toml#move-onto-enemy)), which becomes an attack for those that can attack it; a remembered target, having no thing to aim at, gives a plain move to the region's centre. A target that has died by the time orders are given is picked afresh, and with nothing left to attack in the region no orders go out.'''
 
 [[topic.rule]]
 id = "region-attack-city-target"
@@ -1190,7 +1233,7 @@ text = '''In AA the regiments sent at a target in a city are sent to where it st
 [[topic.rule]]
 id = "attack-priority"
 tags = ["code"]
-text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions of it, a flare on a place counting from that place's region and one on a thing from the region the thing is in. Flares add only where it knows something to attack in the goal's own region: a flare where it knows no enemy raises the attack goals of nearby regions that have targets and makes none of its own. A flare changes only the priority, never where units go: still at the region's target (its centre for a remembered one).'''
+text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), at least 0.0001 ([region-attack-target](#region-attack-target)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions of it, a flare on a place counting from that place's region and one on a thing from the region the thing is in. Flares add only where it knows something to attack in the goal's own region: a flare where it knows no enemy raises the attack goals of nearby regions that have targets and makes none of its own. A flare changes only the priority, never where units go: still at the region's target (its centre for a remembered one).'''
 
 [[topic.rule]]
 id = "thing-attack-goal"
@@ -2345,11 +2388,6 @@ asked = 2026-11-23
 q = '''Kohan II's goals one by one.'''
 by = "analysis"
 asked = 2026-11-23
-
-[[open]]
-q = '''A defence weighed where neither side has any strength in its region makes q in [static-military-worth](#static-military-worth) 0 ÷ 0, so its covering, marker and bottleneck terms aren't numbers (traffic alone still is). What the building and repair goals then make of such a worth hasn't been traced.'''
-by = "analysis"
-asked = 2026-12-12
 
 [[open]]
 q = '''Which of its things make its centre when it has no building held long enough ([side-centre](#side-centre)): the fallback averages its things other than some it leaves out, and the test that leaves them out hasn't been identified.'''
