@@ -6,7 +6,9 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 use tgdata::Id;
-use tgrender::GroundFog;
+use tgrender::shade::Shade;
+use tgrender::space::map_point;
+use tgrender::{GroundFog, MapObject};
 use tgsim::{Seen, World};
 
 use crate::views::{BuildingView, UnitView};
@@ -158,6 +160,25 @@ impl Fog {
         self.tiles.iter().map(move |&s| shades[s as usize])
     }
 
+    /// How brightly the ground shows at `at`, 255 for as it is: what
+    /// [`shade_ground`]'s picture gives there, blended between the middles
+    /// of tiles.
+    pub fn shade(&self, [x, y]: [f32; 2]) -> u8 {
+        if self.tiles.is_empty() {
+            return 255;
+        }
+        let last = self.side - 1;
+        let along = |v: f32| {
+            let v = (v / tgck::map::CELL_SIZE - 0.5).clamp(0.0, last as f32);
+            let low = v as usize;
+            (low, (low + 1).min(last), v.fract())
+        };
+        let ((west, east, across), (south, north, up)) = (along(x), along(y));
+        let light = |x: usize, y: usize| brightness(self.tiles[y * self.side + x]);
+        let row = |y| light(west, y).lerp(light(east, y), across);
+        (row(south).lerp(row(north), up) * 255.0).round() as u8
+    }
+
     /// How each tile stands, row-major from the south-west corner, and
     /// how many tiles a side; none while nothing's hidden.
     pub fn tiles(&self) -> (&[Seen], usize) {
@@ -285,6 +306,28 @@ pub fn shade_ground(
     image.data = Some(light);
 }
 
+/// What's drawn for the person rather than as something there, which the
+/// fog never dims: flares, and previews of what's being placed.
+#[derive(Component)]
+pub struct Undimmed;
+
+/// What [`dim_things`] dims.
+type Dims = (
+    Or<(With<MapObject>, With<crate::views::PackingView>)>,
+    Without<Undimmed>,
+    Without<tgrender::objects::Marker>,
+);
+
+/// Dims each thing whole, as the ground is where it stands
+/// ([fog](../../../docs/spec/fog.toml#dimmed-on-explored)).
+pub fn dim_things(fog: Res<Fog>, mut things: Query<(Ref<Transform>, &mut Shade), Dims>) {
+    for (place, mut shade) in &mut things {
+        if fog.fresh() || place.is_changed() {
+            shade.set_if_neq(Shade(fog.shade(map_point(place.translation))));
+        }
+    }
+}
+
 /// Hides the buildings the person has no picture of.
 pub fn hide_buildings(fog: Res<Fog>, mut views: Query<(&BuildingView, &mut Visibility)>) {
     for (view, mut visibility) in &mut views {
@@ -309,7 +352,7 @@ pub type IsScenery = (
 pub fn hide_scenery(
     fog: Res<Fog>,
     mut things: Query<
-        (&tgrender::MapObject, &mut Visibility),
+        (&MapObject, &mut Visibility),
         (IsScenery, Without<crate::wall_places::WallPlaceView>),
     >,
 ) {
@@ -371,6 +414,45 @@ mod tests {
             .add_systems(Update, look);
         app.update();
         app.world().resource::<Fog>().building(0)
+    }
+
+    #[test]
+    fn things_dim_whole_by_the_ground_under_their_middle() {
+        let mut app = App::new();
+        app.add_systems(Update, dim_things);
+        let thing = |app: &mut App, x| {
+            let thing = crate::views::thing_at(
+                &tgmap::Ground::from_heights(vec![0.0; 25]),
+                tgdata::Footing::Ground,
+                1,
+                "tree",
+                [x, 1.0],
+                [0.0, 1.0],
+            );
+            let at = Transform::from_translation(tgrender::space::world(x, 1.0, 0.0));
+            app.world_mut().spawn((MapObject(thing), at)).id()
+        };
+        // Two tiles seen, then two only explored.
+        let row = [Seen::Visible, Seen::Visible, Seen::Explored, Seen::Explored];
+        let fog = |tiles: Vec<Seen>| Fog {
+            side: 4,
+            tiles,
+            fresh: true,
+            ..default()
+        };
+        app.insert_resource(fog(row.repeat(4)));
+        let [seen, edge, recalled, flare] = [1.0, 4.0, 7.0, 7.0].map(|x| thing(&mut app, x));
+        app.world_mut().entity_mut(flare).insert(Undimmed);
+        app.update();
+        let shade = |app: &App, e| app.world().get::<Shade>(e).unwrap().0;
+        assert_eq!(
+            [seen, edge, recalled, flare].map(|e| shade(&app, e)),
+            [255, 191, 128, 255]
+        );
+        // Lifting the fog brightens them again.
+        app.insert_resource(fog(Vec::new()));
+        app.update();
+        assert_eq!(shade(&app, recalled), 255);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub(crate) fn spawn(
 pub struct Particles {
     pub(super) system: Arc<System>,
     /// Its model's root, which says whether it's on screen.
-    root: Entity,
+    pub(super) root: Entity,
     anchors: Vec<Entity>,
     pub(super) state: State,
     /// The entity showing each mesh particle's copy, by particle.

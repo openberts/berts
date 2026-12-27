@@ -9,7 +9,7 @@ import bevy_pbr::render::{
 import package::lighting::light;
 
 struct Lit {
-    // Ambient reflected as a factor of the base colour (rgb).
+    // Lit::ambient.
     ambient: vec4<f32>,
 }
 
@@ -27,6 +27,6 @@ fn fragment(
         pbr_input.material.base_color,
     );
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr_input, light(pbr_input, lit.ambient.rgb));
+    out.color = main_pass_post_lighting_processing(pbr_input, light(pbr_input, lit.ambient, in.instance_index));
     return out;
 }

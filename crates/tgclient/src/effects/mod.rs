@@ -16,7 +16,7 @@ mod text;
 mod tint;
 mod tracers;
 
-use follow::{fade, follow, lay, shed, show_by_time};
+use follow::{dim, fade, follow, lay, shed, show_by_time};
 use notice::{
     AT_WORK, Attacked, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice,
     on_shot, recrossed,
@@ -175,6 +175,7 @@ struct Scenery;
 
 /// One of the effects playing.
 #[derive(Component)]
+#[require(tgrender::shade::Shade)]
 struct Effect {
     vfx: Id,
     /// Whose command created it, for a stop command to find it by.
@@ -825,6 +826,12 @@ impl Plugin for EffectsPlugin {
                 .after(crate::deliveries::show)
                 .run_if(in_state(Screen::Match))
                 .run_if(resource_exists::<Effects>),
+        );
+        app.add_systems(
+            PostUpdate,
+            dim.after(crate::fog::dim_things)
+                .before(tgrender::shade::Spread)
+                .run_if(in_state(Screen::Match)),
         );
         app.add_systems(Update, numbers::flip.run_if(in_state(Screen::Match)));
     }

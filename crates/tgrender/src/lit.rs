@@ -20,7 +20,8 @@ pub type LitMaterial = ExtendedMaterial<StandardMaterial, Lit>;
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 #[bind_group_data(LitKey)]
 pub struct Lit {
-    /// See [`ambient_factor`]; w unused.
+    /// The [`ambient_factor`] (rgb), and 1 where the base colour isn't the
+    /// material's own, so the fog of war doesn't dim it (w).
     #[uniform(100)]
     pub ambient: Vec4,
     /// Whether it writes depth even though it blends with what's behind
@@ -29,15 +30,15 @@ pub struct Lit {
 }
 
 impl Lit {
-    pub fn new(ambient: Vec3) -> Self {
+    pub fn new(ambient: Vec4) -> Self {
         Lit {
-            ambient: ambient.extend(0.0),
+            ambient,
             writes_depth: false,
         }
     }
 
     /// As [`Lit::new`], writing depth however it blends.
-    pub fn writing_depth(ambient: Vec3) -> Self {
+    pub fn writing_depth(ambient: Vec4) -> Self {
         Lit {
             writes_depth: true,
             ..Lit::new(ambient)
@@ -61,7 +62,7 @@ impl From<&Lit> for LitKey {
 
 impl Default for Lit {
     fn default() -> Self {
-        Lit::new(Vec3::ONE)
+        Lit::new(Vec3::ONE.extend(0.0))
     }
 }
 

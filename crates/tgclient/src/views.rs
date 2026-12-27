@@ -511,6 +511,11 @@ fn made_at(made: f32, now: f32) -> ModelClock {
     }
 }
 
+/// The model a building plays in its place as it packs or unpacks.
+#[derive(Component)]
+#[require(tgrender::shade::Shade)]
+pub(crate) struct PackingView;
+
 /// Map objects newly drawn, other than projectiles in flight and what
 /// stands at wall places.
 type NewObject = (
@@ -653,7 +658,9 @@ pub(crate) fn show_packing(
                 into,
             );
             if let Some(e) = spawned {
-                commands.entity(e).insert(DespawnOnExit(Screen::Match));
+                commands
+                    .entity(e)
+                    .insert((PackingView, DespawnOnExit(Screen::Match)));
                 view.packing = Some((e, unpacking));
             }
         }

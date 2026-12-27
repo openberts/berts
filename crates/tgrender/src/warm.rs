@@ -123,10 +123,10 @@ fn materials(stores: &mut PartMaterials) -> Vec<(PartMaterial, bool)> {
         out.push(lit(AlphaMode::Opaque, Lit::default()));
         out.push(lit(AlphaMode::Mask(0.5), Lit::default()));
         out.push(lit(AlphaMode::Blend, Lit::default()));
-        out.push(lit(AlphaMode::Blend, Lit::writing_depth(Vec3::ONE)));
+        out.push(lit(AlphaMode::Blend, Lit::writing_depth(Vec4::ONE)));
         // Adding without a glow the shader draws.
         out.push(lit(AlphaMode::Add, Lit::default()));
-        let glow = Glow::new(Vec3::ONE, nif::BlendFactor::One).expect("a source the shader draws");
+        let glow = Glow::new(Vec4::ONE, nif::BlendFactor::One).expect("a source the shader draws");
         let glow = stores.glow.add(GlowMaterial {
             base: base(AlphaMode::Add),
             extension: glow,

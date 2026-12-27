@@ -254,10 +254,13 @@ impl<'a> Loader<'a, '_> {
             reflectance: 0.2,
             ..default()
         };
-        let ambient = ambient_factor(
-            material.map(|m| (m.ambient, m.diffuse)),
-            mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR),
-        );
+        let coloured = mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR);
+        let ambient = ambient_factor(material.map(|m| (m.ambient, m.diffuse)), coloured);
+        // Vertex colours in place of the material's, or a texture alone.
+        let kept = replaced
+            || coloured
+            || (unlit && vertex_colours.is_some_and(|v| v.stand_for() == VertexColors::Emissive));
+        let ambient = ambient.extend(f32::from(kept));
         let glow = (alpha.filter(|_| alpha_mode == AlphaMode::Add && material.is_some()))
             .and_then(|a| Glow::new(ambient, a.source()));
         let materials = &mut self.assets.materials;
@@ -399,6 +402,13 @@ impl<'a> Loader<'a, '_> {
                 (v.stand_for(), v.lit())
             });
         let replace = layer.is_some() && texturing.is_some_and(|t| t.replaces());
+        // The fog of war dims only the material's own colours.
+        let own = !replace
+            && match vertex {
+                VertexColors::Emissive => lit,
+                VertexColors::AmbientDiffuse => !lit,
+                _ => true,
+            };
         let (base_color, emissive, lit, tinted) = match (replace, vertex, lit) {
             // The texture alone.
             (true, _, _) => (Color::WHITE, None, false, false),
@@ -417,6 +427,7 @@ impl<'a> Loader<'a, '_> {
             lit,
             blend,
             tinted,
+            own,
         }
     }
 

@@ -6,6 +6,7 @@ use tgdata::Decal;
 use tgrender::Playing as Rigged;
 use tgrender::decals::{DecalMaterial, decal_colour, drape};
 use tgrender::screen::{OnScreen, ScreenTest};
+use tgrender::shade::Shade;
 use tgrender::space::map_point;
 use tgsim::{Seen, Target, World};
 
@@ -297,6 +298,25 @@ pub(super) fn follow(
         if effect.discard && screens.get(e).is_ok_and(|on| !on.0) {
             trace!("{}: off screen", effect.vfx);
             commands.entity(e).despawn();
+        }
+    }
+}
+
+/// Dims the models of effects as the things they're on are
+/// ([fog](../../../../docs/spec/fog.toml#what-dims)).
+pub(super) fn dim(
+    mut effects: Query<(&Effect, Option<&Follow>, Option<&Tied>, &mut Shade)>,
+    things: Query<&Shade, Without<Effect>>,
+) {
+    for (effect, follow, tied, mut shade) in &mut effects {
+        let on = match (follow, tied, effect.by) {
+            (Some(f), ..) => f.anchor,
+            (_, Some(t), _) => t.0,
+            (_, _, Some(Subject::Scenery(e))) => e,
+            _ => continue,
+        };
+        if let Ok(&under) = things.get(on) {
+            shade.set_if_neq(under);
         }
     }
 }
