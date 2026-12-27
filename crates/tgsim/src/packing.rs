@@ -215,7 +215,7 @@ impl World {
 
     /// The unit that unpacks for the organization at `r`: the one in its
     /// primary slot, or a unit on its own itself, while it's alive.
-    fn truck(&self, r: usize) -> Option<usize> {
+    pub(crate) fn truck(&self, r: usize) -> Option<usize> {
         let organization = &self.organizations[r];
         let truck = match self.lone(r) {
             true => organization.units.first(),

@@ -682,6 +682,28 @@ fn its_trucks_on_their_way_are_sent_to_the_spot_found_at_each_think() {
 }
 
 #[test]
+fn a_regiment_that_lost_its_truck_isnt_sent_to_unpack() {
+    let mut w = base();
+    let mut hq = testing::raised_company(&mut w, 1);
+    hq.id = 50;
+    hq.unpacks = testing::truck().unpacks;
+    hq.primary = Some(0);
+    hq.place([20.0, 40.0], [0.0, 1.0]);
+    let r = w.add_organization(&hq);
+    let unpacks = |w: &World| {
+        let orders = planner(vec![mood()]).thought(w, 1);
+        let to_unpack =
+            |o: &Command| matches!(*o, Command::Unpack { organization, .. } if organization == r);
+        orders.iter().any(to_unpack)
+    };
+    assert!(unpacks(&w));
+    let truck = w.organizations[r].units[0];
+    w.units[truck].die(0.0);
+    assert!(w.survivors(r).next().is_some());
+    assert!(!unpacks(&w));
+}
+
+#[test]
 fn its_trucks_unpack_only_out_of_enemy_guard_zones() {
     let mut w = base();
     testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);

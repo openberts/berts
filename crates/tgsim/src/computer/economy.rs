@@ -568,6 +568,10 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(unpacks) = &o.unpacks else {
             continue;
         };
+        // What's left of a regiment that lost its truck can't unpack.
+        if world.truck(r).is_none() {
+            continue;
+        }
         let from = world.centre(r);
         let Some(here) = picture.region(from) else {
             continue;
