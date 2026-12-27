@@ -602,14 +602,15 @@ A right click judges a Repair's target differently from the Repair cursor ([repa
 quirk = '''The two ways of giving one order disagree about the same building. It looks as if a right click was meant to take a neutral's building too, as the cursor does.'''
 
 [[topic.rule]]
-id = "queued-targeted-orders"
-tags = []
-text = '''Queued orders are under [Queued orders](#queued-orders).'''
+id = "order-facing"
+tags = ["code"]
+text = '''**Facing.** An order on a place whose command takes a facing (fixed by the game, not the data: `move`, `guard`, `retreat`, `unpack`, `construct` and `kill`) isn't sent when the button goes down. While the button is held the player drags out a facing, from the point pressed towards the pointer's place on the ground, which the game shows as the drag goes; the order is sent on release, carrying that facing. Released before it counts as a drag ([facing-drag-start](#facing-drag-start)), the order is sent with no facing. A plain right click on the ground gives its Move the same way. What a facing does: on a Move, a Run, a guard or an attack on the ground, a regiment turns to it when it arrives ([movement](movement.toml#regiment-arrival-facing)), a group also lays out its regiments by it ([movement](movement.toml#group-facing)), and a lone unit ignores it; Unpack and Build give it to the building.'''
 
 [[topic.rule]]
-id = "order-facing"
-tags = ["code", "guess"]
-text = '''**Facing.** An order on a place whose command takes a facing (fixed by the game, not the data: `move`, `guard`, `retreat`, `unpack`, `construct` and `kill`) isn't sent when the button goes down. While the button is held the player drags out a facing, from the point pressed towards the pointer, which the game shows as the drag goes; the order is sent on release, carrying that facing. Released without dragging, it's sent with no facing. A plain right click on the ground gives its Move the same way. What a facing does: a regiment turns to it when its move ends ([movement](movement.toml#members-routes)), a group lays out its regiments by it ([movement](movement.toml#groups)), and a lone unit ignores it.'''
+id = "facing-drag-start"
+tags = ["code", "data"]
+text = '''Holding the button becomes a facing drag once the pointer is `CursorDragThreshold` (`AVars.tgi`, 10) pixels or more, counted as pixels across plus pixels down, from where the right button last went down, and stays one if the pointer comes back nearer. For a right click that's the point pressed. For an armed command, given with the left button, it's wherever the last right click was: usually far off, so moving the pointer at all gives a facing, while within 10 pixels of that spot there's none until the pointer gets further from it. The facing itself always runs from the point pressed, whichever button it was.'''
+quirk = '''The threshold was evidently meant to be measured from the press that started the order, as the facing is, so that a slightly unsteady click gives no facing.'''
 
 [[topic.rule]]
 id = "alt-right-click"

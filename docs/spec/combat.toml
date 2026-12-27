@@ -1545,7 +1545,7 @@ Kohan II's sieges: an attack on something that belongs to an enemy settlement (o
 [[topic.rule]]
 id = "attack-ground"
 tags = ["code", "data"]
-text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives. Given while the regiment is fighting, it does what any order does then ([move-out-of-fight](#move-out-of-fight)).'''
+text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), or, ordered as a group, to its own place round it ([movement](movement.toml#group-place-aim)), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives, turning to the facing the player dragged out, if any, as at the end of a move ([movement](movement.toml#regiment-arrival-facing)). Given while the regiment is fighting, it does what any order does then ([move-out-of-fight](#move-out-of-fight)).'''
 
 [[topic]]
 title = "Chasing"
@@ -1559,7 +1559,7 @@ text = '''A chase is the part of an attack order in which the regiment runs afte
 [[topic.rule]]
 id = "chase-attack-target-only"
 tags = ["code"]
-text = '''Only the regiment's attack target is chased: the unit, building or regiment it was ordered to attack ([Picking targets](#picking-targets), tier 6). Other enemies it was fighting are never chased, so a regiment fighting only what came at it (standing, on a plain move, guarding or on an attack-ground) never chases; when those enemies get away its engagement simply ends.'''
+text = '''Only the regiment's attack target is chased: the unit, building or regiment it was ordered to attack ([Picking targets](#picking-targets), tier 6). Other enemies it was fighting are never chased, so a regiment fighting only what came at it (standing, on a plain move, guarding or on an attack-ground, with no attack queued next, [chase-loses-move](#chase-loses-move)) never chases; when those enemies get away its engagement simply ends.'''
 
 [[topic.rule]]
 id = "chase-start"
@@ -1600,6 +1600,12 @@ When it ends: at its once-a-second check, when the target is dead, no longer an 
 - it never goes back to where the fight began.
 '''
 
+[[topic.rule]]
+id = "chase-loses-move"
+tags = ["code"]
+text = '''A regiment on a Move or an attack on the ground whose next queued order is an attack on a thing it can attack takes that thing as its attack target while it's fighting, so it can chase it. The chase then takes the place of where the interrupted order was going: once the fighting is over the regiment heads for that enemy instead, and the ordered place and facing are lost. If the enemy is gone, the interrupted order ends there and the queue goes on.'''
+quirk = '''A chase was evidently meant to leave the interrupted order alone, as any other fight does.'''
+
 [[topic]]
 title = "Bombard orders"
 
@@ -1625,7 +1631,7 @@ text = '''A regiment has Bombard when any of its units can bombard.'''
 [[topic.rule]]
 id = "locked-bombard-slot"
 tags = ["code", "data"]
-text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. No shipped AA regiment has one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons.'''
+text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. No shipped AA regiment has one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons. An attack on the ground turned into a bombard order this way loses any facing dragged out: the regiment never turns to it.'''
 
 [[topic.rule]]
 id = "locked-bombard-slot-refused"
@@ -2023,11 +2029,6 @@ asked = 2026-11-09
 [[open]]
 q = '''Guard: which things can the player click as the target (own, allied, enemy and neutral things; regiments, single units, buildings, cities), what feedback an unacceptable click gives, and does a click on one of a regiment's units guard the unit or its regiment?'''
 by = "implementer"
-asked = 2026-11-11
-
-[[open]]
-q = '''Guard: can the player give the order a facing (dragging, as for a move)?'''
-by = "analysis"
 asked = 2026-11-11
 
 [[open]]
