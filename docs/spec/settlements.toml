@@ -411,7 +411,7 @@ text = '''A wall piece, standing or a site, is a building like any other to what
 [[topic.rule]]
 id = "gates-let-friends-through"
 tags = ["code", "data", "guess"]
-text = '''A wall piece with `gate = true` doesn't stop units allied to its owner, or ones its settlement lets in, from walking through it (one further condition, about the settlement's own denizens, isn't settled); to anyone else it's wall. `K2Gate` sets it; so does `K2HarounWall`, so every Haroun wall segment is a gate to their own side, which is why their settlements have no gates of their own.'''
+text = '''A wall piece with `gate = true` doesn't stop its owner's and allies' units from walking through it, nor a neutral side's unit that is inside the settlement's walls line or within its own soft bounding radius of it, so a neutral can leave by a gate but not come in (one further condition, about the settlement's own denizens, isn't settled); to anyone else it's wall. `K2Gate` sets it; so does `K2HarounWall`, so every Haroun wall segment is a gate to their own side, which is why their settlements have no gates of their own. How a route is planned through one: [movement](movement.toml#things-planning-leaves-out).'''
 
 [[topic.rule]]
 id = "gate-open-shown"
