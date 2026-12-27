@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{GameData, Id, Scoped, add_renames, defs, logged, not_null, scoped};
+use crate::{GameData, Id, Name, Scoped, add_renames, defs, logged, not_null, scoped};
 use crate::{is, listed};
 
 /// What a property a terrain gives does.
@@ -277,7 +277,7 @@ impl GameData {
             }
             let dir = scope.file.rsplit_once('/').map_or("", |(d, _)| d);
             for terrain in scope.read::<defs::Terrain>("Terrain") {
-                let water = terrain.ids.as_ref().and_then(|id| water.get(id));
+                let water = terrain.ids.as_ref().and_then(|id| water.get(id.as_str()));
                 let kind = terrain_kind(&terrain);
                 let properties: Vec<Id> = (terrain.property.iter())
                     .filter_map(|r| r.property_ids.clone())
@@ -371,7 +371,7 @@ pub(crate) fn in_subfolder(path: &str, subfolder: &str) -> String {
 
 /// The depth colours of each water terrain, by IDS. Biomes name a
 /// `WaterInfo` template for each of their water terrains.
-fn water_colors(files: &[Scoped]) -> HashMap<Id, Vec<DepthColor>> {
+fn water_colors(files: &[Scoped]) -> HashMap<Name, Vec<DepthColor>> {
     files
         .iter()
         .flat_map(|f| f.read::<defs::Biome>("Biome"))
@@ -475,5 +475,17 @@ mod tests {
                 TerrainKind::Land
             ]
         );
+    }
+
+    #[test]
+    fn a_biome_names_its_water_only_as_the_terrain_is_written() {
+        let parsed = tgi::parse(
+            "[Biome]\n{\n\tIDS = arctic\n\
+             \t[WaterInfo]\n\t{\n\t\tterrain_ids = Arctic_Ocean\n\t}\n}\n",
+        );
+        let files = [("terrain/biomes.tgi".to_string(), parsed)];
+        let water = water_colors(&scoped(&files));
+        assert!(water.contains_key("Arctic_Ocean"));
+        assert!(!water.contains_key("arctic_ocean"));
     }
 }

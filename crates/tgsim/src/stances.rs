@@ -2,7 +2,7 @@
 //! health and states they meet, which gives them its property while it's
 //! held.
 
-use tgdata::{AnimationSet, Id};
+use tgdata::{AnimationSet, Id, Name};
 
 use crate::{Piece, Target, World};
 
@@ -297,7 +297,7 @@ impl World {
 
     /// The look the unit at `u` is drawn with, by its `[Aspect]`'s ids:
     /// its stance's; `None` for its plain look.
-    pub fn stance_look(&self, u: usize) -> Option<&Id> {
+    pub fn stance_look(&self, u: usize) -> Option<&Name> {
         let unit = &self.units[u];
         self.stance(&unit.template, unit.stance.as_ref()?)?
             .look
@@ -326,7 +326,7 @@ mod tests {
     use crate::Target;
     use crate::testing::*;
 
-    use tgdata::{AnimationSet, CombatEffect, Death, Id, Stance};
+    use tgdata::{AnimationSet, CombatEffect, Death, Id, Name, Stance};
 
     /// A soldier of player 1's that kneels while fighting back under fire,
     /// and goes prone at half health or less, slowed as AA's are. Its
@@ -370,7 +370,7 @@ mod tests {
             length,
         };
         let set = |look: Option<&str>, attack: f32, deaths| AnimationSet {
-            look: look.map(Id::from),
+            look: look.map(Name::from),
             deaths,
             lengths: [(Id::from("attack1"), attack)].into(),
             ..AnimationSet::default()
@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(held(&mut w), None);
         w.units[0].target = Some(Target::Unit(1));
         assert_eq!(held(&mut w), Some(Id::from("infantry_kneel")));
-        assert_eq!(w.stance_look(0), Some(&Id::from("kneel")));
+        assert_eq!(w.stance_look(0), Some(&Name::from("kneel")));
         assert!((speed(&w) + 0.2).abs() < 1e-6);
         w.units[0].health = 0.5 * w.max_health(0);
         assert_eq!(held(&mut w), Some(Id::from("infantry_prone")));

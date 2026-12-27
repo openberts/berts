@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::{GameData, Id, defs};
+use crate::{GameData, Id, Name, defs};
 
 /// One of a template's stances.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,7 +18,7 @@ pub struct Stance {
     pub property: Option<Id>,
     /// The `[Aspect]` a thing in it is drawn with; `None` for its plain
     /// look.
-    pub look: Option<Id>,
+    pub look: Option<Name>,
 }
 
 /// A template's stances, in the order it lists them; none for one with no
@@ -31,7 +31,7 @@ fn stances(t: &defs::Thing) -> Option<Vec<Stance>> {
             health: s.health.unwrap_or(1.0),
             states: crate::listed(s.actor_state.as_deref()),
             property: crate::not_null(s.property_ids.clone()),
-            look: crate::not_null(s.aspect_ids.clone()),
+            look: crate::given(s.aspect_ids.clone()),
         })
         .collect();
     (!stances.is_empty()).then_some(stances)
@@ -68,7 +68,7 @@ mod tests {
         assert!(found[1].states.is_empty());
         assert_eq!(
             (found[0].look.clone(), found[1].look.clone()),
-            (Some(Id::from("kneel")), None)
+            (Some(Name::from("kneel")), None)
         );
     }
 }

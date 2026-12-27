@@ -8,7 +8,7 @@ use bevy::ecs::system::If;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
-use tgdata::{Id, RandomMapSetup};
+use tgdata::{Id, Name, RandomMapSetup};
 use tgmap::{Brief, RandomMap, Sliders, group_scale, slider_step};
 
 use crate::fields::Field;
@@ -138,7 +138,7 @@ impl Remembered {
                     size: k.size.map(|v| v as f32),
                     terrain: k.terrain.iter().map(|&v| v as f32).collect(),
                     groups: (k.groups.iter())
-                        .map(|(g, &v)| (Id::from(g.as_str()), v as f32))
+                        .map(|(g, &v)| (Name::from(g.as_str()), v as f32))
                         .collect(),
                 };
                 (Id::from(id.as_str()), sliders)
@@ -175,7 +175,7 @@ struct TerrainSlider(usize);
 
 /// A group's slider, by the group as the setup writes it.
 #[derive(Component)]
-struct GroupSlider(Id);
+struct GroupSlider(Name);
 
 /// Where the size is chosen.
 #[derive(Component)]
@@ -790,7 +790,7 @@ mod tests {
         let sliders = Sliders {
             size: [384.0, 384.0],
             terrain: vec![1.5, 0.3, 7.0],
-            groups: BTreeMap::from([(Id::from("trees"), 4.5)]),
+            groups: BTreeMap::from([(Name::from("trees"), 4.5)]),
         };
         let remembered = Remembered {
             setups: BTreeMap::from([(Id::from("rmc_france"), sliders)]),

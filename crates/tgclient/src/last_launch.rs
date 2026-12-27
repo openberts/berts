@@ -3,7 +3,7 @@
 //! default random map.
 
 use bevy::prelude::*;
-use tgdata::{Id, RuleValues};
+use tgdata::{Id, Name, RuleValues};
 use tgmap::{Brief, Player, RandomMap, Sliders};
 
 use crate::Data;
@@ -140,7 +140,7 @@ impl Launches {
                 size: r.size.map(|v| v as f32),
                 terrain: r.terrain.iter().map(|&v| v as f32).collect(),
                 groups: (r.groups.iter())
-                    .map(|(g, &v)| (Id::from(g.as_str()), v as f32))
+                    .map(|(g, &v)| (Name::from(g.as_str()), v as f32))
                     .collect(),
             }),
             rules: (k.rules.iter())
@@ -232,7 +232,7 @@ mod tests {
                 setup: Id::from("rmc_france"),
                 size: [384.0, 512.0],
                 terrain: vec![1.5, 0.25],
-                groups: [(Id::from("trees"), 4.0001)].into(),
+                groups: [(Name::from("trees"), 4.0001)].into(),
             }),
             rules: [(Id::from("FogOfWar"), "true".to_string())].into(),
             teams: "4v4".into(),
