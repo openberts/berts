@@ -1226,6 +1226,7 @@ pub(crate) mod testing {
                     excluded: Vec::new(),
                 },
                 animation: None,
+                start_sounds: Vec::new(),
                 sounds: Vec::new(),
                 lasts: 0.0,
             }],

@@ -235,7 +235,9 @@ pub struct Repair {
     pub targets: Targets,
     /// The ids of the animation its user plays to use it.
     pub animation: Option<String>,
-    /// Played each use.
+    /// Played as each use starts.
+    pub start_sounds: Vec<Cue>,
+    /// Played as each use heals.
     pub sounds: Vec<Cue>,
     /// Seconds a use takes, during which its user does nothing else.
     pub lasts: f32,
@@ -852,6 +854,7 @@ pub(crate) fn fighter(
                 amount,
                 targets: Targets::of_ability(d.targets.as_deref()),
                 animation: (a.animation1.clone()).filter(|ids| named(ids).is_some()),
+                start_sounds: cues(&d.when_start),
                 sounds: cues(&d.when_do),
                 lasts,
             });
@@ -930,6 +933,7 @@ fn weapon(
         sounds: cues(&d.when_do),
         effects: WeaponEffects {
             start: vfx_cues(&d.when_start),
+            start_sounds: cues(&d.when_start),
             shot: vfx_cues(&d.when_do),
             per_target: vfx_cues(&d.when_do_per_target),
             per_target_sounds: cues(&d.when_do_per_target),
@@ -1419,6 +1423,16 @@ mod tests {
                     type = HEAL
                     amount = 5
                 }
+                [WhenStart]
+                {
+                    type = PLAY_SFX
+                    audio_ids = cast
+                }
+                [WhenDo]
+                {
+                    type = PLAY_SFX
+                    audio_ids = healed
+                }
             }
         }
     }
@@ -1434,6 +1448,9 @@ mod tests {
             (1.0, 1.5, 5.0)
         );
         assert_eq!(repair.animation.as_deref(), Some("build1"));
+        let audio = |cues: &[Cue]| cues.iter().map(|c| c.audio.clone()).collect::<Vec<_>>();
+        assert_eq!(audio(&repair.start_sounds), [Id::from("cast")]);
+        assert_eq!(audio(&repair.sounds), [Id::from("healed")]);
         let ids = |l: &[&str]| l.iter().map(|&t| Id::from(t)).collect::<Vec<_>>();
         assert_eq!(
             repair.targets.required,

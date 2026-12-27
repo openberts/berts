@@ -672,6 +672,27 @@ pub(crate) fn show_packing(
     }
 }
 
+/// Queues the sounds `unit`'s last attack, by `owner`, starts with, heard
+/// from `from`.
+fn sound_attack(
+    sounds: &mut sound::Sounds,
+    time: &Time,
+    sim: &tgsim::World,
+    ground: &Ground,
+    unit: &tgsim::Unit,
+    from: sound::Spot,
+    owner: u32,
+) {
+    let Some(attack) = unit.attack else {
+        return;
+    };
+    let fighter = unit.fighter.as_ref();
+    if let Some(w) = fighter.and_then(|f| f.weapons.get(attack.weapon)) {
+        let to = sound::Spot::aimed(sim, ground, attack.on);
+        sounds.shot(time, &w.effects.start_sounds, from, to, owner);
+    }
+}
+
 /// Queues the sounds of `unit`'s last shot, by `owner`, heard from `from`.
 fn sound_shot(
     sounds: &mut sound::Sounds,
@@ -730,9 +751,14 @@ pub(crate) fn show_units(
         let heard_at = || sound::Spot::of(&sim.0, &loaded.map.ground, me);
         if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
             visibility.set_if_neq(Visibility::Hidden);
-            view.attacked = unit.attack.map(|a| a.started);
-            // What flies sounds its shots all the same, a bomber's drop
+            let attacked = unit.attack.map(|a| a.started);
+            // What flies sounds its attacks all the same, a bomber's drop
             // among them.
+            if unit.in_air() && seen && attacked != view.attacked {
+                let ground = &loaded.map.ground;
+                sound_attack(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
+            }
+            view.attacked = attacked;
             if unit.in_air() && unit.shot != view.shot {
                 view.shot = unit.shot;
                 if seen {
@@ -794,23 +820,27 @@ pub(crate) fn show_units(
         if !unit.alive() {
             visibility.set_if_neq(ui::visible(seen && sunk.is_some()));
         }
-        if unit.shot != view.shot {
-            view.shot = unit.shot;
-            if seen {
-                let ground = &loaded.map.ground;
-                sound_shot(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
-            }
-        }
         // Its animation starts ahead of the shot, which may never come.
         let attacked = unit.attack.map(|a| a.started);
         if attacked != view.attacked {
             view.attacked = attacked;
+            if seen {
+                let ground = &loaded.map.ground;
+                sound_attack(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
+            }
             let weapon = (unit.attack).and_then(|a| unit.fighter.as_ref()?.weapons.get(a.weapon));
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
                 weapon.and_then(|w| w.animation.as_deref()),
             ) {
                 p.use_ability(ids);
+            }
+        }
+        if unit.shot != view.shot {
+            view.shot = unit.shot;
+            if seen {
+                let ground = &loaded.map.ground;
+                sound_shot(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
             }
         }
         // Its defender weapons sound as a building's do, and play no
@@ -822,6 +852,8 @@ pub(crate) fn show_units(
             let ground = &loaded.map.ground;
             let to = (d.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
+                // Its attack starts as it fires.
+                sounds.shot(&time, &w.effects.start_sounds, heard_at(), to, owner);
                 sounds.shot(&time, &w.sounds, heard_at(), to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
@@ -846,6 +878,21 @@ pub(crate) fn show_units(
                 p.use_ability(ids.as_str());
             }
         }
+        if unit.mend_started != view.mend_started {
+            view.mend_started = unit.mend_started;
+            let repair =
+                (unit.mend_started).and_then(|(_, i)| unit.fighter.as_ref()?.repairs.get(i));
+            if let (Some(r), Some(target), true) = (repair, unit.target, seen) {
+                let to = sound::Spot::of(&sim.0, &loaded.map.ground, target);
+                sounds.shot(&time, &r.start_sounds, heard_at(), to, owner);
+            }
+            if let (Some(p), Some(ids)) = (
+                playing.as_mut(),
+                repair.and_then(|r| r.animation.as_deref()),
+            ) {
+                p.use_ability(ids);
+            }
+        }
         if unit.mended != view.mended {
             view.mended = unit.mended;
             let repair = unit
@@ -854,17 +901,6 @@ pub(crate) fn show_units(
             if let (Some(r), Some(target), true) = (repair, unit.target, seen) {
                 let to = sound::Spot::of(&sim.0, &loaded.map.ground, target);
                 sounds.shot(&time, &r.sounds, heard_at(), to, owner);
-            }
-        }
-        if unit.mend_started != view.mend_started {
-            view.mend_started = unit.mend_started;
-            let repair =
-                (unit.mend_started).and_then(|(_, i)| unit.fighter.as_ref()?.repairs.get(i));
-            if let (Some(p), Some(ids)) = (
-                playing.as_mut(),
-                repair.and_then(|r| r.animation.as_deref()),
-            ) {
-                p.use_ability(ids);
             }
         }
         // Set only as it changes, so units standing still aren't moved anew.
@@ -1172,6 +1208,8 @@ pub(crate) fn show_buildings(
             let to = (building.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to)) = (weapon, to) {
                 let (from, owner) = (building.position, building.owner);
+                // Its attack starts as it fires.
+                sounds.shot(&time, &w.effects.start_sounds, from, to, owner);
                 sounds.shot(&time, &w.sounds, from, to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
@@ -1216,6 +1254,48 @@ fn performed(sim: &tgsim::World, seen: &mut usize) -> Vec<(Target, tgdata::Id)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attack_sounds_as_it_starts_before_its_shot() {
+        let mut sim = crate::orders::testing::fresh();
+        let cue = |audio: &str, at: &str| tgdata::Cue {
+            audio: audio.into(),
+            at: at.into(),
+            delay: 0.0,
+            looping: false,
+            every: 1,
+        };
+        let effects = tgdata::WeaponEffects {
+            start_sounds: vec![cue("swing", "SELF"), cue("cast", "TARGET_GROUND")],
+            ..Default::default()
+        };
+        sim.units[0].fighter = Some(tgdata::Fighter {
+            weapons: vec![tgdata::Weapon {
+                effects,
+                sounds: vec![cue("shot", "SELF")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let ground = Ground::from_heights(vec![0.0; 4]);
+        let from = sound::Spot::Ground([1.0, 2.0]);
+        let heard = |sim: &tgsim::World| {
+            let mut sounds = sound::Sounds::of(Default::default(), &[]);
+            let time = Time::<()>::default();
+            sound_attack(&mut sounds, &time, sim, &ground, &sim.units[0], from, 1);
+            sounds.heard_from()
+        };
+        assert_eq!(heard(&sim), []);
+        // Nothing has been fired yet.
+        let spot = [5.0, 6.0];
+        sim.units[0].attack = Some(tgsim::Attack {
+            started: 1.0,
+            ends: 2.0,
+            weapon: 0,
+            on: tgsim::ShotAt::Ground(spot),
+        });
+        assert_eq!(heard(&sim), [Some(from), Some(sound::Spot::Ground(spot))]);
+    }
 
     #[test]
     fn every_turret_is_drawn_from_its_start_whether_a_weapon_aims_it_or_not() {

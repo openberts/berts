@@ -268,6 +268,8 @@ impl ObjectEffects {
 pub struct WeaponEffects {
     /// As a shot begins, e.g. a tank gun's muzzle flash.
     pub start: Vec<VfxCue>,
+    /// The audio it plays then, e.g. a spell being cast.
+    pub start_sounds: Vec<crate::Cue>,
     pub shot: Vec<VfxCue>,
     /// For each target a shot lands on, and the audio it plays then.
     pub per_target: Vec<VfxCue>,
