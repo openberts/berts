@@ -3078,7 +3078,11 @@ impl World {
             return false;
         };
         let organization = &self.organizations[r];
-        let sliding = self.follows_leader(r) && !organization.banner.with_leader;
+        // One already on him has no way to slide, though its next step has
+        // yet to note that it's with him.
+        let sliding = self.follows_leader(r)
+            && !organization.banner.with_leader
+            && organization.banner.at != self.units[l].position;
         let driven = organization.route_end.is_some()
             && self.units[l].driving()
             && !self.fought_on_the_way(r, l);
@@ -3589,8 +3593,12 @@ mod tests {
         w.units[0].course.wait = 1.0;
         assert!(!w.banner_raised(0), "waiting");
         // Yet to catch up with him, whatever he's doing.
-        w.organizations[0].banner.with_leader = false;
+        let at = w.units[0].position;
+        w.organizations[0].banner = crate::Banner::at([at[0], at[1] - 1.0]);
         assert!(w.banner_raised(0), "sliding");
+        // On him already, as one sent somewhere it finds no way to is.
+        w.organizations[0].banner = crate::Banner::at(at);
+        assert!(!w.banner_raised(0), "nowhere to slide");
         // Driving about in a fight isn't a move.
         w.units[0].course.wait = 0.0;
         w.organizations[0].engaged = vec![crate::Piece::Organization(0)];
