@@ -89,6 +89,11 @@ id = "health-across-packing"
 tags = ["code"]
 text = '''A building's damage outlasts packing, and the truck's doesn't reach the building. Packing stores the building's health as a share of its maximum with the truck, and the truck itself starts at full health. Unpacking gives the building that stored share of its own maximum, whatever the truck's health is then: damage the truck took, or repairs to it, while packed don't change the building. A truck that never was a building carries a share of 1, so its building unpacks whole.'''
 
+[[topic.rule]]
+id = "packing-stopped-by-damage"
+tags = ["code"]
+text = '''A building brought to `pack_health_min` (0.5) of its health or below while it's packing stops and unpacks again where it stands. That takes as long as it had been packing, or its `unpacking_length` if that's shorter.'''
+
 [[topic]]
 title = "An unpack order, from start to finish"
 under = "Packing and unpacking"

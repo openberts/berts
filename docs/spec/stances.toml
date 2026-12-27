@@ -260,7 +260,7 @@ title = "Look"
 [[topic.rule]]
 id = "stance-aspect"
 tags = ["code", "data"]
-text = '''The stance's `aspect_ids` names one of the thing's own `[Aspect]`s (`AspectKneel`, `AAAspectDeath` and so on in its `[View]`), and that's the model it's drawn with while it holds the stance. `aspect_ids = NULL`, or no stance at all, is the plain look (`AspectNormal`).'''
+text = '''The stance's `aspect_ids` names one of the thing's own `[Aspect]`s (`AspectKneel`, `AAAspectDeath` and so on in its `[View]`), and that's the look (the model, its skin and its animations) it's drawn with while it holds the stance. `aspect_ids = NULL`, or no stance at all, is the plain look (`AspectNormal`).'''
 
 [[topic.rule]]
 id = "one-look"
@@ -270,7 +270,7 @@ text = '''One stance is held at a time, so one look shows: the stance that wins 
 [[topic.rule]]
 id = "aa-looks"
 tags = ["data"]
-text = '''AA's looks: `kneel` and `prone` are the plain model with the kneel or prone animation set; `falling` is `<resource_prefix>Falling.nif` with animations off; `aspect_packing` and `aspect_unpacking` are `…Pack.nif` and `…Unpack.nif`; `aspect_death` is `…Death.nif` (the wreck or ruin); `aspect_disabled` keeps the model and swaps its skin to `…DisabledBase.dds`.'''
+text = '''AA's looks: `kneel` and `prone` are the plain model with the kneel or prone animation set; `falling` is `<resource_prefix>Falling.nif` with animations off; `aspect_packing` and `aspect_unpacking` are `…Pack.nif` and `…Unpack.nif`; `aspect_death` is `…Death.nif` (the wreck or ruin); `aspect_disabled` keeps the model and gives it the skin `…DisabledBase.dds`, which replaces the building's own `…Base.dds` and nothing else ([data](data.toml#skin-parts)).'''
 
 [[topic.rule]]
 id = "death-look"
@@ -281,6 +281,25 @@ text = '''So a destroyed vehicle, ship, bunker or packable building is drawn as 
 id = "look-animation-set"
 tags = ["code", "data"]
 text = '''The animation set is the one the thing's character gives for that look (`template_aspect_animation_set_aa.tgi`, `aspect_ids`); a look with no set of its own uses the character's last listed set.'''
+
+[[topic.rule]]
+id = "look-change-restarts"
+tags = ["code"]
+text = '''
+When a thing's look changes to one with another model or another skin, the skin alone being enough, its model is put up afresh. So when a building goes between its plain and disabled looks:
+- animations played on it by command, such as a gun's recoil, stop for good, and the parts they moved are at rest at once;
+- the looping, idle and scheduled animations the look lists start over, with new random waits;
+- the model's own animations, particle systems included, start from their beginning ([models](models.toml#thing-model-clock)), except as [below](#packing-look-clock);
+- a turret keeps pointing where it was;
+- permanent effects attached to the thing (flames, lit windows) stay and carry on unbroken. Temporary ones attached to it are dropped, as when it goes off screen ([effects](effects.toml#off-screen-culling)), unless they have `never_discard_temporary`. Effects not attached to it are untouched.
+
+The change is made when the thing is next drawn, so a building off screen changes, and its animations restart, as it comes into view. A change between looks with the same model and skin (standing and kneeling) does none of this.
+'''
+
+[[topic.rule]]
+id = "packing-look-clock"
+tags = ["code", "data"]
+text = '''A look a building takes while it's unpacking is timed to have begun `unpacking_length` seconds before the unpacking is due to end, not at the change. So one healed above 40% health partway through shows its unpacking animation where it would have been by then; the disabled look, taken while unpacking, is timed the same way. The packing look has no such rule and always starts from its beginning. Stock play hardly shows that: a building that falls to half its health while packing goes back to unpacking ([buildings](buildings.toml#packing-stopped-by-damage)), so it's never packing when it's at 40%.'''
 
 [[topic]]
 title = "Regiments and entrenchment"

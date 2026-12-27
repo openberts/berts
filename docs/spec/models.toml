@@ -285,6 +285,7 @@ text = '''
 A map object's, building's or unit's model plays its own animations (those in its model file, apart from a unit's separate clips, particle systems included) by the clock effects use ([effects](effects.toml#effect-clock)): each reads its speed × the game clock − the game time the thing was made, with the phase saved in the file replaced. Nothing is randomised, so things with the same model made at the same moment move in step.
 - Things on the map when the match begins are made as it loads, at game time 0, so they all read the game clock itself scaled by their speeds.
 - A thing that appears later (a building put up or placed, a recruited unit, a thing a trigger creates) is made then, so at speed 1 its animations start from their beginning at that moment.
+- A change of look to another model or skin counts as being made then ([stances](stances.toml#look-change-restarts)), except while a building is unpacking ([stances](stances.toml#packing-look-clock)).
 
 Kohan II does the same.
 '''

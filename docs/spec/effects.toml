@@ -97,13 +97,13 @@ text = '''`FXC_Equipment` with `action` `HIDE` or `UNHIDE` hides or shows the eq
 id = "object-animation-command"
 tags = ["code", "data"]
 text = '''
-`FXC_PlayObjectAnimation` plays one of the thing's own animations, the `ObjectAnimationCustomPlay` of that id in the aspect it is showing. Stock data uses it for guns' recoil (`Recoil1` and so on, in an ability's `WhenDo`) and water transports' `Unload` (in a `WhenEnter`), and both follow the same rules:
+`FXC_PlayObjectAnimation` plays one of the thing's own animations, the `ObjectAnimationCustomPlay` of that id in the aspect it is showing. If that aspect lists none of that id nothing plays, whatever the plain look has; stock bunkers' disabled look lists a `Recoil1` of its own, so their guns still recoil in it. Stock data uses it for guns' recoil (`Recoil1` and so on, in an ability's `WhenDo`) and water transports' `Unload` (in a `WhenEnter`), and both follow the same rules:
 - It plays once through. Its speed is set so that its whole `.kf` takes `length` seconds of game time, whatever length the file has.
 - When `length` runs out it has reached its last key and ends. `Unload` ends in the pose it began in, ramp up, so nothing jumps.
 - Once started it depends on nothing else: leaving the state that started it, or moving off, neither cuts it short nor slows it, so a boat that leaves early finishes raising its ramp under way.
 - Asked for again while it's playing, it isn't restarted: it plays once more after it ends, and once only however many times it was asked for meanwhile.
 - Different animations of a thing play side by side, unless one is `exclusive` (none of these is): that one stops the others and keeps any from starting until it ends.
-- A change of model stops it for good. A sunk boat swaps to its death model at once ([stances](stances.toml#death-look)), so `Unload` ends there.
+- A change of look to another model or skin stops it for good ([stances](stances.toml#look-change-restarts)). A sunk boat swaps to its death model at once ([stances](stances.toml#death-look)), so `Unload` ends there.
 - One asked for while the thing is off screen starts when it's next drawn. One already playing keeps its time off screen, as any animation does ([models](models.toml#models-off-screen)).
 - It isn't saved: after loading none is playing.
 '''
