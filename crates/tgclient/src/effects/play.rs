@@ -22,8 +22,8 @@ use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
 use super::tracers::Tracer;
 use super::{
-    Aim, Cause, Effect, Effects, Follow, InSight, NightOnly, NotInFilm, Source, Stopped, Subject,
-    Tied, tie,
+    Aim, Cause, Effect, Effects, Follow, InSight, Lone, NightOnly, NotInFilm, Source, Stopped,
+    Subject, Tied, tie,
 };
 
 /// On an effect that sinks a building's view, the view, for as long as the
@@ -312,7 +312,11 @@ pub(super) fn play(
             continue;
         }
         // What it's on, for one that shows only while that's in sight.
+        // A temporary one on its own goes by its spot instead.
         let in_sight = |anchor: Option<Entity>, lasts: bool| {
+            if anchor.is_none() && !lasts {
+                return None;
+            }
             let on = |a| views.iter().find(|(_, v)| v.0 == a);
             let on = anchor.and_then(on).map(|(t, _)| Subject::Thing(*t));
             (on.or(by)).filter(|_| !p.outlasts_sight(lasts))
@@ -320,10 +324,10 @@ pub(super) fn play(
         // Words show however much detail is asked for.
         if let Some(text) = &vfx.text {
             let lasts = lifetime(&vfx, cue, None);
+            let anchor = attach.as_ref().map(|(anchor, _)| *anchor);
             // A temporary one is held back off screen or in the fog, as a
             // model would be.
             if lasts.is_some() {
-                let anchor = attach.as_ref().map(|(anchor, _)| *anchor);
                 let at = transform.translation;
                 let seen = starts_on_screen(blocks.as_deref(), &screens, anchor, at);
                 let fogged = fog.at(map_point(at)) != tgsim::Seen::Visible;
@@ -352,8 +356,9 @@ pub(super) fn play(
                 made: now,
                 rising: super::text::rising(lasts),
                 ends: lasts.map(|s| now + s),
-                anchor: attach.as_ref().map(|(anchor, _)| *anchor),
-                in_sight: in_sight(attach.as_ref().map(|(anchor, _)| *anchor), lasts.is_none()),
+                anchor,
+                in_sight: in_sight(anchor, lasts.is_none()),
+                lone: Lone::of(&vfx, transform.translation, anchor, lasts),
                 building,
                 in_films: vfx.in_cutscenes,
                 names: text.format.is_some(),
@@ -416,6 +421,7 @@ pub(super) fn play(
             gate(&mut entity);
             continue;
         }
+        let lone = Lone::of(&vfx, transform.translation, anchor, lasts);
         let turn = match vfx.random_orientation {
             true => Quat::from_rotation_y(effects.random() * TAU),
             false => Quat::IDENTITY,
@@ -494,6 +500,9 @@ pub(super) fn play(
                     spun: 0.0,
                 });
             }
+            if let Some(lone) = lone {
+                entity.insert(lone);
+            }
             if let Some(anchor) = anchor {
                 entity.insert((ScreenTest::As(anchor), OnScreen(seen)));
             }
@@ -538,6 +547,9 @@ pub(super) fn play(
         gate(&mut entity);
         if let Some(on) = in_sight(anchor, lasts.is_none()) {
             entity.insert(InSight(on));
+        }
+        if let Some(lone) = lone {
+            entity.insert(lone);
         }
         let made = p.time + cue.delay;
         entity.insert(ModelClock {

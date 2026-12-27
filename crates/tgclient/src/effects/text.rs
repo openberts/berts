@@ -7,7 +7,7 @@ use tgdata::{Id, VfxText};
 use tgrender::camera::RtsCamera;
 
 use super::follow::only_recalled;
-use super::{Cause, Effects, Subject};
+use super::{Cause, Effects, Lone, Subject};
 use crate::fog::Fog;
 use crate::hud::original::lettering::{Letters, PLAIN};
 use crate::object_display::Looks;
@@ -53,6 +53,7 @@ pub(super) struct Standing {
     pub anchor: Option<Entity>,
     /// The thing it's on, for one hidden while that's only remembered.
     pub in_sight: Option<Subject>,
+    pub lone: Option<Lone>,
     /// The building it names, which it goes with.
     pub building: Option<usize>,
     pub in_films: bool,
@@ -145,8 +146,8 @@ pub(super) fn letter(
 
 /// Stands each text effect over its point, at the size its font is drawn
 /// at for the window, while its thing is drawn and no scripted scene that
-/// hides it plays; and takes away those whose time is up or whose building
-/// has gone.
+/// hides it plays; and takes away those whose time is up, whose building
+/// has gone or whose spot has gone out of sight.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stand(
     mut commands: Commands,
@@ -170,7 +171,8 @@ pub(super) fn stand(
     let view = camera.logical_viewport_size().unwrap_or_default();
     let now = time.elapsed_secs();
     for (e, text, children, mut node, mut visibility) in &mut standing {
-        let over = text.ends.is_some_and(|t| t <= now);
+        let unseen = text.lone.filter(|l| !l.in_sight(&fog));
+        let over = text.ends.is_some_and(|t| t <= now) || unseen.is_some_and(|l| !l.kept);
         if over || text.building.is_some_and(|b| sim.0.buildings[b].gone()) {
             commands.entity(e).despawn();
             continue;
@@ -185,7 +187,8 @@ pub(super) fn stand(
         let up = risen(text.rise, now - text.made, text.rising);
         let at = text.from + Vec3::Y * up + transform.right() * text.right;
         let on_view = camera.world_to_viewport(&global, at).ok();
-        let Some(p) = on_view.filter(|_| drawn && !recalled && filmed && named) else {
+        let Some(p) = on_view.filter(|_| drawn && unseen.is_none() && !recalled && filmed && named)
+        else {
             visibility.set_if_neq(visible(false));
             continue;
         };

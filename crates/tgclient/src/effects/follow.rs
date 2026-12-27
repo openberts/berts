@@ -16,7 +16,8 @@ use crate::views::{BuildingView, Redressed, sunk};
 use crate::{Loaded, Sim};
 
 use super::{
-    Cause, Effect, Effects, Follow, InSight, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied,
+    Cause, Effect, Effects, Follow, InSight, Lone, NightOnly, NotInFilm, OnThing, Stopped, Subject,
+    Tied,
 };
 
 /// A picture laid on the ground that takes time to show or to go.
@@ -145,6 +146,7 @@ pub(super) type Playing<'a> = (
     Option<&'a mut Follow>,
     Option<&'a Tied>,
     Option<&'a InSight>,
+    Option<&'a Lone>,
     Option<&'a mut Fading>,
     Option<&'a mut Lying>,
     Has<Stopped>,
@@ -173,7 +175,8 @@ pub(super) fn shed(
 }
 
 /// Moves attached effects with what they're on, and ends those whose time
-/// is up, whose thing has gone, or that went off screen.
+/// is up, whose thing has gone, or whose spot went off screen or out of
+/// sight.
 pub(super) fn follow(
     mut commands: Commands,
     (time, real, fixed): (Res<Time>, Res<Time<Real>>, Res<Time<Fixed>>),
@@ -201,6 +204,7 @@ pub(super) fn follow(
         follow,
         tied,
         in_sight,
+        lone,
         fading,
         lying,
         stopped,
@@ -212,14 +216,15 @@ pub(super) fn follow(
     {
         let place = |e| anchors.get(e).ok().map(|(t, ..)| t.translation);
         let recalled = in_sight.is_some_and(|s| only_recalled(&fog, s.0, place));
-        let shows = lit.shows(nightly, unfilmed) && !recalled;
+        let unseen = lone.filter(|l| !l.in_sight(&fog));
+        let shows = lit.shows(nightly, unfilmed) && !recalled && unseen.is_none();
         let with = |shown: &Visibility| shown_with(*shown, shows);
         let clock = if effect.real {
             real.elapsed_secs_f64()
         } else {
             now
         };
-        if effect.ends.is_some_and(|t| t <= clock) {
+        if effect.ends.is_some_and(|t| t <= clock) || unseen.is_some_and(|l| !l.kept) {
             commands.entity(e).despawn();
             continue;
         }
@@ -259,6 +264,9 @@ pub(super) fn follow(
             && !ending
         {
             visibility.set_if_neq(with(shown));
+        }
+        if lone.is_some() {
+            visibility.set_if_neq(visible(shows));
         }
         // Scenery's effects go when it's cleared, and are hidden with it
         // on ground never seen.
@@ -322,11 +330,12 @@ pub(super) fn dim(
 }
 
 /// The effects shown only at times, apart from those [`follow`] shows with
-/// what they're on.
+/// what they're on or by their spot.
 type AtTimes = (
     Or<(With<NightOnly>, With<NotInFilm>)>,
     Without<Tied>,
     Without<Follow>,
+    Without<Lone>,
 );
 
 /// What [`show_by_time`] looks at of an effect shown only at times.
@@ -338,8 +347,8 @@ type Gated = (
 );
 
 /// Shows effects for the night only while it's night, and those kept out
-/// of scripted scenes only while none plays. Those shown with what
-/// they're on are left to `follow`.
+/// of scripted scenes only while none plays. The rest are left to
+/// `follow`.
 pub(super) fn show_by_time(effects: Res<Effects>, mut gated: Query<Gated, AtTimes>) {
     for (effect, mut visibility, nightly, unfilmed) in &mut gated {
         if matches!(effect.by, Some(Subject::Scenery(_))) {
