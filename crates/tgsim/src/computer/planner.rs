@@ -375,6 +375,8 @@ pub struct Planner {
     since: Option<f32>,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
+    /// The goals its last plan carried out, the lowest-ranked first.
+    order: Vec<Key>,
     /// The random amount each goal weighed at its last planning think has.
     pending: HashMap<Key, f32>,
     /// The goal each unit served last think.
@@ -384,6 +386,8 @@ pub struct Planner {
     /// The last plan's goals that reacting may look at again, each with its
     /// stored worth.
     settled: Vec<(Goal, f32)>,
+    /// The strength its last plan's fights have.
+    fights: choosing::Fights,
     /// The enemy things it saw.
     known: Vec<Known>,
     /// The things its last plan could have had goals about, each with the
@@ -449,10 +453,12 @@ impl Planner {
             reacted: false,
             since: None,
             carried: HashMap::new(),
+            order: Vec::new(),
             pending: HashMap::new(),
             serving: HashMap::new(),
             works: HashMap::new(),
             settled: Vec::new(),
+            fights: Default::default(),
             known: Vec::new(),
             met: HashSet::new(),
             strength: None,
@@ -508,10 +514,30 @@ impl Planner {
         self.serving.remove(&m);
     }
 
+    /// Has the organization at `r` go over to goal `key` between plans.
+    pub(super) fn go_over(&mut self, world: &World, r: usize, key: Key) {
+        let m = Member::Organization(r);
+        let strength = choosing::strength(world, &self.ego().goal_engine.combat, r);
+        if let Some(left) = self.served(m).cloned() {
+            self.fights.count(&left, -strength);
+        }
+        self.fights.count(&key, strength);
+        self.serve(m, key);
+    }
+
     /// Has goal `key` count as carried out at its last planning think.
     #[cfg(test)]
     pub(super) fn carry(&mut self, key: Key) {
         self.carried.insert(key, 0.0);
+    }
+
+    /// Has its last plan have carried out `goals`, the lowest-ranked first.
+    #[cfg(test)]
+    pub(super) fn rank_last(&mut self, goals: &[Key]) {
+        self.order = goals.to_vec();
+        for key in goals {
+            self.carry(key.clone());
+        }
     }
 
     /// Has goal `key`'s last orders have been for `work`.
@@ -531,6 +557,20 @@ impl Planner {
         self.carried.contains_key(key)
     }
 
+    /// When a region's fight `key` is worked out at the start of a think:
+    /// first those not carried out, then those carried out only since the
+    /// last plan, then the rest as that ranked them, lowest first
+    /// ([computer-players#idle-goal-strength]).
+    ///
+    /// [computer-players#idle-goal-strength]: ../../../../docs/spec/computer-players.toml
+    pub(super) fn place_in_order(&self, key: &Key) -> usize {
+        match self.order.iter().position(|k| k == key) {
+            _ if !self.carried_out(key) => 0,
+            None => 1,
+            Some(place) => 2 + place,
+        }
+    }
+
     /// Has goal `key` count as carried out from now on, keeping its random
     /// amount if it was already.
     pub(super) fn keep_carried(&mut self, key: Key) {
@@ -547,6 +587,11 @@ impl Planner {
     /// stored worth.
     pub(super) fn settled(&self) -> &[(Goal, f32)] {
         &self.settled
+    }
+
+    /// The strength its last plan's fights have.
+    pub(super) fn fights(&self) -> &choosing::Fights {
+        &self.fights
     }
 
     /// The match as it stands between plans, with strength as last
@@ -779,12 +824,14 @@ impl Planner {
         goals: Vec<Goal>,
     ) -> (Vec<Command>, Vec<Command>) {
         let chosen = choosing::choose(self, picture, goals);
+        self.order = chosen.carried.iter().rev().cloned().collect();
         self.carried = (chosen.carried.into_iter())
             .filter_map(|k| Some((k.clone(), *self.pending.get(&k)?)))
             .collect();
         self.serving = chosen.serving;
         self.works = chosen.works;
         self.settled = chosen.settled;
+        self.fights = chosen.fights;
         self.fighting.explored(chosen.explored);
         self.fighting.told(chosen.told);
         self.giving.hold(chosen.unpaid);

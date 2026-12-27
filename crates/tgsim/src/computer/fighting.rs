@@ -62,12 +62,44 @@ pub(super) struct Memory {
     /// How many of the map's sides, in its order, reach the last to have
     /// had a thing that can't move in each region.
     fixed_sides: HashMap<usize, usize>,
+    /// The region the thing of each goal on one stood in when the goal was
+    /// made, while it's flared.
+    made_in: HashMap<Key, usize>,
+    /// The same for those that ended at this think.
+    ended: HashMap<Key, usize>,
 }
 
 impl Memory {
     /// Whether the organization at `r` is marked as retreating.
     pub fn retreating(&self, r: usize) -> bool {
         matches!(self.told.get(&r), Some(Told::Recover(_)))
+    }
+
+    /// The region the thing goal `key` is on stood in when it was made, if
+    /// it's on one and hadn't ended before this think
+    /// ([computer-players#linked-goals]).
+    ///
+    /// [computer-players#linked-goals]: ../../../../docs/spec/computer-players.toml
+    pub fn made_in(&self, key: &Key) -> Option<usize> {
+        (self.made_in.get(key).or_else(|| self.ended.get(key))).copied()
+    }
+
+    /// Notes that the goals on things are now those among `goals`.
+    pub fn make(&mut self, picture: &Picture, goals: &[Goal]) {
+        let over = |key: &Key, _: &mut usize| !goals.iter().any(|g| g.key == *key);
+        self.ended = self.made_in.extract_if(over).collect();
+        let world = picture.world;
+        for Goal { key, .. } in goals {
+            let at = match *key {
+                Key::AttackThing(Piece::Building(b)) => world.buildings[b].position,
+                Key::AttackThing(Piece::Organization(r))
+                | Key::DefendThing(Piece::Organization(r)) => world.centre(r),
+                _ => continue,
+            };
+            if let Some(region) = picture.region(at) {
+                self.made_in.entry(key.clone()).or_insert(region);
+            }
+        }
     }
 
     /// Marks the organization at `r` as retreating.
@@ -206,6 +238,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out.extend(attack_things(planner, picture));
     out.extend(defend(planner, picture));
     out.extend(defend_things(planner, picture));
+    planner.fighting.make(picture, &out);
     out.extend(recover(planner, picture));
     out.extend(explore(planner, picture));
     out
@@ -1276,7 +1309,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
 fn go_over(planner: &mut Planner, world: &World, player: u32, r: usize) -> Option<Command> {
     let order = recover_order(planner, world, player, r, false, None);
     planner.keep_carried(Key::Recover(r));
-    planner.serve(Member::Organization(r), Key::Recover(r));
+    planner.go_over(world, r, Key::Recover(r));
     planner.fighting.mark(world, r);
     order.filter(|c| world.check(player, c).is_ok())
 }
@@ -1380,7 +1413,7 @@ fn rejoin(planner: &mut Planner, world: &World, r: usize) {
     // Even one on that goal already is put on it anew.
     planner.fighting.forget(r);
     planner.keep_carried(key.clone());
-    planner.serve(Member::Organization(r), key);
+    planner.go_over(world, r, key);
 }
 
 /// Ends the retreat mark of each marked organization made up to strength

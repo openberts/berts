@@ -5913,15 +5913,22 @@ fn attacks_made_up(p: &mut Planner, w: &mut World, goal: Goal, units: &[usize], 
 #[test]
 fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
     let ours = 1;
-    // Its recover goal's priority is 500 × 0.8³.
+    // Its recover goal's priority is 500 × 0.8³. Taking it off the attack
+    // loses that a fifth of its worth: what's left of the strength the plan
+    // counted it at.
     for (worth, joined, recovers) in [
         (200.0, true, true),
-        (1000.0, true, false),
+        (2000.0, true, false),
         (200.0, false, false),
     ] {
         let mut w = hurt(1.0);
         let mut p = planner(vec![locks_on_there()]);
-        let goal = fight(0, true, worth, &w);
+        let mut goal = fight(0, true, worth, &w);
+        let Work::Force { strength, .. } = &mut goal.work else {
+            unreachable!()
+        };
+        strength.target = strength_of(&w, ours);
+        strength.enough = strength.target;
         attacks_made_up(&mut p, &mut w, goal, &[ours], joined);
         heal(&mut w, ours, 0.2);
         for _ in 0..2 {
@@ -5932,6 +5939,152 @@ fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
             assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
         }
     }
+}
+
+/// What the organization at `r` counts for in a fight.
+fn strength_of(w: &World, r: usize) -> f32 {
+    super::choosing::strength(w, &mood().goal_engine.combat, r)
+}
+
+/// [`strips`] with a unit of player 1's in the first and an enemy in the
+/// second.
+fn facing() -> World {
+    strips(&[1, 2], &[(0, 5.0), (1, 5.0)])
+}
+
+/// The attack on the enemy of [`facing`] itself, worth `priority`.
+fn on_the_enemy(priority: f32, w: &World) -> Goal {
+    Goal {
+        key: Key::AttackThing(Piece::Organization(1)),
+        ..fight(1, true, priority, w)
+    }
+}
+
+/// How many times over each of the fights `keys` counts the unit of
+/// [`facing`], put on `from` before `p` chooses among `goals`.
+fn counted(from: Key, goals: Vec<Goal>, keys: &[Key]) -> (Option<Key>, Vec<f32>) {
+    let w = facing();
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Organization(0), from);
+    chooses(&mut p, &w, goals);
+    let times = |k| p.fights().strength(k).unwrap() / strength_of(&w, 0);
+    (p.serving_of(0).cloned(), keys.iter().map(times).collect())
+}
+
+// computer-players#linked-goals
+#[test]
+fn a_things_goal_counts_the_regions_goals_near_it_but_not_they_it() {
+    let w = facing();
+    let (region, thing) = (Key::Attack(1), on_the_enemy(1.0, &w).key);
+    let keys = [region.clone(), thing.clone()];
+    // Neither gains by a unit from the other: the first to be settled has it.
+    let stays = |from: &Key, a: f32, b: f32| {
+        let goals = vec![fight(1, true, a, &w), on_the_enemy(b, &w)];
+        let (on, times) = counted(from.clone(), goals, &keys);
+        assert_eq!(on.as_ref(), Some(from));
+        times
+    };
+    assert_eq!(stays(&region, 1000.0, 1.0), [1.0, 1.0]);
+    assert_eq!(stays(&thing, 1.0, 1000.0), [0.0, 1.0]);
+}
+
+// computer-players#linked-strength-changes
+#[test]
+fn a_unit_counts_twice_or_not_at_all_as_it_moves_to_or_from_a_things_goal() {
+    let w = facing();
+    let (region, thing) = (Key::Attack(1), on_the_enemy(1.0, &w).key);
+    let keys = [region.clone(), thing.clone()];
+    let moved = |from: &Key, to: &Key| {
+        let mut p = planner(vec![mood()]);
+        p.serve(Member::Organization(0), from.clone());
+        let goals = vec![fight(1, true, 10.0, &w), on_the_enemy(10.0, &w)];
+        chooses(&mut p, &w, goals);
+        assert_eq!(p.serving_of(0), Some(from));
+        p.go_over(&w, 0, to.clone());
+        (keys.each_ref()).map(|k| p.fights().strength(k).unwrap() / strength_of(&w, 0))
+    };
+    assert_eq!(moved(&region, &thing), [1.0, 2.0]);
+    assert_eq!(moved(&region, &Key::Recover(0)), [0.0, 1.0]);
+    assert_eq!(moved(&thing, &Key::Recover(0)), [-1.0, 0.0]);
+    assert_eq!(moved(&thing, &region), [0.0, 0.0]);
+}
+
+// computer-players#linked-goals
+#[test]
+fn a_things_goal_keeps_its_links_wherever_the_thing_goes_until_its_flares_end() {
+    let mut w = facing();
+    let mut p = planner(vec![mood()]);
+    let goal = on_the_enemy(1.0, &w);
+    let mut made_in = |w: &World, goals: &[Goal]| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        p.fighting.make(&picture, goals);
+        p.fighting.made_in(&goal.key)
+    };
+    let flared = [on_the_enemy(1.0, &w)];
+    assert_eq!(made_in(&w, &flared), Some(1));
+    let there = [w.regions.regions[3].centre[0], 5.0];
+    testing::shift(&mut w, 1, there);
+    assert_eq!(made_in(&w, &flared), Some(1));
+    made_in(&w, &[]);
+    assert_eq!(made_in(&w, &flared), Some(3));
+}
+
+// computer-players#idle-goal-strength
+#[test]
+fn a_flared_things_units_come_off_the_fights_near_it_as_its_flares_end() {
+    let unpacked = Some(crate::Left::Unpacked(0.0));
+    // Still there, dead, or unpacked into its building.
+    for (died, left, gone) in [
+        (None, None, false),
+        (Some(0.0), None, true),
+        (None, unpacked, false),
+    ] {
+        let mut w = facing();
+        let mut p = planner(vec![mood()]);
+        let thing = on_the_enemy(1000.0, &w);
+        p.serve(Member::Organization(0), thing.key.clone());
+        let plan = |p: &mut Planner, w: &World, goals: &[Goal]| {
+            let mut memory = Vec::new();
+            let picture = super::picture::Picture::new(w, 1, &mut memory);
+            p.fighting.make(&picture, goals);
+            let region = vec![fight(1, true, 10.0, w)];
+            super::choosing::strength_at_start(p, &picture, region)[0]
+        };
+        plan(&mut p, &w, &[thing]);
+        for u in w.organizations[1].units.clone() {
+            w.units[u].died = died;
+            w.units[u].left = left;
+        }
+        let short = if gone { 0.0 } else { -strength_of(&w, 0) };
+        assert_eq!(plan(&mut p, &w, &[]), short, "{died:?} {left:?}");
+    }
+}
+
+// computer-players#idle-goal-strength
+#[test]
+fn a_regions_goal_gone_idle_leaves_its_units_in_the_worths_reckoned_before_it() {
+    let w = facing();
+    let worth = |others: &[Key]| {
+        let mut p = planner(vec![mood()]);
+        p.serve(Member::Organization(0), Key::Attack(0));
+        p.rank_last(others);
+        let mut goal = fight(1, true, 1000.0, &w);
+        let Work::Force { strength, .. } = &mut goal.work else {
+            unreachable!()
+        };
+        strength.target = strength_of(&w, 0);
+        strength.enough = strength.target;
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        super::choosing::stored_at_start(&p, &picture, vec![goal])[0]
+    };
+    let (idle, near) = (Key::Attack(0), Key::Attack(1));
+    // An attack with no units of its own has the least congruency.
+    let least = mood().goal_engine.combat.congruency_min_multiplier;
+    assert_eq!(worth(std::slice::from_ref(&idle)), 1000.0 * least);
+    assert_eq!(worth(&[near.clone(), idle.clone()]), 1000.0 * least);
+    assert!(worth(&[idle, near]) < 1.0);
 }
 
 // computer-players#recover-orders-held
