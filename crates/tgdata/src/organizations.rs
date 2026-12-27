@@ -92,12 +92,7 @@ impl GameData {
             let o = t.organization_component.as_ref()?;
             Some(OrganizationComponent {
                 layout: o.layout_ids.clone()?,
-                // Templates name an empty slot's element `null`.
-                slots: o
-                    .slot
-                    .iter()
-                    .map(|s| crate::not_null(s.element_ids.clone()))
-                    .collect(),
+                slots: o.slot.iter().map(|s| s.unit().cloned()).collect(),
             })
             .filter(|o| !o.slots.is_empty())
         })

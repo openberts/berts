@@ -859,8 +859,19 @@ pub struct DeploymentInfo {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct OrganizationSlot {
-    /// The template of the slot's members; none for a slot left empty.
+    /// The template of the slot's members, as written: [`Self::unit`] says
+    /// when that leaves the slot empty.
     pub element_ids: Option<Id>,
+}
+
+impl OrganizationSlot {
+    /// The template of the slot's members, unless it's left empty.
+    pub fn unit(&self) -> Option<&Id> {
+        let id = self.element_ids.as_ref()?;
+        // data#words-ignore-case: `none` only as written, where an `Id`
+        // compares in any case.
+        (crate::named(id.as_str())? != "none").then_some(id)
+    }
 }
 
 /// The properties an object has.

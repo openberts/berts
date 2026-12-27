@@ -429,7 +429,7 @@ impl GameData {
             let captain = t
                 .organization_component
                 .as_ref()
-                .and_then(|o| o.slot.last()?.element_ids.as_ref())
+                .and_then(|o| o.slot.last()?.unit())
                 .and_then(|id| things.get(id));
             let economies: Vec<&defs::EconomyComponent> = [Some(t), captain.copied()]
                 .into_iter()
@@ -495,7 +495,7 @@ fn members<'a>(
         start.and_then(|f| f.slots.get(slot)).map_or(1, Vec::len)
     };
     (o.slot.iter().enumerate())
-        .filter_map(|(i, s)| Some((i, *things.get(s.element_ids.as_ref()?)?)))
+        .filter_map(|(i, s)| Some((i, *things.get(s.unit()?)?)))
         .flat_map(|(i, member)| std::iter::repeat_n(member, places(i)))
         .collect()
 }
