@@ -252,6 +252,9 @@ pub struct ObjectEffects {
     pub health: Vec<HealthCue>,
     /// When something disturbs it, as a vehicle crushing a doodad does.
     pub disturbed: Vec<VfxCue>,
+    /// The [`View::object_animations`](crate::View::object_animations) it
+    /// plays on entering states, by state.
+    pub animated: Vec<(Id, Id)>,
 }
 
 impl ObjectEffects {
@@ -510,7 +513,18 @@ fn object_effects(thing: &defs::Thing) -> ObjectEffects {
         left: commands.by_state(&thing.when_leave),
         health,
         disturbed: commands.disturbed(),
+        animated: Commands {
+            thing,
+            cue: object_animation,
+        }
+        .by_state(&thing.when_enter),
     }
+}
+
+/// The animation of its thing's a command plays, if it's one that does.
+fn object_animation(f: &defs::Fxc) -> Option<Id> {
+    let plays = (f.kind.as_deref()?).eq_ignore_ascii_case("PLAY_OBJECT_ANIMATION");
+    not_null(f.object_animation_ids.clone()).filter(|_| plays)
 }
 
 /// The cues `cue` finds in a template's commands, by where they sit: in its
@@ -613,6 +627,8 @@ mod tests {
              \tpoint3 orientation = 0,-1,0\n}\n\
              [Template FXC_StopVFX inherit=FXC]\n{\n\ttype = STOP_VFX\n\tstring VFX_IDS\n}\n\
              [Template FXC_PlaySFX inherit=FXC]\n{\n\ttype = PLAY_SFX\n\tstring audio_ids\n}\n\
+             [Template FXC_PlayObjectAnimation inherit=FXC]\n{\n\ttype = PLAY_OBJECT_ANIMATION\n\
+             \tstring object_animation_IDS\n}\n\
              [Thing]\n{\n\tIDS = bunker\n\
              \t[View]\n\t{\n\
              \t\t[WhenConstructed Template=FXC_CreateVFX]\n\t\tvfx_ids = lit_window\n\
@@ -622,6 +638,8 @@ mod tests {
              \t}\n\
              \t[WhenEnter Template=FXC_CreateVFX]\n\tvfx_ids = dust\n\
              \tactor_state = construction\n\
+             \t[WhenEnter Template=FXC_PlayObjectAnimation]\n\tobject_animation_IDS = Unload\n\
+             \tactor_state = unloading\n\
              \t[WhenLeave Template=FXC_StopVFX]\n\tvfx_ids = dust\n\
              \tactor_state = construction\n\
              \t[BodyComponent]\n\t{\n\t\thealth = 100\n\
@@ -669,6 +687,8 @@ mod tests {
         assert!(effects.destroyed.is_empty());
         let construction = Id::from("construction");
         assert_eq!(effects.entered, [(construction.clone(), cue("dust"))]);
+        let unload = (Id::from("unloading"), Id::from("Unload"));
+        assert_eq!(effects.animated, [unload]);
         let stop = VfxCue {
             stop: true,
             ..cue("dust")

@@ -94,6 +94,21 @@ tags = ["code", "data"]
 text = '''`FXC_Equipment` with `action` `HIDE` or `UNHIDE` hides or shows the equipment the unit's model carries at `location` (an attach point: `rhand`, `lhand`, `base`, `spine` and so on), only that of `equipment_type_ids` when it's given (`rifle`, `mortarup`, `shellup`, `rpg` and the like), else all of it there. It changes only how the unit is drawn, and holds for equipment put on that spot later too. AA's data uses it to hide an infantryman's rifle as a fidget or death starts and show it again as the animation gives way, to swap a mortar crew's lowered and raised mortar during the attack, and, from the unit's `View` `WhenCreated`, to set what's shown at the start.'''
 
 [[topic.rule]]
+id = "object-animation-command"
+tags = ["code", "data"]
+text = '''
+`FXC_PlayObjectAnimation` plays one of the thing's own animations, the `ObjectAnimationCustomPlay` of that id in the aspect it is showing. Stock data uses it for guns' recoil (`Recoil1` and so on, in an ability's `WhenDo`) and water transports' `Unload` (in a `WhenEnter`), and both follow the same rules:
+- It plays once through. Its speed is set so that its whole `.kf` takes `length` seconds of game time, whatever length the file has.
+- When `length` runs out it has reached its last key and ends. `Unload` ends in the pose it began in, ramp up, so nothing jumps.
+- Once started it depends on nothing else: leaving the state that started it, or moving off, neither cuts it short nor slows it, so a boat that leaves early finishes raising its ramp under way.
+- Asked for again while it's playing, it isn't restarted: it plays once more after it ends, and once only however many times it was asked for meanwhile.
+- Different animations of a thing play side by side, unless one is `exclusive` (none of these is): that one stops the others and keeps any from starting until it ends.
+- A change of model stops it for good. A sunk boat swaps to its death model at once ([stances](stances.toml#death-look)), so `Unload` ends there.
+- One asked for while the thing is off screen starts when it's next drawn. One already playing keeps its time off screen, as any animation does ([models](models.toml#models-off-screen)).
+- It isn't saved: after loading none is playing.
+'''
+
+[[topic.rule]]
 id = "stored-damage-effects"
 tags = ["code", "game"]
 text = '''
@@ -113,9 +128,13 @@ then = { plays = [0.8, 0.6] }
 note = "a threshold equal to the stored health plays"
 
 [[topic.rule]]
-id = "stored-states-not-entered"
+id = "stored-states-on-load"
 tags = ["code", "game"]
-text = '''A state a map stores for a thing, such as `out_of_supply`, is held from the start without being entered: no `WhenEnter` command plays for it, then or later, until the thing leaves the state and enters it again. Leaving it plays its `WhenLeave` commands as usual. So a building stored out of supply shows no out-of-supply tint while it stays out ([supply](supply.toml#out-of-supply-tint)).'''
+text = '''
+As a map or a saved game loads, every state stored for a thing is entered afresh, but only what lasts is started: a `WhenEnter` `FXC_CreateVFX` whose VFX is `permanent` and which gives no `duration`, and `FXC_Equipment`. Temporary effects, `FXC_StopVFX` and `FXC_PlayObjectAnimation` don't play, and nor do they later, until the thing leaves the state and enters it again.
+- So a building stored `out_of_supply` pulses with its tint from the start ([supply](supply.toml#out-of-supply-tint)).
+- Since no stop plays, an effect that one stored state starts and another would have stopped is back: a boat saved sailing home empty has its cargo on deck again ([saved games](saved-games.toml#load-boat-cargo)).
+'''
 
 [[topic.rule]]
 id = "when-constructed"

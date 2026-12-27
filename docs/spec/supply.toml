@@ -1023,13 +1023,8 @@ A regiment out of supply:
 
 [[topic.rule]]
 id = "out-of-supply-tint"
-tags = ["code", "data"]
-text = '''A building out of supply pulses grey-green (`out_of_supply_vfx`, colour 0.5, 0.55, 0.5) for as long as it lasts: a repeating tint, which keeps pulsing while the game is paused and gives way to the under-siege tint. How tints change over time, start, stop and override each other is in [effects](effects.toml#tints).'''
-
-[[topic.rule]]
-id = "stored-out-of-supply-untinted"
-tags = ["code", "game"]
-text = '''The tint starts only when a building goes out of supply in play. One a map stores already out of supply (the `out_of_supply` state among its stored states) starts out of supply but untinted, and stays untinted for as long as it stays out, a change of owner included ([effects](effects.toml#stored-states-not-entered)). It first pulses after it has come into supply and then gone out again. So in Tutorial Mission 2 the damaged supply depot and the Infantry Division HQ's building, both stored out of supply and owned by the independent side `independent_3` until triggers hand them to the player, show no tint at the start nor once they're the player's; the tint can first appear only after the player has chained supply to them and they've been cut off again with their stockpile spent.'''
+tags = ["code", "game", "data"]
+text = '''A building out of supply pulses grey-green (`out_of_supply_vfx`, colour 0.5, 0.55, 0.5) for as long as it lasts: a repeating tint, which keeps pulsing while the game is paused and gives way to the under-siege tint. How tints change over time, start, stop and override each other is in [effects](effects.toml#tints). One stored already out of supply, by a map or a saved game, pulses from the start ([effects](effects.toml#stored-states-on-load)), as Tutorial Mission 2's damaged supply depot does.'''
 
 [[topic.rule]]
 id = "stockpile-bar"

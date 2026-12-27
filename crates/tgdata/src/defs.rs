@@ -295,6 +295,9 @@ pub struct Fxc {
     pub audio_ids: Option<Id>,
     /// The [`Vfx`] a `CREATE_VFX` creates or a `STOP_VFX` stops.
     pub vfx_ids: Option<Id>,
+    /// The [`ObjectAnimation`] of its thing's a `PLAY_OBJECT_ANIMATION`
+    /// plays.
+    pub object_animation_ids: Option<Id>,
     /// Where it happens, e.g. `SELF` or `TARGET_GROUND`.
     pub at: Option<String>,
     /// The point of the model it happens at, e.g. `cannon_ae_01`.

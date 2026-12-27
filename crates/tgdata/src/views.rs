@@ -29,6 +29,9 @@ pub struct View {
     /// The animations its models play in each look that has its own,
     /// by the look's `[Aspect]` ids, in the order listed.
     pub looks: Vec<(String, Vec<Animation>)>,
+    /// The animations its normal model plays when an effects command says
+    /// to, over whatever else it's playing.
+    pub object_animations: Vec<Animation>,
     /// The outline under which the ground is sampled to tilt the model to
     /// follow it, as vehicles do; `None` for models that stay upright.
     pub conform: Option<Shape>,
@@ -103,6 +106,7 @@ impl View {
         Some(View {
             models: vec![self.falling.clone()?],
             animations: Vec::new(),
+            object_animations: Vec::new(),
             death: None,
             ..self.clone()
         })
@@ -137,13 +141,15 @@ pub enum AnimationKind {
     Selected,
     /// Played after a random wait, over and over.
     Random,
+    /// Played when an effects command says to.
+    CustomPlay,
     /// A kind nothing here acts on, uppercased.
     Other(String),
 }
 
 impl AnimationKind {
     /// Each named kind, as the data files spell it.
-    const NAMES: [(&str, AnimationKind); 7] = [
+    const NAMES: [(&str, AnimationKind); 8] = [
         ("IDLE", AnimationKind::Idle),
         ("MOVE", AnimationKind::Move),
         ("ABILITY", AnimationKind::Ability),
@@ -151,6 +157,7 @@ impl AnimationKind {
         ("FIDGET", AnimationKind::Fidget),
         ("SELECTED", AnimationKind::Selected),
         ("RANDOM", AnimationKind::Random),
+        ("CUSTOMPLAY", AnimationKind::CustomPlay),
     ];
 
     /// From a `type` as the data files spell it, in any case.
@@ -351,6 +358,9 @@ impl GameData {
             .flat_map(|c| &c.aspect_animation_set)
             .filter_map(|s| Some((s.aspect_ids.clone()?, read(&s.animation))))
             .collect();
+        let object_animations = (object_animations(file, view).into_iter())
+            .filter(|a| a.kind == AnimationKind::CustomPlay && self.exists(&a.kf))
+            .collect();
         Some(View {
             models,
             texture_dirs,
@@ -358,6 +368,7 @@ impl GameData {
             scale,
             animations,
             looks,
+            object_animations,
             conform: conform(thing),
             footing: footing(thing),
             unpacking,

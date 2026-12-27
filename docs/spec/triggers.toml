@@ -616,6 +616,11 @@ Who holds some of the states that aren't an activity:
 '''
 
 [[topic.rule]]
+id = "structure-normal-holders"
+tags = ["code", "game"]
+text = '''`structure_normal` (27) isn't only a building's: every unit and regiment holds it too, from the moment it is made. An ordinary unit never takes another structure state, so it holds it for life, moving, fighting or dead.'''
+
+[[topic.rule]]
 id = "mind-states-one-at-a-time"
 tags = ["code"]
 text = '''The `mind_` states (0 to 18, 35 and 36) other than `mind_exhausted` are one at a time: a thing is in just one of them, the activity it's carrying out now, and taking up another leaves the last. A fight on the way is its activity while it lasts, so a regiment that engages under a move order is engaged and not moving; once the fight ends it carries on with the move and is moving again. The structure states (25 to 31) are likewise one at a time. Every other state, `mind_exhausted` included, holds alongside the rest.'''

@@ -472,8 +472,21 @@ text = '''"<template name> recruited" is posted as for a plane. A battleship isn
 
 [[topic.rule]]
 id = "boat-sails"
-tags = ["code", "data"]
-text = '''The boat sails to the landing point as an ordinary unit of its side (while idle it shows its cargo as the attached `<nation>_infantry_solid` or `<nation>_truck_solid` effect on its `hitch`). On arriving ([boat-arrives](#boat-arrives)) it starts unloading: its `Unload` animation plays (9 seconds for the infantry boat, 3 for the truck boat) and the cargo effect is swapped for the `_fade` one.'''
+tags = ["code"]
+text = '''The boat sails to the landing point as an ordinary unit of its side. On arriving ([boat-arrives](#boat-arrives)) it starts unloading ([deployment-delay](#deployment-delay)). What shows of its cargo is under [boat-cargo-on-deck](#boat-cargo-on-deck).'''
+
+[[topic.rule]]
+id = "boat-cargo-on-deck"
+tags = ["code", "game", "data"]
+text = '''
+What a boat shows of its cargo comes from its template's `WhenEnter` commands, and is the same for a ship's boat and a trigger's:
+- The solid cargo (`<nation>_infantry_solid` or `<nation>_truck_solid`, on its `hitch`) is there from the moment the boat appears, moving or stopped, because a boat holds `structure_normal` from the start to the end of its life ([triggers](triggers.toml#structure-normal-holders)).
+- As the first passenger comes out the boat enters `unloading`: the solid cargo goes, the `_fade` one appears in its place and fades by its own animation, and `Unload` lowers and raises the ramp ([object-animation-command](effects.toml#object-animation-command)). Later passengers restart nothing, since the boat already holds `unloading` while any earlier one is still walking.
+- The solid cargo doesn't come back when unloading ends: `structure_normal` was never left, so it isn't entered again. The boat sails home empty, and stays empty if it is stopped or moved.
+- A boat that has put nothing out has never held `unloading`, so it keeps its solid cargo wherever it goes: turned for home, idle where it stopped, or stranded ([trigger-boat-stranded](#trigger-boat-stranded)).
+- Sinking takes the solid cargo off if it's still there, and plays the cargo's death effect whether or not the cargo had come out.
+'''
+quirk = '''A boat sunk on its way home empty still throws out its cargo's death effect, which is evidently meant for a loaded one.'''
 
 [[topic.rule]]
 id = "boat-arrives"

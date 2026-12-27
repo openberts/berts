@@ -1512,8 +1512,9 @@ pub struct Building {
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
-    /// The states the map stored it in that it's held ever since, which it
-    /// never entered ([effects](../../../docs/spec/effects.toml#stored-states-not-entered)).
+    /// The states the map stored it in that it's held ever since, which
+    /// start only some of what entering them in play does
+    /// ([effects](../../../docs/spec/effects.toml#stored-states-on-load)).
     pub stored: Vec<Id>,
     /// What it put out that's still walking to its place.
     pub walkers: Walkers,

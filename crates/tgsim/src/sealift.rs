@@ -477,18 +477,18 @@ impl World {
 
     /// Sets the boats a saved game had on a trip going on with it
     /// ([saved-games#load-boat-carries-on]): each boat, a unit already
-    /// with its route, sails on, puts out what it has yet to, and sails
-    /// back, as in play. Which way it's going is told by whether it has
-    /// begun putting its cargo out ([saved-games#load-boat-way-back]);
-    /// those still aboard are made again from its cargo's template into
-    /// the regiment it's putting out ([saved-games#load-boat-passengers]).
+    /// with its route, sails on, puts out what it brings, and sails back,
+    /// as in play. Which way it's going is told by whether it has begun
+    /// putting its cargo out ([saved-games#load-boat-way-back]); one saved
+    /// partway through that, or waiting for those it put out, is taken off
+    /// the map with any still aboard ([saved-games#load-boat-unloading]).
     /// A ship's boat goes home to the ship its mind names, or, with that
     /// gone, stays where it is once it's done; one that gets home with
     /// all it brought gives back what the save says that cost.
     ///
     /// [saved-games#load-boat-carries-on]: ../../../docs/spec/saved-games.toml
     /// [saved-games#load-boat-way-back]: ../../../docs/spec/saved-games.toml
-    /// [saved-games#load-boat-passengers]: ../../../docs/spec/saved-games.toml
+    /// [saved-games#load-boat-unloading]: ../../../docs/spec/saved-games.toml
     pub(crate) fn resume_boats(&mut self, afloat: &[tgmap::Afloat]) {
         for saved in afloat {
             let transport = &saved.transport;
@@ -537,16 +537,20 @@ impl World {
                 // With its regiment gone, or a single thing out, there's
                 // no more to come.
                 let (aboard, released) = match regiment {
-                    Some(r) if !all_out => {
-                        let released = self.refill_aboard(r, &template, transport.delivered);
+                    Some(r) => {
+                        let members = self.organizations[r].units.len();
+                        let released = match all_out {
+                            true => members,
+                            false => members.min(transport.delivered as usize),
+                        };
                         (Aboard::Organization(r), released)
                     }
-                    Some(r) => (Aboard::Organization(r), self.organizations[r].units.len()),
                     None => (Aboard::Lost, transport.delivered as usize),
                 };
                 let leg = match saved.unloading {
-                    Some(_) if all_out => Leg::Waiting,
-                    Some(due) => Leg::Unloading(due),
+                    // Standing where it lands, it's taken to have got to
+                    // the end of its trip.
+                    Some(_) => Leg::Leaving,
                     None if from.is_none() && ship.is_none() => Leg::Adrift,
                     None => Leg::Back,
                 };
@@ -557,7 +561,8 @@ impl World {
             let sent = match aboard {
                 Aboard::Organization(r) => {
                     let leader = self.organizations[r].primary.unwrap_or(0);
-                    leader < released && self.underway(r)
+                    // Still aboard, he never comes.
+                    leader >= released || self.underway(r)
                 }
                 _ => false,
             };
@@ -1604,7 +1609,17 @@ mod tests {
         let saved = saved_boat(w, 0);
         if let Some(r) = w.boats[0].organization() {
             let released = w.boats[0].released;
-            w.organizations[r].units.truncate(released);
+            let organization = &mut w.organizations[r];
+            organization.units.truncate(released);
+            organization.arriving = false;
+            // None leads it from aboard, nor paces it.
+            for place in [
+                &mut organization.primary,
+                &mut organization.leader,
+                &mut organization.pacer,
+            ] {
+                *place = place.filter(|&p| p < released);
+            }
         }
         w.boats.clear();
         w.resume_boats(&[saved]);
@@ -1636,11 +1651,8 @@ mod tests {
     #[test]
     fn a_saved_boat_goes_on_with_its_trip_and_puts_all_it_brings_out_once() {
         type Until = fn(&World) -> bool;
-        let stages: [(&str, Until); 5] = [
+        let stages: [(&str, Until); 2] = [
             ("sailing out", |w| w.time >= 1.0),
-            ("one out", |w| w.boats[0].released == 1),
-            ("two out", |w| w.boats[0].released == 2),
-            ("all out", |w| w.boats[0].released == 3),
             ("sailing back", |w| w.boats[0].leg == Leg::Back),
         ];
         for (stage, until) in stages {
@@ -1684,31 +1696,49 @@ mod tests {
     }
 
     #[test]
-    fn a_boat_saved_waiting_sails_back_once_the_first_it_put_out_is_in_place() {
-        // `saved-games#load-boat-waits`
-        let mut w = resumed(|w| w.boats[0].leg == Leg::Waiting);
-        assert_eq!(w.boats[0].leg, Leg::Waiting);
-        let boat = w.units[w.boats[0].unit].id;
-        let walking = |w: &World| {
-            (w.units.iter())
-                .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(boat))
-                .count()
-        };
-        let before = walking(&w);
-        assert!(before > 1, "{before}");
-        run_until(&mut w, 30.0, |w| w.boats[0].leg == Leg::Back);
-        assert!(walking(&w) > 0, "it waited for all of them");
-        assert!(walking(&w) < before);
-
-        // Saved holding it with none walking, it waits for good.
-        let mut w = resumed(|w| w.boats[0].leg == Leg::Waiting);
-        for unit in &mut w.units {
-            if unit.walked_out_of == Some(boat) {
-                unit.halt();
-            }
+    fn a_boat_saved_partway_through_unloading_is_taken_off_with_those_aboard() {
+        // `saved-games#load-boat-unloading`
+        for out in 1..=3 {
+            let mut w = resumed(|w| w.boats[0].released == out);
+            let (r, boat) = (companies(&w)[0], w.boats[0].unit);
+            run(&mut w, 0.5);
+            assert!(!w.unit_on_map(boat), "{out}");
+            run(&mut w, 20.0);
+            assert_eq!(w.survivors(r).count(), out);
+            assert!(!w.organizations[r].arriving);
+            // Those out finish their walks.
+            assert!(w.survivors(r).all(|u| !w.units[u].walking_out), "{out}");
         }
-        run(&mut w, 10.0);
-        assert_eq!(w.boats[0].leg, Leg::Waiting);
+        let mut w = resumed(|w| w.boats[0].leg == Leg::Waiting);
+        run(&mut w, 0.5);
+        assert!(!w.unit_on_map(w.boats[0].unit));
+    }
+
+    #[test]
+    fn a_ships_boat_saved_partway_through_unloading_is_taken_off() {
+        // `saved-games#load-boat-unloading`
+        let (mut w, ship) = harbour();
+        w.apply(1, deliver_from(ship, [30.0, 40.0])).unwrap();
+        run_until(&mut w, 60.0, |w| {
+            w.boats.first().is_some_and(|b| b.released == 1)
+        });
+        reload(&mut w);
+        run(&mut w, 0.5);
+        assert!(!w.unit_on_map(w.boats[0].unit));
+        let r = w.boats[0].organization().unwrap();
+        assert_eq!(w.survivors(r).count(), 1);
+    }
+
+    #[test]
+    fn a_boat_saved_with_nothing_out_yet_unloads() {
+        // `saved-games#load-boat-unloading`
+        let mut w = coast();
+        assert!(sail(&mut w, "company", [70.0, 40.0], [30.0, 40.0], ""));
+        run_until(&mut w, 60.0, |w| w.boats[0].released == 0 && w.time > 1.0);
+        w.boats[0].leg = Leg::Unloading(w.time);
+        reload(&mut w);
+        assert!(matches!(w.boats[0].leg, Leg::Unloading(_)));
+        run_until(&mut w, 60.0, |w| w.boats[0].released == 3);
     }
 
     #[test]
@@ -1992,11 +2022,8 @@ mod tests {
     fn a_saved_ships_boat_goes_on_with_its_trip_and_home_to_its_ship() {
         // `saved-games#load-boat-carries-on`, `saved-games#save-boat`
         type Until = fn(&World) -> bool;
-        let stages: [(&str, Until); 3] = [
+        let stages: [(&str, Until); 2] = [
             ("sailing out", |w| !w.boats.is_empty() && w.time >= 4.0),
-            ("unloading", |w| {
-                w.boats.first().is_some_and(|b| b.released == 1)
-            }),
             ("sailing back", |w| {
                 w.boats.first().is_some_and(|b| b.leg == Leg::Back)
             }),
