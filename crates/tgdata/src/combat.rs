@@ -6,7 +6,11 @@ use std::sync::Arc;
 
 use crate::strings::localized;
 use crate::{
-    Cue, GameData, Id, WeaponEffects, audio::cues, defs, effects::vfx_cues, named, not_null,
+    Cue, GameData, Id, WeaponEffects,
+    audio::cues,
+    defs,
+    effects::{animation_cues, vfx_cues},
+    named, not_null,
 };
 use crate::{is, listed};
 
@@ -930,6 +934,8 @@ fn weapon(
             per_target: vfx_cues(&d.when_do_per_target),
             per_target_sounds: cues(&d.when_do_per_target),
             end: vfx_cues(&d.when_end),
+            start_animations: animation_cues(&d.when_start),
+            shot_animations: animation_cues(&d.when_do),
         },
         projectile,
         flight: None,

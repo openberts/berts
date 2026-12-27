@@ -591,10 +591,10 @@ impl Effects {
         // An attack of its own starts and ends apart from its shot; the
         // rest do it all at once.
         let apart = now.attack.last.is_some();
-        self.witness_attack_start(me, seen, now.attack, at);
-        self.witness_shot(me, seen.shot, own, apart, at);
+        animations.extend(self.witness_attack_start(me, seen, now.attack, at));
+        animations.extend(self.witness_shot(me, seen.shot, own, apart, at));
         self.witness_attack_end(me, seen, now.attack, at);
-        self.witness_shot(me, seen.defended, now.defended, false, at);
+        animations.extend(self.witness_shot(me, seen.defended, now.defended, false, at));
         // A property's effects are on what holds it, and go with it.
         let source = Source::Thing(me);
         for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
@@ -626,22 +626,34 @@ impl Effects {
     }
 
     /// Queues what `me`'s last attack `now` plays as it starts, if it
-    /// isn't the one last `seen`, whose end comes first if it's still due.
-    fn witness_attack_start(&mut self, me: Target, seen: &mut Seen, now: Attacked, at: When) {
+    /// isn't the one last `seen`, whose end comes first if it's still due;
+    /// the animations of its own that has it play.
+    fn witness_attack_start(
+        &mut self,
+        me: Target,
+        seen: &mut Seen,
+        now: Attacked,
+        at: When,
+    ) -> Vec<Id> {
         let Some(attack) = now.last else {
             seen.attack = None;
-            return;
+            return Vec::new();
         };
         match seen.attack {
-            Some((last, _)) if last.started == attack.started => return,
+            Some((last, _)) if last.started == attack.started => return Vec::new(),
             Some((last, false)) if last.ends <= attack.started => {
                 self.play_attack(me, last, now.weapons, |e| &e.end, at);
             }
             _ => {}
         }
         seen.attack = Some((attack, false));
-        *self.attacks.entry((me, attack.weapon)).or_default() += 1;
+        let started = self.attacks.entry((me, attack.weapon)).or_default();
+        let before = *started;
+        *started += 1;
         self.play_attack(me, attack, now.weapons, |e| &e.start, at);
+        (now.weapons.get(attack.weapon)).map_or_else(Vec::new, |w| {
+            animations_on(&w.effects.start_animations, before)
+        })
     }
 
     /// Queues what `me`'s last attack `now` plays as it ends, once it has.
@@ -682,7 +694,8 @@ impl Effects {
 
     /// Queues the commands of `me`'s shot `now`, if it isn't the one it
     /// was `seen` to fire last, but for those of its start and end when
-    /// they come `apart` from it.
+    /// they come `apart` from it; the animations of its own that has it
+    /// play.
     fn witness_shot(
         &mut self,
         me: Target,
@@ -690,7 +703,8 @@ impl Effects {
         now: Shot,
         apart: bool,
         at: When,
-    ) {
+    ) -> Vec<Id> {
+        let mut animations = Vec::new();
         if now.shot != seen
             && let (Some((_, w)), Some(weapon)) = (now.shot, now.weapon)
         {
@@ -716,7 +730,9 @@ impl Effects {
             };
             if !apart {
                 self.queue(at, &started, Source::Thing(me), now.target);
+                animations.extend(animations_on(&e.start_animations, n));
             }
+            animations.extend(animations_on(&e.shot_animations, n));
             self.queue(at, &fired, Source::Thing(me), now.target);
             // A projectile's are played as it lands.
             if weapon.flight.is_none() {
@@ -728,7 +744,17 @@ impl Effects {
                 self.queue(at, &ended, Source::Thing(me), now.target);
             }
         }
+        animations
     }
+}
+
+/// The animations `cues` play on the shot that `before` shots have come
+/// before.
+fn animations_on(cues: &[tgdata::AnimationCue], before: u32) -> Vec<Id> {
+    (cues.iter())
+        .filter(|c| on_shot(c.every, before))
+        .map(|c| c.animation.clone())
+        .collect()
 }
 
 /// Whether what a command starts, one of `vfx`, lasts on its thing till
@@ -2388,6 +2414,67 @@ mod tests {
         assert_eq!(look(6.5, 6.0, 7.0, Some(1.5)), ["lower", "draw"]);
         // Cut short, it never does.
         assert_eq!(look(9.0, 6.0, f32::INFINITY, Some(1.5)), [""; 0]);
+    }
+
+    #[test]
+    fn guns_recoil_as_their_shots_go_off() {
+        let recoil = |animation: &str, every| tgdata::AnimationCue {
+            animation: Id::from(animation),
+            every,
+        };
+        let weapons = [gun(
+            tgdata::WeaponEffects {
+                start_animations: vec![recoil("Raise", 1)],
+                shot_animations: vec![recoil("Recoil1", 1), recoil("Recoil2", 2)],
+                ..tgdata::WeaponEffects::default()
+            },
+            true,
+        )];
+        let mut effects = effects(HashMap::new());
+        let on = Aim::Thing(Target::Unit(1));
+        let mut look = |me, seen: &mut Seen, started: Option<f32>, shot, defended| {
+            let fired = |shot: Option<f32>| Shot {
+                shot: shot.map(|t| (t, 0)),
+                weapon: Some(&weapons[0]),
+                target: Some(on),
+                applied: &[],
+            };
+            let now = Now {
+                states: Vec::new(),
+                health: 0.0,
+                shot: fired(shot).shot,
+                weapon: Some(&weapons[0]),
+                target: Some(on),
+                applied: &[],
+                finished: false,
+                held: Vec::new(),
+                attack: Attacked {
+                    last: started.map(|started| tgsim::Attack {
+                        started,
+                        ends: started + 3.0,
+                        weapon: 0,
+                        on,
+                    }),
+                    weapons: &weapons,
+                },
+                defended: fired(defended),
+            };
+            effects.witness(me, "tank", seen, now, at(9.0))
+        };
+        // A unit's attack starts apart from its shot.
+        let (tank, mut seen) = (Target::Unit(0), Seen::default());
+        assert_eq!(look(tank, &mut seen, Some(0.0), None, None), ["Raise"]);
+        let first = look(tank, &mut seen, Some(0.0), Some(1.0), None);
+        assert_eq!(first, ["Recoil1", "Recoil2"]);
+        assert!(look(tank, &mut seen, Some(0.0), Some(1.0), None).is_empty());
+        let second = look(tank, &mut seen, Some(5.0), Some(6.0), None);
+        assert_eq!(second, ["Raise", "Recoil1"]);
+        // A building's, and a unit's as a defender, are all at once.
+        let (bunker, mut seen) = (Target::Building(0), Seen::default());
+        let all = ["Raise", "Recoil1", "Recoil2"];
+        assert_eq!(look(bunker, &mut seen, None, Some(1.0), None), all);
+        let (ship, mut seen) = (Target::Unit(2), Seen::default());
+        assert_eq!(look(ship, &mut seen, None, None, Some(1.0)), all);
     }
 
     #[test]
