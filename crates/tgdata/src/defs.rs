@@ -2361,8 +2361,9 @@ pub struct AVars {
     pub vfx_damage_numbers: Option<Id>,
     pub vfx_heal_numbers: Option<Id>,
     /// The bars showing health, for a thing that names none of its own,
-    /// and a relay's supply stockpile.
+    /// a relay's supply stockpile and an organization's morale.
     pub vfx_health_bar: Option<Id>,
+    pub vfx_morale_bar: Option<Id>,
     pub vfx_supply_stockpile_bar: Option<Id>,
     /// The folder in the user folder that campaign progress and saves go
     /// in, and the extension of a campaign save.

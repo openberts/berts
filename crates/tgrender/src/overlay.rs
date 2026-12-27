@@ -25,8 +25,8 @@ use crate::{meshes, textures};
 /// How far over the ground a mark floats, so the ground doesn't cut it.
 const LIFT: f32 = 0.05;
 
-/// The bars that show things' health and relays' supply, each a [`Vfx`]'s
-/// model.
+/// The bars that show things' health, relays' supply and organizations'
+/// morale, each a [`Vfx`]'s model.
 #[derive(Resource, Clone, Default)]
 pub struct Bars {
     of: HashMap<Id, Bar>,
@@ -39,6 +39,8 @@ pub struct Bar {
     frames: Vec<Handle<Image>>,
     /// Its width and height in world units, as its model has them.
     pub size: Vec2,
+    /// How high its middle stands over its model's origin.
+    pub rise: f32,
 }
 
 impl Bars {
@@ -56,9 +58,11 @@ impl Bars {
             let bar = model.and_then(|path| {
                 let nif = parse_nif(&game.read(path)?, path)?;
                 let frames = frames(&nif, formats).into_iter();
+                let (low, high) = heights(&nif)?;
                 Some(Bar {
                     frames: frames.map(|i| images.add(i)).collect(),
                     size: strip_size(&nif)?,
+                    rise: (low + high) / 2.0,
                 })
             });
             match bar {
@@ -92,22 +96,29 @@ fn strip_size(nif: &Nif) -> Option<Vec2> {
     (sides[1] > 0.0).then_some(Vec2::new(sides[0], sides[1]))
 }
 
+/// How far over its origin the bottom and top of a model's shapes are.
+fn heights(nif: &Nif) -> Option<(f32, f32)> {
+    let placed = nif.shapes().into_iter();
+    let points = placed.filter_map(|p| Some((nif.get_as::<nif::Geometry>(p.shape.data)?, p)));
+    points
+        .flat_map(|(g, p)| g.positions.iter().map(move |&at| p.transform.apply(at)[2]))
+        .map(|z| (z, z))
+        .reduce(|(low, high), (z, _)| (low.min(z), high.max(z)))
+}
+
 /// The image at `path`, for a mark on the ground, drawn with the world.
 pub fn mark_image(game: &GameData, path: &str, formats: CompressedImageFormats) -> Option<Image> {
     textures::read(game, path, formats, false)
 }
 
-/// Of a bar's frames, the one for `share` left.
+/// Of a bar's frames, the one for `share` left
+/// ([object-display](../../../docs/spec/object-display.toml#health-bar-fill)).
 fn bar_frame(frames: &[Handle<Image>], share: f32) -> Option<&Handle<Image>> {
     let last = frames.len().checked_sub(1)?;
-    let empty = ((1.0 - share.clamp(0.0, 1.0)) * last as f32).round() as usize;
-    // Anything left shows as a sliver, not as nothing.
-    let frame = if share > 0.0 {
-        empty.min(last.saturating_sub(1))
-    } else {
-        last
-    };
-    frames.get(frame)
+    // What can have none, whose share isn't a number, shows as empty.
+    let share = if share.is_nan() { 0.0 } else { share };
+    let lost = 1.0 - share.clamp(0.0, 1.0);
+    frames.get(((lost * frames.len() as f32) as usize).min(last))
 }
 
 /// The images a banner shows by the state of its organization and side, each
@@ -229,6 +240,19 @@ impl BannerImages {
         self.plate(game, &banner)?.framing
     }
 
+    /// How the model of the banner an organization of `template` flies, for
+    /// a side whose faction flies `faction`, is built; none where it has no
+    /// plate to measure.
+    pub fn build(
+        &mut self,
+        game: &GameData,
+        template: &str,
+        faction: Option<&Id>,
+    ) -> Option<BannerBuild> {
+        let banner = self.banners.banner(&Id::from(template), faction)?.clone();
+        self.plate(game, &banner)?.build
+    }
+
     /// The plate of the banner `banner`, its model read the first time
     /// it's asked for; `None` where the banner names no plate.
     fn plate(&mut self, game: &GameData, banner: &Id) -> Option<&Plate> {
@@ -293,12 +317,22 @@ impl BannerImages {
     }
 }
 
+/// How a banner's model is built, in its own units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BannerBuild {
+    /// How far across its plate's square is.
+    pub across: f32,
+    /// How far its top is over the middle of its plate.
+    pub top: f32,
+}
+
 /// What's read of a banner's plate from its model.
 struct Plate {
     /// The archive path of its image.
     image: Option<String>,
     /// Where it shows, as [`BannerImages::framing`] gives it.
     framing: Option<Rect>,
+    build: Option<BannerBuild>,
 }
 
 impl Plate {
@@ -307,7 +341,8 @@ impl Plate {
         let nif = game.read(model).and_then(|b| parse_nif(&b, model));
         Plate {
             image: plate_image(game, nif.as_ref(), model, shape),
-            framing: nif.and_then(|nif| plate_framing(&nif, shape)),
+            framing: nif.as_ref().and_then(|nif| plate_framing(nif, shape)),
+            build: nif.as_ref().and_then(|nif| banner_build(nif, shape)),
         }
     }
 }
@@ -337,6 +372,23 @@ fn plate_image(game: &GameData, nif: Option<&Nif>, model: &str, shape: &str) -> 
         warn!("banner model {model} has no image for its plate, {shape}");
     }
     path
+}
+
+/// How the banner model `nif`, whose plate is the shape named `shape`, is
+/// built.
+fn banner_build(nif: &Nif, shape: &str) -> Option<BannerBuild> {
+    let mut shapes = nif.shapes().into_iter();
+    let plate = shapes.find(|p| p.shape.av.name.eq_ignore_ascii_case(shape))?;
+    let geometry = nif.get_as::<nif::Geometry>(plate.shape.data)?;
+    let points = geometry.positions.iter();
+    let points = points.map(|&p| Vec3::from(plate.transform.apply(p)));
+    let (low, high) = points.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+    let across = high.x - low.x;
+    let (_, top) = heights(nif)?;
+    (across > 0.0).then_some(BannerBuild {
+        across,
+        top: top - (low.z + high.z) / 2.0,
+    })
 }
 
 /// Where the shape named `shape` in `nif` shows in what the model's
@@ -802,6 +854,28 @@ mod tests {
     }
 
     #[test]
+    fn a_banner_is_measured_from_the_middle_of_its_plate() {
+        // Stood up, facing along y, and raised a little.
+        let stood = nif::Transform {
+            translation: [0.03, 0.0, 0.04],
+            rotation: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+            scale: 1.0,
+        };
+        let mut nif = banner_model(None);
+        for object in &mut nif.objects {
+            if let Object::Shape(s) = object {
+                s.av.transform = stood;
+            }
+        }
+        let build = banner_build(&nif, "plate").unwrap();
+        assert!((build.across - 2.0).abs() < 1e-5, "{build:?}");
+        assert!((build.top - 0.5).abs() < 1e-5, "{build:?}");
+        let (low, high) = heights(&nif).unwrap();
+        assert!((low + 0.46).abs() < 1e-5 && (high - 0.54).abs() < 1e-5);
+        assert_eq!(banner_build(&nif, "Other"), None);
+    }
+
+    #[test]
     fn draped_squares_follow_the_ground() {
         // A ridge running across the middle of a 16x16 cell map.
         let side = 17;
@@ -967,18 +1041,22 @@ mod tests {
     }
 
     #[test]
-    fn health_bars_empty_only_with_no_health_left() {
-        let bar = Bar {
-            frames: (0..33)
+    fn each_of_a_bars_pictures_covers_an_equal_share() {
+        let shows = |pictures: u128, share| {
+            let frames = (0..pictures)
                 .map(|i| Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(i), default()))
-                .collect(),
-            size: Vec2::ONE,
+                .collect::<Vec<_>>();
+            let shown = bar_frame(&frames, share)?;
+            frames.iter().position(|h| h == shown)
         };
-        let frame = |share| bar.frames.iter().position(|h| Some(h) == bar.frame(share));
-        assert_eq!(frame(1.0), Some(0));
-        assert_eq!(frame(0.5), Some(16));
-        assert_eq!(frame(0.001), Some(31));
-        assert_eq!(frame(0.0), Some(32));
+        // The examples of object-display#health-bar-fill.
+        assert_eq!(shows(33, 1.0), Some(0));
+        assert_eq!(shows(10, 0.92), Some(0));
+        assert_eq!(shows(10, 0.55), Some(4));
+        assert_eq!(shows(10, 0.05), Some(9));
+        assert_eq!(shows(10, 0.0), Some(9));
+        assert_eq!(shows(10, f32::NAN), Some(9));
+        assert_eq!(shows(0, 0.5), None);
     }
 
     #[test]

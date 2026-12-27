@@ -1029,11 +1029,11 @@ fn plays(app: &mut App) {
                 )
                     .chain(),
                 (
-                    show_health,
                     banners::add_banners,
                     banners::badge_banners,
                     banners::add_hq_banners,
                     (banners::show_banners, banners::show_hq_banners),
+                    show_health,
                     target_map,
                 )
                     .chain()
