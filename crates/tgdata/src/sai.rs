@@ -437,6 +437,23 @@ pub struct ActorValue {
     pub military_cv_mult: f32,
     #[default(1.0)]
     pub military_value_scaling_mult: f32,
+    /// The enemy's strength over its side's where a defence stands: below
+    /// the least it covers nothing, and it's held to the most.
+    #[default(0.5)]
+    pub military_value_influence_ratio_min: f32,
+    #[default(2.0)]
+    pub military_value_influence_ratio_max: f32,
+    #[default(2.0)]
+    pub military_value_influence_ratio_exponent: f32,
+    /// The share of a defence's reach within which it covers things.
+    #[default(0.6)]
+    pub military_value_radius_mult: f32,
+    /// What a defence gains for each enemy thing that's left its region,
+    /// and for standing in a bottleneck.
+    #[default(20.0)]
+    pub military_value_enemy_traffic_value: f32,
+    #[default(200.0)]
+    pub military_value_bottleneck_value: f32,
     /// What a thing's worth is scaled by at the side's centre's farthest
     /// from it and at the centre itself, as a share of the map's diagonal.
     #[default(0.01)]

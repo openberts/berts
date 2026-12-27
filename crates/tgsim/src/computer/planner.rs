@@ -1,7 +1,7 @@
 //! A computer player that plays by a profile: it keeps goals, weighs
 //! them each time it plans, and carries out those that come out best.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tgdata::sai::{Ego, Filter, Profile};
@@ -10,7 +10,7 @@ use tgdata::{Id, Statistic};
 use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    giving, keeping, learning, liking, operations,
+    giving, keeping, learning, operations,
 };
 use crate::{Command, Piece, World};
 
@@ -386,6 +386,9 @@ pub struct Planner {
     settled: Vec<(Goal, f32)>,
     /// The enemy things it saw.
     known: Vec<Known>,
+    /// The things its last plan could have had goals about, each with the
+    /// side it was then.
+    met: HashSet<(Piece, u32)>,
     /// Its picture of strength, and which of the machine's refreshes it's
     /// from.
     strength: Option<(u64, Strength)>,
@@ -451,6 +454,7 @@ impl Planner {
             works: HashMap::new(),
             settled: Vec::new(),
             known: Vec::new(),
+            met: HashSet::new(),
             strength: None,
             flares: Default::default(),
             economy: Default::default(),
@@ -550,7 +554,9 @@ impl Planner {
     pub(super) fn picture_between<'w>(&self, world: &'w World, player: u32) -> Option<Picture<'w>> {
         let (_, strength) = self.strength.as_ref()?;
         let mut known = self.known.clone();
-        Some(Picture::with(world, player, &mut known, strength.clone()))
+        let mut picture = Picture::with(world, player, &mut known, strength.clone());
+        picture.departed = self.learning.enemy_departures(&picture);
+        Some(picture)
     }
 
     /// Weighs its strength as `world` stands.
@@ -671,6 +677,7 @@ impl Planner {
             self.new_mood();
         }
         picture.side_centre = fighting::side_centre(self, &picture);
+        picture.departed = self.learning.enemy_departures(&picture);
         let since = self.since.unwrap_or(world.time);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
@@ -692,7 +699,8 @@ impl Planner {
         goals.extend(keeping::goals(self, &picture));
         goals.extend(giving::goals(self, &picture));
         self.fighting.keep_looking(&picture, &goals);
-        self.weigh(&mut goals);
+        self.weigh(world, &mut goals);
+        self.meet(&picture);
         self.delivering.remember(&goals);
         let (mut orders, gifts) = self.choose(&picture, goals);
         orders.truncate(self.profile.max_ge_commands);
@@ -701,10 +709,10 @@ impl Planner {
 
     /// Changes each goal's priority by its mood's weights and adds its
     /// random amount, dropping the idle, highest first.
-    fn weigh(&mut self, goals: &mut Vec<Goal>) {
+    pub(super) fn weigh(&mut self, world: &World, goals: &mut Vec<Goal>) {
         let ego = self.held_ego();
         let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
-        goals.retain(|g| g.priority > 0.0);
+        goals.retain(|g| g.priority > 0.0 || g.priority.is_nan() && self.goes_on(world, &g.key));
         self.pending.clear();
         for goal in goals.iter_mut() {
             let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
@@ -730,8 +738,37 @@ impl Planner {
             goal.priority += random + kept;
             self.pending.insert(goal.key.clone(), random);
         }
-        goals.retain(|g| g.priority > 0.0);
+        goals.retain(|g| g.priority > 0.0 || g.priority.is_nan());
         goals.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+    }
+
+    /// Whether goal `key`, whose priority has no value, is carried out: if
+    /// it was at the last plan, or this is its first
+    /// (`computer-players#priority-without-value`).
+    fn goes_on(&self, world: &World, key: &Key) -> bool {
+        let new = |piece| !self.met.contains(&(piece, world.piece_owner(piece)));
+        self.carried_out(key)
+            || match *key {
+                Key::Destroy(piece) | Key::AirAttack(piece) | Key::Bombard(piece) => new(piece),
+                Key::Repair(b) => new(Piece::Building(b)),
+                // What's flared is attacked from the first, and what has no
+                // value isn't chosen to be built, only kept.
+                Key::AttackThing(_) | Key::Construct(_) => true,
+                _ => false,
+            }
+    }
+
+    /// Notes what a plan by `picture` could have had goals about.
+    pub(super) fn meet(&mut self, picture: &Picture) {
+        let world = picture.world;
+        let buildings = (world.buildings.iter().enumerate())
+            .filter(|(_, b)| !b.gone() && world.sides.friendly(picture.player, b.owner))
+            .map(|(b, _)| Piece::Building(b));
+        let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
+        let known = picture.known.iter().map(|k| k.piece);
+        self.met = (buildings.chain(organizations).chain(known))
+            .map(|piece| (piece, world.piece_owner(piece)))
+            .collect();
     }
 
     /// Shares units out among the goals and carries out those that come
@@ -803,12 +840,12 @@ impl Planner {
 
     /// Its own flare to attack `region`, which blocks a way to an attack:
     /// at a share of what the best target it knows there is worth.
-    fn way_blocked(&self, picture: &Picture, region: usize) -> flares::Own {
+    pub(super) fn way_blocked(&self, picture: &Picture, region: usize) -> flares::Own {
         let engine = &self.ego().goal_engine;
         let n = &engine.internal_flares;
         let best = (picture.known.iter())
             .filter(|k| picture.region(k.at) == Some(region))
-            .map(|k| fighting::piece_worth(self.ego(), picture, k.piece, liking::Parts::TARGET))
+            .map(|k| fighting::target_worth(self.ego(), picture, k.piece))
             .fold(0.0f32, f32::max);
         let priority = match best * n.occluded_target_flare_priority_mult {
             p if p > 0.0 => p,

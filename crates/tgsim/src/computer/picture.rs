@@ -2,7 +2,7 @@
 //! things, the enemy things it knows of, and how strong each side is in
 //! each region.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use tgdata::Id;
 use tgdata::sai::MapAnalysis;
@@ -39,6 +39,7 @@ pub(super) struct Strength {
     friendly_border: Vec<f32>,
     enemy_border: Vec<f32>,
     owned: Vec<f32>,
+    others: BTreeMap<u32, Vec<f32>>,
     owned_static: Vec<f32>,
     allied: Vec<f32>,
     allied_static: Vec<f32>,
@@ -64,6 +65,7 @@ impl Strength {
             friendly_border: picture.friendly_border,
             enemy_border: picture.enemy_border,
             owned: picture.owned,
+            others: picture.others,
             owned_static: picture.owned_static,
             allied: picture.allied,
             allied_static: picture.allied_static,
@@ -96,6 +98,8 @@ pub(super) struct Picture<'w> {
     pub enemy_border: Vec<f32>,
     /// Each region's strength of its own side's alone, units and buildings.
     pub owned: Vec<f32>,
+    /// The same of each other side's alone, for those with any.
+    others: BTreeMap<u32, Vec<f32>>,
     /// Each region's strength of its own side's buildings alone.
     pub owned_static: Vec<f32>,
     /// Each region's strength of its allies' alone: that of units, and of
@@ -107,6 +111,8 @@ pub(super) struct Picture<'w> {
     /// Its side's centre, which its things' worth falls away from, if it
     /// has one.
     pub side_centre: Option<[f32; 2]>,
+    /// How many notes it has of enemy things leaving each region.
+    pub departed: Vec<usize>,
     /// Which units the side sees, by index into [`World::units`].
     pub seen_units: Vec<bool>,
     /// Region-to-region travel, worked out as it's asked for, and that over
@@ -158,6 +164,7 @@ impl<'w> Picture<'w> {
             friendly_border,
             enemy_border,
             owned,
+            others,
             owned_static,
             allied,
             allied_static,
@@ -169,6 +176,7 @@ impl<'w> Picture<'w> {
         picture.friendly_border = friendly_border;
         picture.enemy_border = enemy_border;
         picture.owned = owned;
+        picture.others = others;
         picture.owned_static = owned_static;
         picture.allied = allied;
         picture.allied_static = allied_static;
@@ -203,11 +211,13 @@ impl<'w> Picture<'w> {
             friendly_border: vec![0.0; regions],
             enemy_border: vec![0.0; regions],
             owned: vec![0.0; regions],
+            others: BTreeMap::new(),
             owned_static: vec![0.0; regions],
             allied: vec![0.0; regions],
             allied_static: vec![0.0; regions],
             balance: world.balance(player),
             side_centre: None,
+            departed: vec![0; regions],
             seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),
@@ -259,9 +269,9 @@ impl<'w> Picture<'w> {
                 &mut self.enemy
             };
             spread(into, &travel, value, reach, reach, weakening);
-            if o.owner == self.player {
-                spread(&mut self.owned, &travel, value, reach, reach, weakening);
-            } else if friend {
+            let alone = self.alone(o.owner);
+            spread(alone, &travel, value, reach, reach, weakening);
+            if friend && o.owner != self.player {
                 spread(&mut self.allied, &travel, value, reach, reach, weakening);
             }
         }
@@ -313,10 +323,11 @@ impl<'w> Picture<'w> {
             false => &mut self.enemy_static,
         };
         spread(into, travel, value, range, weighed, weakening);
+        let alone = self.alone(owner);
+        spread(alone, travel, value, range, weighed, weakening);
         if owner == self.player {
-            for into in [&mut self.owned, &mut self.owned_static] {
-                spread(into, travel, value, range, weighed, weakening);
-            }
+            let into = &mut self.owned_static;
+            spread(into, travel, value, range, weighed, weakening);
         } else if friend {
             spread(
                 &mut self.allied_static,
@@ -333,6 +344,23 @@ impl<'w> Picture<'w> {
         };
         let reach = self.analysis.border_influence_range;
         spread(border, travel, value, reach, reach, weakening);
+    }
+
+    /// Each region's strength of `side`'s alone.
+    fn alone(&mut self, side: u32) -> &mut Vec<f32> {
+        if side == self.player {
+            return &mut self.owned;
+        }
+        let regions = self.owned.len();
+        (self.others.entry(side)).or_insert_with(|| vec![0.0; regions])
+    }
+
+    /// The strength in `region` of `side`'s alone, units and buildings.
+    pub fn strength_of(&self, side: u32, region: usize) -> f32 {
+        match side == self.player {
+            true => self.owned[region],
+            false => self.others.get(&side).map_or(0.0, |s| s[region]),
+        }
     }
 
     /// Where `side`'s economy stands.

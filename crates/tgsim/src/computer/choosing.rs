@@ -233,7 +233,7 @@ impl<'a> Board<'a> {
         let mut board = Board {
             planner,
             picture,
-            rank: goals.iter().map(|g| g.priority).collect(),
+            rank: goals.iter().map(|g| ranked(g.priority)).collect(),
             members: vec![Vec::new(); n],
             holder: HashMap::new(),
             kept: HashSet::new(),
@@ -392,6 +392,10 @@ impl<'a> Board<'a> {
     /// `travelling` have to go, and for a fight by the strength `on` it.
     fn worth_as(&self, g: usize, set: &[Member], travelling: &[Member], on: f32) -> f32 {
         let goal = &self.goals[g];
+        // Whatever's on it, or if nothing is.
+        if goal.priority.is_nan() {
+            return liking::NO_VALUE;
+        }
         let ego = self.planner.ego();
         match &goal.work {
             Work::Order(_) | Work::Orders(_) | Work::Gift { .. } => goal.priority,
@@ -667,14 +671,15 @@ impl<'a> Board<'a> {
         self.members[h].retain(|&m| m != r);
         self.members[g].push(r);
         if self.settled[h] {
-            self.rank[h] = self.worth(h, &self.members[h]);
+            let worth = self.worth(h, &self.members[h]);
+            self.rank[h] = ranked(worth);
             if self.rank[h] <= 0.0 {
                 self.refund(h);
             }
             if self.visits[h] < MOST_VISITS {
                 self.settled[h] = false;
             } else {
-                self.stored[h] = self.rank[h];
+                self.stored[h] = worth;
                 if self.rank[h] <= 0.0 {
                     // Not met again, it isn't carried out, and what's left
                     // on it is free for the rest.
@@ -778,7 +783,9 @@ impl<'a> Board<'a> {
                 if !self.could_join(g, r) || self.held_to(h, r) {
                     continue;
                 }
-                if self.gain(g, r) <= self.loss(h, r) {
+                // Nor when either has no value.
+                let worthwhile = self.gain(g, r) > self.loss(h, r);
+                if !worthwhile {
                     break;
                 }
                 if !self.way_clear(g, r) {
@@ -868,7 +875,7 @@ impl<'a> Board<'a> {
                 self.release(g);
                 self.refund(g);
             }
-            self.rank[g] = worth;
+            self.rank[g] = ranked(worth);
         }
     }
 
@@ -1070,7 +1077,7 @@ impl<'a> Board<'a> {
     /// Sets goal `g`'s worth again by the units now on it.
     fn weigh_again(&mut self, g: usize) {
         self.stored[g] = self.worth(g, &self.members[g]);
-        self.rank[g] = self.stored[g];
+        self.rank[g] = ranked(self.stored[g]);
     }
 
     /// Lets goal `g`'s units go if it's no longer worth carrying out.
@@ -1309,8 +1316,9 @@ impl<'a> Board<'a> {
             }
             Work::AirAttack { target, at, seen } => {
                 // It waits to strike again whether or not the airfield
-                // sends anything.
-                sent_at = Some(*target);
+                // sends anything, but not with no planes to send, as a goal
+                // with no value may have.
+                sent_at = (!self.members[g].is_empty()).then_some(*target);
                 for &m in &self.members[g] {
                     let Member::Plane { base, .. } = m else {
                         continue;
@@ -1464,6 +1472,18 @@ impl<'a> Board<'a> {
             told,
             settled,
         }
+    }
+}
+
+/// Where a goal of `worth` stands in the order: one with no value below
+/// all the rest carried out, which can take its units while it gains none
+/// ([computer-players#worth-without-value]).
+///
+/// [computer-players#worth-without-value]: ../../../../docs/spec/computer-players.toml
+fn ranked(worth: f32) -> f32 {
+    match worth.is_nan() {
+        true => f32::MIN_POSITIVE,
+        false => worth,
     }
 }
 
@@ -1704,7 +1724,11 @@ fn shelled(target: Piece, at: [f32; 2], seen: bool) -> Shelled {
     }
 }
 /// For each goal, the others its fight is linked to: those on the same
-/// side of an attack whose regions are near enough its own, by `steps`.
+/// side of an attack whose regions are near enough its own, by `steps`. One
+/// whose priority has no value adds nothing to another's gains or losses
+/// ([computer-players#priority-without-value]).
+///
+/// [computer-players#priority-without-value]: ../../../../docs/spec/computer-players.toml
 fn linked_goals(
     goals: &[Goal],
     steps: &[Option<Vec<Option<u32>>>],
@@ -1725,7 +1749,8 @@ fn linked_goals(
                 }
                 _ => false,
             };
-            (0..n).filter(|&h| h != g && near(h)).collect()
+            let valued = |h: usize| !goals[h].priority.is_nan();
+            (0..n).filter(|&h| h != g && valued(h) && near(h)).collect()
         })
         .collect()
 }

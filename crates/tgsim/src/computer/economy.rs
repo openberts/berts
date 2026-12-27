@@ -71,14 +71,13 @@ impl Offer<'_> {
     /// unit as just the one.
     fn worth(&self, ego: &Ego, picture: &Picture, parts: liking::Parts) -> f32 {
         let o = self.organization;
-        let world = picture.world;
         let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
         let one = |template, unpacks, mobile| liking::One {
             template,
             unpacks,
             at: None,
             mobile,
-            strength: world.template_value(template),
+            reach: 0.0,
             standing: false,
             own: Vec::new(),
         };
@@ -849,7 +848,8 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
                 continue;
             };
             let weight = weigh(template, at);
-            if weight <= 0.0 {
+            // Nor is one whose worth has no value built.
+            if weight <= 0.0 || weight.is_nan() {
                 continue;
             }
             if best.is_none_or(|(b, _)| weight > b) {

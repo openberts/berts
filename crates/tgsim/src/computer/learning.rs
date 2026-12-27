@@ -252,6 +252,18 @@ impl Memory {
             .fold(1.0, f32::max)
     }
 
+    /// How many notes it has of enemy things leaving each region, however
+    /// old (`computer-players#static-military-worth`).
+    pub fn enemy_departures(&self, picture: &Picture) -> Vec<usize> {
+        let mut out = vec![0; picture.world.regions.regions.len()];
+        for (&(region, side), notes) in &self.departures {
+            if picture.enemy_of(side) {
+                out[region] += notes.len();
+            }
+        }
+        out
+    }
+
     /// One region's defend factor, with `enemy` the full-health strength
     /// of the enemy things in it.
     fn region_defend(&self, picture: &Picture, region: usize, enemy: f32, s: &Learning) -> f32 {
