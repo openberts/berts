@@ -2253,22 +2253,36 @@ fn a_flare_on_a_truck_that_unpacks_goes_to_its_regions_defence() {
 }
 
 #[test]
+fn it_attacks_even_an_enemy_it_would_rather_leave_alone() {
+    let mut w = testing::skirmish();
+    rated_halves(&mut w);
+    let mut ego = mood();
+    likes(&mut ego, "squad", -1000.0);
+    ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    let onto = Command::MoveOnto {
+        organization: 0,
+        piece: crate::Piece::Organization(1),
+    };
+    assert!(orders.contains(&onto), "{orders:?}");
+}
+
+#[test]
 fn it_attacks_an_enemy_its_ally_flares() {
     let mut w = with_flares(testing::skirmish());
     rated_halves(&mut w);
     let mut ego = mood();
-    likes(&mut ego, "squad", -1000.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     let attack = Command::Attack {
         organization: 0,
         to: w.centre(1),
     };
+    // Unasked, it only attacks the region the enemy's in.
+    let unasked = planner(vec![ego.clone()]).thought(&w, 1);
+    assert!(!unasked.contains(&attack), "{unasked:?}");
     let mut p = planner(vec![ego]);
-    // Its mood would rather leave the enemy be.
-    assert!(!p.thought(&w, 1).contains(&attack));
     let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
     w.apply(3, flare("team_attack", Some(1), on)).unwrap();
-    w.time += 60.0;
     let orders = p.thought(&w, 1);
     assert!(orders.contains(&attack), "{orders:?}");
 }
@@ -3267,9 +3281,306 @@ fn a_unit_is_worth_its_templates_strength_however_hurt() {
     let whole = worth(&w);
     w.units[0].health /= 2.0;
     assert_eq!(worth(&w), whole);
-    // One that can't move goes by its strength as it stands.
+    // One that can't move goes by what it defends, here nothing.
     w.units[0].speed_max = 0.0;
-    assert!(worth(&w) < whole);
+    assert_eq!(worth(&w), 0.0);
+}
+
+#[test]
+fn a_defence_counts_for_more_the_stronger_the_enemy_up_to_a_limit() {
+    let v = mood().goal_engine.actor_value;
+    let factor = |own, enemy, standing| super::liking::threat_factor(&v, own, enemy, standing);
+    for standing in [true, false] {
+        assert_eq!(factor(100.0, 49.0, standing), 0.0);
+        assert_eq!(factor(100.0, 50.0, standing), 0.25);
+        assert_eq!(factor(100.0, 200.0, standing), 4.0);
+    }
+    // Past it, one standing is held there and a new one isn't worth it.
+    for own in [100.0, 0.0] {
+        assert_eq!(factor(own, 300.0, true), 4.0);
+        assert_eq!(factor(own, 300.0, false), 0.0);
+    }
+    // Nor is there any telling with neither side there.
+    for standing in [true, false] {
+        assert!(factor(0.0, 0.0, standing).is_nan());
+    }
+}
+
+/// Player 1's armed house, reaching 20, with its depot at `depot`, and
+/// what the house is worth to it as a defence where `own` strength of its
+/// side's meets `enemy`, `left` enemy things having gone.
+fn defended_depot(depot: [f32; 2], own: f32, enemy: f32, left: usize) -> (f32, f32) {
+    let mut w = depot_at(depot);
+    rate(&mut w, "house", 50.0);
+    w.buildings[0].fighter.notice = Some(20.0);
+    let ego = mood();
+    let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let region = picture.region(w.buildings[0].position).unwrap();
+    (picture.owned[region], picture.enemy[region]) = (own, enemy);
+    picture.departed[region] = left;
+    assert!(!w.regions.bottleneck(region));
+    let worth = |b, parts| {
+        let things = super::liking::things(&picture, crate::Piece::Building(b));
+        super::liking::worth(&ego, &picture, 1, parts, &things)
+    };
+    let economic = super::liking::Parts::ECONOMIC;
+    let military = super::liking::Parts::MILITARY;
+    let scaling = ego.goal_engine.actor_value.scaling_mult;
+    let defends = (worth(0, military) - worth(0, economic)) / scaling;
+    (defends, worth(1, economic))
+}
+
+#[test]
+fn a_defence_is_worth_what_it_covers_of_its_own() {
+    // Within 0.6 of its reach.
+    let (worth, depot) = defended_depot([30.0, 20.0], 100.0, 100.0, 0);
+    assert!(depot > 0.0);
+    assert!((worth - depot).abs() < 1e-3, "{worth} {depot}");
+    // More where the enemy is stronger.
+    let (worth, depot) = defended_depot([30.0, 20.0], 100.0, 200.0, 0);
+    assert!((worth - 4.0 * depot).abs() < 1e-3, "{worth} {depot}");
+    // Nothing where the enemy is weak, or for what stands further off.
+    assert!(defended_depot([30.0, 20.0], 100.0, 10.0, 0).0.abs() < 1e-3);
+    assert!(defended_depot([60.0, 60.0], 100.0, 100.0, 0).0.abs() < 1e-3);
+}
+
+#[test]
+fn a_defence_gains_by_enemies_leaving_its_region_however_weak_they_are() {
+    let (worth, _) = defended_depot([60.0, 60.0], 100.0, 10.0, 3);
+    assert!((worth - 60.0).abs() < 1e-3, "{worth}");
+    // Even with neither side there, while it covers nothing.
+    let (worth, _) = defended_depot([60.0, 60.0], 0.0, 0.0, 3);
+    assert!((worth - 60.0).abs() < 1e-3, "{worth}");
+}
+
+#[test]
+fn a_defence_covering_something_has_no_worth_where_neither_side_has_strength() {
+    let (worth, _) = defended_depot([30.0, 20.0], 0.0, 0.0, 3);
+    assert!(worth.is_nan(), "{worth}");
+}
+
+#[test]
+fn a_new_defence_isnt_built_where_its_worth_has_no_value() {
+    let mut w = builder();
+    let site = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();
+    site.fighter.notice = Some(1000.0);
+    let orders = planner(vec![likes_bunkers()]).thought(&w, 1);
+    assert!(builds(&orders), "{orders:?}");
+    // Armed, it would cover the house, with no strength of either side's
+    // about.
+    rate(&mut w, "bunker", 50.0);
+    let orders = planner(vec![likes_bunkers()]).thought(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+}
+
+/// A repair of player 1's house in [`damaged_house`] worth `priority`.
+fn repair_worth(w: &World, priority: f32) -> super::planner::Goal {
+    let b = w.buildings.len() - 1;
+    super::planner::Goal {
+        key: Key::Repair(b),
+        priority,
+        cost: 0.0,
+        work: Work::Repair {
+            piece: crate::Piece::Building(b),
+            at: w.buildings[b].position,
+        },
+    }
+}
+
+#[test]
+fn a_goal_with_no_value_goes_on_only_if_it_was_carried_out_or_is_new() {
+    let mut w = damaged_house(0.5);
+    let goal = repair_worth(&w, super::liking::NO_VALUE);
+    let goes_on = |w: &World, p: &mut Planner| {
+        let mut goals = vec![goal.clone()];
+        p.weigh(w, &mut goals);
+        !goals.is_empty()
+    };
+    let mut p = planner(vec![mood()]);
+    assert!(goes_on(&w, &mut p));
+    p.meet(&super::picture::Picture::new(&w, 1, &mut Vec::new()));
+    assert!(!goes_on(&w, &mut p));
+    p.carry(goal.key.clone());
+    assert!(goes_on(&w, &mut p));
+    // Another side's now, it's new again.
+    let mut p = planner(vec![mood()]);
+    p.meet(&super::picture::Picture::new(&w, 1, &mut Vec::new()));
+    let house = w.buildings.len() - 1;
+    w.buildings[house].owner = 2;
+    assert!(goes_on(&w, &mut p));
+}
+
+#[test]
+fn an_attack_with_no_value_leaves_those_near_it_to_gain_units() {
+    let mut w = testing::skirmish();
+    rated_halves(&mut w);
+    let attack = |key, priority| super::planner::Goal {
+        key,
+        priority,
+        cost: 0.0,
+        work: Work::Force {
+            region: 1,
+            to: w.centre(1),
+            attack: true,
+            approach: super::planner::Approach::Attack,
+            strength: super::fighting::wanted(
+                &mood(),
+                &super::picture::Picture::new(&w, 1, &mut Vec::new()),
+                1,
+                true,
+                false,
+            ),
+        },
+    };
+    let goals = vec![
+        attack(Key::Attack(1), 1000.0),
+        attack(
+            Key::AttackThing(crate::Piece::Organization(1)),
+            super::liking::NO_VALUE,
+        ),
+    ];
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let chosen = super::choosing::choose(&planner(vec![mood()]), &picture, goals);
+    let on = chosen.serving.get(&Member::Organization(0));
+    assert_eq!(on, Some(&Key::Attack(1)));
+}
+
+#[test]
+fn an_air_attack_with_no_value_strikes_nothing() {
+    let mut w = airfield(100.0);
+    halves(&mut w);
+    let struck = |priority| {
+        let target = crate::Piece::Building(2);
+        let goal = super::planner::Goal {
+            key: Key::AirAttack(target),
+            priority,
+            cost: 0.0,
+            work: Work::AirAttack {
+                target,
+                at: w.buildings[2].position,
+                seen: true,
+            },
+        };
+        let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        let chosen = super::choosing::choose(&planner(vec![mood()]), &picture, vec![goal]);
+        chosen.struck.len()
+    };
+    assert_eq!(struck(1000.0), 1);
+    assert_eq!(struck(super::liking::NO_VALUE), 0);
+}
+
+#[test]
+fn a_way_blocked_by_what_it_would_leave_alone_is_hardly_flared() {
+    let mut w = testing::skirmish();
+    rated_halves(&mut w);
+    let mut ego = mood();
+    likes(&mut ego, "squad", -1000.0);
+    let p = planner(vec![ego]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(&w, 1, &mut memory);
+    let region = picture.region(w.centre(1)).unwrap();
+    let priority = p.way_blocked(&picture, region).priority;
+    assert!(priority > 0.0 && priority < 0.001, "{priority}");
+}
+
+#[test]
+fn a_goal_with_no_value_keeps_its_units_and_gains_none() {
+    let w = damaged_house(0.5);
+    let goal = repair_worth(&w, super::liking::NO_VALUE);
+    let other = |priority| super::planner::Goal {
+        key: Key::Construct(0),
+        priority,
+        cost: 0.0,
+        work: Work::Sent {
+            workers: vec![0],
+            region: 0,
+            order: Command::Stop { organization: 0 },
+            busy: Vec::new(),
+            bonus: 0.0,
+            strength: None,
+        },
+    };
+    // Which goal has the engineer after a think that `on` starts with him.
+    let serving = |on: Option<Key>, goals: Vec<super::planner::Goal>| {
+        let mut p = planner(vec![mood()]);
+        if let Some(key) = on {
+            p.serve(Member::Organization(0), key);
+        }
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        let chosen = super::choosing::choose(&p, &picture, goals);
+        assert!(chosen.carried.contains(&goal.key));
+        chosen.serving.get(&Member::Organization(0)).cloned()
+    };
+    let repairing = Some(goal.key.clone());
+    assert_eq!(serving(None, vec![goal.clone()]), None);
+    assert_eq!(serving(repairing.clone(), vec![goal.clone()]), repairing);
+    // One with a value takes him, and he doesn't come back.
+    let both = vec![other(1.0), goal.clone()];
+    let building = Some(Key::Construct(0));
+    assert_eq!(serving(repairing, both.clone()), building);
+    assert_eq!(serving(building.clone(), both), building);
+}
+
+#[test]
+fn a_source_of_supply_counts_what_stands_at_the_edge_of_its_range() {
+    let mut w = depot_at([60.0, 60.0]);
+    let spot = w.buildings[0].position;
+    let edge = [spot[0] + 30.0, spot[1]];
+    w.buildings[1].position = edge;
+    let supplies = |w: &World| {
+        let ego = mood();
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let things = super::liking::things(&picture, crate::Piece::Building(0));
+        let parts = super::liking::Parts {
+            supplies: true,
+            ..super::liking::Parts::ECONOMIC
+        };
+        let economic = super::liking::Parts::ECONOMIC;
+        let worth = |parts| super::liking::worth(&ego, &picture, 1, parts, &things);
+        worth(parts) - worth(economic)
+    };
+    // At the edge of its range is within it.
+    assert!(supplies(&w) > 0.0);
+    w.buildings[1].position[0] += 0.5;
+    assert_eq!(supplies(&w), 0.0);
+}
+
+#[test]
+fn a_defence_covers_a_regiment_whole_by_its_own_position() {
+    let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+    w.add_buildings(&[testing::building(9, 1, [30.0, 30.0])]);
+    rated_halves(&mut w);
+    rate(&mut w, "house", 50.0);
+    let house = w.buildings.len() - 1;
+    w.buildings[house].fighter.notice = Some(20.0);
+    // Its soldiers bring money.
+    let makes = tgdata::Economy {
+        production: testing::amounts(&[("money", 10.0)]),
+        ..Default::default()
+    };
+    let soldier = w.units[w.organizations[0].units[0]].template.clone();
+    w.rules.economies.insert(soldier, makes);
+    w.rules.economy = testing::economy().rules.economy;
+    let covers = |regiment: [f32; 2], members: [f32; 2]| {
+        let mut w = w.clone();
+        testing::put_organization(&mut w, 0, regiment);
+        for u in w.organizations[0].units.clone() {
+            w.units[u].position = members;
+        }
+        assert!(!w.lone(0));
+        let ego = mood();
+        let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        let region = picture.region(w.buildings[house].position).unwrap();
+        (picture.owned[region], picture.enemy[region]) = (100.0, 100.0);
+        let things = super::liking::things(&picture, crate::Piece::Building(house));
+        let worth = |parts| super::liking::worth(&ego, &picture, 1, parts, &things);
+        worth(super::liking::Parts::MILITARY) - worth(super::liking::Parts::ECONOMIC)
+    };
+    assert!(covers([30.0, 25.0], [10.0, 10.0]) > 0.0);
+    assert_eq!(covers([10.0, 10.0], [30.0, 25.0]), 0.0);
 }
 
 #[test]

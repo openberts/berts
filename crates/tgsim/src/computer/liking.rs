@@ -88,6 +88,12 @@ pub(super) fn most_per_think(ego: &Ego, world: &World, templates: &[&Id]) -> u32
     set.unwrap_or(engine.default_max_recruited_per_think)
 }
 
+/// The worth of a defence where neither side has any strength. It isn't
+/// above, below or equal to anything, and nothing added to it or
+/// multiplying it gives it a value, which is how each use of a worth comes
+/// to treat it as it should (`computer-players#worth-without-value`).
+pub(super) const NO_VALUE: f32 = f32::NAN;
+
 /// Which parts of a thing's worth a use weighs besides what it brings
 /// (`computer-players#worth-uses`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -154,8 +160,8 @@ pub(super) struct One<'a> {
     pub at: Option<[f32; 2]>,
     /// Whether its template can move.
     pub mobile: bool,
-    /// Its strength as it stands, which a thing that can't move is worth.
-    pub strength: f32,
+    /// How far it defends, for one that can't move.
+    pub reach: f32,
     /// Whether it stands yet, rather than being weighed for building.
     pub standing: bool,
     /// What's left out of what it supplies: itself, and its regiment or
@@ -164,7 +170,8 @@ pub(super) struct One<'a> {
 }
 
 /// What `things`, together one thing of `side`'s, are worth to the
-/// computer player with `parts` weighed, reckoned by `side`'s income.
+/// computer player with `parts` weighed, reckoned by `side`'s income, or
+/// [`NO_VALUE`].
 pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, things: &[One]) -> f32 {
     let balance = picture.balance_of(side);
     let mut out = 0.0;
@@ -184,7 +191,7 @@ pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, thing
             false => 0.0,
         };
         let military = match parts.military {
-            true => military(ego, picture.world, one),
+            true => military(ego, picture, side, one),
             false => 0.0,
         };
         let distance = match (parts.distance, one.at) {
@@ -267,44 +274,115 @@ fn supplied(ego: &Ego, picture: &Picture, side: u32, one: &One) -> f32 {
     if side != player && !world.sides.friendly(player, side) {
         return 0.0;
     }
-    let buildings = (picture.buildings.iter()).map(|&b| Piece::Building(b));
-    let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
-    let mut out = 0.0;
-    for piece in buildings.chain(organizations) {
-        let template = world.template_of(piece.into());
-        if one.own.contains(&piece) || !world.economy_of(template).supply_required {
-            continue;
-        }
-        let there = world.middle(piece);
-        if crate::distance(there, at) >= range {
-            continue;
-        }
-        // A source yet to be built counts only what's going without.
-        if !one.standing && world.supplied(player, there) {
-            continue;
-        }
-        out += worth(
-            ego,
-            picture,
-            player,
-            Parts::ECONOMIC,
-            &things(picture, piece),
-        );
-    }
-    out
+    let needs = |&p: &Piece| {
+        world
+            .economy_of(world.template_of(p.into()))
+            .supply_required
+    };
+    // A source yet to be built counts only what's going without.
+    let without = |&p: &Piece| one.standing || !world.supplied(player, position(world, p));
+    (near(picture, one, at, range).filter(needs).filter(without))
+        .map(|p| worth(ego, picture, player, Parts::ECONOMIC, &things(picture, p)))
+        .sum()
 }
 
-/// One thing's strength, as a computer player values it: by its
+/// The computer player's own things within `range` of `at`, but for `one`
+/// weighed there (`computer-players#things-near-spot`).
+fn near<'a>(
+    picture: &'a Picture,
+    one: &'a One,
+    at: [f32; 2],
+    range: f32,
+) -> impl Iterator<Item = Piece> + 'a {
+    let buildings = (picture.buildings.iter()).map(|&b| Piece::Building(b));
+    let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
+    (buildings.chain(organizations))
+        .filter(|p| !one.own.contains(p))
+        .filter(move |&p| crate::distance(position(picture.world, p), at) <= range)
+}
+
+/// Where a thing stands as a whole: an organization at its own position,
+/// wherever its members are.
+fn position(world: &World, piece: Piece) -> [f32; 2] {
+    match piece {
+        Piece::Organization(r) => world.standing_point(r),
+        Piece::Building(b) => world.buildings[b].position,
+    }
+}
+
+/// One thing's strength, as a computer player values it for `side`: by its
 /// template's combat value for one that can move, or one weighed nowhere
-/// (`computer-players#mobile-military-worth`),
-/// else by its strength as it stands.
-fn military(ego: &Ego, world: &World, one: &One) -> f32 {
+/// (`computer-players#mobile-military-worth`), else by what it defends.
+fn military(ego: &Ego, picture: &Picture, side: u32, one: &One) -> f32 {
     let v = &ego.goal_engine.actor_value;
-    let value = match one.mobile || one.at.is_none() {
-        true => world.template_value(one.template),
-        false => one.strength,
+    let world = picture.world;
+    let at = one.at.and_then(|at| Some((at, picture.region(at)?)));
+    let worth = match at {
+        Some((at, region)) if !one.mobile => defence(ego, picture, side, one, at, region),
+        _ => world.template_value(one.template) * v.military_cv_mult,
     };
-    value * v.military_cv_mult * v.military_value_scaling_mult
+    worth * v.military_value_scaling_mult
+}
+
+/// What a thing of `side`'s that can't move is worth for what it defends
+/// from `at` in `region` (`computer-players#static-military-worth`).
+fn defence(ego: &Ego, picture: &Picture, side: u32, one: &One, at: [f32; 2], region: usize) -> f32 {
+    let v = &ego.goal_engine.actor_value;
+    let world = picture.world;
+    let stock = (world.rules.airfields.get(one.template)).map_or(0.0, |a| {
+        a.stock.iter().map(|s| world.template_value(s)).sum()
+    });
+    if world.template_value(one.template) + stock <= 0.0 || one.reach <= 0.0 {
+        return 0.0;
+    }
+    let own = picture.strength_of(side, region);
+    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    let traffic = picture.departed[region] as f32 * v.military_value_enemy_traffic_value;
+    let range = one.reach * v.military_value_radius_mult;
+    let covered: Vec<Piece> = near(picture, one, at, range).collect();
+    let bottleneck = world.regions.bottleneck(region);
+    // With nothing for the ratio to scale, it doesn't matter that it has no
+    // value.
+    if covered.is_empty() && !bottleneck {
+        return traffic;
+    }
+    let threat = threat_factor(v, own, enemy, one.standing);
+    let mut scaled = match bottleneck {
+        true => v.military_value_bottleneck_value,
+        false => 0.0,
+    };
+    for piece in covered {
+        scaled += worth(ego, picture, side, Parts::ECONOMIC, &things(picture, piece));
+    }
+    traffic + threat * scaled
+}
+
+/// What most of a defence's worth is multiplied by where its side has
+/// `own` strength and the computer player's enemies `enemy`: [`NO_VALUE`]
+/// with neither.
+pub(super) fn threat_factor(
+    v: &tgdata::sai::ActorValue,
+    own: f32,
+    enemy: f32,
+    standing: bool,
+) -> f32 {
+    if own <= 0.0 && enemy <= 0.0 {
+        return NO_VALUE;
+    }
+    let most = v.military_value_influence_ratio_max;
+    let ratio = match enemy / own {
+        q if q < v.military_value_influence_ratio_min => 0.0,
+        q if q > most && !standing => 0.0,
+        q => q.min(most),
+    };
+    libm::powf(ratio, v.military_value_influence_ratio_exponent)
+}
+
+/// How far a thing of `template` that can't move defends: its garrison's
+/// guard zone, else as near as it notices things, `notice`.
+fn reach(world: &World, template: &Id, notice: Option<f32>) -> f32 {
+    let guards = world.rules.guard_zones.get(template).copied();
+    guards.or(notice).unwrap_or(0.0)
 }
 
 /// The things a piece is weighed as: a building; or an organization's own
@@ -323,7 +401,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                 unpacks: None,
                 at: Some(building.position),
                 mobile: false,
-                strength: super::picture::combat_value(world, piece),
+                reach: reach(world, &building.template, building.fighter.notice),
                 standing: building.standing(),
                 own,
             }]
@@ -341,7 +419,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                     unpacks,
                     at: Some(world.centre(r)),
                     mobile: true,
-                    strength: 0.0,
+                    reach: 0.0,
                     standing: true,
                     own: vec![piece],
                 });
@@ -360,13 +438,13 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
 /// The unit at `u` weighed on its own, at its spot.
 pub(super) fn unit(world: &World, u: usize) -> One<'_> {
     let unit = &world.units[u];
-    let t = crate::Target::Unit(u);
+    let notice = unit.fighter.as_ref().and_then(|f| f.notice);
     One {
         template: &unit.template,
         unpacks: None,
         at: Some(unit.position),
         mobile: unit.speed_max > 0.0,
-        strength: world.target_value(t) * world.health_share(t).unwrap_or(1.0),
+        reach: reach(world, &unit.template, notice),
         standing: true,
         own: vec![Piece::Organization(unit.organization)],
     }
@@ -375,12 +453,13 @@ pub(super) fn unit(world: &World, u: usize) -> One<'_> {
 /// A building of `template` weighed for building, at `at` if it has a
 /// spot yet.
 pub(super) fn to_build<'a>(world: &World, template: &'a Id, at: Option<[f32; 2]>) -> One<'a> {
+    let notice = (world.rules.buildable.get(template)).and_then(|b| b.fighter.notice);
     One {
         template,
         unpacks: None,
         at,
         mobile: false,
-        strength: world.template_value(template),
+        reach: reach(world, template, notice),
         standing: false,
         own: Vec::new(),
     }

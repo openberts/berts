@@ -211,6 +211,16 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
+/// The least an attack's target counts as worth, one with no value
+/// included (`computer-players#region-attack-target`).
+const LEAST_TARGET: f32 = 0.0001;
+
+/// What the enemy's `piece` is worth as the target of an attack on its
+/// region.
+pub(super) fn target_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    piece_worth(ego, picture, piece, Parts::TARGET).max(LEAST_TARGET)
+}
+
 /// What a thing is worth with the `parts` its use weighs, reckoned by
 /// its own side's income, and how much the mood likes its kind.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Parts) -> f32 {
@@ -302,7 +312,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        let worth = piece_worth(ego, picture, known.piece, Parts::TARGET);
+        let worth = target_worth(ego, picture, known.piece);
         let (at, approach) = match known.seen {
             true => (known.at, Approach::Onto(known.piece)),
             false => (picture.centre(region), Approach::Move),
