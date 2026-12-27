@@ -693,6 +693,15 @@ fn effects(dir: &str, filter: &str) -> Res {
                     line(&format!("{id} weapon {i} {event}"), c)?;
                 }
             }
+            for (event, cues) in [("start", &e.start_animations), ("shot", &e.shot_animations)] {
+                for c in cues {
+                    let every = c.every;
+                    outln!(
+                        "    {id} weapon {i} {event}: animate {} every {every}",
+                        c.animation
+                    );
+                }
+            }
         }
     }
     outln!(

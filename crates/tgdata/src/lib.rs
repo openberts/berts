@@ -77,8 +77,8 @@ pub use economy::{
     Amounts, Economy, EconomyEffect, EconomyRules, Logistics, ResourceKind, ResourceRole, Supply,
 };
 pub use effects::{
-    DECAL_LAYERS, DamageNumbers, Decal, Fitted, HealthCue, HealthTrigger, ObjectEffects,
-    ThingMarks, Vfx, VfxCue, VfxText, VfxTint, VfxTracer, WeaponEffects,
+    AnimationCue, DECAL_LAYERS, DamageNumbers, Decal, Fitted, HealthCue, HealthTrigger,
+    ObjectEffects, ThingMarks, Vfx, VfxCue, VfxText, VfxTint, VfxTracer, WeaponEffects,
 };
 pub use entrenchment::{ENTRENCHED, Entrenchment, EntrenchmentRate};
 pub use experience::{CombatEffect, Efficiency, ExperienceGains, Level, Levels, level_property};

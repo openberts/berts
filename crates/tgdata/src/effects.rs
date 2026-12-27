@@ -273,6 +273,19 @@ pub struct WeaponEffects {
     pub per_target: Vec<VfxCue>,
     pub per_target_sounds: Vec<crate::Cue>,
     pub end: Vec<VfxCue>,
+    /// The animations its user plays as a shot begins and as it's fired,
+    /// e.g. a gun's recoil.
+    pub start_animations: Vec<AnimationCue>,
+    pub shot_animations: Vec<AnimationCue>,
+}
+
+/// One of its thing's own [`View::object_animations`](crate::View::object_animations)
+/// that a weapon has it play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnimationCue {
+    pub animation: Id,
+    /// Plays on the first shot of every this many.
+    pub every: u32,
 }
 
 /// How damage and heal numbers show.
@@ -527,6 +540,18 @@ fn object_animation(f: &defs::Fxc) -> Option<Id> {
     not_null(f.object_animation_ids.clone()).filter(|_| plays)
 }
 
+/// The animations of its user's a weapon's commands play.
+pub(crate) fn animation_cues(fxcs: &[defs::Fxc]) -> Vec<AnimationCue> {
+    (fxcs.iter())
+        .filter_map(|f| {
+            Some(AnimationCue {
+                animation: object_animation(f)?,
+                every: f.frequency.or(Some(1)).filter(|&n| n > 0)?,
+            })
+        })
+        .collect()
+}
+
 /// The cues `cue` finds in a template's commands, by where they sit: in its
 /// view, its mover, its states and its components' disturbances. Audio and
 /// effects read the same commands, each its own kind of them.
@@ -656,6 +681,10 @@ mod tests {
              \t\t\t\t[WhenDo Template=FXC_CreateVFX]\n\t\t\t\tvfx_ids = puff\n\
              \t\t\t\tat = target_hit_position\n\t\t\t\ttarget_flags = +infantry\n\
              \t\t\t\tterrain_group_filter = snow\n\t\t\t\tdelay = 0.5\n\t\t\t\tfrequency = 2\n\
+             \t\t\t\t[WhenStart Template=FXC_PlayObjectAnimation]\n\
+             \t\t\t\tobject_animation_IDS = Recoil1\n\
+             \t\t\t\t[WhenDo Template=FXC_PlayObjectAnimation]\n\
+             \t\t\t\tobject_animation_IDS = Recoil2\n\t\t\t\tfrequency = 3\n\
              \t\t\t}\n\t\t}\n\t}\n}\n",
             "Thing",
         );
@@ -722,6 +751,12 @@ mod tests {
             ..cue("puff")
         };
         assert_eq!(weapon.effects.shot, [puff]);
+        let recoil = |animation: &str, every| AnimationCue {
+            animation: Id::from(animation),
+            every,
+        };
+        assert_eq!(weapon.effects.start_animations, [recoil("Recoil1", 1)]);
+        assert_eq!(weapon.effects.shot_animations, [recoil("Recoil2", 3)]);
     }
 
     #[test]
