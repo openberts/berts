@@ -1394,6 +1394,10 @@ pub struct Aspect {
     /// E.g. `aspect_unpacking`, for the state it's shown in.
     pub ids: Option<Id>,
     pub model: Option<String>,
+    /// The texture drawn in place of its model's main one, with `%s` for
+    /// the view's resource prefix and then its own.
+    pub skin: Option<String>,
+    pub aspect_prefix: Option<String>,
     /// How far across and along the ground it reaches; zeros to have that
     /// measured from the model.
     pub ground_size: Option<[f32; 2]>,
