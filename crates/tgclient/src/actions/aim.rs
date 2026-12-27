@@ -165,7 +165,11 @@ pub fn aim(
     loaded: Res<Loaded>,
     local: Res<Local>,
     (selection, groups, aimed_for): (Res<Selection>, Res<ControlGroups>, Res<AimedFor>),
-    (focus, log): (Res<crate::Focus>, Option<Res<crate::messages::MessageLog>>),
+    (focus, remembering, log): (
+        Res<crate::Focus>,
+        crate::pointing::Remembering,
+        Option<Res<crate::messages::MessageLog>>,
+    ),
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
@@ -227,17 +231,23 @@ pub fn aim(
             _ => giving.deliver(selection.building(), i, point),
         },
         Page::Flaring(i, target) => {
-            let focus = *focus;
-            let focus = super::tribute::picked(giving.sim, focus);
+            // team-commands#thing-clicked: but for Explore, which takes only
+            // places.
+            let explores =
+                (menus.team.get(i)).is_some_and(|t| t.ids == tgdata::CommandId::TeamExplore);
+            let mut focus = super::tribute::picked(giving.sim, *focus);
+            if focus == crate::Focus::Nothing
+                && !explores
+                && let Some(b) = remembering.at(giving.sim, point)
+            {
+                focus = super::tribute::picked(giving.sim, crate::Focus::Building(b));
+            }
             // team-commands#building-targeting: a place does nothing.
             let building = menus.gives_building(i) || menus.requests_building(i);
             if building && focus == crate::Focus::Nothing {
                 return;
             }
-            // team-commands#thing-clicked: accepted or refused, but for
-            // Explore, which takes only places.
-            let explores =
-                (menus.team.get(i)).is_some_and(|t| t.ids == tgdata::CommandId::TeamExplore);
+            // Accepted or refused.
             if let Some(piece) = focus.piece().filter(|_| !explores) {
                 giving.orders.flash(piece);
             }

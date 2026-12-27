@@ -61,6 +61,9 @@ pub struct Fog {
     /// When, in game seconds, each building was last seen, for those seen
     /// since the start.
     seen_at: Vec<Option<f32>>,
+    /// The ground each building covers, kept here as one that's gone has
+    /// none while its picture still stands there.
+    footprints: Vec<Option<tgmap::Obstacle>>,
     /// The step and lifting it was taken for.
     taken: Option<(u64, bool)>,
     /// Whether it was taken afresh this frame.
@@ -129,6 +132,24 @@ impl Fog {
         }
     }
 
+    /// The building at `point` that shows only as it was last seen, if a
+    /// click can land on it, whether or not it still stands
+    /// ([selection#click-visible-or-remembered]).
+    ///
+    /// [selection#click-visible-or-remembered]: ../../../docs/spec/selection.toml
+    pub fn remembered_at(&self, sim: &World, point: [f32; 2]) -> Option<usize> {
+        (self.footprints.iter().enumerate())
+            .filter(|(_, ground)| ground.as_ref().is_some_and(|g| g.distance(point) == 0.0))
+            .map(|(b, _)| b)
+            .find(|&b| self.remembers(sim, b))
+    }
+
+    /// Whether the building at `b` shows only as it was last seen, and a
+    /// click can land on it.
+    pub fn remembers(&self, sim: &World, b: usize) -> bool {
+        self.building(b) == Look::Remembered && sim.buildings[b].fighter.targetable
+    }
+
     /// How much light the ground under each tile keeps, row-major from
     /// the south-west corner: the share of its brightness it looks.
     fn light(&self) -> impl Iterator<Item = u8> + '_ {
@@ -194,6 +215,12 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     }
     fog.taken = Some((sim.steps, fog.lifted));
     let fog = &mut *fog;
+    fog.footprints.resize(sim.buildings.len(), None);
+    for (kept, b) in fog.footprints.iter_mut().zip(&sim.buildings) {
+        if kept.is_none() {
+            kept.clone_from(&b.obstacle);
+        }
+    }
     let player = local.0.filter(|_| !fog.lifted);
     let hidden = player.filter(|_| sim.fog.setting != tgdata::FogSetting::None);
     let Some(p) = hidden else {
@@ -417,5 +444,46 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Fog>().building(0), Look::Remembered);
         assert_eq!(owner(&app), Some(1));
+    }
+
+    #[test]
+    fn a_remembered_building_is_clicked_where_it_stood_though_its_gone() {
+        // `team-commands#thing-clicked`
+        let mut world = crate::orders::testing::with_hq_by(1, tgsim::Rules::default());
+        world.set_fog(tgdata::FogSetting::Explored);
+        let at = world.buildings[0].position;
+        world.buildings[0].fighter.targetable = true;
+        world.buildings[0].obstacle = Some(tgmap::Obstacle {
+            position: at,
+            facing: [0.0, 1.0],
+            shape: tgdata::Shape::Circle { radius: 3.0 },
+            soft: tgdata::Shape::Point,
+        });
+        let mut app = App::new();
+        app.insert_resource(Sim(world))
+            .insert_resource(Local(Some(1)))
+            .insert_resource(Fog::default())
+            .add_systems(Update, look);
+        app.update();
+        let on = |app: &App, x: f32| {
+            let sim = &app.world().resource::<Sim>().0;
+            let fog = app.world().resource::<Fog>();
+            fog.remembered_at(sim, [at[0] + x, at[1]])
+        };
+        // In sight, it's pointed at as it is.
+        assert_eq!(on(&app, 0.0), None);
+
+        app.insert_resource(Local(Some(3)));
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.0.steps += 1;
+        sim.0.buildings[0].obstacle = None;
+        sim.0.buildings[0].state = State::Destroyed(sim.0.time);
+        app.update();
+        assert_eq!(on(&app, 2.0), Some(0));
+        assert_eq!(on(&app, 4.0), None);
+        // What can't be targeted lets the click through.
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.0.buildings[0].fighter.targetable = false;
+        assert_eq!(on(&app, 2.0), None);
     }
 }

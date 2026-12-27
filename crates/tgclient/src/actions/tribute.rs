@@ -93,12 +93,14 @@ impl Tributes<'_, '_> {
 
 /// What a team command clicked on `focus` is about: what a selecting click
 /// would pick, so the city one of its buildings is of, and nothing where
-/// that can't be picked ([team-commands#thing-clicked]).
+/// that can't be picked. One the player remembers that's gone since is no
+/// longer its city's ([team-commands#thing-clicked]).
 ///
 /// [team-commands#thing-clicked]: ../../../../docs/spec/team-commands.toml
 pub(super) fn picked(sim: &tgsim::World, focus: Focus) -> Focus {
     match focus {
         Focus::Building(b) if !sim.buildings[b].fighter.targetable => Focus::Nothing,
+        Focus::Building(b) if sim.buildings[b].gone() => focus,
         Focus::Building(b) => Focus::Building(sim.city_of(b).unwrap_or(b)),
         _ => focus,
     }
@@ -294,6 +296,9 @@ mod tests {
         assert_eq!(on(0), Focus::Building(0));
         assert_eq!(on(1), Focus::Building(0));
         assert_eq!(on(2), Focus::Nothing);
+        // One destroyed since it was last seen is judged itself.
+        sim.buildings[1].state = tgsim::State::Destroyed(0.0);
+        assert_eq!(picked(sim, Focus::Building(1)), Focus::Building(1));
     }
 
     /// Clicks `focus` with Request Building armed for player 2.

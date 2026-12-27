@@ -88,16 +88,19 @@ pub(super) fn aim(world: &mut World, click: Click) -> Result<(), Refused> {
                 .get_resource::<crate::Sim>()
                 .ok_or(Refused::NotInMatch)?;
             // Said the same whether or not it still stands.
-            if super::look::remembered(world, id).is_some() {
-                return Err(Refused::OutOfSight { thing: id });
+            if let Some(at) = super::look::remembered(world, id) {
+                let b = super::look::remembered_target(world, id)
+                    .ok_or(Refused::OutOfSight { thing: id })?;
+                (at, crate::Focus::Building(b))
+            } else {
+                let at = super::play::thing_at(&sim.0, id)?;
+                let named = match super::play::piece(&sim.0, id) {
+                    Some(tgsim::Piece::Organization(r)) => crate::Focus::Organization(r),
+                    Some(tgsim::Piece::Building(b)) => crate::Focus::Building(b),
+                    None => return Err(format!("nothing on the map is {id}").into()),
+                };
+                (at, named)
             }
-            let at = super::play::thing_at(&sim.0, id)?;
-            let named = match super::play::piece(&sim.0, id) {
-                Some(tgsim::Piece::Organization(r)) => crate::Focus::Organization(r),
-                Some(tgsim::Piece::Building(b)) => crate::Focus::Building(b),
-                None => return Err(format!("nothing on the map is {id}").into()),
-            };
-            (at, named)
         }
         Lands::Ground(at) => {
             let loaded = world
@@ -209,6 +212,10 @@ impl Click {
         };
         let sim = &sim.0;
         match self.lands {
+            // The cursor's on nothing it shows, over one only remembered.
+            Lands::On(id)
+                if under == crate::Focus::Nothing
+                    && super::look::remembered_target(world, id).is_some() => {}
             Lands::On(id) => {
                 let wanted = super::play::piece(sim, id);
                 if wanted.is_none() || under.piece() != wanted {
@@ -477,6 +484,22 @@ mod tests {
                 Err(Refused::OutOfSight { thing: 51 })
             );
             assert_eq!(super::super::look::remembered(&world, 51), Some(at));
+            // A team command is given on it all the same.
+            world.insert_resource(crate::actions::Page::Flaring(
+                0,
+                crate::actions::Target::All,
+            ));
+            world.init_resource::<crate::pointing::Placed>();
+            world.init_resource::<crate::pointing::Named>();
+            world.init_resource::<super::super::input::OnMinimap>();
+            let click = Click {
+                button: MouseButton::Left,
+                keys: Vec::new(),
+                lands: Lands::On(51),
+            };
+            assert_eq!(aim(&mut world, click), Ok(()));
+            let named = world.resource::<crate::pointing::Named>().0;
+            assert_eq!(named, Some(crate::Focus::Building(0)));
         }
     }
 

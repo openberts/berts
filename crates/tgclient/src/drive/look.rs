@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy::prelude::*;
 use serde::Serialize;
 
+use crate::actions::Page;
 use crate::fog::{Fog, Look as Shows};
 use crate::messages::{About, MessageLog};
 use crate::object_display::Glance;
@@ -540,6 +541,21 @@ pub(super) fn remembered(world: &World, id: u32) -> Option<[f32; 2]> {
     // One in sight with the same id is listed first.
     let thing = things(world).into_iter().find(|t| t.id == id)?;
     (thing.section == "known").then_some(thing.at)
+}
+
+/// The building with id `id` that the player only remembers, for a team
+/// command armed to be given on: nothing else takes a click there
+/// ([team-commands#thing-clicked]).
+///
+/// [team-commands#thing-clicked]: ../../../../docs/spec/team-commands.toml
+pub(super) fn remembered_target(world: &World, id: u32) -> Option<usize> {
+    let armed = world.get_resource::<Page>();
+    if !armed.is_some_and(|p| matches!(p, Page::Flaring(..))) {
+        return None;
+    }
+    remembered(world, id)?;
+    let (sim, fog) = (&world.resource::<Sim>().0, world.get_resource::<Fog>()?);
+    (0..sim.buildings.len()).find(|&b| sim.buildings[b].id == id && fog.remembers(sim, b))
 }
 
 /// What [`shown`] gives that the player can select: something else, such as
