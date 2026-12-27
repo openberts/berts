@@ -511,8 +511,13 @@ fn made_at(made: f32, now: f32) -> ModelClock {
     }
 }
 
-/// Map objects newly drawn, other than projectiles in flight.
-type NewObject = (Added<MapObject>, Without<effects::ProjectileView>);
+/// Map objects newly drawn, other than projectiles in flight and what
+/// stands at wall places.
+type NewObject = (
+    Added<MapObject>,
+    Without<effects::ProjectileView>,
+    Without<crate::wall_places::WallPlaceView>,
+);
 
 /// Takes away the scenery the sim has cleared from under new buildings,
 /// and the props it's taken off the map or put a building on.

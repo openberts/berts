@@ -2447,7 +2447,7 @@ mod tests {
         };
         let plan = tgdata::SettlementPlan {
             levels: vec![level("hall"), level("keep")],
-            places: Vec::new(),
+            ..Default::default()
         };
         let rules = tgdata::ZoneRules {
             plans: [("town".into(), plan)].into(),

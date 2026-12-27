@@ -19,6 +19,28 @@ impl World {
             .collect()
     }
 
+    /// The centre of the settlement at `settlement`, by index into
+    /// [`World::buildings`], while it or its wreck is on the map.
+    pub fn centre_there(&self, settlement: usize) -> Option<usize> {
+        self.building_there(self.settlements[settlement].centre)
+    }
+
+    /// The finished piece at a wall place of the settlement at
+    /// `settlement`, likewise. A wreck still holds its place
+    /// ([settlements#placeholder-decal-shown]).
+    ///
+    /// [settlements#placeholder-decal-shown]: ../../../docs/spec/settlements.toml
+    pub fn wall_piece(&self, settlement: usize, place: usize) -> Option<usize> {
+        let id = *self.settlements[settlement].walls.get(place)?;
+        self.building_there(id?)
+            .filter(|&b| !self.buildings[b].constructing)
+    }
+
+    fn building_there(&self, id: u32) -> Option<usize> {
+        let b = self.buildings.iter().position(|b| b.id == id)?;
+        self.building_on_map(b).then_some(b)
+    }
+
     /// Clears away what goes with the building at `b`, just taken off the
     /// map, if it was a settlement's centre: everything
     /// ([settlements#settlement-removed]), or if it died, its walls and
@@ -46,11 +68,7 @@ impl World {
     /// [settlements#settlement-removed]: ../../../docs/spec/settlements.toml
     pub(crate) fn clear_towns(&mut self) {
         for s in 0..self.settlements.len() {
-            let centre = self.settlements[s].centre;
-            let there = (self.buildings.iter())
-                .position(|b| b.id == centre)
-                .is_some_and(|b| self.building_on_map(b));
-            if !there {
+            if self.centre_there(s).is_none() {
                 self.clear_all(s);
             }
         }
@@ -205,6 +223,23 @@ mod tests {
         w.time = w.remains_gone_at(0).unwrap();
         w.clear_towns();
         assert_eq!(left(&w), [56]);
+    }
+
+    #[test]
+    fn a_wall_place_is_held_by_a_finished_piece_and_then_its_wreck() {
+        let mut w = town();
+        w.rules.remains.insert("wall".into(), [1.0, 4.0]);
+        assert_eq!(
+            [0, 1, 2, 3].map(|p| w.wall_piece(0, p)),
+            [Some(4), None, Some(5), None]
+        );
+        w.buildings[5].constructing = true;
+        assert_eq!(w.wall_piece(0, 2), None);
+        w.remove(4, State::Destroyed(w.time));
+        w.time += 4.9;
+        assert_eq!(w.wall_piece(0, 0), Some(4));
+        w.time += 0.2;
+        assert_eq!(w.wall_piece(0, 0), None);
     }
 
     #[test]

@@ -55,7 +55,7 @@ text = '''When a centre dies, at that moment its settlement's sites are cancelle
 [[topic.rule]]
 id = "settlement-removed"
 tags = ["code", "data"]
-text = '''The settlement itself goes only when its centre leaves the map: for one that died, once its wreck is gone (`rot_time` and `sink_time`, 3 each on Kohan II's buildings). Until then it still keeps its side alive. However the centre goes, everything of the settlement's still standing goes with it at once: its structures, walls and [wall placeholders](#wall-placeholders). Its marker is left, [free again](#marker-freed), unless a trigger [removed the centre](#marker-removed).'''
+text = '''The settlement itself goes only when its centre leaves the map: for one that died, once its wreck is gone (`rot_time` and `sink_time`, 3 each on Kohan II's centres). Until then it still keeps its side alive. However the centre goes, everything of the settlement's still standing goes with it at once: its structures, walls and [wall placeholders](#wall-placeholders), whose decals [fade out](#placeholder-decal-end). Its marker is left, [free again](#marker-freed), unless a trigger [removed the centre](#marker-removed).'''
 
 [[topic.rule]]
 id = "centre-captured"
@@ -78,7 +78,7 @@ The centre, structures and wall pieces come into the world as recorded: template
 
 In the shipped maps every part has the settlement's own side, and the settlement stands exactly where its centre does.
 '''
-quirk = '''A placeholder's ground decal should be hidden while a finished piece stands on it ([wall-placeholders](#wall-placeholders)). Those made on loading aren't told of the pieces already standing, so by the code their decals show under the walls until the piece there is next changed or lost; not checked in the game.'''
+quirk = '''Placeholders made on loading aren't told of the pieces already standing, so their [decals](#placeholder-decal-shown) show under finished walls, in a new match on a map with a stored settlement and after loading any save alike. Each stays until a piece is next finished at its place: an upgrade, or the replacement of a lost one. Damage and repair don't put it right. Read in the code, not checked in the game.'''
 
 [[topic.rule]]
 id = "stored-settlement-refused"
@@ -361,8 +361,46 @@ tags = ["code", "data"]
 text = '''
 From the moment a settlement is founded until it goes, a placeholder thing stands at each wall piece's place, whether the wall is built or not: the `[Placeholders]` segment, corner or gate one by the piece's kind, with the level-1 wallset piece's footprint.
 - It blocks only what is `blocking` and never moves, so nothing can be built on the wall's ring. Units and regiments walk through it, whoever they belong to. The settlement's own wall pieces, and all others, ignore it.
-- Its ground decal shows while its place is empty or has only a site, and is hidden while a finished piece stands there.
+- It's drawn as a ground decal and nothing else ([when it shows](#placeholder-decal-shown)).
 - When a settlement is founded or placed, a placeholder that can't be made refuses the settlement.
+'''
+
+[[topic.rule]]
+id = "placeholder-decal-shown"
+tags = ["code", "data"]
+text = '''
+A wall placeholder's ground decal shows while its place is empty or has only a site, and is hidden while a finished piece stands there, except under pieces [already standing on loading](#stored-settlement-loads). It switches at once, at full strength either way: the data's `decal_fade_time` (5, 5) is only for the decal's [start](#placeholder-decal-start) and [end](#placeholder-decal-end).
+- It goes the moment a site is finished. A piece that is damaged, being repaired or being upgraded is still a finished one, so the decal stays hidden throughout.
+- A destroyed piece holds its place until its [wreck](combat.toml#rot-and-sink-time) has left the map (`rot_time` 1 and `sink_time` 4 on every stock wall), and only then is the decal back. A piece that goes without a wreck brings it back at once.
+- The settlement changing side changes nothing: each decal carries on as it was.
+'''
+
+[[topic.rule]]
+id = "placeholder-decal-start"
+tags = ["code", "data"]
+text = '''The decals start as their placeholders are made. For a settlement founded in play they fade in over 5 seconds. For one there as a new match starts, stored in the map or placed at the start, they're there in full from the first frame ([no-fade-at-start](effects.toml#no-fade-at-start)). Loading a save makes them afresh, so they fade in again over 5 seconds ([decals-not-saved](effects.toml#decals-not-saved)).'''
+
+[[topic.rule]]
+id = "placeholder-decal-end"
+tags = ["code", "data"]
+text = '''
+The decals last as long as the settlement does ([settlement-removed](#settlement-removed)), so when its centre dies they stay as they are until the centre's wreck has gone. The walls go as the centre dies, but the decals hidden under them don't come back then: that ground is bare meanwhile.
+- When the settlement then goes, every one of its decals on screen fades out where it lay, from full strength over 5 seconds ([decal-end](effects.toml#decal-end)), those hidden until then included.
+- When a trigger [removed the centre or its marker](#marker-removed), they all go at once with no fade, other sides' [remembered ones](#placeholder-decal-fog) too.
+- A place some side still remembers is held back: to a player who sees it the decal goes at once, and its fade-out plays only when the last side to remember the place has seen it again.
+'''
+quirk = '''Decals that were hidden appearing just to fade out, and a fade-out put off until another side looks, are evidently side effects: the decals were meant to fade from what was showing. Read in the code, not checked in the game.'''
+
+[[topic.rule]]
+id = "placeholder-decal-fog"
+tags = ["code"]
+text = '''
+Under fog of war each placeholder is seen and [remembered](fog.toml#remembered-things) by itself, like a building, by the tiles under its own footprint:
+- a side that sees it sees its decal as it is;
+- one that has seen it but doesn't now is shown it as it was when last seen, decal showing or hidden, dimmed like the ground, until it sees the place again. Nothing that happens there meanwhile changes that, a piece finished or lost included, unless [a trigger removes the settlement](#placeholder-decal-end). When it sees the place again the decal switches at once;
+- one that has never seen it, nor has an ally, is shown nothing, even if it explored the ground before the settlement was founded.
+
+Placeholders are made afresh on loading a save, so what each side remembered of them is lost: it's shown none of those it doesn't see until it sees them again.
 '''
 
 [[topic.rule]]

@@ -602,7 +602,7 @@ text = '''Life is the VFX's own: `permanent = true` (the default for projected t
 [[topic.rule]]
 id = "decal-end"
 tags = ["code"]
-text = '''When an attached decal on a unit or building is stopped, or its thing is taken off the map, it's left where it was on the ground: it stays there at the angle it had, spinning on if it spins, and fades out over its fade-out time. With no fade-out time it goes at once. So does one that's off screen when it ends, or that leaves the screen while fading.'''
+text = '''When an attached decal on a unit or building is stopped, or its thing is taken off the map, it's left where it was on the ground: it stays there at the angle it had, spinning on if it spins, and fades out over its fade-out time. With no fade-out time it goes at once. So does one that's off screen when it ends, or that leaves the screen while fading. When a trigger removes the thing outright (`object_removed`), its decals go with it at once, whatever their fade-out time.'''
 
 [[topic.rule]]
 id = "decal-on-the-dead"

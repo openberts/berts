@@ -47,6 +47,8 @@ pub struct SettlementPlan {
     /// Where its wall's pieces go, in the order maps store them: from the
     /// corner before side 0, round side by side.
     pub places: Vec<WallPlace>,
+    /// What stands at its corner, segment and gate places, built or not.
+    pub placeholders: [Option<Id>; 3],
 }
 
 /// What a settlement is at one of its levels.
@@ -81,6 +83,11 @@ impl SettlementPlan {
     /// The level whose centre is of `template`, from 0.
     pub fn level_of(&self, template: &Id) -> Option<usize> {
         self.levels.iter().position(|l| l.centre == *template)
+    }
+
+    /// What stands at the wall place `place`, built or not.
+    pub fn placeholder(&self, place: usize) -> Option<&Id> {
+        self.placeholders[self.places.get(place)?.piece as usize].as_ref()
     }
 
     /// Whether a piece of `template` can stand at the wall place `place`
@@ -272,7 +279,12 @@ impl GameData {
             };
             rules.walls.insert(template.clone(), walls);
             let levels = levels(settlement, &sets);
-            (rules.plans).insert(template.clone(), SettlementPlan { levels, places });
+            let plan = SettlementPlan {
+                levels,
+                places,
+                placeholders: placeholders(settlement),
+            };
+            rules.plans.insert(template.clone(), plan);
             rules.radius = rules.radius.max(walls.radius + corner + BEYOND_WALLS);
         }
         rules
@@ -289,14 +301,20 @@ fn wall_pieces<'a>(
         .flat_map(|l| &l.level)
         .filter_map(|l| sets.get(l.wallset_ids.as_ref()?))
         .flat_map(|s| [&s.wall_segment_ids, &s.wall_corner_ids, &s.gate_ids]);
-    let placeholders = settlement.placeholders.iter().flat_map(|p| {
-        [
-            &p.wall_segment_placeholder_ids,
-            &p.wall_corner_placeholder_ids,
-            &p.gate_placeholder_ids,
-        ]
-    });
-    (built.chain(placeholders)).filter_map(|id| crate::not_null(id.clone()))
+    (built.filter_map(|id| crate::not_null(id.clone())))
+        .chain(placeholders(settlement).into_iter().flatten())
+}
+
+/// The placeholders of a settlement's corners, segments and gates.
+fn placeholders(settlement: &defs::SettlementComponent) -> [Option<Id>; 3] {
+    let id = |of: fn(&defs::WallPlaceholders) -> &Option<Id>| {
+        (settlement.placeholders.as_ref()).and_then(|p| crate::not_null(of(p).clone()))
+    };
+    [
+        id(|p| &p.wall_corner_placeholder_ids),
+        id(|p| &p.wall_segment_placeholder_ids),
+        id(|p| &p.gate_placeholder_ids),
+    ]
 }
 
 /// What a settlement is at each of its levels.
@@ -468,7 +486,10 @@ mod tests {
         let plan = SettlementPlan {
             levels: [1, 2].map(level).into(),
             places: vec![place],
+            placeholders: [None, Some("stakes".into()), None],
         };
+        assert_eq!(plan.placeholder(0), Some(&"stakes".into()));
+        assert_eq!(plan.placeholder(1), None);
         assert_eq!(plan.level_of(&"hall_2".into()), Some(1));
         let takes = |level, place, piece: &str| plan.takes(level, place, &piece.into());
         assert!(takes(1, 0, "wall_1") && takes(1, 0, "wall_2") && takes(0, 0, "wall_1"));
