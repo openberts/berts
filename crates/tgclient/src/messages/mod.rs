@@ -125,6 +125,7 @@ mod tests {
             map: Default::default(),
             to_location: String::new(),
             gem: Default::default(),
+            economy: Default::default(),
         }
     }
 
@@ -369,6 +370,108 @@ mod tests {
         assert!(told(3).is_none());
     }
 
+    /// A look with a glyph for each figure of an economy: the resources',
+    /// in turn, then the experience's.
+    fn economy_look() -> (Look, Vec<Handle<Image>>) {
+        let mut images = Assets::<Image>::default();
+        let glyphs: Vec<_> = (0..4).map(|_| images.add(Image::default())).collect();
+        let mut look = look(&[]);
+        let resources = ["money", "oil", "unit_limit_consumed"].map(Id::from);
+        look.economy = EconomyLook {
+            stockpile: Some(resources[0].clone()),
+            resources: resources
+                .into_iter()
+                .zip(glyphs.iter().cloned().map(Some))
+                .collect(),
+            experience: Some(glyphs[3].clone()),
+            short: Some([1.0, 0.0, 0.0]),
+        };
+        (look, glyphs)
+    }
+
+    #[test]
+    fn an_economy_is_told_as_its_owner_sees_it_to_those_its_shown_to() {
+        let sim = allied_sides();
+        let (look, glyphs) = economy_look();
+        let leaders = Leaders::default();
+        let mut net = tgdata::Amounts::default();
+        net.set("money", 25.0);
+        net.set("oil", -4.0);
+        let shown = tgsim::EconomyShown {
+            stockpile: 518.7,
+            balance: tgsim::Balance {
+                net,
+                income: 0.0,
+                costs: 0.0,
+                limits: vec![tgsim::economy::Limit {
+                    consumed: Id::from("unit_limit_consumed"),
+                    used: 2.0,
+                    provided: 6.0,
+                }],
+            },
+            experience: Some((474.4, Some(5000.0))),
+        };
+        let economy = Notice::Economy {
+            to: vec![2],
+            of: 1,
+            shown,
+        };
+        let told = |local| told(&sim, Some(local), &leaders, &look, economy.clone());
+        assert!(told(1).is_none() && told(3).is_none());
+        let Some(Told::Words(kind, words)) = told(2) else {
+            panic!("an economy is a line of its own");
+        };
+        assert_eq!(kind, "GENERIC_EVENT");
+        assert_eq!(words.text, "kingdom_1 Economy: 518(+25)  -4  2/6  474/5000");
+        let line = Line {
+            serial: 0,
+            kind: Id::from(kind),
+            text: words.text,
+            marks: words.marks,
+            inks: words.inks,
+            glyphs: words.glyphs,
+            place: None,
+            posted: 0.0,
+        };
+        // Each entry is one word, after its glyph, two spaces apart.
+        let entry = |spaces, glyph: usize, figure: &str, ink| Part {
+            gem: None,
+            spaces,
+            bits: vec![
+                Bit::Glyph(glyphs[glyph].clone()),
+                Bit::Words(figure.into(), ink),
+            ],
+        };
+        assert_eq!(
+            parts_of(&line)[2..],
+            [
+                entry(0, 0, "518(+25)", None),
+                entry(1, 1, "-4", Some([1.0, 0.0, 0.0])),
+                entry(1, 2, "2/6", None),
+                entry(1, 3, "474/5000", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn money_given_has_its_glyph_after_it() {
+        let sim = allied_sides();
+        let (look, glyphs) = economy_look();
+        let given = Notice::Given {
+            player: 1,
+            to: 2,
+            amount: 90.0,
+        };
+        let told = told(&sim, Some(1), &Leaders::default(), &look, given);
+        let Some(Told::Event(_, with, _)) = told else {
+            panic!("a gift is an event");
+        };
+        let words = fill_all("%s%s given to %s", &with);
+        assert_eq!(words.text, "90 given to kingdom_2");
+        let image = glyphs[0].clone();
+        assert_eq!(words.glyphs, [Glyph { at: 2, image }]);
+    }
+
     #[test]
     fn a_side_taken_over_names_the_computer_player_then_its_profile() {
         let mut sim = allied_sides();
@@ -512,15 +615,13 @@ mod tests {
             text: words.text,
             marks: Vec::new(),
             inks: words.inks,
+            glyphs: Vec::new(),
             place: None,
             posted: 0.0,
         };
-        let inks: Vec<_> = parts_of(&line)
-            .into_iter()
-            .map(|p| (p.word, p.ink))
-            .collect();
-        assert_eq!(inks[2], ("Bob:".to_string(), None));
-        assert_eq!(inks[3], ("hi".to_string(), Some([1.0; 3])));
+        let bits: Vec<_> = parts_of(&line).into_iter().map(|p| p.bits).collect();
+        assert_eq!(bits[2], [Bit::Words("Bob:".into(), None)]);
+        assert_eq!(bits[3], [Bit::Words("hi".into(), Some([1.0; 3]))]);
     }
 
     #[test]
@@ -645,13 +746,14 @@ mod tests {
             text: words.text,
             marks: words.marks,
             inks: Vec::new(),
+            glyphs: Vec::new(),
             place: None,
             posted: 0.0,
         };
         let part = |gem, word: &str| Part {
             gem,
-            word: word.into(),
-            ink: None,
+            spaces: 0,
+            bits: vec![Bit::Words(word.into(), None)],
         };
         assert_eq!(
             parts_of(&line),
@@ -678,7 +780,12 @@ mod tests {
             marks: words.marks,
             ..line
         };
-        assert_eq!(parts_of(&line).last(), Some(&part(Some(red), "")));
+        let unnamed = Part {
+            gem: Some(red),
+            spaces: 0,
+            bits: Vec::new(),
+        };
+        assert_eq!(parts_of(&line).last(), Some(&unnamed));
         // An independent side's name is left unmarked.
         let mut civilian = crate::tests::player(3);
         civilian.independent = true;

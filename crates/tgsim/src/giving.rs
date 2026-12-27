@@ -200,6 +200,40 @@ impl World {
         }
     }
 
+    /// The allies `player`'s report for `to` is about: that one, or all of
+    /// them for none.
+    pub(crate) fn report_to(&self, player: u32, to: Option<u32>) -> Result<Vec<u32>, Refused> {
+        let allies: Vec<u32> = (self.sides.players.iter())
+            .map(|p| p.id)
+            .filter(|&p| p != player && self.is_ally(player, p))
+            .filter(|&p| to.is_none_or(|to| to == p))
+            .collect();
+        match allies.is_empty() {
+            true => Err(Refused::InvalidTarget),
+            false => Ok(allies),
+        }
+    }
+
+    /// Shows `player` the economy of each computer-run ally of those `to`
+    /// names, and shows them all `player`'s if a person plays any of them
+    /// ([team-commands#report]).
+    ///
+    /// [team-commands#report]: ../../../docs/spec/team-commands.toml
+    pub(crate) fn report(&mut self, player: u32, to: Option<u32>) -> Result<(), Refused> {
+        let allies = self.report_to(player, to)?;
+        let person = |p: &u32| self.sides.names.contains_key(p);
+        let computers: Vec<u32> = allies.iter().copied().filter(|p| !person(p)).collect();
+        let people = computers.len() < allies.len();
+        for ally in computers {
+            self.show_economy(vec![player], ally);
+        }
+        if people {
+            let to = std::iter::once(player).chain(allies).collect();
+            self.show_economy(to, player);
+        }
+        Ok(())
+    }
+
     /// Whether a team command can be about `piece`, whoever has it
     /// ([team-commands#thing-clicked]).
     ///
@@ -367,6 +401,57 @@ mod tests {
         // team-commands#allies-offered: whether an ally is still playing isn't checked.
         w.lose(3);
         assert_eq!(w.check(1, &ask(3, 10.0)), Ok(()));
+    }
+
+    #[test]
+    fn a_report_goes_to_people_and_shows_what_computers_have() {
+        let fighters = (0..4).map(|_| soldier(vec![rifle(1.0, 1.0)])).collect();
+        let side = |id, relations: &[u32]| tgmap::Player {
+            independent: false,
+            ..player(id, None, relations, &[])
+        };
+        let mut sides = at_war();
+        sides.players = vec![
+            side(1, &[0, 3, 1, 1]),
+            side(2, &[3, 0, 3, 3]),
+            side(3, &[1, 3, 0, 1]),
+            side(5, &[1, 3, 1, 0]),
+        ];
+        let mut w = battle(&[1, 2, 3, 5], fighters, sides);
+        w.rules.economy.stockpile_max = 1000.0;
+        w.set_stockpile(1, 100.0);
+        w.set_stockpile(3, 300.0);
+        let reported = |w: &mut World, to| {
+            w.apply(1, Command::Report { to }).unwrap();
+            let told = w.take_notices().into_iter().map(|n| match n {
+                Notice::Economy { to, of, shown } => (to, of, shown.stockpile),
+                _ => panic!("told {n:?}"),
+            });
+            told.collect::<Vec<_>>()
+        };
+        // Allies 3 and 5 are both a computer's: the player sees theirs.
+        assert_eq!(reported(&mut w, Some(3)), [(vec![1], 3, 300.0)]);
+        assert_eq!(
+            reported(&mut w, None),
+            [(vec![1], 3, 300.0), (vec![1], 5, 0.0)]
+        );
+        // A person's gets the player's, as does the player.
+        w.sides.names.insert(5, "Bob".into());
+        assert_eq!(reported(&mut w, Some(5)), [(vec![1, 5], 1, 100.0)]);
+        // For all, every ally gets it once a person plays one.
+        assert_eq!(
+            reported(&mut w, None),
+            [(vec![1], 3, 300.0), (vec![1, 3, 5], 1, 100.0)]
+        );
+        for to in [1, 2, 9] {
+            let report = Command::Report { to: Some(to) };
+            assert_eq!(w.check(1, &report), Err(Refused::InvalidTarget), "{to}");
+        }
+        // Side 2 has no allies to report to.
+        assert_eq!(
+            w.check(2, &Command::Report { to: None }),
+            Err(Refused::InvalidTarget)
+        );
     }
 
     fn give(building: usize) -> Command {

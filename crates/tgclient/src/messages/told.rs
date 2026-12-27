@@ -727,13 +727,12 @@ pub(crate) fn told(
             let with = vec![look.building(sim, building).into()];
             Told::Event("actor_captured", with, at(About::Building(building)))
         }
-        // Money's glyph is left out (divergences: gift-lines).
         Notice::Given { player, to, amount } if ours(player) || ours(to) => {
             let (event, other) = match ours(player) {
                 true => ("resources_given", to),
                 false => ("resources_received", player),
             };
-            let with = vec![amount.to_string().into(), String::new().into(), side(other)];
+            let with = vec![amount.to_string().into(), look.economy.money(), side(other)];
             Told::Event(event, with, None)
         }
         Notice::GivenBuilding {
@@ -753,7 +752,7 @@ pub(crate) fn told(
             let with = vec![
                 side(player),
                 amount.to_string().into(),
-                String::new().into(),
+                look.economy.money(),
             ];
             Told::Event("resource_request_received", with, None)
         }
@@ -890,6 +889,11 @@ pub(crate) fn told(
                 None => Fill::from(name),
             };
             let with = [named(computer), Fill::from(by)];
+            Told::Words("GENERIC_EVENT", fill_all(&said, &with))
+        }
+        Notice::Economy { to, of, shown } if to.iter().any(|&p| ours(p)) => {
+            let said = look.said("ability_effect_describe_economy|ss", "%s Economy: %s");
+            let with = [side(of), look.economy.words(&shown).into()];
             Told::Words("GENERIC_EVENT", fill_all(&said, &with))
         }
         Notice::ResignVote { player, team } => {

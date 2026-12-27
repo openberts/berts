@@ -133,10 +133,7 @@ impl Panel {
     /// "474/5000": the `experience`, rounded, and the ceiling when there
     /// is one.
     pub(crate) fn experience(&self, experience: i64) -> String {
-        match self.max {
-            Some(max) => format!("{experience}/{}", max.round()),
-            None => experience.to_string(),
-        }
+        self::experience(experience, self.max)
     }
 
     /// The experience's tooltip: the side's faction, where it's named, the
@@ -149,6 +146,15 @@ impl Panel {
         }
         said.push(format!("{}  {experience}", w.experience));
         format!("{}\n\n{}", said.join("\n"), w.help)
+    }
+}
+
+/// "474/5000": the `experience`, rounded, and the ceiling `max` when there
+/// is one.
+pub(crate) fn experience(experience: i64, max: Option<f32>) -> String {
+    match max {
+        Some(max) => format!("{experience}/{}", max.round()),
+        None => experience.to_string(),
     }
 }
 

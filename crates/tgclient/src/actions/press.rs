@@ -18,7 +18,8 @@ use super::tips::fill;
 use super::{
     AIR_ATTACK, AIR_RECON, Aim, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION,
     ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal,
-    SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS, Target, WIDGET,
+    SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target,
+    WIDGET,
 };
 
 /// What the game's hotkeys call what a button does, and the button
@@ -323,6 +324,18 @@ impl Presser<'_, '_> {
                     let words = &self.looks.transfer;
                     let sides = (player, ally);
                     crate::transfer::open(&mut self.commands, words, &self.words, sides, way);
+                    return;
+                }
+                if ids == Some(&TEAM_REPORT) {
+                    let to = match target {
+                        Target::All => None,
+                        Target::Side(side) => Some(side),
+                    };
+                    let report = tgsim::Command::Report { to };
+                    if let Err(e) = self.orders.give(sim, player, report) {
+                        debug!("can't report to {to:?}: {e:?}");
+                    }
+                    *self.page = Page::Orders;
                     return;
                 }
                 // Chat is all the sim lets be asked; the rest stay up.

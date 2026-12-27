@@ -126,7 +126,7 @@ pub use making::made_templates;
 pub use morale::Mind;
 pub use motion::{Halted, Motion};
 pub use movement::Moved;
-pub use notices::Notice;
+pub use notices::{EconomyShown, Notice};
 pub use objectives::{Objective, Objectives, Standing};
 pub use outcome::Fate;
 pub use properties::Held;
@@ -1985,6 +1985,10 @@ pub enum Command {
     /// Asks the ally `to` for something of theirs, which moves nothing.
     /// Refused as [`World::may_request_building`] says.
     RequestBuilding { to: u32, asked: Asked },
+    /// Reports the side's economy to the ally `to`, or to all of them for
+    /// none; the player is shown a computer-run ally's instead. Refused
+    /// for a side that isn't an ally, and with no allies.
+    Report { to: Option<u32> },
 }
 
 impl Building {
