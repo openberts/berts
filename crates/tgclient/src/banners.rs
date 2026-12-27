@@ -7,19 +7,20 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::ecs::query::QueryFilter;
+use bevy::ecs::system::SystemParam;
 use bevy::image::CompressedImageFormatSupport;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use tgdata::{GameData, Id};
 use tgrender::camera::RtsCamera;
-use tgrender::overlay::{BannerImages, mark_material};
+use tgrender::overlay::{BannerBuild, BannerImages, mark_material};
 use tgrender::space::world;
 use tgrender::stored::stored;
 use tgsim::Moved;
 
-use crate::marks::tint;
+use crate::marks::{HealthBar, tint};
 use crate::pointing::InFocus;
-use crate::selection::Thing;
+use crate::selection::{Selection, Thing};
 use crate::ui::visible;
 use crate::{Drawn, Focus, Leaders, Loaded, Local, Screen, Sim, TINTS};
 
@@ -760,6 +761,76 @@ pub fn badge_banners(
     }
 }
 
+/// Where the morale bars of the selected organizations go: over the banners
+/// that show, once they're placed for the frame
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-bar)).
+#[derive(SystemParam)]
+pub struct MoraleBars<'w, 's> {
+    loaded: Res<'w, Loaded>,
+    leaders: Res<'w, Leaders>,
+    drawn: ResMut<'w, MapBanners>,
+    organizations: Query<'w, 's, Flown<Banner>, Without<HealthBar>>,
+    hqs: Query<'w, 's, Flown<HqBanner>, Without<HealthBar>>,
+}
+
+/// What [`MoraleBars`] reads of a banner.
+type Flown<B> = (&'static B, &'static Transform, &'static Visibility);
+
+/// A morale bar to draw.
+pub struct MoraleBar {
+    pub at: Vec3,
+    /// How many world units one of its model's is.
+    pub scale: f32,
+    /// How much of its organization's most morale is left.
+    pub share: f32,
+}
+
+impl MoraleBars<'_, '_> {
+    /// Those to draw of what's selected, `rise` being how high a bar's
+    /// middle is over its model's origin.
+    pub fn over(&mut self, sim: &tgsim::World, selection: &Selection, rise: f32) -> Vec<MoraleBar> {
+        let selected = |r: &usize| selection.organizations().contains(r);
+        let organizations = (self.organizations.iter())
+            .map(|(banner, at, v)| (banner.organization, at, v))
+            .filter(|(r, ..)| selected(r));
+        let hqs = (self.hqs.iter()).filter_map(|(banner, at, v)| {
+            let r = sim.buildings[banner.building].unpacked_from?;
+            let picked = selection.building() == Some(banner.building) || selected(&r);
+            picked.then_some((r, at, v))
+        });
+        let mut bars = Vec::new();
+        for (r, banner, visibility) in organizations.chain(hqs) {
+            let organization = &sim.organizations[r];
+            if *visibility == Visibility::Hidden || organization.morale_max <= 0.0 {
+                continue;
+            }
+            let template = organization.template.as_str();
+            let faction = self.leaders.banner(organization.owner);
+            let images = &mut self.drawn.images;
+            let Some(build) = images.build(&self.loaded.game, template, faction) else {
+                continue;
+            };
+            let (at, scale) = bar_place(banner, build, rise);
+            bars.push(MoraleBar {
+                at,
+                scale,
+                share: organization.morale / organization.morale_max,
+            });
+        }
+        bars
+    }
+}
+
+/// Where the middle of the bar over a banner placed at `banner` goes, and
+/// how many world units one of its model's is: straight up in the world
+/// from the banner, at the banner's scale
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-bar-place)).
+fn bar_place(banner: &Transform, build: BannerBuild, rise: f32) -> (Vec3, f32) {
+    let scale = banner.scale.x / build.across;
+    let up = (build.top + rise) * scale;
+    (banner.translation + Vec3::Y * up, scale)
+}
+
 /// What [`under_cursor`] reads of a banner.
 pub type Pointed<B> = (&'static B, &'static OnScreen, &'static Visibility);
 
@@ -804,6 +875,23 @@ mod tests {
         // Conflicting queries panic as the system is set up, before its
         // missing resources make it fail.
         let _ = World::new().run_system_once(badge_banners);
+    }
+
+    #[test]
+    fn a_morale_bar_stands_over_its_banner_at_its_scale() {
+        // Turned to the camera, which the bar's height takes no notice of.
+        let banner = Transform {
+            translation: Vec3::new(1.0, 5.0, 2.0),
+            rotation: Quat::from_rotation_x(-0.7),
+            scale: Vec3::splat(4.0),
+        };
+        let build = BannerBuild {
+            across: 2.0,
+            top: 1.25,
+        };
+        let (at, scale) = bar_place(&banner, build, 0.75);
+        assert_eq!(scale, 2.0);
+        assert!(at.abs_diff_eq(Vec3::new(1.0, 9.0, 2.0), 1e-5), "{at}");
     }
 
     #[test]

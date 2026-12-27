@@ -329,6 +329,11 @@ impl GameData {
         not_null(self.avar(|v| v.vfx_supply_stockpile_bar.clone()))
     }
 
+    /// The bar showing an organization's morale over its banner.
+    pub fn morale_bar(&self) -> Option<Id> {
+        not_null(self.avar(|v| v.vfx_morale_bar.clone()))
+    }
+
     /// Every visual effect, by id.
     pub fn vfx(&self) -> Arc<HashMap<Id, Vfx>> {
         self.kept("vfx", || self.read_vfx())

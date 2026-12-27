@@ -13,13 +13,13 @@ text = '''A thing's health bar shows while it's selected, with no ring or outlin
 [[topic.rule]]
 id = "bars-hidden-states"
 tags = ["code"]
-text = '''While cutscene mode is on ([triggers](triggers.toml#cutscene-mode)) no bar shows, nor any selected thing's `selected_vfx`. One other interface-wide state, not yet identified, hides them too. The letterbox alone hides none of them.'''
+text = '''While cutscene mode is on ([triggers](triggers.toml#cutscene-mode)) no bar shows, nor any selected thing's `selected_vfx`. One other interface-wide state, not yet identified, hides them too. The letterbox alone hides none of them but a regiment's [morale bar](#map-banner-bar), which goes with its banner.'''
 
 [[topic.rule]]
 id = "banners-in-scenes"
 tags = ["code", "game", "data"]
 text = '''
-The letterbox hides the regiments' banners over the map, every side's alike, along with the interface. Division HQs' banners go too, over the truck or the unpacked building, since a Division HQ is a regiment; a Corps HQ has no banner. None shows while it's on, from when it's switched on until it has gone after it's switched off, as for the interface ([triggers](triggers.toml#letterbox-interface)). Then they're back as they were, decals (rank, badge, engaged, out of supply, entrenched) following the regiment, since the regiments carried on underneath.
+The letterbox hides the regiments' banners over the map, every side's alike, along with the interface. Division HQs' banners go too, over the truck or the unpacked building, since a Division HQ is a regiment; a Corps HQ has no banner. None shows from when it's switched on until it's switched off: they're back at once as its bars start to shrink, sooner than the interface, which waits for the bars to go ([triggers](triggers.toml#letterbox-interface)). They come back as they were, decals (rank, badge, engaged, out of supply, entrenched) following the regiment, since the regiments carried on underneath. What's drawn with a banner, its morale bar and its focus brackets (a trigger's `flash_actor` blink included), is hidden and comes back with it.
 - Cutscene mode doesn't hide them: with the mode on and no letterbox, banners show as usual (fog as usual). What the mode takes from a banner is what it takes from any thing ([above](#bars-hidden-states)): the bars shown while it's selected, back as soon as the mode is off if the regiment is still selected.
 - The focus mark, the brackets `banner_focus_vfx` draws, isn't hidden by cutscene mode (like every effect left at the default `show_in_cutscene = true`), so a trigger's `flash_actor` on a regiment during a scene with no letterbox blinks its brackets as usual ([selection](selection.toml#target-flash)).
 - The player can't point at or click a banner in a scene anyway: cutscene mode takes the player's input ([triggers](triggers.toml#cutscene-mode)), and the letterbox alone takes clicks on the map ([triggers](triggers.toml#letterbox-interface)).
@@ -48,17 +48,41 @@ text = '''Placement: the bar hangs straight down from the thing's own position (
 [[topic.rule]]
 id = "health-bar-fill"
 tags = ["code", "game", "data"]
-text = '''The model carries a texture animation of the bar's fill (green through yellow to orange, the lost part dark); the frame shown follows the health fraction, checked every frame.'''
+text = '''
+A status bar's model carries its fill as a texture animation, a row of pictures from full (the first) to empty (the last), and the picture shown follows the share left, checked every frame. With n pictures it's number floor(n × share lost), counting from 0, and the last one at nothing left.
+- So each picture covers an equal span of the share: the full one shows until a whole 1/n is lost, and the last from 1/n left down to nothing.
+- The health bars have 33 pictures (`health01_…`, green through yellow to orange, the lost part dark), and the supply stockpile bar has as many.
+'''
+
+[[topic.rule.example]]
+given = { pictures = 33, share_left = 1.0 }
+then = { picture = 0 }
+
+[[topic.rule.example]]
+given = { pictures = 10, share_left = 0.92 }
+then = { picture = 0 }
+
+[[topic.rule.example]]
+given = { pictures = 10, share_left = 0.55 }
+then = { picture = 4 }
+
+[[topic.rule.example]]
+given = { pictures = 10, share_left = 0.05 }
+then = { picture = 9 }
+
+[[topic.rule.example]]
+given = { pictures = 10, share_left = 0.0 }
+then = { picture = 9 }
 
 [[topic]]
 title = "The banner over the map"
-intro = '''A regiment's banner over its men (what it shows: [The regiment's banner](#the-regiments-banner)) and what's drawn with it: its decals, its focus brackets and the bar above it.'''
+intro = '''A regiment's banner over its men (what it shows: [The regiment's banner](#the-regiments-banner)) and what's drawn with it: its decals, its focus brackets and the bar above it. In both games it's a flat square facing the camera, with no pole.'''
 
 [[topic.rule]]
 id = "map-banner-in-scene"
 tags = ["game", "data"]
 text = '''
-The banner is a model in the 3D scene, standing high over the regiment and turned to face the camera, not something laid over the picture like the interface. It's drawn like any solid model: it tests and writes depth ([models](models.toml#depth-and-draw-order)), so whatever is nearer the camera where they overlap on screen covers it, and it covers whatever is farther.
+The banner is a model in the 3D scene, standing over the regiment ([map-banner-height](#map-banner-height)) and turned to face the camera, not something laid over the picture like the interface. It's drawn like any solid model: it tests and writes depth ([models](models.toml#depth-and-draw-order)), so whatever is nearer the camera where they overlap on screen covers it, and it covers whatever is farther.
 - So a plane flying between the camera and a banner, such as a bombing run's, covers the banner as it passes; one passing beyond it is covered by the banner. Trees, buildings, other units and the ground (a hill or ridge) in front of it cover it the same way.
 - The banner's see-through parts (the model is alpha-tested, not blended) cover nothing, so what's behind shows through round its outline.
 - The interface is still drawn over it, like over the rest of the scene.
@@ -77,7 +101,28 @@ text = '''The decals (frame, icon, rank, badge, engaged, out of supply, entrench
 [[topic.rule]]
 id = "map-banner-bar"
 tags = ["code", "game", "data"]
-text = '''Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/MoraleBar/MoraleBar.NIF`), above its banner, shown only while the regiment is selected; the efficiency bar is only in the object display. The morale bar is a status bar like the health bars, drawn without depth testing ([health-bar-models](#health-bar-models)), so unlike the banner it isn't hidden by anything in front of it.'''
+text = '''
+Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/MoraleBar/MoraleBar.NIF`), above its banner; the efficiency bar is only in the object display. It shows while the regiment is selected and its banner shows.
+- Whose regiment it is makes no difference: a selected enemy's shows its true morale. With several regiments selected, each has its own.
+- It goes whenever the banner does: under the letterbox ([banners-in-scenes](#banners-in-scenes)) and while the regiment is out of the player's sight. Cutscene mode takes the bar alone ([bars-hidden-states](#bars-hidden-states)).
+- A Division HQ has it in every state, over the truck's banner and over the unpacked building's alike.
+- It's a status bar like the health bars, drawn without depth testing ([health-bar-models](#health-bar-models)), so unlike the banner it isn't hidden by anything in front of it.
+'''
+
+[[topic.rule]]
+id = "map-banner-bar-place"
+tags = ["code", "game", "data"]
+text = '''
+The bar's model stands straight up in the world from the origin of the banner's model, by the height of the banner model's top over that origin, and is scaled with the banner ([map-banner-size](#map-banner-size)). It moves with the banner, and the bar faces the camera as the banner does.
+- In the models' units the top of the stock banners is 1.247 up (Kohan II's `MonsterBanner.nif`, 1.468), and the bar stands above its own model's origin by 0.654 in AA and 0.261 in Kohan II. So its middle is 1.90 above the banner's origin in AA and 1.51 in Kohan II, and 1.86 and 1.47 above the middle of the banner's square, which is 0.043 up. Over Kohan II's larger monster banner ([map-banner-size](#map-banner-size)) it's 1.73 above the origin and 1.69 above the middle. Those are world heights times the zoom.
+- Being a height in the world, the gap is foreshortened by the camera's tilt while the banner's square, facing the camera, isn't. At a match's fixed 40 degrees AA's 1.86 looks like about 1.42 of the banner's units at the middle of the view, and a little more towards the top, about 1.5 a quarter of the way down from it.
+- So on screen the gap doesn't change with the zoom, and it grows with the window as the banner does.
+'''
+
+[[topic.rule]]
+id = "map-banner-bar-fill"
+tags = ["code", "data"]
+text = '''The bar's fill is the regiment's morale over its maximum ([morale](morale.toml#maximum-morale)), its picture chosen as for every status bar ([health-bar-fill](#health-bar-fill)) from the model's ten. In AA's the lit part shortens from the right, blue and then white from the seventh, and the tenth is all dark: a regiment with a tenth of its morale or less shows an empty bar. Every stock regiment but the invisible ambient ones has a maximum above 0.'''
 
 [[topic.rule]]
 id = "map-banner-overlap"
@@ -86,8 +131,17 @@ text = '''Two banners overlapping on screen follow depth like any two solid mode
 
 [[topic.rule]]
 id = "map-banner-size"
-tags = ["game"]
-text = '''The banner keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Where it stands still follows the world: it stays over its regiment and is drawn at that depth.'''
+tags = ["code", "game"]
+text = '''The banner is scaled in the world by the camera's zoom number ([interface](interface.toml#zoom-distance)): its model's size at zoom 1.0, 0.7 of it at 0.7. So it keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Nothing else is evened out: a banner nearer the camera, lower on the screen, is slightly larger than one farther off, and all of them grow with the window. The stock banners' square is 2.41 across, but for Kohan II's `MonsterBanner.nif`, whose is 2.85.'''
+
+[[topic.rule]]
+id = "map-banner-height"
+tags = ["code", "data"]
+text = '''
+The banner's origin, just under the middle of its square, stands over the regiment's position ([movement](movement.toml#regiment-position)), `z_offset` above the ground there: 5 world units for a stock regiment, in both games, an HQ in its building included (`[View]` of `AAOrganization` and `K2Organization`, over the 3 of the `Organization` template they inherit). Only Kohan II's storm drake companies set their own, 8.
+- While the regiment is on the move the banner stands `BannerRaiseHeight` (2) higher, so 7 up for most: while its leader is moving on the regiment's move, and while its position is still sliding to where it should be. It rises and sinks at an even rate over `BannerRaiseSpeed` (0.5), which is the seconds it takes, not a speed (both in `AVars.tgi`). If the regiment stops while it's still rising, it jumps to the full raised height and sinks from there over the whole time; if the regiment sets off while it's still sinking, it jumps to the lowered height and rises from there.
+- These heights aren't scaled by the zoom, so on screen the banner stands farther above its regiment the closer the camera is.
+'''
 
 [[topic]]
 title = "Property icons"
@@ -1684,22 +1738,12 @@ by = "analysis"
 asked = 2026-11-15
 
 [[open]]
-q = '''Is the brackets' blink from a trigger's `flash_actor` also hidden while the letterbox is on, as the banner is? Exactly when do the banners come back as the letterbox goes: when its bars have gone, with the interface, as assumed in [banners-in-scenes](#banners-in-scenes)?'''
-by = "analysis"
-asked = 2026-12-09
-
-[[open]]
 q = '''What, besides being selected, makes a regiment member's or a city building's bar show? Does hovering ever show a bar?'''
 by = "analysis"
 asked = 2026-11-08
 
 [[open]]
 q = '''Does a thing's model scale apply to its health bar?'''
-by = "analysis"
-asked = 2026-11-08
-
-[[open]]
-q = '''How is the fill frame picked from health: how many frames, and rounding which way?'''
 by = "analysis"
 asked = 2026-11-08
 

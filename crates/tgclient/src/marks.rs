@@ -14,6 +14,7 @@ use tgrender::space::world;
 use tgrender::{MapAssets, MapObject, Tint};
 use tgsim::{Moved, Relation, World};
 
+use crate::banners::MoraleBars;
 use crate::pointing::InFocus;
 use crate::selection::Thing;
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
@@ -33,6 +34,8 @@ pub(crate) struct Marks {
     looks: HashMap<Id, MarkLook>,
     /// The bar showing a relay's supply stockpile.
     stockpile: Option<Id>,
+    /// The bar showing an organization's morale.
+    morale: Option<Id>,
 }
 
 /// How an effect that marks things is drawn.
@@ -233,7 +236,7 @@ fn focuses(sim: &World, focus: &InFocus, thing: Flashed) -> bool {
     }
 }
 
-/// One of the health bars drawn over the screen.
+/// One of the bars, of health, supply or morale, drawn over the screen.
 #[derive(Component)]
 pub(crate) struct HealthBar;
 
@@ -251,8 +254,10 @@ pub(crate) fn setup_overlays(
     let vfx = game.vfx();
     let of = game.thing_marks();
     let stockpile = game.stockpile_bar();
+    let morale = game.morale_bar();
     let bars: HashSet<Id> = (of.values().filter_map(|m| m.health_bar.clone()))
         .chain(stockpile.clone())
+        .chain(morale.clone())
         .collect();
     commands.insert_resource(Bars::load(game, &vfx, bars, &mut images, formats.0));
     let mut looks = HashMap::new();
@@ -289,6 +294,7 @@ pub(crate) fn setup_overlays(
         of,
         looks,
         stockpile,
+        morale,
     });
     commands.insert_resource(ModelMarks::default());
     commands.insert_resource(Flashes::new(loaded.game.target_flash()));
@@ -618,6 +624,7 @@ fn shows_bar(sim: &World, fog: &crate::fog::Fog, selection: &Selection, u: usize
 /// point [`bar_drop`] puts it, the width a bar has there but square to the
 /// screen and over everything
 /// ([where](../../../docs/spec/object-display.toml#health-bar-placement)).
+/// Draws the selected organizations' morale bars too, over their banners.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_health(
     mut commands: Commands,
@@ -631,6 +638,7 @@ pub(crate) fn show_health(
     units: Query<(&UnitView, Option<&GroundSize>)>,
     buildings: Query<(&BuildingView, Option<&GroundSize>)>,
     mut bars: Query<(&mut Node, &mut ImageNode, &mut Visibility), With<HealthBar>>,
+    mut morale_bars: MoraleBars,
 ) {
     let mut wanted = Vec::new();
     // A scripted scene shows no bars.
@@ -640,8 +648,9 @@ pub(crate) fn show_health(
         let global = GlobalTransform::from(*transform);
         let ground = &loaded.map.ground;
         let t = fixed.overstep_fraction();
-        // Where each bar's middle goes, the effect it is, the share it shows
-        // and how many bars it's below that point.
+        // Where each bar's middle goes, the effect it is, the share it shows,
+        // how many bars it's below that point and how much its model is
+        // scaled.
         let mut shown = Vec::new();
         let picked = selection.building();
         let picked = picked.map_or_else(Vec::new, |b| sim.0.city_buildings(b));
@@ -654,7 +663,7 @@ pub(crate) fn show_health(
             let stands = ground.stand_at(view.footing, [x, y]);
             let at = world(x, y, stands - bar_drop(ground_size));
             let bar = marks.health_bar(&unit.template);
-            shown.push((at, bar, unit.health / sim.0.max_health(view.unit), 0.0));
+            shown.push((at, bar, unit.health / sim.0.max_health(view.unit), 0.0, 1.0));
         }
         for (view, ground_size) in &buildings {
             let b = view.building;
@@ -674,7 +683,7 @@ pub(crate) fn show_health(
             let [x, y] = building.position;
             let at = world(x, y, view.placed.y - bar_drop(ground_size));
             let bar = marks.health_bar(&building.template);
-            shown.push((at, bar, health / most, 0.0));
+            shown.push((at, bar, health / most, 0.0, 1.0));
             // A relay's supply stockpile, from the same point but drawn
             // just under its health.
             if let Some(supply) = sim
@@ -684,18 +693,24 @@ pub(crate) fn show_health(
                 .filter(|_| look == crate::fog::Look::Shown)
             {
                 let share = building.supply.stockpile / supply.stockpile_max;
-                shown.push((at, marks.stockpile.as_ref(), share, 1.0));
+                shown.push((at, marks.stockpile.as_ref(), share, 1.0, 1.0));
+            }
+        }
+        let morale = marks.morale.as_ref();
+        if let Some(bar) = morale.and_then(|id| drawn_bars.get(id)) {
+            for over in morale_bars.over(&sim.0, &selection, bar.rise) {
+                shown.push((over.at, morale, over.share, 0.0, over.scale));
             }
         }
         let half = transform.right().as_vec3() / 2.0;
-        for (at, bar, share, below) in shown {
+        for (at, bar, share, below, scale) in shown {
             let Some(bar) = bar.and_then(|id| drawn_bars.get(id)) else {
                 continue;
             };
             let Some(image) = bar.frame(share) else {
                 continue;
             };
-            let size = bar.size;
+            let size = bar.size * scale;
             let (Ok(a), Ok(b)) = (
                 camera.world_to_viewport(&global, at - half * size.x),
                 camera.world_to_viewport(&global, at + half * size.x),
