@@ -1524,6 +1524,7 @@ mod tests {
             .init_resource::<crate::fog::Fog>()
             .init_resource::<Time>()
             .init_resource::<Time<Real>>()
+            .init_resource::<Time<Fixed>>()
             .add_systems(Update, (follow, show_by_time).chain());
         app.world_mut().resource_mut::<Effects>().set_night(true);
         let world = app.world_mut();
@@ -1563,6 +1564,92 @@ mod tests {
     }
 
     #[test]
+    fn what_a_property_shows_waits_on_the_dead_for_their_remains_to_be_taken_off() {
+        let mut rules = tgsim::Rules::default();
+        rules.remains.insert("soldier".into(), [1.0, 1.0]);
+        let mut sim = crate::orders::testing::fresh_by(rules);
+        sim.units[0].died = Some(sim.time);
+        // Half a step short of its remains going, which are drawn ahead.
+        let half = sim.step() / 2.0;
+        sim.time += 2.0 - half;
+        assert!(sim.unit_on_map(0));
+        let mut fixed = Time::<Fixed>::from_seconds(1.0);
+        fixed.accumulate_overstep(std::time::Duration::from_millis(750));
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(sim))
+            .init_resource::<crate::fog::Fog>()
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(fixed)
+            .add_systems(Update, follow);
+        let world = app.world_mut();
+        let body = world.spawn((Transform::default(), visible(false))).id();
+        let mut on = |cause| {
+            let effect = Effect {
+                vfx: Id::from("banzai_decal"),
+                by: Some(Subject::Thing(Target::Unit(0))),
+                cause,
+                ends: None,
+                real: false,
+                discard: false,
+            };
+            let spot = (Transform::default(), visible(true));
+            world.spawn((effect, Tied(body), spot)).id()
+        };
+        let held = on(Some(Cause::Holding(Id::from("banzai_charge"))));
+        let other = on(None);
+        app.update();
+        let shown = |e| *app.world().get::<Visibility>(e).unwrap();
+        assert_eq!(shown(held), Visibility::Inherited);
+        assert_eq!(shown(other), Visibility::Hidden);
+    }
+
+    #[test]
+    fn a_propertys_picture_left_by_its_things_model_is_out_of_its_stops_reach() {
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(crate::orders::testing::fresh()))
+            .init_resource::<crate::fog::Fog>()
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Time<Fixed>>()
+            .add_systems(Update, follow);
+        let world = app.world_mut();
+        let gone = world.spawn_empty().id();
+        world.despawn(gone);
+        let effect = Effect {
+            vfx: Id::from("banzai_decal"),
+            by: Some(Subject::Thing(Target::Unit(0))),
+            cause: Some(Cause::Holding(Id::from("banzai_charge"))),
+            ends: None,
+            real: false,
+            discard: false,
+        };
+        let fading = Fading {
+            decal: tgdata::Decal {
+                texture: String::new(),
+                size: 1.0,
+                colour: [1.0; 3],
+                lit: false,
+                additive: false,
+                fade: [0.0, 2.0],
+                spin: 0.0,
+                layer: 0,
+            },
+            made: 0.0,
+            life: None,
+            settled: true,
+            real: false,
+        };
+        let spot = (Transform::default(), visible(true));
+        let e = world.spawn((effect, fading, Tied(gone), spot)).id();
+        app.update();
+        let effect = app.world().get::<Effect>(e).unwrap();
+        assert!(effect.ends.is_some() && effect.by.is_none());
+    }
+
+    #[test]
     fn remembered_things_show_only_the_effects_that_outlast_sight() {
         use crate::fog::{Fog, Look};
         use tgsim::Seen;
@@ -1572,6 +1659,7 @@ mod tests {
             .insert_resource(Fog::of(Seen::Explored, Look::Remembered))
             .init_resource::<Time>()
             .init_resource::<Time<Real>>()
+            .init_resource::<Time<Fixed>>()
             .add_systems(Update, follow);
         let world = app.world_mut();
         let spot = (Transform::default(), visible(true));
