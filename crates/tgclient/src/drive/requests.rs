@@ -14,8 +14,8 @@
 //! such as
 //! `{"event": "message", "at": 10.3, "kind": ..., "about": 13399, "text": ...}`.
 //!
-//! Requests run in turn, each answered once the screen has settled after
-//! it.
+//! Requests run in turn, each answered once what it did has settled, as
+//! [the driver](super) says.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
