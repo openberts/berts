@@ -1171,6 +1171,7 @@ mod tests {
         let attack = Command::Attack {
             organization: 1,
             to: [to[0] + 5.0, to[1]],
+            facing: None,
         };
         w.apply(1, attack).unwrap();
         run(&mut w, 1.0);

@@ -666,6 +666,7 @@ mod tests {
             Command::Attack {
                 organization: 2,
                 to: [10.0, 20.0],
+                facing: None,
             },
         )
         .unwrap();

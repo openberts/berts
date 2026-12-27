@@ -1710,7 +1710,12 @@ pub enum Command {
     },
     /// As [`Command::Move`], but in its combat formation and taking on
     /// every enemy that comes within its control range on the way.
-    Attack { organization: usize, to: [f32; 2] },
+    Attack {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// As [`Command::Move`], but breaking off any engagement and engaging
     /// nothing on the way.
     Run {

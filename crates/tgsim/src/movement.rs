@@ -3784,6 +3784,27 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_on_the_ground_turns_to_its_facing_as_a_move_does() {
+        // `movement#regiment-arrival-facing`
+        let order = |facing| crate::Command::Attack {
+            organization: 0,
+            to: [10.0, 30.0],
+            facing,
+        };
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.apply(7, order(Some([2.0, 0.0]))).unwrap();
+        run(&mut w, 15.0);
+        assert!(near(w.organizations[0].facing, [1.0, 0.0]));
+        assert!(distance(w.units[1].position, [10.0, 29.0]) < 0.5);
+        // Without one, it faces along the leg its leader drove.
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let leg = heading(w.units[0].position, [10.0, 30.0]).unwrap();
+        w.apply(7, order(None)).unwrap();
+        run(&mut w, 15.0);
+        assert!(near(w.organizations[0].facing, leg));
+    }
+
+    #[test]
     fn a_regiment_sent_to_face_a_way_turns_to_it_once_there() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         w.send(0, [10.0, 30.0], [1.0, 0.0]);

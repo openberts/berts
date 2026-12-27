@@ -24,7 +24,10 @@ pub enum Carried {
         facing: Option<[f32; 2]>,
     },
     /// Attacking whatever it meets on its way to a place.
-    Attack([f32; 2]),
+    Attack {
+        to: [f32; 2],
+        facing: Option<[f32; 2]>,
+    },
     /// Going after a thing.
     Pursue(u32),
     /// Going after an enemy it was told to move onto, which it approaches
@@ -248,7 +251,7 @@ impl Carried {
             Carried::Move { to, facing } => ("move", None, Some(to), facing),
             Carried::MoveOnto(t) | Carried::PursueOnto(t) => ("move", Some(t), None, None),
             Carried::Run { to, facing } => ("retreat", None, Some(to), facing),
-            Carried::Attack(to) => ("kill", None, Some(to), None),
+            Carried::Attack { to, facing } => ("kill", None, Some(to), facing),
             Carried::Pursue(t) => ("kill", Some(t), None, None),
             Carried::Guard { at, facing } => ("guard", None, Some(at), facing),
             Carried::GuardThing(t) => ("guard", Some(t), None, None),
@@ -295,10 +298,11 @@ impl Carried {
                 rest.move_target = t;
                 "cai_move"
             }
-            Carried::Attack(to) => {
+            Carried::Attack { to, facing } => {
                 rest.kill_activity = ACTIVE;
                 rest.kill_target = 0;
                 rest.move_destination = to;
+                rest.move_facing = facing.unwrap_or(NO_FACING);
                 "cai_kill"
             }
             Carried::Pursue(t) | Carried::PursueOnto(t) => {
@@ -593,7 +597,14 @@ fn from_state(
             }
         }
         "cai_kill" => match rest.kill_target {
-            0 => Carried::Attack(rest.move_destination),
+            // It goes by the state's own copy, not the order's
+            // ([saved-state#order-facing-speed-queue]).
+            //
+            // [saved-state#order-facing-speed-queue]: ../../../docs/spec/saved-state.toml
+            0 => Carried::Attack {
+                to: rest.move_destination,
+                facing: facing(rest.move_facing),
+            },
             target if command.is_some_and(|c| c.name == "move") => Carried::PursueOnto(target),
             target => Carried::Pursue(target),
         },
@@ -640,7 +651,7 @@ fn from_command(command: &Command) -> Option<Carried> {
         ("move", None, Some(to)) => Carried::Move { to, facing: turn },
         ("retreat", _, Some(to)) => Carried::Run { to, facing: turn },
         ("kill", Some(t), _) => Carried::Pursue(t),
-        ("kill", None, Some(to)) => Carried::Attack(to),
+        ("kill", None, Some(to)) => Carried::Attack { to, facing: turn },
         ("guard", Some(t), _) => Carried::GuardThing(t),
         ("guard", None, Some(at)) => Carried::Guard { at, facing: turn },
         ("bombard", Some(t), _) => Carried::Bombard(t),
@@ -681,7 +692,14 @@ mod tests {
                 to: at,
                 facing: None,
             },
-            Carried::Attack(at),
+            Carried::Attack {
+                to: at,
+                facing: Some(facing),
+            },
+            Carried::Attack {
+                to: at,
+                facing: None,
+            },
             Carried::Pursue(7),
             Carried::Guard {
                 at,

@@ -2278,6 +2278,7 @@ fn it_attacks_an_enemy_its_ally_flares() {
     let attack = Command::Attack {
         organization: 0,
         to: w.centre(1),
+        facing: None,
     };
     // Unasked, it only attacks the region the enemy's in.
     let unasked = planner(vec![ego.clone()]).thought(&w, 1);
@@ -6103,6 +6104,7 @@ fn recover_orders_given_between_plans_go_out_ahead_of_the_next_plans() {
         let attack = Command::Attack {
             organization: ours,
             to,
+            facing: None,
         };
         w.apply(1, attack.clone()).unwrap();
         heal(&mut w, ours, 0.2);

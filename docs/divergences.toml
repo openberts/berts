@@ -117,7 +117,7 @@ title = "Order facing"
 kind = "presentation"
 plays-out = "same"
 rules = ["commands#order-facing"]
-text = '''A move or guard dragged out to face a way turns to it as in the original, but nothing is drawn along the drag while it's held.'''
+text = '''A move, guard, run or attack dragged out to face a way turns to it as in the original, but nothing is drawn along the drag while it's held.'''
 see = ["crates/tgclient/src/facing.rs"]
 
 [[group.divergence]]

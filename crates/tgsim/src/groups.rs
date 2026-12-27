@@ -583,7 +583,8 @@ impl World {
         let dragged = orders.iter().find_map(|o| match *o {
             Command::Move { facing, .. }
             | Command::Guard { facing, .. }
-            | Command::Run { facing, .. } => facing.and_then(crate::normalised),
+            | Command::Run { facing, .. }
+            | Command::Attack { facing, .. } => facing.and_then(crate::normalised),
             _ => None,
         });
         if dragged.is_some() {
@@ -1495,6 +1496,7 @@ mod tests {
                 .map(|organization| Command::Attack {
                     organization,
                     to: [50.0, 10.0],
+                    facing: None,
                 })
                 .collect(),
             selection,
@@ -1523,6 +1525,29 @@ mod tests {
     }
 
     #[test]
+    fn a_group_attacking_the_ground_faces_as_it_was_dragged_out() {
+        // `movement#group-facing`
+        let mut w = in_line();
+        let attack = group(
+            (0..2)
+                .map(|organization| Command::Attack {
+                    organization,
+                    to: [50.0, 50.0],
+                    facing: Some([2.0, 0.0]),
+                })
+                .collect(),
+        );
+        w.apply(7, attack).unwrap();
+        let id = w.organizations[0].group.unwrap();
+        assert!(near(w.group(id).facing, [1.0, 0.0]));
+        // Its regiments turn to it too once there.
+        run(&mut w, 1.0);
+        for r in [0, 1] {
+            assert_eq!(w.organizations[r].turn_to, Some([1.0, 0.0]));
+        }
+    }
+
+    #[test]
     fn what_takes_a_regiment_out_of_its_group_is_what_the_data_says_does() {
         for leaves in [true, false] {
             let mut w = before(2, Vec::new());
@@ -1531,6 +1556,7 @@ mod tests {
                 both(|organization| Command::Attack {
                     organization,
                     to: [30.0, 30.0],
+                    facing: None,
                 }),
             )
             .unwrap();

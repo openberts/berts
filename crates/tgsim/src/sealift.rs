@@ -1147,6 +1147,7 @@ mod tests {
         let attack = Command::Attack {
             organization: r,
             to: [65.0, 40.0],
+            facing: None,
         };
         let stop = Command::Stop { organization: r };
         assert!(w.uncommanded_organization(r));
