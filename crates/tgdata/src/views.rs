@@ -20,6 +20,12 @@ pub struct View {
     /// Substitutions made in the paths of the textures each model names,
     /// `(from, to)` in the order declared, by model.
     pub texture_renames: HashMap<String, Vec<(String, String)>>,
+    /// Archive path of the texture drawn in place of each model's main one
+    /// ([data](../../../docs/spec/data.toml#skin-parts)), by model, for
+    /// those given one.
+    pub skins: HashMap<String, String>,
+    /// The looks that draw its normal model in another skin.
+    pub dresses: Vec<Dress>,
     /// Size multiplier: the middle of the template's random size range, which
     /// each placed object scales again by its own factor.
     #[default(1.0)]
@@ -28,7 +34,7 @@ pub struct View {
     pub animations: Vec<Animation>,
     /// The animations its models play in each look that has its own,
     /// by the look's `[Aspect]` ids, in the order listed.
-    pub looks: Vec<(String, Vec<Animation>)>,
+    pub looks: Vec<(crate::Name, Vec<Animation>)>,
     /// The animations its normal model plays when an effects command says
     /// to, over whatever else it's playing.
     pub object_animations: Vec<Animation>,
@@ -62,6 +68,16 @@ pub struct View {
     pub ground_size: Option<[f32; 2]>,
     /// The nodes of its models its turrets turn.
     pub turrets: Vec<Id>,
+}
+
+/// How an `[Aspect]` that draws a view's normal model in another skin draws
+/// it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dress {
+    pub ids: Id,
+    skin: Option<String>,
+    texture_renames: Vec<(String, String)>,
+    object_animations: Vec<Animation>,
 }
 
 /// A model of a face for the object display to show, by its own camera.
@@ -111,10 +127,26 @@ impl View {
             ..self.clone()
         })
     }
+
+    /// The view its objects are drawn with in `look`, if that's one of its
+    /// [`Dress`]es.
+    pub fn dressed(&self, look: &Id) -> Option<View> {
+        let dress = self.dresses.iter().find(|d| d.ids == *look)?;
+        let mut view = self.clone();
+        view.object_animations = dress.object_animations.clone();
+        for model in &self.models {
+            match &dress.skin {
+                Some(skin) => view.skins.insert(model.clone(), skin.clone()),
+                None => view.skins.remove(model),
+            };
+            (view.texture_renames).insert(model.clone(), dress.texture_renames.clone());
+        }
+        Some(view)
+    }
 }
 
 /// An animation a template's models can play.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Animation {
     pub kind: AnimationKind,
     /// Which one of its kind, e.g. `idle`, `fidget1`, `walk`.
@@ -201,6 +233,15 @@ impl GameData {
         let read_from = self.path_in(subfolder, model);
         let places = texture_paths(view, model, &read_from, file);
         first_in(places, subfolder, |p| self.exists(p))
+    }
+
+    /// The archive path of the texture `view` draws in place of `model`'s
+    /// main one, whose own path is `skin`, looked for as
+    /// [`GameData::find_texture`] does.
+    pub fn find_skin(&self, subfolder: Option<&str>, view: &View, skin: &str) -> Option<String> {
+        first_in(searched(view, join("", skin)), subfolder, |p| {
+            self.exists(p)
+        })
     }
 
     /// The archive path `path`'s file is read from on a map whose biome
@@ -323,6 +364,7 @@ impl GameData {
             .collect();
         let normal = normal.filter(|p| self.exists(p));
         let texture_renames = texture_renames(view, normal.as_deref(), path);
+        let skins = by_model(view, normal.as_deref(), path, |a| skin(file, prefix, a));
         let models = match normal {
             Some(n) if !view.aspects_as_variations => vec![n],
             _ => aspects,
@@ -358,13 +400,33 @@ impl GameData {
             .flat_map(|c| &c.aspect_animation_set)
             .filter_map(|s| Some((s.aspect_ids.clone()?, read(&s.animation))))
             .collect();
-        let object_animations = (object_animations(file, view).into_iter())
-            .filter(|a| a.kind == AnimationKind::CustomPlay && self.exists(&a.kf))
+        let played = |a: &defs::Aspect| -> Vec<Animation> {
+            (aspect_animations(file, view, a).into_iter())
+                .filter(|a| a.kind == AnimationKind::CustomPlay && self.exists(&a.kf))
+                .collect()
+        };
+        let object_animations = view.aspect_normal.iter().flat_map(played).collect();
+        // One whose aspects are variations has no one model to dress.
+        let dressed = models.first().filter(|_| !view.aspects_as_variations);
+        let dresses = (view.aspect.iter())
+            .filter(|_| dressed.is_some())
+            .filter(|a| a.model.as_deref().map(path).as_ref() == dressed)
+            .filter_map(|a| {
+                Some(Dress {
+                    ids: a.ids.clone()?,
+                    skin: skin(file, prefix, a),
+                    texture_renames: renames(a),
+                    object_animations: played(a),
+                })
+            })
+            .filter(|d| d.skin.as_ref() != dressed.and_then(|m| skins.get(m)))
             .collect();
         Some(View {
             models,
             texture_dirs,
             texture_renames,
+            skins,
+            dresses,
             scale,
             animations,
             looks,
@@ -400,9 +462,17 @@ fn kf_path(file: &str, prefix: &str, kf: &str, ids: &str) -> String {
 /// The animations a view's normal aspect lists, as a portrait's does, with
 /// the archive paths of their `.kf` files for a view defined in `file`.
 fn object_animations(file: &str, view: &defs::View) -> Vec<Animation> {
+    let normal = view.aspect_normal.iter();
+    normal
+        .flat_map(|a| aspect_animations(file, view, a))
+        .collect()
+}
+
+/// The animations one of `view`'s aspects lists, as [`object_animations`]
+/// has the normal one's.
+fn aspect_animations(file: &str, view: &defs::View, aspect: &defs::Aspect) -> Vec<Animation> {
     let prefix = view.resource_prefix.as_deref().unwrap_or("");
-    (view.aspect_normal.iter())
-        .flat_map(|a| &a.animation)
+    (aspect.animation.iter())
         .filter_map(|a| {
             let ids = a.ids.clone()?;
             let kf = kf_path(file, prefix, a.kf.as_deref()?, &ids);
@@ -427,32 +497,62 @@ fn footing(thing: &defs::Thing) -> Footing {
     }
 }
 
-/// The texture renames of each of a view's models, by archive path, which
-/// `path` makes of the paths the aspects give; `normal` is the normal
-/// model's. Each model takes only its own aspect's renames, the first
-/// aspect to name a model keeping it.
+/// What `of` makes of the aspect each of a view's models is drawn for, by
+/// the model's archive path, which `path` makes of the paths the aspects
+/// give; `normal` is the normal model's. The first aspect to name a model
+/// keeps it.
+fn by_model<T>(
+    view: &defs::View,
+    normal: Option<&str>,
+    path: impl Fn(&str) -> String,
+    of: impl Fn(&defs::Aspect) -> Option<T>,
+) -> HashMap<String, T> {
+    let mut out = HashMap::new();
+    let named = view.aspect_normal.iter().find(|a| a.model.is_some());
+    if let (Some(n), Some(a)) = (normal, named.or(view.aspect_normal.first())) {
+        out.insert(n.to_string(), of(a));
+    }
+    for a in &view.aspect {
+        if let Some(m) = a.model.as_deref() {
+            out.entry(path(m)).or_insert_with(|| of(a));
+        }
+    }
+    (out.into_iter())
+        .filter_map(|(model, made)| Some((model, made?)))
+        .collect()
+}
+
+/// An aspect's texture renames, in the order declared.
+fn renames(a: &defs::Aspect) -> Vec<(String, String)> {
+    (a.texture_rename.iter())
+        .filter_map(|r| Some((r.substring_from.clone()?, r.substring_to.clone()?)))
+        .collect()
+}
+
+/// `path` as `renames`, in the order declared, make it.
+fn renamed(path: String, renames: &[(String, String)]) -> String {
+    (renames.iter().rev()).fold(path, |path, (from, to)| path.replace(from.as_str(), to))
+}
+
+/// The texture renames of each of a view's models that has any, as
+/// [`by_model`] has them.
 fn texture_renames(
     view: &defs::View,
     normal: Option<&str>,
     path: impl Fn(&str) -> String,
 ) -> HashMap<String, Vec<(String, String)>> {
-    let renames = |a: &defs::Aspect| -> Vec<(String, String)> {
-        (a.texture_rename.iter())
-            .filter_map(|r| Some((r.substring_from.clone()?, r.substring_to.clone()?)))
-            .collect()
-    };
-    let mut out = HashMap::new();
-    let named = view.aspect_normal.iter().find(|a| a.model.is_some());
-    if let (Some(n), Some(a)) = (normal, named.or(view.aspect_normal.first())) {
-        out.insert(n.to_string(), renames(a));
-    }
-    for a in &view.aspect {
-        if let Some(m) = a.model.as_deref() {
-            out.entry(path(m)).or_insert_with(|| renames(a));
-        }
-    }
-    out.retain(|_, r| !r.is_empty());
-    out
+    by_model(view, normal, path, |a| {
+        Some(renames(a)).filter(|r| !r.is_empty())
+    })
+}
+
+/// The archive path of an aspect's skin, for a view of `prefix` defined in
+/// `file` ([data](../../../docs/spec/data.toml#skin-file)).
+fn skin(file: &str, prefix: &str, a: &defs::Aspect) -> Option<String> {
+    let given = |s: &Option<String>| s.clone().filter(|s| !s.eq_ignore_ascii_case("null"));
+    let own = given(&a.aspect_prefix).unwrap_or_default();
+    let skin = renamed(given(&a.skin)?, &renames(a));
+    Some(beside(file, &skin.replace("%s", &format!("{prefix}{own}"))))
 }
 
 /// The first of `places` with a file, by `exists`: for each, the file of
@@ -474,14 +574,14 @@ fn first_in(
 /// file is read from.
 fn texture_paths(view: &View, model: &str, read_from: &str, file: &str) -> Vec<String> {
     let dir = read_from.rsplit_once('/').map_or("", |(d, _)| d);
-    let mut path = join(dir, &file.replace('\\', "/"));
-    let renames = view
-        .texture_renames
-        .get(model)
-        .map_or(&[][..], Vec::as_slice);
-    for (from, to) in renames.iter().rev() {
-        path = path.replace(from.as_str(), to);
-    }
+    let path = join(dir, &file.replace('\\', "/"));
+    let renames = view.texture_renames.get(model);
+    searched(view, renamed(path, renames.map_or(&[], Vec::as_slice)))
+}
+
+/// Where the texture at `path` may be, in the order it's looked for: there,
+/// then its file name in each of `view`'s search paths.
+fn searched(view: &View, path: String) -> Vec<String> {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", &path));
     let searched = view.texture_dirs.iter().map(|d| match d.starts_with('.') {
         true => join(folder, d),
@@ -742,6 +842,52 @@ mod tests {
             assert_eq!(kind.to_string(), name);
         }
         assert_eq!(open.to_string(), "OPEN_GATE");
+    }
+
+    #[test]
+    fn a_look_of_the_same_model_gives_it_a_skin_and_animations_of_its_own() {
+        let aspect = |text: &str| {
+            let parsed = tgi::parse(text);
+            let block = parsed.root.blocks_of("Aspect").next().unwrap();
+            tgi::from_block::<defs::Aspect>(block).unwrap()
+        };
+        // Renames are of the text as given, before the prefix is put in.
+        let disabled = aspect(
+            "[Aspect]\n{\n\tskin = %sBurntBase.dds\n\taspect_prefix = Old\n\
+             \t[TextureRename]\n\tsubstring_from = Burnt\n\tsubstring_to = Disabled\n\
+             \t[TextureRename]\n\tsubstring_from = Hut\n\tsubstring_to = Shed\n}\n",
+        );
+        let own = skin("Village/hut.tgi", "Mud/Hut", &disabled);
+        assert_eq!(own.as_deref(), Some("Village/Mud/HutOldDisabledBase.dds"));
+        let none = aspect("[Aspect]\n{\n\tskin = NULL\n}\n");
+        assert_eq!(skin("Village/hut.tgi", "Hut", &none), None);
+
+        let recoil = Animation {
+            kind: AnimationKind::CustomPlay,
+            ids: "Recoil1".into(),
+            kf: "HutDisabledRecoil1.kf".into(),
+            length: 1.0,
+            walk_distance: None,
+        };
+        let mut view = View::of_models(vec!["Hut.nif".into()], vec!["Shared".into()]);
+        view.dresses.push(Dress {
+            ids: "aspect_disabled".into(),
+            skin: own,
+            texture_renames: Vec::new(),
+            object_animations: vec![recoil.clone()],
+        });
+        assert!(view.dressed(&"aspect_death".into()).is_none());
+        let dressed = view.dressed(&"aspect_disabled".into()).unwrap();
+        assert_eq!(dressed.object_animations, [recoil]);
+        assert_eq!(dressed.models, view.models);
+        // Looked for as the model's own textures are.
+        assert_eq!(
+            searched(&dressed, dressed.skins["Hut.nif"].clone()),
+            [
+                "Village/Mud/HutOldDisabledBase.dds",
+                "Shared/HutOldDisabledBase.dds"
+            ]
+        );
     }
 
     #[test]

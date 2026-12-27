@@ -13,6 +13,7 @@ use tgmap::Ground;
 use tgrender::MapObject;
 use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{ModelAssets, ModelClock, Models, SideColour, pose};
+use tgrender::screen::OnScreen;
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
 use tgsim::{Moved, State, Target};
@@ -192,6 +193,9 @@ pub(crate) struct BuildingView {
     /// How far its remains sink.
     depth: f32,
     turrets: TurretYaws,
+    /// The look its model is drawn in, if it's in another skin than its
+    /// plain one's.
+    look: Option<tgdata::Id>,
     /// The model it plays while it packs or unpacks, shown in its place,
     /// and whether it's unpacking.
     pub(crate) packing: Option<(Entity, bool)>,
@@ -351,6 +355,7 @@ fn spawn_building_view(
         destroyed: false,
         depth,
         turrets: TurretYaws::default(),
+        look: None,
         packing: None,
     });
     Some(e)
@@ -554,6 +559,57 @@ pub(crate) fn clear_scenery(
     }
 }
 
+/// On a building's root, put on afresh each time its model is.
+#[derive(Component)]
+pub(crate) struct Redressed;
+
+/// Draws each building in the skin its stance gives it, changed as it's next
+/// on screen; one under the fog stays as it was last seen.
+#[allow(clippy::type_complexity)]
+pub(crate) fn show_looks(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    fog: Res<fog::Fog>,
+    mut drawn: ResMut<Drawn>,
+    mut assets: MapAssets,
+    mut views: Query<(
+        Entity,
+        &mut BuildingView,
+        &MapObject,
+        &SideColour,
+        &Children,
+        &OnScreen,
+    )>,
+) {
+    let mut assets = assets.models();
+    for (root, mut view, object, &colour, children, on_screen) in &mut views {
+        let building = &sim.0.buildings[view.building];
+        let seen = on_screen.0 && fog.building(view.building) == fog::Look::Shown;
+        if !seen || building.gone() {
+            continue;
+        }
+        let template = building.template.as_str();
+        let look =
+            (sim.0.building_look(view.building)).filter(|look| drawn.0.has_dress(template, look));
+        if look == view.look.as_ref() {
+            continue;
+        }
+        let made = building.unpacking.map_or(sim.0.time, |(start, _)| start);
+        drawn.0.redress(
+            &mut commands,
+            &mut assets,
+            root,
+            &object.0,
+            look,
+            colour,
+            children,
+            made_at(made, sim.0.time),
+        );
+        commands.entity(root).insert(Redressed);
+        view.look = look.cloned();
+    }
+}
+
 /// Plays a building's packing or unpacking model in its place while it
 /// packs or unpacks, and hides it once it's packed up.
 pub(crate) fn show_packing(
@@ -570,9 +626,10 @@ pub(crate) fn show_packing(
         }
         let building = &sim.0.buildings[view.building];
         let destroyed = matches!(building.state, State::Destroyed(_));
-        // A building destroyed mid-way shows only its ruin.
+        // A building destroyed mid-way shows only its ruin, and one badly
+        // damaged its skin for that.
         let wanted = match (building.unpacking, building.packing) {
-            _ if destroyed => None,
+            _ if destroyed || view.look.is_some() => None,
             (Some((start, _)), _) => Some((start, true)),
             (None, Some((start, _))) => Some((start, false)),
             _ => None,

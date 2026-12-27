@@ -2,7 +2,7 @@
 //! health and states they meet, which gives them its property while it's
 //! held.
 
-use tgdata::{AnimationSet, Id};
+use tgdata::{AnimationSet, Id, Name};
 
 use crate::{Piece, Target, World};
 
@@ -125,6 +125,18 @@ impl World {
             share <= s.health && s.states.iter().all(|n| self.in_state(u, n.as_str()))
         };
         stances.iter().rfind(applies).map(|s| s.ids.clone())
+    }
+
+    /// The look the building at `b` is drawn with: that of the last of its
+    /// template's stances whose health and states it meets. `None` for its
+    /// plain one. A building changes stance at once, so none is kept.
+    pub fn building_look(&self, b: usize) -> Option<&Id> {
+        let stances = self.rules.stances.get(&self.buildings[b].template)?;
+        let share = self.health_share(Target::Building(b))?;
+        let states = std::cell::LazyCell::new(|| self.building_states(b));
+        let applies =
+            |s: &&tgdata::Stance| share <= s.health && s.states.iter().all(|n| states.contains(n));
+        stances.iter().rfind(applies)?.look.as_ref()
     }
 
     /// Decides each living unit's stance afresh whenever its health or
@@ -285,7 +297,7 @@ impl World {
 
     /// The look the unit at `u` is drawn with, by its `[Aspect]`'s ids:
     /// its stance's; `None` for its plain look.
-    pub fn stance_look(&self, u: usize) -> Option<&Id> {
+    pub fn stance_look(&self, u: usize) -> Option<&Name> {
         let unit = &self.units[u];
         self.stance(&unit.template, unit.stance.as_ref()?)?
             .look
@@ -314,7 +326,7 @@ mod tests {
     use crate::Target;
     use crate::testing::*;
 
-    use tgdata::{AnimationSet, CombatEffect, Death, Id, Stance};
+    use tgdata::{AnimationSet, CombatEffect, Death, Id, Name, Stance};
 
     /// A soldier of player 1's that kneels while fighting back under fire,
     /// and goes prone at half health or less, slowed as AA's are. Its
@@ -358,7 +370,7 @@ mod tests {
             length,
         };
         let set = |look: Option<&str>, attack: f32, deaths| AnimationSet {
-            look: look.map(Id::from),
+            look: look.map(Name::from),
             deaths,
             lengths: [(Id::from("attack1"), attack)].into(),
             ..AnimationSet::default()
@@ -377,6 +389,40 @@ mod tests {
         ];
         w.rules.animation_sets.insert(template, sets);
         w
+    }
+
+    #[test]
+    fn a_buildings_look_is_its_last_stances_that_applies_as_it_is_now() {
+        let depot = crate::testing::building(9, 1, [20.0, 20.0]);
+        let mut w = crate::testing::siege(&[depot]);
+        let stance = |look: &str, health, state: Option<&str>| Stance {
+            ids: look.into(),
+            health,
+            states: state.map(Id::from).into_iter().collect(),
+            property: None,
+            look: Some(look.into()),
+        };
+        let template = w.buildings[0].template.clone();
+        (w.rules.stances).insert(
+            template,
+            vec![
+                stance("unpacking", 1.0, Some("structure_unpacking")),
+                stance("disabled", 0.4, None),
+                stance("death", 1.0, Some("dead")),
+            ],
+        );
+        let most = w.building_max_health(0);
+        let look = |w: &crate::World| w.building_look(0).map(ToString::to_string);
+        assert_eq!(look(&w), None);
+        w.buildings[0].unpacking = Some((0.0, 5.0));
+        assert_eq!(look(&w).as_deref(), Some("unpacking"));
+        w.buildings[0].health = most * 0.4;
+        assert_eq!(look(&w).as_deref(), Some("disabled"));
+        w.buildings[0].health = most * 0.5;
+        assert_eq!(look(&w).as_deref(), Some("unpacking"), "healed");
+        w.buildings[0].health = 0.0;
+        w.buildings[0].state = crate::State::Destroyed(0.0);
+        assert_eq!(look(&w).as_deref(), Some("death"));
     }
 
     #[test]
@@ -419,7 +465,7 @@ mod tests {
         assert_eq!(held(&mut w), None);
         w.units[0].target = Some(Target::Unit(1));
         assert_eq!(held(&mut w), Some(Id::from("infantry_kneel")));
-        assert_eq!(w.stance_look(0), Some(&Id::from("kneel")));
+        assert_eq!(w.stance_look(0), Some(&Name::from("kneel")));
         assert!((speed(&w) + 0.2).abs() < 1e-6);
         w.units[0].health = 0.5 * w.max_health(0);
         assert_eq!(held(&mut w), Some(Id::from("infantry_prone")));

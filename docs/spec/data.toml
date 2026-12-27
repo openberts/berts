@@ -635,6 +635,36 @@ tags = ["code"]
 text = '''Texture renames belong to one model (`AspectNormal`, or one `Aspect`), not to the whole unit: each model uses only its own.'''
 
 [[topic.rule]]
+id = "skin-parts"
+tags = ["code", "data"]
+text = '''
+An aspect's `skin` is a texture that replaces one of its model's: on every part whose base texture is the model's main texture (below), the skin is the base texture instead. The part's other layers (glow, decals), its material and its side colour stay; side colour that shows through the base texture's alpha goes by the skin's alpha. Every other part keeps its own texture: a depot's ground, a vehicle parked in the model, smoke sprites.
+
+The main texture is the first of these the model has, going by file name, ignoring case and leaving out textures only its particle systems use:
+- its only texture, if it has just one;
+- the one named as the model's file is, with `Base` after it or nothing (`USAAirfieldBase.dds` or `USAAirfield.dds` for `USAAirfield.nif`);
+- the last one, in the order the model's parts come, whose name ends in `Base`;
+- none, and then every textured part takes the skin.
+
+Every nation's building model has a texture named after it with `Base`, so that is the one its disabled skin replaces. Some models' files carry a mark on the parts of a main texture. The game ignores it and it's wrong in several (it marks the parked vehicle in some headquarters), so don't go by it.
+'''
+
+[[topic.rule]]
+id = "plain-look-skin"
+tags = ["code", "data"]
+text = '''`AspectNormal`'s `skin` follows the same rules, and so does scenery's. `skin = NULL`, the default, leaves the model's textures alone. A stock building's plain `%sBase.dds` is the texture its model already has there, so it changes nothing, and nor does most rocks'. Savannah rocks do need theirs: their models name `SavannahRocksBase.dds`, which doesn't exist, and the skin is the `SavannahRockBase.dds` that does.'''
+
+[[topic.rule]]
+id = "skin-file"
+tags = ["code", "data"]
+text = '''
+A `%s` in `skin` stands for the view's `resource_prefix`, which is relative to the folder of the data file, followed by the aspect's `aspect_prefix` if it has one. So `%sDisabledBase.dds` is beside the building's own files: `Buildings/USA/USADepotAmmo/USADepotAmmoDisabledBase.dds`. From there it's found as a model's own texture is:
+- the look's own renames apply ([order](#texture-rename-order)), but to the `skin` text as the data has it, before `%s` is filled in;
+- then the [search](#texture-search-paths), biome subfolders included, so an arctic map takes `Arctic/USADepotAmmoDisabledBase.dds`;
+- if it's found nowhere, those parts show the [default texture](#default-texture), not the one the skin was to replace.
+'''
+
+[[topic.rule]]
 id = "texture-rename-order"
 tags = ["code"]
 text = '''A texture a model names is first taken as the model's folder plus the name. The model's renames then apply, last declared first, each replacing every occurrence of its text anywhere in that path (case matters), so one rename's result can be renamed again by an earlier one.'''
