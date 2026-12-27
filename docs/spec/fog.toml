@@ -1,6 +1,6 @@
 subject = "Fog of war"
 summary = '''What each side can see of the map: the three fog states, what reveals ground and for whom, what shows of things under each state, the match setting and cheat, and what fog does and doesn't change in play.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+games = '''traced in AA. Kohan II runs the same code; its data has been checked only for how things look under fog.'''
 
 [[topic]]
 title = "Fog states"
@@ -128,7 +128,7 @@ under = "What reveals the map"
 id = "remote-detection-range"
 tags = ["code"]
 text = '''
-`remote_detection_range` is a second disc around a thing, shown not to its own side but to enemies who are fighting it. Tiles in it become visible (not explored, so they go straight back to unexplored-looking if never seen otherwise; see Open questions) to:
+`remote_detection_range` is a second disc around a thing, shown not to its own side but to enemies who are fighting it. Tiles in it become visible (not explored, so they go straight back to black if never seen otherwise) to:
 - every side with a regiment engaging it;
 - every side that has bombarded it, for `BombardTargetTimeout` (1 s) plus the bombarding weapon's recharge time after the last hit;
 - the side of whatever it is itself attacking (AA sets `EngagementShowReverseRZOD` true), so an attacker is revealed to its victim;
@@ -175,8 +175,32 @@ title = "What shows under each state"
 
 [[topic.rule]]
 id = "ground-shading"
-tags = ["code", "game"]
-text = '''Terrain, water and the sky are always drawn; fog only shades the ground. Unexplored ground is drawn darker than explored ground, and explored ground darker than visible ground. How dark, and how soft the edge between states is, are open.'''
+tags = ["code", "game", "data"]
+text = '''
+Terrain, water and the sky are always drawn; fog only shades the ground. The shade multiplies the finished colour of the ground and the water:
+- **visible**: 1, so it's unchanged, even on ground never explored (a patch shown only by [remote detection](#remote-detection-range) is fully lit, and black again once it's gone);
+- **explored**: `TerrainFogGrayPercentage`, a setting that neither game's data files set, so its built-in 0.5 holds;
+- **unexplored**: 0, plain black.
+'''
+
+[[topic.rule]]
+id = "shade-edges"
+tags = ["code"]
+text = '''The edge between two states is soft, and the whole of the softening lies in the brighter tile: the darker tile keeps its own shade right up to the edge. Each darker tile among the eight around a point's tile takes (1 − distance) × (1 − that tile's shade) off the shade at the point, though never taking it below that darker tile's own shade. The distance is in tiles, to the middle of the shared side, or to the shared corner for a diagonal neighbour; from about 0.95 up it takes nothing. So along a straight edge the darker shade reaches about half a tile into visible ground and is gone by the tile's far side; black reaches about three quarters of a tile into explored ground. Beyond the map counts as unexplored, so the outermost tiles darken to black at the map's edge even while they're visible. The game works this out at points just over a quarter of a tile apart, and a thing takes the shade of the point nearest it.'''
+
+[[topic.rule.example]]
+given = { tile = "visible", neighbours = "a straight edge of explored tiles", distance_from_edge = 0.25 }
+then = { shade = 0.5 }
+
+[[topic.rule.example]]
+given = { tile = "visible", neighbours = "a straight edge of explored tiles", distance_from_edge = 0.75 }
+then = { shade = 0.78 }
+note = "level with the middle of the tile's side"
+
+[[topic.rule]]
+id = "shade-fade"
+tags = ["code"]
+text = '''The shade follows a change of sight over half a second (`TerrainFogFadeTime`, 0.5, another setting the data files leave alone), evenly and in real time whatever the game's speed, both brightening and darkening. It runs separately for each patch of ground `TerrainBlockSize` (8) units square: any change in a patch starts its half second again, from the shades showing at that moment. Ground that wasn't on screen has no fade, and shows its new shade at once. This is only how it looks; the states themselves change at once ([above](#tile-to-explored)).'''
 
 [[topic.rule]]
 id = "enemy-things-shown"
@@ -185,8 +209,35 @@ text = '''Units and buildings of other sides show only while visible, apart from
 
 [[topic.rule]]
 id = "dimmed-on-explored"
-tags = ["code"]
-text = '''Things drawn on explored ground (scenery, remembered pictures) are drawn dimmed; nothing is drawn on unexplored ground. How dim is open.'''
+tags = ["code", "game"]
+text = '''
+Whether a thing shows at all is for the other rules here; one that does is dimmed as a whole by the shade the ground shows at the thing's position: 0.5 on explored ground, the same as the ground. The rest of its footprint doesn't count. Scenery, whether or not it can be destroyed, remembered buildings and units all go by this one rule, so:
+- a building whose edge is seen but whose middle isn't is shown as it really is ([building-visibility](#building-visibility)), but dimmed, or plain black if its middle is on unexplored ground;
+- a thing seen near the edge of sight takes the part shade of the [soft edge](#shade-edges) there;
+- a thing dims and brightens with the ground under it, over the same [half second](#shade-fade).
+
+Markers and signal flares are never dimmed.
+'''
+
+[[topic.rule]]
+id = "what-dims"
+tags = ["code", "game"]
+text = '''
+A thing is dimmed through its materials, not over its finished picture: the ambient, diffuse, highlight and glow colours of every shape in it are multiplied by the shade, then lit as usual ([lighting](lighting.toml)). So:
+- a surface so brightly lit that its light is capped at 1 loses less than half: daylit roofs show at about 0.6 of their seen brightness;
+- the side colour dims with the surface it's on;
+- a shape that blends or adds to what's behind it dims in colour, its opacity unchanged;
+- a shape drawn by its material's glow alone dims too, but where the vertex colours stand in for a material colour ([lighting](lighting.toml#vertex-colour-lighting-mode)) that part keeps its strength, so a shape that isn't lit at all, as many particles aren't, doesn't dim;
+- glow maps and `lirp` tints ([lighting](lighting.toml#texture-layer-order)) aren't dimmed.
+
+Models and particles attached to the thing as effects, where they [show at all](effects.toml#remembered-thing-effects), are dimmed with it in the same way; ground pictures are shaded as the ground is.
+'''
+
+[[topic.rule]]
+id = "object-fog-option"
+tags = ["code", "game", "data"]
+text = '''The video option `High Quality Object Fog` (on in `UVars.tgi` and the High preset, off in Medium and Low; stored the other way round, as `UnitFogSimplified`) changes nothing in either game: on or off, everything is dimmed as a whole.'''
+quirk = '''AA's tooltip says it lets large objects be partly covered by fog. That needs `disable_unit_fog = false` in a thing's `[View]`, and no stock thing has it: AA's building template sets it outside `[View]`, where it isn't read, and Kohan II's keeps it true with a comment that the feature doesn't work.'''
 
 [[topic.rule]]
 id = "regiment-visibility"
@@ -293,11 +344,6 @@ tags = ["code", "data"]
 text = '''`SVars.tgi` lists fog costs for exploring routes (`PathingExploreWhiteFog` 9, `...GreyFog` 3, `...BlackFog` 1), but AA never reads them: routes don't depend on fog.'''
 
 [[open]]
-q = '''How dark is explored ground, and unexplored ground, on the terrain, and how soft are the edges between states? Check in the game with fog Full.'''
-by = "analysis"
-asked = 2026-11-10
-
-[[open]]
 q = '''Can the player order a move or attack onto unexplored ground, and does the cursor or hover treat fogged ground or fogged enemies differently?'''
 by = "implementer"
 asked = 2026-11-10
@@ -305,11 +351,6 @@ asked = 2026-11-10
 [[open]]
 q = '''Do `FOGGED` world sounds go quiet under explored ground, or only under unexplored?'''
 by = "implementer"
-asked = 2026-11-10
-
-[[open]]
-q = '''Remote detection marks tiles visible without exploring them; does the revealed patch show as visible ground in the middle of black fog, and black again once it's gone?'''
-by = "analysis"
 asked = 2026-11-10
 
 [[open]]
