@@ -255,12 +255,8 @@ pub(super) enum Work {
         seen: bool,
     },
     /// A bombarder already in reach of `target`, given the bombard order on
-    /// it, or where it was last seen when it isn't.
-    Bombard {
-        target: Piece,
-        at: [f32; 2],
-        seen: bool,
-    },
+    /// it.
+    Bombard { target: Piece },
     /// A builder that can repair `piece`, which stands at `at`, given the
     /// repair order on it.
     Repair { piece: Piece, at: [f32; 2] },
@@ -388,7 +384,7 @@ pub struct Planner {
     settled: Vec<(Goal, f32)>,
     /// The strength its last plan's fights have.
     fights: choosing::Fights,
-    /// The enemy things it saw.
+    /// The enemy things it knew of at its last planning think.
     known: Vec<Known>,
     /// The things its last plan could have had goals about, each with the
     /// side it was then.
@@ -604,6 +600,13 @@ impl Planner {
         Some(picture)
     }
 
+    /// Its side's own influence in `region` and its enemies', as last
+    /// refreshed, if it has been.
+    pub(super) fn influence(&self, region: usize) -> Option<(f32, f32)> {
+        let (_, strength) = self.strength.as_ref()?;
+        strength.owned_and_enemy(region)
+    }
+
     /// Weighs its strength as `world` stands.
     #[cfg(test)]
     pub(super) fn refresh_strength(&mut self, world: &World, player: u32) {
@@ -727,7 +730,6 @@ impl Planner {
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
         self.fighting.keep_told(&picture.organizations);
-        self.fighting.remember_strength(&picture);
         log::debug!(
             "{player}: plans in {:?}, with {:.0} and {:.0} a minute",
             self.mood(),

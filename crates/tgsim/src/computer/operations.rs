@@ -263,11 +263,9 @@ impl Weighing<'_> {
         if !picture.enemy_of(self.world().owner(t)) {
             return true;
         }
-        let piece = self.world().piece(t);
-        let remembered = picture.known.iter().any(|k| k.piece == piece);
         match t {
-            Target::Unit(u) => picture.seen_units[u] || remembered,
-            Target::Building(_) => remembered,
+            Target::Unit(u) => picture.seen_units[u],
+            Target::Building(b) => (picture.known.iter()).any(|k| k.piece == Piece::Building(b)),
         }
     }
 

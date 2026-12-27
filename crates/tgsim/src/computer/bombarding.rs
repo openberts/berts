@@ -44,8 +44,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             cost: 0.0,
             work: Work::Bombard {
                 target: known.piece,
-                at: known.at,
-                seen: known.seen,
             },
         });
     }

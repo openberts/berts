@@ -19,7 +19,10 @@ struct Weakening {
     exponent: f32,
 }
 
-/// An enemy thing a computer player knows of: one it sees, or saw.
+/// An enemy thing a computer player knows of: one it sees, or a building
+/// it saw ([computer-players#follows-side-fog]).
+///
+/// [computer-players#follows-side-fog]: ../../../../docs/spec/computer-players.toml
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Known {
     pub piece: Piece,
@@ -46,6 +49,13 @@ pub(super) struct Strength {
 }
 
 impl Strength {
+    /// The influence in `region` of its own side's alone, and of its
+    /// enemies, that of units and buildings together.
+    pub fn owned_and_enemy(&self, region: usize) -> Option<(f32, f32)> {
+        let owned = *self.owned.get(region)?;
+        Some((owned, self.enemy[region] + self.enemy_static[region]))
+    }
+
     /// Each region's strength as `player` sees it now, weighed by
     /// `analysis`, each enemy thing's multiplied by what `learnt` gives for
     /// it.
@@ -571,8 +581,8 @@ fn static_reach(world: &World, b: usize) -> f32 {
 }
 
 /// The enemy things `player`'s side knows of now, with `seen_units` the
-/// units it sees: those it sees, and of `memory`, what it saw before, as
-/// [`Known`] has them.
+/// units it sees: those it sees, and the buildings of `memory`, what it saw
+/// before, as [`Known`] has them.
 pub(super) fn known(
     world: &World,
     player: u32,
@@ -581,8 +591,9 @@ pub(super) fn known(
 ) -> Vec<Known> {
     let enemy_of = |other: u32| world.sides.relation(player, other) == Relation::Enemy;
     let sees = |r: usize| world.survivors(r).any(|u| seen_units[u]);
-    let still_enemy = |piece: Piece| match piece {
-        Piece::Organization(r) => !world.destroyed(r) && enemy_of(world.organizations[r].owner),
+    // Units move, so one out of sight isn't remembered.
+    let remembered = |piece: Piece| match piece {
+        Piece::Organization(_) => false,
         Piece::Building(b) => {
             let building = &world.buildings[b];
             building.standing() && enemy_of(building.owner)
@@ -617,10 +628,10 @@ pub(super) fn known(
             });
         }
     }
-    // What it saw before and doesn't now, while it's still there and
-    // still an enemy's.
+    // The buildings it saw before and doesn't now, while they're still
+    // there and still an enemy's.
     for old in memory.iter() {
-        if now.iter().any(|k| k.piece == old.piece) || !still_enemy(old.piece) {
+        if now.iter().any(|k| k.piece == old.piece) || !remembered(old.piece) {
             continue;
         }
         now.push(Known {
@@ -633,7 +644,7 @@ pub(super) fn known(
     for (b, building) in world.buildings.iter().enumerate() {
         let piece = Piece::Building(b);
         let pictured = building.pictured.contains_key(&player);
-        if !pictured || !still_enemy(piece) || now.iter().any(|k| k.piece == piece) {
+        if !pictured || !remembered(piece) || now.iter().any(|k| k.piece == piece) {
             continue;
         }
         now.push(Known {
