@@ -132,6 +132,9 @@ impl World {
                 }
                 continue;
             }
+            if let Some(post) = saved.post {
+                self.rest_at_post(r, post);
+            }
             if let Some(route) = &saved.route {
                 self.resume_route(r, route, &saved_route);
             }
@@ -363,17 +366,11 @@ impl World {
                 facing,
             }],
             Carried::Attack(to) => vec![Command::Attack { organization, to }],
-            // Onto an enemy is an attack on it.
-            Carried::MoveOnto(id) => {
-                let piece = self.piece_by_id(named, id)?;
-                vec![
-                    self.pursuit(named, r, id)?,
-                    Command::MoveOnto {
-                        organization,
-                        piece,
-                    },
-                ]
-            }
+            // Onto an enemy it becomes an attack on it.
+            Carried::MoveOnto(id) | Carried::PursueOnto(id) => vec![Command::MoveOnto {
+                organization,
+                piece: self.piece_by_id(named, id)?,
+            }],
             Carried::Pursue(id) => vec![self.pursuit(named, r, id)?],
             Carried::Guard { at, facing } => vec![Command::Guard {
                 organization,
@@ -485,6 +482,7 @@ impl World {
                 .collect(),
             handed: None,
             facing: o.turn_to,
+            post: (o.task.guard.filter(|_| o.guarding())).map(|g| g.post),
             speed: None,
             deploy: None,
         }
@@ -661,7 +659,7 @@ impl World {
         // again once done.
         let headed = t.resume.map_or(o.position, |(to, _)| to);
         match o.order {
-            Order::Pursue(p) if t.onto_enemy => Some(Carried::MoveOnto(self.thing_id(p.into()))),
+            Order::Pursue(p) if t.onto_enemy => Some(Carried::PursueOnto(self.thing_id(p.into()))),
             Order::Pursue(p) => Some(Carried::Pursue(match t.quarry {
                 Some(u) => self.units[u].id,
                 None => self.thing_id(p.into()),
@@ -1017,6 +1015,32 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_loaded_resting_at_its_post_stays_in_its_combat_formation() {
+        let fresh = || {
+            let mut w = world(Pathing::uniform(40, Domain::Land));
+            w.organizations[0].combat = Some(1);
+            w
+        };
+        let mut w = fresh();
+        let guard = Command::Guard {
+            organization: 0,
+            to: [20.0, 20.0],
+            facing: None,
+        };
+        w.apply(7, guard).unwrap();
+        // On its way it's not resting, and is sent again.
+        run(&mut w, 1.0);
+        assert_eq!(w.midway(0).post, None);
+        run_until(&mut w, 60.0, |w| w.organizations[0].guarding());
+        run(&mut w, 5.0);
+        let loaded = saved_and_loaded(&w, fresh());
+        let o = &loaded.organizations[0];
+        assert!(o.guarding());
+        assert_eq!(o.standing_formation(), Some(1));
+        assert_eq!(o.task.guard, w.organizations[0].task.guard);
+    }
+
+    #[test]
     fn a_guard_loaded_beside_what_it_guards_faces_the_way_it_did() {
         let mut w = battle(&[1, 1], vec![soldier(vec![]), soldier(vec![])], at_war());
         let (post, away) = w.beside(0, Piece::Organization(1));
@@ -1348,6 +1372,10 @@ mod tests {
             w.organizations[0].order,
             Order::Pursue(Piece::Organization(1))
         ));
+        // Approached as a plain move, saved again as the attack it became.
+        assert!(w.organizations[0].task.onto_enemy);
+        assert_eq!(w.orders(0).current, Some(Carried::PursueOnto(enemy)));
+        assert!(reload(&w, 0, skirmish()).organizations[0].task.onto_enemy);
 
         let mut w = crate::testing::battle(
             &[1, 3],

@@ -27,6 +27,11 @@ pub enum Carried {
     Attack([f32; 2]),
     /// Going after a thing.
     Pursue(u32),
+    /// Going after an enemy it was told to move onto, which it approaches
+    /// as a plain move ([combat#move-onto-enemy]).
+    ///
+    /// [combat#move-onto-enemy]: ../../../docs/spec/combat.toml
+    PursueOnto(u32),
     Guard {
         at: [f32; 2],
         facing: Option<[f32; 2]>,
@@ -176,6 +181,7 @@ impl Carried {
             Carried::Move { .. }
                 | Carried::Run { .. }
                 | Carried::MoveOnto(_)
+                | Carried::PursueOnto(_)
                 | Carried::Pursue(_)
                 | Carried::Repair(_)
                 | Carried::Bombard(_)
@@ -197,7 +203,7 @@ impl Carried {
                 rest.move_facing = facing.unwrap_or(NO_FACING);
                 "uai_move"
             }
-            Carried::MoveOnto(t) => {
+            Carried::MoveOnto(t) | Carried::PursueOnto(t) => {
                 rest.move_activity = ACTIVE;
                 rest.move_target = t;
                 "uai_move"
@@ -240,7 +246,7 @@ impl Carried {
     fn command(&self) -> Option<Command> {
         let (name, target, at, facing) = match *self {
             Carried::Move { to, facing } => ("move", None, Some(to), facing),
-            Carried::MoveOnto(t) => ("move", Some(t), None, None),
+            Carried::MoveOnto(t) | Carried::PursueOnto(t) => ("move", Some(t), None, None),
             Carried::Run { to, facing } => ("retreat", None, Some(to), facing),
             Carried::Attack(to) => ("kill", None, Some(to), None),
             Carried::Pursue(t) => ("kill", Some(t), None, None),
@@ -295,7 +301,7 @@ impl Carried {
                 rest.move_destination = to;
                 "cai_kill"
             }
-            Carried::Pursue(t) => {
+            Carried::Pursue(t) | Carried::PursueOnto(t) => {
                 rest.kill_activity = ACTIVE;
                 rest.kill_target = t;
                 "cai_kill"
@@ -588,6 +594,7 @@ fn from_state(
         }
         "cai_kill" => match rest.kill_target {
             0 => Carried::Attack(rest.move_destination),
+            target if command.is_some_and(|c| c.name == "move") => Carried::PursueOnto(target),
             target => Carried::Pursue(target),
         },
         "cai_chasing" if rest.chasing_target != 0 => Carried::Pursue(rest.chasing_target),
@@ -696,7 +703,9 @@ mod tests {
 
     #[test]
     fn every_order_an_organization_carries_out_or_queues_reads_back() {
-        for current in every_order() {
+        // Only one being carried out has become an attack.
+        let current = every_order().into_iter().chain([Carried::PursueOnto(7)]);
+        for current in current {
             let orders = Orders {
                 current: Some(current.clone()),
                 queued: every_order(),
@@ -773,7 +782,7 @@ mod tests {
         let rest = mind.rest.as_mut().unwrap();
         (rest.kill_activity, rest.kill_target) = (ACTIVE, 9);
         let read = Orders::of_mind(&Mind::Organization(mind)).unwrap();
-        assert_eq!(read.current, Some(Carried::Pursue(9)));
+        assert_eq!(read.current, Some(Carried::PursueOnto(9)));
     }
 
     fn unit_mind() -> Mind {

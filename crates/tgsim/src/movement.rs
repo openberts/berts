@@ -994,7 +994,7 @@ impl World {
     /// or was given up, drop the move and rest where it stands, turned to
     /// the `facing` the move was given, if any. Its members make for their
     /// places round there, those already in them staying put.
-    fn stay(&mut self, organization: usize, facing: Option<[f32; 2]>) {
+    pub(crate) fn stay(&mut self, organization: usize, facing: Option<[f32; 2]>) {
         let here = self.standing_point(organization);
         self.drop_route(organization);
         let r = &mut self.organizations[organization];
@@ -2397,7 +2397,7 @@ impl World {
     /// The place in the organization at `r` of the member the rest keep
     /// their places from: its leader whenever that's present, else the one
     /// that took over, else the one that takes over now.
-    pub(crate) fn pacer(&self, r: usize) -> Option<usize> {
+    pub fn pacer(&self, r: usize) -> Option<usize> {
         let organization = &self.organizations[r];
         let present = |&p: &usize| self.units[organization.units[p]].alive();
         (organization.leader.filter(present))
@@ -3207,6 +3207,15 @@ mod tests {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         w.organizations[0].order = crate::Order::Run;
         assert_eq!(w.organizations[0].current_formation(), 0);
+    }
+
+    #[test]
+    fn a_routing_regiment_stands_in_no_formation() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.organizations[0].formation = 1;
+        assert_eq!(w.organizations[0].standing_formation(), Some(1));
+        routing(&mut w);
+        assert_eq!(w.organizations[0].standing_formation(), None);
     }
 
     #[test]

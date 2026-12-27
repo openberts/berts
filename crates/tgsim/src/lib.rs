@@ -852,6 +852,15 @@ impl Organization {
             false => self.formation,
         }
     }
+
+    /// The formation it stands in: [`Organization::current_formation`], or
+    /// none while it's [`broken`](Organization::broken)
+    /// ([saved-state#organization-formations]).
+    ///
+    /// [saved-state#organization-formations]: ../../../docs/spec/saved-state.toml
+    pub fn standing_formation(&self) -> Option<usize> {
+        (!self.broken()).then(|| self.current_formation())
+    }
 }
 
 /// An organization or a building: what a side owns on the map, and so what a
