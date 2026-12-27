@@ -996,6 +996,7 @@ fn plays(app: &mut App) {
                     (fog::shade_ground, fog::hide_scenery),
                     // So new models' clocks are set before they first play.
                     spawn_views.before(tgrender::models::pace),
+                    views::show_looks.before(tgrender::models::pace),
                     (show_units, show_trailers, show_buildings, show_packing)
                         .before(tgrender::Animate),
                     show_wrecks,

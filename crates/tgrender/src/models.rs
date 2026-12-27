@@ -22,7 +22,7 @@ use crate::MapObject;
 use crate::cache::cached;
 use crate::glow::GlowMaterial;
 use crate::lit::LitMaterial;
-use crate::loader::{Loader, Textures, parse_nif};
+use crate::loader::{Loader, Skin, Textures, parse_nif};
 use crate::measures::Measures;
 use crate::particles::{self, Frames, System};
 use crate::rig::{Clips, Nodes, Rig};
@@ -65,6 +65,12 @@ fn variation<'v>(thing: &Thing, view: &'v View) -> Option<&'v str> {
 /// The root a model's meshes are spawned under.
 pub(crate) fn root(name: impl Into<String>, transform: Transform) -> impl Bundle {
     (Name::new(name.into()), transform, Visibility::default())
+}
+
+/// How far into clips of its own a placed object's model starts: spread over
+/// a minute by the golden ratio, so any run of ids lands well apart.
+fn offset(thing: &Thing) -> f32 {
+    (thing.head.id as f32 * 0.618_034).fract() * 60.0
 }
 
 /// Where a placed object's model goes and how it's turned and sized.
@@ -1197,16 +1203,55 @@ impl Models {
         let foot = (self.measures(path).and_then(|m| m.extent))
             .map_or([0.0; 2], |e| [e.foot_across, e.foot_along]);
         root.insert(GroundSize(ground_size(view.ground_size, foot)));
-        // Clips of its own spread over a minute by the golden ratio, so any
-        // run of ids lands well apart.
-        let offset = (thing.head.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
-        self.spawn_meshes(commands, assets, root, model, Some(colour), offset);
+        self.spawn_meshes(commands, assets, root, model, Some(colour), offset(thing));
         let death = view.death.as_deref();
         if death.is_some_and(|path| self.own_animation(assets, path, view).is_some()) {
             commands.entity(root).insert(Wreck { model: None });
         }
         Some(root)
+    }
+
+    /// Whether `look` draws `template`'s model in another skin, for
+    /// [`Self::redress`].
+    pub fn has_dress(&self, template: &str, look: &Id) -> bool {
+        (self.view(template)).is_some_and(|v| v.dresses.iter().any(|d| d.ids == *look))
+    }
+
+    /// Draws the object at `root` afresh in `look`, or in its plain look,
+    /// timed by `clock`. `children` are all of its model's
+    /// ([stances](../../../docs/spec/stances.toml#look-change-restarts)).
+    #[allow(clippy::too_many_arguments)]
+    pub fn redress(
+        &mut self,
+        commands: &mut Commands,
+        assets: &mut ModelAssets,
+        root: Entity,
+        thing: &Thing,
+        look: Option<&Id>,
+        colour: SideColour,
+        children: &Children,
+        clock: ModelClock,
+    ) {
+        let Some(view) = self.view(&thing.head.template).cloned() else {
+            return;
+        };
+        let dressed = look.and_then(|look| view.dressed(look));
+        let view = dressed.as_ref().unwrap_or(&view);
+        let Some(path) = variation(thing, view) else {
+            return;
+        };
+        let Some(model) = self.model(assets, path, view, Plays::unit(view, false)) else {
+            return;
+        };
+        for &child in children {
+            commands.entity(child).despawn();
+        }
+        // Taken off first, so that [`pace`] sees the clock as new.
+        (commands.entity(root))
+            .remove::<(crate::rig::Playing, ModelClock)>()
+            .insert(clock);
+        self.spawn_meshes(commands, assets, root, model, Some(colour.0), offset(thing));
     }
 
     /// Draws the object at `root` with its death model in place of its
@@ -1575,6 +1620,7 @@ impl Models {
             nif,
             path,
             view,
+            skin: Skin::of(view, nif, path),
         }
     }
 }
@@ -1634,6 +1680,7 @@ impl ModelKey {
 struct Lookup {
     dirs: Vec<String>,
     renames: Option<Vec<(String, String)>>,
+    skin: Option<String>,
 }
 
 impl Lookup {
@@ -1642,6 +1689,7 @@ impl Lookup {
         Lookup {
             dirs: view.texture_dirs.clone(),
             renames: view.texture_renames.get(path).cloned(),
+            skin: view.skins.get(path).cloned(),
         }
     }
 }
@@ -2215,6 +2263,12 @@ mod tests {
         assert_eq!(
             Lookup::of("Truck.nif", &unit),
             Lookup::of("Truck.nif", &renamed)
+        );
+        let mut skinned = unit.clone();
+        (skinned.skins).insert("Tank.nif".into(), "TankBurnt.dds".into());
+        assert_ne!(
+            Lookup::of("Tank.nif", &unit),
+            Lookup::of("Tank.nif", &skinned)
         );
     }
 
