@@ -290,6 +290,12 @@ impl Triggers {
         &self.list
     }
 
+    /// Whether a player ran an interface command that the next pass is
+    /// still to hear.
+    pub fn unheard(&self) -> bool {
+        (self.happened.iter()).any(|h| matches!(h, Happening::Heard { .. }))
+    }
+
     /// The lines of speech the triggers play that aren't among `sounds`.
     pub(crate) fn unheard_speech(&self, sounds: &HashSet<Id>) -> Vec<String> {
         let speech = (self.list.iter())
@@ -3794,7 +3800,9 @@ mod tests {
             },
         )
         .unwrap();
+        assert!(w.triggers.unheard());
         w.tick();
+        assert!(!w.triggers.unheard());
         assert_eq!(count(&w, "moves"), 1.0);
         w.tick();
         assert_eq!(count(&w, "moves"), 1.0);

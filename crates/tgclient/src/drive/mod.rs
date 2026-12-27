@@ -2,7 +2,8 @@
 //! pressing buttons and keys, clicking the map and looking at the screen. [`requests`] says what can be asked.
 //!
 //! Requests run in turn, each once the one before has finished: a
-//! screenshot is on disk, and the screen a click or a key leads to is up.
+//! screenshot is on disk, the screen a click or a key leads to is up, and in
+//! a match that's playing, the map's triggers have heard it.
 
 mod camera;
 mod command;
@@ -121,6 +122,10 @@ pub struct Driver {
     shot_asked: f64,
     /// Frames the next request waits for the screen to settle.
     settling: u32,
+    /// Whether the map's triggers are still to hear a press, which may have
+    /// them listen for the next
+    /// ([triggers](../../../../docs/spec/triggers.toml#script-heard-by-press)).
+    unheard: bool,
     /// Keys a click or a key holds down, to let go of.
     held: Vec<KeyCode>,
     /// The mouse button a click holds down, to let go of.
@@ -156,13 +161,17 @@ impl Driver {
     /// next, and isn't waiting on the clock, so nothing needs frames to
     /// take their time.
     pub(crate) fn busy(&self) -> bool {
-        let clocked = self.scene_since.is_some();
+        let clocked = self.scene_since.is_some() || self.unheard;
         !clocked && (self.settling > 0 || self.click.is_some() || !self.queued.is_empty())
     }
 
     /// Whether what last ran is still at work.
     fn waiting(&self) -> bool {
-        self.shots > 0 || self.settling > 0 || self.click.is_some() || self.scene_since.is_some()
+        self.shots > 0
+            || self.settling > 0
+            || self.click.is_some()
+            || self.scene_since.is_some()
+            || self.unheard
     }
 }
 
@@ -215,7 +224,9 @@ pub(crate) fn run(world: &mut World) {
         // A match left during its scene has nothing to pause.
         let _ = interface::game_pause(world, true);
     }
+    let unheard = !loading && unheard(world);
     let mut driver = world.resource_mut::<Driver>();
+    driver.unheard = unheard;
     let gave_up = driver
         .scene_since
         .is_some_and(|since| now - since > SCENE_WAIT);
@@ -294,6 +305,13 @@ fn runs_while_loading(step: &Step) -> bool {
     }
 }
 
+/// Whether the map's triggers will hear a press on a tick to come, which a
+/// paused match doesn't play.
+fn unheard(world: &World) -> bool {
+    let playing = (world.get_resource::<Orders>()).is_some_and(|orders| !orders.pausing());
+    playing && (world.get_resource::<crate::Sim>()).is_some_and(|sim| sim.0.triggers.unheard())
+}
+
 /// Whether a loading screen is still up over a match that's yet to play
 /// its first tick.
 fn awaiting_play(world: &mut World) -> bool {
@@ -322,6 +340,9 @@ mod tests {
         driver.queued.push_back(Step::Reply(channel().0));
         assert!(driver.busy());
         driver.scene_since = Some(1.0);
+        assert!(!driver.busy());
+        driver.scene_since = None;
+        driver.unheard = true;
         assert!(!driver.busy());
     }
 
@@ -475,6 +496,41 @@ mod tests {
         run(&mut world);
         assert!(after.try_recv().is_err(), "the scene still plays");
         world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;
+        run(&mut world);
+        assert!(after.try_recv().is_ok());
+    }
+
+    /// A match whose triggers are still to hear a press, with a request
+    /// asked after it.
+    fn pressed() -> (World, Receiver<remote::Answer>) {
+        let mut world = driving();
+        let mut sim = crate::orders::testing::fresh();
+        let command = "ActorCommand recruit_location".to_string();
+        sim.triggers.listening.insert(command.to_lowercase());
+        sim.apply(1, tgsim::Command::Heard { command }).unwrap();
+        world.insert_resource(crate::Sim(sim));
+        world.insert_resource(Orders::default());
+        let after = ask(&mut world, LOOK);
+        (world, after)
+    }
+
+    #[test]
+    fn a_press_the_triggers_listen_for_holds_the_next_request_until_they_hear_it() {
+        let (mut world, after) = pressed();
+        for _ in 0..100 {
+            run(&mut world);
+            assert!(after.try_recv().is_err(), "no tick has played");
+        }
+        world.resource_mut::<crate::Sim>().0.tick();
+        run(&mut world);
+        assert!(after.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_press_while_paused_holds_nothing_for_a_tick() {
+        let (mut world, after) = pressed();
+        let mut orders = world.resource_mut::<Orders>();
+        orders.act(tgsim::Action::Pause(true));
         run(&mut world);
         assert!(after.try_recv().is_ok());
     }
