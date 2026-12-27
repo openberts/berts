@@ -298,6 +298,8 @@ fn late_or_with_more_settlements_a_finished_building_waits_for_its_plan() {
             template: Id::from("settlement"),
             owner: 1,
             centre,
+            structures: Vec::new(),
+            walls: Vec::new(),
         });
     }
     assert!(!finishing(&mut w, 0.0));

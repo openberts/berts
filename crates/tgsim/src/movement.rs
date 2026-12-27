@@ -2236,9 +2236,10 @@ impl World {
         Some(way)
     }
 
-    /// The ground as the unit at `u` finds its way over it: clear of the
-    /// obstacles it's caught on, those its shape overlaps and those
-    /// blocking its tile, which reach further than their shapes do.
+    /// The ground as the unit at `u` finds its way over it: through the
+    /// gates open to it, and clear of the obstacles it's caught on, those
+    /// its shape overlaps and those blocking its tile, which reach further
+    /// than their shapes do.
     fn pathing_for(&self, u: usize) -> Cow<'_, Pathing> {
         let unit = &self.units[u];
         let tile = Tile::at(unit.position);
@@ -2247,9 +2248,13 @@ impl World {
             .obstacles()
             .filter(|o| o.covers(tile) || body.as_ref().is_some_and(|b| b.overlaps(o)))
             .collect();
-        match caught.is_empty() {
+        // Its own side's gates may be among those it's caught on.
+        let owner = self.organizations[unit.organization].owner;
+        let gates = (self.gates_open_to(owner)).map(|(_, o)| o);
+        let through: Vec<&Obstacle> = gates.filter(|o| !caught.contains(o)).collect();
+        match caught.is_empty() && through.is_empty() {
             true => Cow::Borrowed(&self.pathing),
-            false => Cow::Owned(self.pathing.without(caught)),
+            false => Cow::Owned(self.pathing.without(caught.into_iter().chain(through))),
         }
     }
 

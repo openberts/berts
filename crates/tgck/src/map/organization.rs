@@ -87,23 +87,14 @@ pub struct ElementState {
 
 impl Organization {
     const MAX_VERSION: u32 = 10;
-    /// Members are actors that may be organizations themselves; real maps go
-    /// one level down, and each level costs far more stack than input.
-    const MAX_DEPTH: u32 = 8;
 
     #[cfg(test)]
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         Organization::parse_nested(cur, 0)
     }
 
-    /// Reads an organization `depth` organizations down.
+    /// Reads an organization `depth` records down.
     pub(super) fn parse_nested(cur: &mut Cursor, depth: u32) -> Result<Self> {
-        if depth >= Self::MAX_DEPTH {
-            return Err(Error::Corrupt(format!(
-                "organizations nested more than {} deep",
-                Self::MAX_DEPTH
-            )));
-        }
         let updatable = Updatable::parse(cur)?;
         let v = cur.version("organization", 0..=Self::MAX_VERSION)?;
         cur.expect("organization layout version", 0)?;
@@ -265,7 +256,7 @@ impl Damage {
     const WORD_WORLD_VERSION: u32 = 18;
     const WORDS_WORLD_VERSION: u32 = 20;
 
-    fn parse(cur: &mut Cursor) -> Result<Self> {
+    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let world_version = cur.world_version();
         Ok(Damage {
             attacker: cur.u32()?,
@@ -282,7 +273,7 @@ impl Damage {
         })
     }
 
-    fn write(&self, w: &mut Writer) -> Result<()> {
+    pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(self.attacker);
         w.u32(self.credited);
         w.string(&self.name)?;

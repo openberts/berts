@@ -240,6 +240,7 @@ impl World {
             self.pathing.unblock(&o);
         }
         self.drop_queue(building);
+        self.clear_town(building);
         self.clear_markers();
     }
 

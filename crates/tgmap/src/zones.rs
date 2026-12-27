@@ -110,7 +110,7 @@ impl Zones<'_> {
         };
         (self.claims.iter())
             .filter(|c| c.owner.is_some() && c.owner == new.owner)
-            .filter(|c| self.within_walls(c, new.ground.position))
+            .filter(|c| self.within_walls(c, new.ground.position) && !self.on_wall(c, new.ground))
             .any(|c| {
                 let middle = Tile::at(c.position).centre();
                 tiles().all(|tile| apart(middle, tile.centre()) <= self.rules.radius)
@@ -128,7 +128,8 @@ impl Zones<'_> {
             // Any other claim is a placeholder's.
             let placeholder = !settled && !self.rules.marks(&c.template);
             let shut = lasting || (placeholder && !new.stored);
-            let walled = !new.stored && self.within_walls(c, new.ground.position);
+            let walled = !new.stored
+                && (self.within_walls(c, new.ground.position) || self.on_wall(c, new.ground));
             !walled && !(shut && self.zone(c.position).overlaps(new.ground))
         })
     }
@@ -139,6 +140,23 @@ impl Zones<'_> {
         let walls: Option<&Walls> = self.rules.walls.get(&claim.template);
         let [x, y] = claim.position;
         walls.is_some_and(|w| w.hold([at[0] - x, at[1] - y]))
+    }
+
+    /// Whether `ground` takes any that the settlement making `claim` keeps
+    /// for its wall, built or not ([settlements#wall-placeholders]).
+    ///
+    /// [settlements#wall-placeholders]: ../../../docs/spec/settlements.toml
+    fn on_wall(&self, claim: &Claim, ground: &Obstacle) -> bool {
+        let plan = self.rules.plans.get(&claim.template);
+        let [x, y] = claim.position;
+        // Only what's near enough to meet the ring is tested piece by piece.
+        let near = self.zone(claim.position).overlaps(ground);
+        plan.filter(|_| near).is_some_and(|plan| {
+            (plan.places.iter()).any(|p| {
+                let at = [x + p.at[0], y + p.at[1]];
+                Obstacle::new(at, p.facing, p.shape).overlaps(ground)
+            })
+        })
     }
 
     fn zone(&self, at: [f32; 2]) -> Obstacle {
@@ -179,6 +197,7 @@ mod tests {
             structures: ids(&["smithy"]),
             wall_pieces: ids(&["wall"]),
             lasting: ids(&["hall", "lair", "rock", "marker", "vein"]),
+            ..ZoneRules::default()
         }
     }
 
@@ -260,6 +279,43 @@ mod tests {
         assert!(!admits("hall", at, &[], &[square([50.0, 40.0])]));
         assert!(admits("hall", at, &[], &[square([53.0, 40.0]), square(at)]));
         assert!(!admits("placeholder", at, &[], &[square(at)]));
+    }
+
+    #[test]
+    fn a_settlements_wall_places_are_kept_clear_for_its_wall() {
+        let place = tgdata::WallPlace {
+            piece: tgdata::WallPiece::Segment,
+            at: [0.0, -9.0],
+            facing: [0.0, -1.0],
+            shape: Shape::Rect {
+                width: 6.0,
+                height: 1.0,
+            },
+        };
+        let mut rules = rules();
+        let plan = tgdata::SettlementPlan {
+            levels: Vec::new(),
+            places: vec![place],
+        };
+        rules.plans.insert("town".into(), plan);
+        let zones = Zones {
+            rules: &rules,
+            claims: vec![claim("town", Some(1), [40.0, 40.0])],
+        };
+        let admits = |at, stored| {
+            let new = Newcomer {
+                template: &"fort".into(),
+                owner: Some(1),
+                ground: &square(at),
+                blocks: true,
+                stored,
+            };
+            zones.admit(&Pathing::uniform(40, Domain::Land), &[], &new)
+        };
+        assert!(!admits([40.0, 29.0], false));
+        assert!(admits([40.0, 28.0], false));
+        // What the map stores stands where it was saved.
+        assert!(admits([40.0, 29.0], true));
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod objectives;
 mod organization;
 mod players;
 mod scenery;
+mod settlement;
 mod triggers;
 
 pub use actor::{
@@ -56,6 +57,7 @@ pub use players::{
     RestrictionGroups, SavedGroup, Snapshot, Team, Totals, World,
 };
 pub use scenery::{ReactiveScenery, Topple, ToppleState};
+pub use settlement::{Settlement, SettlementLayout, Wall};
 pub use triggers::{Element, LOCALIZED_STRING, Parameter, Trigger, Triggers, Value};
 
 use crate::container::{Container, Section};
@@ -1003,9 +1005,20 @@ impl Thing {
         Ok(thing)
     }
 
-    /// An organization's member, whose record has no length: only actors'
-    /// can be told where they end.
+    /// How deep records may nest: real maps go one level down, and each
+    /// level costs far more stack than input.
+    const MAX_DEPTH: u32 = 8;
+
+    /// An organization's member or a settlement's part, `depth` records
+    /// down, whose record has no length: only actors' can be told where
+    /// they end.
     fn parse_member(rec: &mut Cursor, depth: u32) -> Result<Self> {
+        if depth > Self::MAX_DEPTH {
+            return Err(Error::Corrupt(format!(
+                "records nested more than {} deep",
+                Self::MAX_DEPTH
+            )));
+        }
         let mut thing = Thing::parse_shared(rec)?;
         if thing.head.class != ACTOR {
             return Err(Error::Corrupt(format!(
@@ -1065,14 +1078,27 @@ impl Thing {
         self.actor()?.organization()
     }
 
-    /// The members of the organization this thing is; none if it isn't one.
-    pub fn members(&self) -> &[Thing] {
-        self.organization().map_or(&[], |o| &o.members)
+    /// The settlement this thing is, if its record holds one.
+    pub fn settlement(&self) -> Option<&Settlement> {
+        self.actor()?.settlement()
     }
 
-    /// The members of the organization this thing is, if it's one.
+    /// The things whose records this one's holds: the members of an
+    /// organization or the parts of a settlement; none for anything else.
+    pub fn members(&self) -> &[Thing] {
+        match self.settlement() {
+            Some(s) => &s.parts,
+            None => self.organization().map_or(&[], |o| &o.members),
+        }
+    }
+
+    /// [`Thing::members`], if this thing is one that holds any.
     pub fn members_mut(&mut self) -> Option<&mut Vec<Thing>> {
-        Some(&mut self.actor_mut()?.organization_mut()?.members)
+        let actor = self.actor_mut()?;
+        match actor.settlement().is_some() {
+            true => Some(&mut actor.settlement_mut()?.parts),
+            false => Some(&mut actor.organization_mut()?.members),
+        }
     }
 
     /// The id of the trailer this thing tows, if it tows one.
@@ -1840,7 +1866,7 @@ mod tests {
         assert!(parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).is_err());
 
         let mut actor = actor_detail(0, &[]);
-        actor[0] = 15;
+        actor[0] = 16;
         let (index, data) = things_sections(&[thing_record(ACTOR, "tank", 1, [0.0; 3], &actor)]);
         assert!(
             parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).is_err(),

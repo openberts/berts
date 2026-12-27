@@ -752,6 +752,8 @@ mod tests {
             template: Id::from("settlement"),
             owner: 1,
             centre: 50,
+            structures: Vec::new(),
+            walls: Vec::new(),
         });
         rout(&mut w, 1);
         rout(&mut w, 2);
