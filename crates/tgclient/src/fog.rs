@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use tgdata::Id;
 use tgrender::GroundFog;
-use tgrender::blend::{self, GroundMaterial};
 use tgsim::{Seen, World};
 
 use crate::views::{BuildingView, UnitView};
@@ -237,35 +236,26 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
         .collect();
 }
 
-/// Draws the ground darkened where the person's side doesn't see.
+/// Draws the ground, and what's laid on it, darkened where the person's
+/// side doesn't see.
 pub fn shade_ground(
     fog: Res<Fog>,
     ground: Option<Res<GroundFog>>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<GroundMaterial>>,
 ) {
     let Some(ground) = ground.filter(|_| fog.fresh()) else {
         return;
     };
-    let (side, light) = match fog.tiles.is_empty() {
-        true => (1, vec![255]),
-        false => (fog.side, fog.light().collect()),
-    };
-    // The same texture is written over while it's the same size, which
-    // keeps what the material's bound to.
-    let fogged = materials.get(&ground.0).map(|m| m.extension.fog.clone());
-    if let Some(mut image) = fogged.and_then(|f| images.get_mut(&f))
-        && image.size() == UVec2::splat(side.max(1) as u32)
-    {
-        image.data = Some(light);
-        return;
-    }
-    // One of another size can't be written over, so the material's given
-    // a new one.
-    let Some(mut material) = materials.get_mut(&ground.0) else {
+    let Some(mut image) = images.get_mut(&ground.image) else {
         return;
     };
-    material.extension.fog = images.add(blend::fog_image(side, light));
+    let texels = image.size().element_product() as usize;
+    let light = match fog.tiles.is_empty() {
+        true => vec![255; texels],
+        false => fog.light().collect(),
+    };
+    debug_assert_eq!(light.len(), texels, "one texel a tile");
+    image.data = Some(light);
 }
 
 /// Hides the buildings the person has no picture of.
@@ -354,6 +344,31 @@ mod tests {
             .add_systems(Update, look);
         app.update();
         app.world().resource::<Fog>().building(0)
+    }
+
+    #[test]
+    fn shading_writes_over_the_one_fog_the_ground_and_its_pictures_share() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .add_systems(Update, shade_ground);
+        let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+        let image = images.add(tgrender::blend::fog_image(2, vec![255; 4]));
+        app.insert_resource(GroundFog::new(image.clone(), 4.0));
+        let mut shaded = |tiles: Vec<Seen>| {
+            app.insert_resource(Fog {
+                side: 2,
+                tiles,
+                fresh: true,
+                ..default()
+            });
+            app.update();
+            let images = app.world().resource::<Assets<Image>>();
+            images.get(&image).unwrap().data.clone().unwrap()
+        };
+        let [unseen, dim, seen] = [Seen::Unexplored, Seen::Explored, Seen::Visible];
+        assert_eq!(shaded(vec![unseen, dim, seen, dim]), [0, 128, 255, 128]);
+        // Lifting the fog keeps the size, which what's bound to it relies on.
+        assert_eq!(shaded(Vec::new()), [255; 4]);
     }
 
     #[test]

@@ -300,7 +300,7 @@ impl Effects {
             operations,
             properties,
             bones,
-            decals: DecalCache::default(),
+            decals: DecalCache::fogged(),
             lines: LineCache::default(),
             groups,
             side: terrain.side,
