@@ -75,10 +75,7 @@ fn company(
     if !recruitable {
         return None;
     }
-    // Templates name an empty slot's element `null`.
-    let units: Vec<Id> = (o.slot.iter())
-        .filter_map(|s| crate::not_null(s.element_ids.clone()))
-        .collect();
+    let units: Vec<Id> = o.slot.iter().filter_map(|s| s.unit().cloned()).collect();
     let element = |u: &Id| {
         things.get(u).is_some_and(|t| {
             t.element_component.is_some() && Recruitable::of(t, Recruitable::Yes) != Recruitable::No
@@ -159,6 +156,27 @@ mod tests {
         assert_eq!(company_of(&with("captained", "\trecruitable = no\n")), None);
         let yes = with("leaderless", "\trecruitable = YES\n");
         assert_eq!(company_of(&yes), Some(vec![id]));
+    }
+
+    #[test]
+    fn a_companys_unit_of_none_as_written_is_an_empty_slot() {
+        let unit = thing("[Thing]\n{\n\tids = pikeman\n\t[ElementComponent]\n}\n");
+        let id = Id::from("pikeman");
+        let layouts = HashMap::from([(Id::from("l"), layout(Some(0)))]);
+        let company_with = |second: &str, things: &HashMap<Id, &defs::Thing>| {
+            let text = format!(
+                "[Thing]\n{{\n\tids = c\n\t[OrganizationComponent]\n\t{{\n\t\tlayout_IDS = l\n\
+                 \t\t[Slot]\n\t\telement_IDS = pikeman\n\t\t[Slot]\n\t\telement_IDS = {second}\n\t}}\n}}\n"
+            );
+            company(&thing(&text), &layouts, things)
+        };
+        let mut things = HashMap::from([(id.clone(), &unit)]);
+        assert_eq!(company_with("none", &things), Some(vec![id.clone()]));
+        assert_eq!(company_with("None", &things), None);
+        let none = Id::from("none");
+        things.insert(none.clone(), &unit);
+        assert_eq!(company_with("none", &things), Some(vec![id.clone()]));
+        assert_eq!(company_with("NONE", &things), Some(vec![id, none]));
     }
 
     #[test]
