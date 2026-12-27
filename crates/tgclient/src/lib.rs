@@ -95,6 +95,7 @@ mod ticking;
 mod transfer;
 mod ui_scale;
 mod views;
+mod wall_places;
 use tghost::presets;
 mod resource_bar;
 mod saved;
@@ -905,6 +906,7 @@ fn plays(app: &mut App) {
         .init_per_match::<ghost::Landing>()
         .init_per_match::<deliveries::Flights>()
         .init_per_match::<flares::Flares>()
+        .init_per_match::<wall_places::WallPlaces>()
         .init_resource::<supply::Border>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
@@ -1002,6 +1004,7 @@ fn plays(app: &mut App) {
                     deliveries::show,
                     flares::show,
                     fog::hide_buildings,
+                    wall_places::show,
                     views::follow_owners,
                     tgrender::models::recolour::<Drawn>,
                 )

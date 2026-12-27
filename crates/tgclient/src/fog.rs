@@ -144,6 +144,18 @@ impl Fog {
         (&self.tiles, self.side)
     }
 
+    /// Whether the person sees what `owner` has standing on `ground`,
+    /// `player` being their side if they have one.
+    pub fn shows_standing(
+        &self,
+        sim: &World,
+        player: Option<u32>,
+        owner: u32,
+        ground: &tgmap::Obstacle,
+    ) -> bool {
+        self.tiles.is_empty() || player.is_none_or(|p| sim.sees_standing(p, owner, ground))
+    }
+
     /// Whether the view was taken afresh this frame.
     pub fn fresh(&self) -> bool {
         self.fresh
@@ -279,7 +291,10 @@ pub type IsScenery = (
 /// Hides the map's own scenery on ground never seen.
 pub fn hide_scenery(
     fog: Res<Fog>,
-    mut things: Query<(&tgrender::MapObject, &mut Visibility), IsScenery>,
+    mut things: Query<
+        (&tgrender::MapObject, &mut Visibility),
+        (IsScenery, Without<crate::wall_places::WallPlaceView>),
+    >,
 ) {
     if !fog.fresh() {
         return;

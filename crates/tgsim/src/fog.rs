@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tgdata::{FogSetting, Id};
-use tgmap::{Relation, Tile};
+use tgmap::{Obstacle, Relation, Tile};
 
 use crate::{Picture, Piece, World, within};
 
@@ -279,6 +279,15 @@ impl World {
         self.building_seen_with(allies, b) == Seen::Visible
     }
 
+    /// Whether `player` sees what `owner` has standing on `ground`, as
+    /// [`World::sees_building`] has it of a building.
+    pub fn sees_standing(&self, player: u32, owner: u32, ground: &Obstacle) -> bool {
+        let allies = self.sharing_sight(player);
+        self.fog.setting == FogSetting::None
+            || allies.contains(&owner)
+            || self.best_seen(&allies, ground.footprint()) == Seen::Visible
+    }
+
     /// How the best-seen tile under the building at `b` stands for
     /// `player`.
     pub fn building_seen(&self, player: u32, b: usize) -> Seen {
@@ -287,11 +296,15 @@ impl World {
 
     fn building_seen_with(&self, allies: &[u32], b: usize) -> Seen {
         let building = &self.buildings[b];
-        let tiles: Vec<Tile> = match &building.obstacle {
-            Some(o) => o.footprint().collect(),
-            None => vec![Tile::at(building.position)],
-        };
-        let seen = tiles.into_iter().filter_map(|t| t.index(self.fog.side));
+        match &building.obstacle {
+            Some(o) => self.best_seen(allies, o.footprint()),
+            None => self.best_seen(allies, [Tile::at(building.position)]),
+        }
+    }
+
+    /// How the best seen of `tiles` stands for the sides `allies`.
+    fn best_seen(&self, allies: &[u32], tiles: impl IntoIterator<Item = Tile>) -> Seen {
+        let seen = (tiles.into_iter()).filter_map(|t| t.index(self.fog.side));
         seen.map(|i| self.fog.seen_by(allies, i))
             .max()
             .unwrap_or(Seen::Unexplored)

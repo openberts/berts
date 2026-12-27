@@ -294,8 +294,8 @@ mod tests {
         };
         let mut rules = rules();
         let plan = tgdata::SettlementPlan {
-            levels: Vec::new(),
             places: vec![place],
+            ..Default::default()
         };
         rules.plans.insert("town".into(), plan);
         let zones = Zones {

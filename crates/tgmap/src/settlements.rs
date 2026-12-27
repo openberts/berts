@@ -229,6 +229,7 @@ mod tests {
                 SettlementPlan {
                     levels: vec![level("hall", 1, "wall"), level("keep", 2, "stone")],
                     places: vec![place(0.0), place(2.0)],
+                    ..SettlementPlan::default()
                 },
             )]
             .into(),

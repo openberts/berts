@@ -313,6 +313,15 @@ rules = ["interface#scroll-speed-kept", "interface#scroll-speed-option"]
 text = '''The Camera Scroll Speed slider's setting is kept with the other options. The original keeps only the starting speed it gives, so after a restart its slider is back at the data's top speed while scrolls still start at the speed last chosen.'''
 see = ["crates/tgclient/src/saved.rs"]
 
+[[group.divergence]]
+id = "lost-walls-fade"
+title = "A lost settlement's wall markings"
+kind = "fix"
+plays-out = "same"
+rules = ["settlements#placeholder-decal-end"]
+text = '''The markings on the ground where a settlement's wall goes fade out for each player as they see the settlement gone. In the original, while another side still remembers the place they go at once for a player who sees it, and the fade plays only when the last side to remember it looks again.'''
+see = ["crates/tgclient/src/wall_places.rs"]
+
 [[group]]
 title = "Movement"
 
