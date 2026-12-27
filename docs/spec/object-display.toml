@@ -132,15 +132,36 @@ text = '''Two banners overlapping on screen follow depth like any two solid mode
 [[topic.rule]]
 id = "map-banner-size"
 tags = ["code", "game"]
-text = '''The banner is scaled in the world by the camera's zoom number ([interface](interface.toml#zoom-distance)): its model's size at zoom 1.0, 0.7 of it at 0.7. So it keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Nothing else is evened out: a banner nearer the camera, lower on the screen, is slightly larger than one farther off, and all of them grow with the window. The stock banners' square is 2.41 across, but for Kohan II's `MonsterBanner.nif`, whose is 2.85.'''
+text = '''The banner is scaled in the world by the camera's zoom number ([interface](interface.toml#zoom-distance)): its model's size at zoom 1.0, 0.7 of it at 0.7. That's the zoom the view is at in that very frame, after its limits, whoever is moving the camera: during a scripted pan it follows the zoom as it changes, and in cutscene mode, whose limits are wider, it goes on scaling beyond a match's usual 0.7 to 1.4. So it keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Nothing else is evened out: a banner nearer the camera, lower on the screen, is slightly larger than one farther off, and all of them grow with the window. The stock banners' square is 2.41 across, but for Kohan II's `MonsterBanner.nif`, whose is 2.85.'''
 
 [[topic.rule]]
 id = "map-banner-height"
 tags = ["code", "data"]
 text = '''
 The banner's origin, just under the middle of its square, stands over the regiment's position ([movement](movement.toml#regiment-position)), `z_offset` above the ground there: 5 world units for a stock regiment, in both games, an HQ in its building included (`[View]` of `AAOrganization` and `K2Organization`, over the 3 of the `Organization` template they inherit). Only Kohan II's storm drake companies set their own, 8.
-- While the regiment is on the move the banner stands `BannerRaiseHeight` (2) higher, so 7 up for most: while its leader is moving on the regiment's move, and while its position is still sliding to where it should be. It rises and sinks at an even rate over `BannerRaiseSpeed` (0.5), which is the seconds it takes, not a speed (both in `AVars.tgi`). If the regiment stops while it's still rising, it jumps to the full raised height and sinks from there over the whole time; if the regiment sets off while it's still sinking, it jumps to the lowered height and rises from there.
+- While the regiment is on the move ([map-banner-raised](#map-banner-raised)) the banner stands `BannerRaiseHeight` (2, `AVars.tgi`) higher, so 7 up for most.
 - These heights aren't scaled by the zoom, so on screen the banner stands farther above its regiment the closer the camera is.
+'''
+
+[[topic.rule]]
+id = "map-banner-raised"
+tags = ["code"]
+text = '''
+A regiment's banner is raised while its leader is driving on a move of the regiment's, and while the regiment's position is still sliding to its leader ([regiment-position](movement.toml#regiment-position)), whatever the leader is doing.
+- Driving is as [unit-in-the-way](movement.toml#unit-in-the-way) has it: a leader turning on the spot to face along its route is driving, and so is one held where it is by a blocked step but still trying. One that has stopped to wait and look again isn't, nor is one yet to set off or already arrived, so the banner sinks during such a wait and rises when the leader drives on.
+- The move can come from any order or from none: a plain move, withdrawing, routing, exploring, going back to a guarded place, or closing on the target of an attack order all raise it.
+- What the regiment does in an engagement isn't a move, so there the banner is down even while the leader drives about after targets. Being engaged doesn't itself lower it: a regiment ordered away from a fight has it raised as it goes, though enemies still count it as engaged.
+- Re-forming or turning where it stands isn't a move either.
+'''
+
+[[topic.rule]]
+id = "map-banner-rise"
+tags = ["code", "data"]
+text = '''
+The banner rises and sinks at an even rate over `BannerRaiseSpeed` (0.5, `AVars.tgi`), which is the seconds it takes, not a speed. They're seconds of game time, as drawn ([drawn-between-ticks](multiplayer.toml#drawn-between-ticks)): it holds still while the match is paused and goes faster at higher game speeds.
+- A change of direction always takes the whole time from the far end. If the regiment stops while the banner is still rising, it jumps to the full raised height and sinks from there; if the regiment sets off while it's still sinking, it jumps to the lowered height and rises from there.
+- A banner starts lowered. One first shown for a regiment already on the move, as after loading a saved game or when the regiment first comes into sight, rises from there.
+- Whether it's raised is looked at only while the regiment is in the player's sight and on the screen. Out of either, the banner keeps the state it had, and any change shows from when it's next seen: a regiment that set off meanwhile has its banner rise then, one that stopped has it sink then from the full height, and one still moving as it was has it up already. A banner hidden by the letterbox alone ([banners-in-scenes](#banners-in-scenes)) goes on changing as usual.
 '''
 
 [[topic]]
