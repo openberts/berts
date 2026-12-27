@@ -142,6 +142,29 @@ impl Pointer<'_, '_> {
     }
 }
 
+/// What the cursor's over that the player only remembers. [`Focus`] leaves
+/// it out, as most of what goes by that shows or judges a thing as it is
+/// now.
+#[derive(SystemParam)]
+pub(crate) struct Remembering<'w> {
+    fog: Res<'w, fog::Fog>,
+    placed: Option<Res<'w, Placed>>,
+    named: Option<Res<'w, Named>>,
+}
+
+impl Remembering<'_> {
+    /// The building remembered at `point`, where the cursor is, or the one
+    /// the driver has named.
+    pub(crate) fn at(&self, sim: &World, point: [f32; 2]) -> Option<usize> {
+        let driven = self.placed.as_ref().is_some_and(|p| p.0.is_some());
+        match self.named.as_ref().and_then(|n| n.0).filter(|_| driven) {
+            Some(Focus::Building(b)) => self.fog.remembers(sim, b).then_some(b),
+            Some(_) => None,
+            None => self.fog.remembered_at(sim, point),
+        }
+    }
+}
+
 /// The nearest of `units` to `point`, if one is within `reach`.
 pub(crate) fn nearest(
     units: impl Iterator<Item = (usize, [f32; 2])>,
