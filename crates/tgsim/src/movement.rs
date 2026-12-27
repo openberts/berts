@@ -5529,11 +5529,11 @@ mod tests {
     /// A truck that clips a lake's corner on a stage goes round it.
     #[test]
     fn a_truck_clipping_a_corner_on_a_stage_goes_round_it() {
-        let truck = organization(1, "truck", 7, truck_at(10, [10.0, 13.0]));
-        let lake = with_lakes(&[(17, 17, 11, 14)]);
+        let truck = organization(1, "truck", 7, truck_at(10, [6.0, 16.0]));
+        let lake = with_lakes(&[(12, 11, 10, 10)]);
         let mut w = World::from_organizations(Sides::default(), lake, &[truck]);
         w.units[0].turn_radius = 1.0;
-        let to = [70.0, 56.0];
+        let to = [65.0, 58.0];
         move_to(&mut w, 7, 0, to);
         assert!(clips(&mut w, 0));
         let at = w.units[0].position;
@@ -5543,8 +5543,8 @@ mod tests {
     /// A regiment whose leader clips a corner on a stage goes round it.
     #[test]
     fn a_regiment_whose_leader_clips_a_corner_gets_past_it() {
-        let mut o = organization(1, "squad", 7, truck_at(2, [6.0, 9.0]));
-        o.members.push(truck_at(3, [8.0, 9.0]));
+        let mut o = organization(1, "squad", 7, truck_at(2, [6.0, 16.0]));
+        o.members.push(truck_at(3, [8.0, 16.0]));
         o.formations = vec![tgmap::Formation {
             id: "line".into(),
             offsets: vec![[-1.0, 0.0], [1.0, 0.0]],
@@ -5552,12 +5552,12 @@ mod tests {
             organized: true,
             herding: false,
         }];
-        let lake = with_lakes(&[(17, 17, 11, 14)]);
+        let lake = with_lakes(&[(12, 11, 10, 10)]);
         let mut w = World::from_organizations(Sides::default(), lake, &[o]);
         for unit in &mut w.units {
             unit.turn_radius = 1.0;
         }
-        let to = [70.0, 56.0];
+        let to = [65.0, 58.0];
         move_to(&mut w, 7, 0, to);
         assert!(clips(&mut w, 0));
         for (u, place) in w.formation_places(0) {
@@ -5688,20 +5688,42 @@ mod tests {
     /// [movement#short-range-route]: ../../../docs/spec/movement.toml
     #[test]
     fn a_short_range_route_starts_clear_of_the_corner_it_is_for() {
-        let truck = organization(1, "truck", 7, truck_at(10, [30.0, 67.0]));
-        let lakes = with_lakes(&[(7, 2, 12, 13), (20, 13, 11, 6)]);
-        let mut w = World::from_organizations(Sides::default(), lakes, &[truck]);
-        w.units[0].turn_radius = 1.0;
-        let to = [55.0, 15.0];
-        move_to(&mut w, 7, 0, to);
-        let mut found = false;
-        for _ in 0..crate::testing::steps_in(60.0) {
-            w.tick();
-            found |= w.units[0].short_route_at.is_some();
+        let truck = organization(1, "truck", 7, truck_at(10, [10.0, 10.0]));
+        // A lake from 36 to 44 each way, with the truck by each side of it
+        // in turn, sent across it.
+        let lake = with_lakes(&[(18, 18, 4, 4)]);
+        let mut w = World::from_organizations(Sides::default(), lake, &[truck]);
+        let mut turned = 0;
+        for i in 0..80 {
+            let along = -5.0 + (i / 4) as f32 * 0.5;
+            let (out, along) = ([4.7, along], [along, 4.7]);
+            let off = match i % 4 {
+                0 => out,
+                1 => along,
+                2 => out.map(|x| -x),
+                _ => along.map(|x| -x),
+            };
+            let at = off.map(|x| 40.0 + x);
+            w.units[0].stand_at(at, [0.0, 1.0]);
+            w.units[0].course = crate::Course {
+                path: vec![off.map(|x| 40.0 - 1.5 * x)],
+                ..Default::default()
+            };
+            w.units[0].short_route_at = None;
+            let around = crate::bumping::Surroundings::new(&w);
+            w.short_route(&around, 0);
+            let course = &w.units[0].course;
+            if course.detours < 2 {
+                continue;
+            }
+            turned += 1;
+            let first = *course.path.last().expect("a point");
+            assert!(
+                w.drives_clear(&around, 0, (at, first), crate::bumping::Others::All),
+                "{at:?} to {first:?}"
+            );
         }
-        assert!(found);
-        let at = w.units[0].position;
-        assert!(within(at, to, ARRIVAL_REACH), "{at:?}");
+        assert!(turned > 40, "{turned}");
     }
 
     #[test]

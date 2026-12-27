@@ -1161,10 +1161,36 @@ id = "route-point-placement"
 tags = ["code"]
 text = '''
 The route's last point is the destination itself, or for a route cut short ([tile-route-limit](#tile-route-limit), [blocked-tiles-not-areas](#blocked-tiles-not-areas)) the centre of the tile it reached; a stage of a chain of areas ends at the stage's spot ([area-stages](#area-stages)). The rest are tile centres, put only where the route has to bend:
-- Working back from the destination along the tiles found, the route runs straight from the point last put down for as long as the straight line from it to the next tile's centre crosses only open tiles (every tile it passes over at all, as above). At the first tile where it wouldn't, a point is put at the centre of the tile before it, and the same goes on from there.
+- Working back from the destination along the tiles found, the route runs straight from the point last put down for as long as the straight line from it to the next tile's centre crosses only tiles a route may step on ([route-over-tiles](#route-over-tiles)), the tiles at both its ends included ([line-over-tiles](#line-over-tiles)). At the first tile where it wouldn't, a point is put at the centre of the tile before it, and the same goes on from there.
 - Back at the unit's own tile, the line is tested from that tile's centre; the first leg then runs from where the unit stands to the first point.
+- So a unit standing on a closed or blocked tile gets a point at the centre of the first tile its route steps to. The exception is a route whose steps from its own tile to the last point put down all go the same way (all north, say, or all north-east): that is one straight leg, whatever its own tile is.
 - Each point's heading is along the leg that ends at it ([route-points](#route-points)), and the unit drives the legs straight, cutting each corner only by its lead ([Corners](#corners)).
 '''
+
+[[topic.rule]]
+id = "line-over-tiles"
+tags = ["code"]
+text = '''
+Whether a straight line is clear, for placing a route's points and for the area tests ([no-area-chain](#no-area-chain), [area-stages](#area-stages)), goes by every tile the line passes through, however short the stretch, the tile it starts in and the one it ends in included. What makes a tile count against it is in each of those rules.
+
+Where the line runs exactly through the corner of four tiles, it counts as passing through one of the two tiles it only touches there, and not the other. The line is always taken from the unit's end towards the destination's, and the tile that counts is the one directly north or south (along the map's y axis) of the tile it's leaving. So for a 45° line between tile centres:
+- running north-east or north-west, the tile north of each tile it leaves counts, and the one to its east or west doesn't;
+- running south-east or south-west, the tile south of each tile it leaves counts, and the one to its east or west doesn't;
+- a closed tile at a corner stops the line on one side of it and not on the other, and the same line can be clear one way and not the other;
+- with both tiles at a corner closed the line is never clear.
+
+A line at another slope can meet corners exactly too (one going 3 tiles across for 1 up, say). There the choice falls to rounding: either of the two may be the one that counts, about as often as the other, with no pattern a player could see.
+'''
+
+[[topic.rule.example]]
+given = { from_tile = [10, 10], to_tile = [12, 12] }
+then = { tiles = [[10, 10], [10, 11], [11, 11], [11, 12], [12, 12]] }
+note = "centre to centre, north-east; tiles are [x, y], y growing northwards"
+
+[[topic.rule.example]]
+given = { from_tile = [12, 12], to_tile = [10, 10] }
+then = { tiles = [[12, 12], [12, 11], [11, 11], [11, 10], [10, 10]] }
+note = "the same line the other way passes the tiles on its other side"
 
 [[topic]]
 title = "Moves that can't be made"
@@ -1211,11 +1237,12 @@ text = '''The map is divided into areas, each a block of tiles of one kind: tile
 id = "no-area-chain"
 tags = ["code", "data"]
 text = '''
-A chain of areas only passes through areas of the kind of the one the unit stands in. So if its (moved) destination is in an area of another kind, or no chain of joined areas of its own area's kind leads there, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses no tile closed to it is never failed this way.
+A chain of areas only passes through areas of the kind of the one the unit stands in. So if its (moved) destination is in an area of another kind, or no chain of joined areas of its own area's kind leads there, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses only tiles open to land units ([line-over-tiles](#line-over-tiles)) is never failed this way. Things on the tiles don't count. A ship's line is tested for land units too, so on water it never has the exception.
 
 - A land regiment sent to land it can't reach overland, such as another island, doesn't fail this way: like one sent into the water between, its destination is first pulled back to ground joined to its own, the near shore ([destination-made-standable](#destination-made-standable)). Fords count as land ([computer players](computer-players.toml#tile-kind)).
 - The kind is the area's, not the unit's. A tile open to both land units and ships (no stock terrain in either game is) takes its kind from its terrain's type, so a land unit there can stand in, or be sent to, a water area, and a ship a land one. A land unit's move from such a water area to a land one, or the other way, fails too, and a ship's likewise, but for the same exception.
 '''
+quirk = '''The straight-line test evidently meant tiles closed to the unit making the move: for a ship it asks about the wrong kind of ground.'''
 
 [[topic.rule]]
 id = "area-chain-limit"
@@ -1226,9 +1253,9 @@ text = '''A chain longer than 254 areas is cut short at the area reached that is
 id = "area-stages"
 tags = ["code", "game"]
 text = '''
-A move with a chain of areas goes in stages, unless the straight line from the unit to its destination (made standable) crosses no tile closed to it: then it has no stage, whatever chain lies between, and heads for the destination itself. That line is tested afresh each time the move is planned. The unit's own area, the next one along the chain and the destination's area are never stages. Of the areas between, taken in order along the chain, the stage is the first that has both:
+A move with a chain of areas goes in stages, unless the straight line from the unit to its destination (made standable) is clear as in [no-area-chain](#no-area-chain) (only ground closed to land units counts against it): then it has no stage, whatever chain lies between, and heads for the destination itself. A ship's line over water never is, so a ship's move always goes on to the choice below. That line is tested afresh each time the move is planned. The unit's own area, the next one along the chain and the destination's area are never stages. Of the areas between, taken in order along the chain, the stage is the first that has both:
 - a centre the unit could stand on (not closed ground, nothing on it);
-- closed ground somewhere on the straight line from the unit to that centre.
+- on the straight line from the unit to that centre ([line-over-tiles](#line-over-tiles)), a tile closed to the unit or one a thing blocks ([objects](objects.toml#blocked-tiles)), even the thing the move is to. A unit standing on such a tile itself has one on every line.
 
 With no such area, as whenever the destination's area is no more than two on from the unit's, the unit heads for the destination itself by a route over tiles, however the ground between lies.
 
@@ -1254,7 +1281,7 @@ text = '''Things that block tiles (buildings, mostly) don't split areas, so a de
 [[topic.rule]]
 id = "tile-route-limit"
 tags = ["code"]
-text = '''A route over tiles is at most 254 tile steps long, a diagonal step counting as one: once the search reaches tiles 255 steps from the start it stops and settles the same way, for the nearest tile reached so far. If that is still the tile the unit stands on, there is no route and the move fails at once. On open ground that cuts only a route longer than 254 tiles (508 units) along its longer axis; one that winds round obstacles reaches it sooner. The unit then plans the rest from where the cut route ends, and each such plan counts as a plan or try under [Arriving](#arriving): the count doesn't start again at the end of a cut route, only when a stage of a chain of areas is finished. So a move gives up when it would need a fourth plan, or a regiment's third try, after the 5 s, without having finished a stage since its count last started. A move only has no stages when a straight line to its destination crosses no tile closed to it (or without the area step, [region-path-planner-switch](#region-path-planner-switch)); on the largest random maps AA offers (640 square) such a line is at most 320 tiles along its longer axis, so it's cut at most once and the second plan reaches the destination. A stage, though, whose route over tiles winds round things past 254 steps can run out of plans.'''
+text = '''A route over tiles is at most 254 tile steps long, a diagonal step counting as one: once the search reaches tiles 255 steps from the start it stops and settles the same way, for the nearest tile reached so far. If that is still the tile the unit stands on, there is no route and the move fails at once. On open ground that cuts only a route longer than 254 tiles (508 units) along its longer axis; one that winds round obstacles reaches it sooner. The unit then plans the rest from where the cut route ends, and each such plan counts as a plan or try under [Arriving](#arriving): the count doesn't start again at the end of a cut route, only when a stage of a chain of areas is finished. So a move gives up when it would need a fourth plan, or a regiment's third try, after the 5 s, without having finished a stage since its count last started. A move only has no stages when the straight line to its destination is clear ([area-stages](#area-stages)) (or without the area step, [region-path-planner-switch](#region-path-planner-switch)); on the largest random maps AA offers (640 square) such a line is at most 320 tiles along its longer axis, so it's cut at most once and the second plan reaches the destination. A stage, though, whose route over tiles winds round things past 254 steps can run out of plans.'''
 
 [[topic]]
 title = "When a move fails"

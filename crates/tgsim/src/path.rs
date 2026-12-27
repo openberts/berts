@@ -45,13 +45,13 @@ pub fn find(
     if stage && end == start {
         return None;
     }
-    let mut points: Vec<[f32; 2]> = tiles[1..].iter().map(|t| t.centre()).collect();
-    match points.last_mut() {
-        Some(last) if end == goal => *last = to,
-        None if end == goal => points.push(to),
-        _ => {}
-    }
-    let points = smooth(pathing, domain, from, points);
+    let points = if end == goal {
+        bends(pathing, domain, &tiles, to)
+    } else if end == start {
+        Vec::new()
+    } else {
+        bends(pathing, domain, &tiles, end.centre())
+    };
     Some(Way { points, stage })
 }
 
@@ -188,51 +188,71 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, -1),
 ];
 
-/// Drops each waypoint that the one before it can see past.
-fn smooth(
-    pathing: &Pathing,
-    domain: Domain,
-    from: [f32; 2],
-    points: Vec<[f32; 2]>,
-) -> Vec<[f32; 2]> {
-    let mut out = Vec::new();
-    let mut at = from;
-    let mut i = 0;
-    while i < points.len() {
-        let mut far = i;
-        while far + 1 < points.len() && clear(pathing, domain, at, points[far + 1]) {
-            far += 1;
-        }
-        out.push(points[far]);
-        at = points[far];
-        i = far + 1;
+/// The points of the way over `tiles` that ends at `to`, in the last of
+/// them: `to`, and the centre of each tile it has to bend at
+/// ([movement#route-point-placement]).
+///
+/// [movement#route-point-placement]: ../../../docs/spec/movement.toml
+fn bends(pathing: &Pathing, domain: Domain, tiles: &[Tile], to: [f32; 2]) -> Vec<[f32; 2]> {
+    let step = |i: usize| (tiles[i].x - tiles[i - 1].x, tiles[i].y - tiles[i - 1].y);
+    let mut points = vec![to];
+    let mut put = tiles.len() - 1;
+    let mut last = to;
+    // Steps all one way are a straight leg, even off a closed tile.
+    while !(1..put).all(|i| step(i) == step(put)) {
+        // The tile next to it is a step away, so always clear.
+        let shut = (0..put - 1)
+            .rev()
+            .find(|&i| !clear(pathing, domain, tiles[i].centre(), last));
+        let Some(shut) = shut else {
+            break;
+        };
+        put = shut + 1;
+        last = tiles[put].centre();
+        points.push(last);
     }
-    out
+    points.reverse();
+    points
 }
 
-/// Whether every tile the straight line from `a` to `b` crosses is
-/// passable, apart from the one `a` is in.
-pub(crate) fn clear(pathing: &Pathing, domain: Domain, a: [f32; 2], b: [f32; 2]) -> bool {
-    along(a, b, |tile| pathing.passable(tile, domain))
+/// Whether every tile the straight line from `a` to `b` passes through is
+/// passable.
+fn clear(pathing: &Pathing, domain: Domain, a: [f32; 2], b: [f32; 2]) -> bool {
+    tiles_along(a, b).all(|tile| pathing.passable(tile, domain))
 }
 
-/// Whether the straight line from `a` to `b` crosses no tile whose ground
-/// is closed to a mover on `domain`, whatever stands on it, apart from the
-/// one `a` is in.
+/// Whether the straight line from `a` to `b` passes through no tile whose
+/// ground is closed to a mover on `domain`, whatever stands on it.
 pub(crate) fn open(pathing: &Pathing, domain: Domain, a: [f32; 2], b: [f32; 2]) -> bool {
-    along(a, b, |tile| pathing.crossable(tile, domain))
+    tiles_along(a, b).all(|tile| pathing.crossable(tile, domain))
 }
 
-/// Whether every tile the straight line from `a` to `b` crosses is `fit`,
-/// apart from the one `a` is in.
-fn along(a: [f32; 2], b: [f32; 2], fit: impl Fn(Tile) -> bool) -> bool {
-    // A tenth of a tile at a time, so corners aren't cut by much.
-    let steps = ((crate::distance(a, b) / CELL_SIZE) * 10.0).ceil().max(1.0) as usize;
-    let first = Tile::at(a);
-    (1..=steps).all(|s| {
-        let t = s as f32 / steps as f32;
-        let tile = Tile::at(crate::lerp(a, b, t));
-        tile == first || fit(tile)
+/// The tiles the straight line from `from` to `to` passes through, in
+/// order, both ends' included ([movement#line-over-tiles]).
+///
+/// [movement#line-over-tiles]: ../../../docs/spec/movement.toml
+pub(crate) fn tiles_along(from: [f32; 2], to: [f32; 2]) -> impl Iterator<Item = Tile> {
+    let last = Tile::at(to);
+    let way = crate::displacement(from, to);
+    // How far along the line, as a fraction of it, it leaves a tile on an
+    // axis, given the tile's place on that axis.
+    let leaves = move |axis: usize, at: i32| {
+        let edge = (at + i32::from(way[axis] > 0.0)) as f32 * CELL_SIZE;
+        (edge - from[axis]) / way[axis]
+    };
+    std::iter::successors(Some(Tile::at(from)), move |&tile| {
+        let (dx, dy) = ((last.x - tile.x).signum(), (last.y - tile.y).signum());
+        // Through a corner, it's the tile along y that counts.
+        let along_y = match (dx, dy) {
+            (0, 0) => return None,
+            (0, _) => true,
+            (_, 0) => false,
+            _ => leaves(1, tile.y) <= leaves(0, tile.x),
+        };
+        Some(match along_y {
+            true => tile.offset(0, dy),
+            false => tile.offset(dx, 0),
+        })
     })
 }
 
@@ -339,5 +359,73 @@ mod tests {
             p.set_blocked(Tile::new(x, 3));
         }
         assert_eq!(find(&p, Domain::Land, [1.0, 1.0], [1.0, 5.0]), None);
+    }
+
+    /// [movement#line-over-tiles]'s examples: through a corner, the tile
+    /// north or south of the one it's leaving counts.
+    ///
+    /// [movement#line-over-tiles]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_line_through_corners_counts_the_tiles_along_y() {
+        let line = |from: (i32, i32), to: (i32, i32)| -> Vec<(i32, i32)> {
+            let centre = |(x, y)| Tile::new(x, y).centre();
+            tiles_along(centre(from), centre(to))
+                .map(|t| (t.x, t.y))
+                .collect()
+        };
+        assert_eq!(
+            line((10, 10), (12, 12)),
+            [(10, 10), (10, 11), (11, 11), (11, 12), (12, 12)]
+        );
+        assert_eq!(
+            line((12, 12), (10, 10)),
+            [(12, 12), (12, 11), (11, 11), (11, 10), (10, 10)]
+        );
+        assert_eq!(line((3, 3), (3, 3)), [(3, 3)]);
+    }
+
+    #[test]
+    fn a_line_counts_a_tile_it_only_clips() {
+        // It's in the tile at 1, 0 for a twentieth of a unit.
+        let tiles: Vec<_> = tiles_along([1.0, 1.0], [3.0, 3.05]).collect();
+        assert_eq!(
+            tiles,
+            [(0, 0), (0, 1), (1, 1)].map(|(x, y)| Tile::new(x, y))
+        );
+        let tiles: Vec<_> = tiles_along([1.0, 1.0], [3.05, 3.0]).collect();
+        assert_eq!(
+            tiles,
+            [(0, 0), (1, 0), (1, 1)].map(|(x, y)| Tile::new(x, y))
+        );
+    }
+
+    #[test]
+    fn bends_are_placed_from_the_destination_back() {
+        // Round a wall's end. Working forwards it would run from 4, 7
+        // straight to 5, 8 and bend there.
+        let p = walled();
+        let tiles: Vec<Tile> = [(4, 7), (4, 8), (5, 8), (6, 8), (6, 7), (6, 6)]
+            .map(|(x, y)| Tile::new(x, y))
+            .into();
+        let to = [13.5, 13.5];
+        // From 6, 6 back: 5, 8 is behind the wall's end, so it bends at
+        // 6, 8, and from there runs to 4, 8 but not to 4, 7.
+        assert_eq!(
+            bends(&p, Domain::Land, &tiles, to),
+            [Tile::new(4, 8).centre(), Tile::new(6, 8).centre(), to]
+        );
+    }
+
+    #[test]
+    fn off_a_closed_tile_it_bends_at_the_first_tile_unless_its_all_one_way() {
+        let mut p = Pathing::uniform(10, Domain::Land);
+        p.set_blocked(Tile::new(2, 2));
+        let from = Tile::new(2, 2).centre();
+        let to = Tile::new(6, 3).centre();
+        let way = find(&p, Domain::Land, from, to).unwrap().points;
+        assert_eq!(way.len(), 2, "{way:?}");
+        assert_eq!(Tile::at(way[0]).x, 3);
+        let to = Tile::new(6, 6).centre();
+        assert_eq!(find(&p, Domain::Land, from, to).unwrap().points, [to]);
     }
 }
