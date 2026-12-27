@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::strings::localized;
 use crate::terrain::terrain_kind;
-use crate::{GameData, Id, Strings, TerrainKind, defs};
+use crate::{GameData, Id, Name, Strings, TerrainKind, defs};
 
 /// The most sides a setup has where the settings don't say, and the least
 /// and most they can say ([random-maps#setup-sides-limit]).
@@ -226,9 +226,9 @@ pub struct HeightNoise {
 pub struct ObjectGroup {
     /// As the setup names it, with `_<side>` after it for a copy made for
     /// each major side.
-    pub id: Id,
+    pub id: Name,
     /// The group as the setup writes it, which its setting is for.
-    pub setting: Id,
+    pub setting: Name,
     pub name: String,
     /// Whether it's an actor group rather than a doodad group.
     pub actor: bool,
@@ -256,7 +256,7 @@ pub struct ObjectGroup {
     /// be.
     pub restrictions: Vec<Restriction>,
     /// The side its objects belong to.
-    pub side: Option<Id>,
+    pub side: Option<Name>,
     /// The hardest difficulty it's placed at; none for every one.
     pub difficulty: Option<Id>,
     /// What its objects are given.
@@ -284,15 +284,15 @@ pub struct Search {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Around {
     /// A side's start location.
-    Side(Id),
+    Side(Name),
     /// The middle of what a group has placed.
-    Group(Id),
+    Group(Name),
 }
 
 /// How far an [`ObjectGroup`]'s objects keep from those of other groups.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Restriction {
-    pub groups: Vec<Id>,
+    pub groups: Vec<Name>,
     pub least: f32,
     pub wanted: f32,
 }
@@ -350,7 +350,7 @@ impl Placing {
 /// One of the sides or independents a [`RandomMapSetup`] makes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RandomMapKingdom {
-    pub id: Id,
+    pub id: Name,
     pub name: String,
     pub independent: bool,
     /// Whether a person can play it.
@@ -658,7 +658,7 @@ fn setup(r: defs::Rmc, order: &[BrushKind], strings: &Strings) -> Option<RandomM
     });
     let brushes = written.filter_map(|(kind, b)| brush(kind, b));
     let kingdoms = r.kingdom.into_iter().filter_map(|k| {
-        let id = crate::not_null(k.ids)?;
+        let id = crate::given(k.ids)?;
         Some(RandomMapKingdom {
             name: said(k.name.as_ref()).unwrap_or_else(|| id.to_string()),
             id,
@@ -759,24 +759,24 @@ fn groups(
     kingdoms: &[RandomMapKingdom],
     strings: &Strings,
 ) -> Vec<ObjectGroup> {
-    let majors: Vec<&Id> = (kingdoms.iter())
+    let majors: Vec<&Name> = (kingdoms.iter())
         .filter(|k| !k.independent)
         .map(|k| &k.id)
         .collect();
     let mut out: Vec<ObjectGroup> = Vec::new();
     let tagged = (actors.iter().map(|g| (true, g))).chain(doodads.iter().map(|g| (false, g)));
     for (actor, g) in tagged {
-        let Some(id) = crate::not_null(g.ids.clone()) else {
+        let Some(id) = crate::given(g.ids.clone()) else {
             continue;
         };
         let every = actor && g.apply_to_all_major_kingdoms.unwrap_or(false);
-        let sides: Vec<Option<Id>> = match every {
+        let sides: Vec<Option<Name>> = match every {
             true => majors.iter().map(|&k| Some(k.clone())).collect(),
-            false => vec![crate::not_null(g.kingdom_ids.clone()).filter(|_| actor)],
+            false => vec![crate::given(g.kingdom_ids.clone()).filter(|_| actor)],
         };
         for side in sides {
             let own = match (&side, every) {
-                (Some(k), true) => Id::from(format!("{id}_{k}").as_str()),
+                (Some(k), true) => Name::from(format!("{id}_{k}").as_str()),
                 _ => id.clone(),
             };
             let mut group = group(g, actor, own, side, &out, strings);
@@ -790,14 +790,14 @@ fn groups(
 fn group(
     g: &defs::RmcGroup,
     actor: bool,
-    id: Id,
-    side: Option<Id>,
+    id: Name,
+    side: Option<Name>,
     above: &[ObjectGroup],
     strings: &Strings,
 ) -> ObjectGroup {
-    let this = |named: &Option<Id>| {
+    let this = |named: &Option<Name>| {
         // data#words-ignore-case: unlike other words, only as written.
-        crate::not_null(named.clone()).map(|n| match n.as_str() == "this" {
+        crate::given(named.clone()).map(|n| match n.as_str() == "this" {
             true => None,
             false => Some(n),
         })
@@ -823,10 +823,10 @@ fn group(
                 .filter(|n| !n.is_empty())?;
             let groups = match named.strip_suffix('*') {
                 Some(prefix) => (above.iter())
-                    .filter(|a| crate::starts_with_ignore_case(a.id.as_str(), prefix))
+                    .filter(|a| a.id.as_str().starts_with(prefix))
                     .map(|a| a.id.clone())
                     .collect(),
-                None => vec![Id::from(named)],
+                None => vec![Name::from(named)],
             };
             (!groups.is_empty()).then_some(())?;
             Some(Restriction {
@@ -1111,5 +1111,29 @@ mod tests {
         assert_eq!(side.colour, Some(Id::from("blue")));
         assert_eq!(side.team, None);
         assert!(!france.heroes.shown);
+    }
+
+    #[test]
+    fn a_setups_groups_and_sides_are_named_only_as_written() {
+        let text = "[RMC template=AARMC]\n{\n\tIDS = rmc_france\n\tname = \"#france\"\n\
+                    \tdescription = \"\"\n\tbiome = b\n\
+                    \t[ActorGroup]\n\t{\n\t\tIDS = corps\n\t\tkingdom_ids = side01\n\t}\n\
+                    \t[ActorGroup]\n\t{\n\t\tIDS = Corps\n\t\tkingdom_ids = Side01\n\t}\n\
+                    \t[ActorGroup]\n\t{\n\t\tIDS = depot\n\
+                    \t\t[GroupRestriction]\n\t\t{\n\t\t\tgroup_ids = Cor*\n\t\t}\n\
+                    \t\t[GroupRestriction]\n\t\t{\n\t\t\tgroup_ids = corps\n\t\t}\n\t}\n}\n";
+        let setups = read(text);
+        let [france] = &setups[..] else {
+            panic!("{setups:?}");
+        };
+        let side = &france.kingdoms[0].id;
+        let [corps, other, depot] = &france.groups[..] else {
+            panic!("{:?}", france.groups);
+        };
+        assert_ne!(corps.id, other.id);
+        assert_eq!(corps.side.as_ref(), Some(side));
+        assert_ne!(other.side.as_ref(), Some(side));
+        let apart: Vec<_> = depot.restrictions.iter().map(|r| &r.groups[..]).collect();
+        assert_eq!(apart, [[Name::from("Corps")], [Name::from("corps")]]);
     }
 }

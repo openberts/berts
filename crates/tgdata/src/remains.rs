@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::{GameData, Id, defs};
+use crate::{GameData, Id, Name, defs};
 
 /// The seconds the remains of a body that sets none rot, then sink.
 const ROT_TIME: f32 = 0.0;
@@ -46,7 +46,7 @@ pub const BLEEDING: i32 = 666;
 pub struct AnimationSet {
     /// The `[Aspect]` they're for; `None` for the character's own set,
     /// which its plain look plays.
-    pub look: Option<Id>,
+    pub look: Option<Name>,
     /// The deaths it chooses from as it dies in this look.
     pub deaths: Vec<Death>,
     /// Seconds each animation it plays once and then moves on from
@@ -89,7 +89,7 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
         .as_ref()
         .and_then(|v| v.idle_loops_max)
         .unwrap_or(IDLE_LOOPS[1]);
-    let set = |look: Option<Id>, animations: &[defs::Animation]| {
+    let set = |look: Option<Name>, animations: &[defs::Animation]| {
         let dies = animations.iter().filter(|a| kind(a, "die") && !flying);
         let deaths = dies
             .map(|a| Death {
@@ -130,8 +130,7 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
     };
     let own = set(None, &character.animation);
     let looks = character.aspect_animation_set.iter().map(|s| {
-        let look = s.aspect_ids.as_deref().map(Id::from);
-        let mut set = set(look, &s.animation);
+        let mut set = set(s.aspect_ids.clone(), &s.animation);
         for (ids, length) in &own.lengths {
             set.lengths.entry(ids.clone()).or_insert(*length);
         }
@@ -206,7 +205,7 @@ mod tests {
         assert_eq!(sets[0].lengths.len(), 3, "not the idle");
         assert_eq!((sets[0].idle, sets[0].idle_loops), (3.0, [1, 3]));
         let kneel = &sets[1];
-        assert_eq!(kneel.look, Some(Id::from("kneel")));
+        assert_eq!(kneel.look, Some(Name::from("kneel")));
         assert!(kneel.deaths.is_empty());
         assert_eq!(kneel.lengths[&Id::from("attack1")], 0.8);
         assert_eq!(kneel.lengths[&Id::from("throw")], 1.5);

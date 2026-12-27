@@ -34,7 +34,7 @@ pub struct View {
     pub animations: Vec<Animation>,
     /// The animations its models play in each look that has its own,
     /// by the look's `[Aspect]` ids, in the order listed.
-    pub looks: Vec<(String, Vec<Animation>)>,
+    pub looks: Vec<(crate::Name, Vec<Animation>)>,
     /// The animations its normal model plays when an effects command says
     /// to, over whatever else it's playing.
     pub object_animations: Vec<Animation>,

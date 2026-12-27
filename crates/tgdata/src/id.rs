@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -108,6 +109,43 @@ impl fmt::Debug for Id {
     }
 }
 
+/// A name the data makes up for its own use that the game matches only as
+/// written, such as an aspect's
+/// ([data](../../../docs/spec/data.toml#names-matched-exactly)).
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Name(Box<str>);
+
+impl Name {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for Name {
+    fn from(s: &str) -> Self {
+        Name(s.into())
+    }
+}
+
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};
@@ -128,5 +166,13 @@ mod tests {
         let tank = Id::from("USA_Tank");
         assert!(tank == "usa_tank");
         assert!(tank != "usa_tanks");
+    }
+
+    #[test]
+    fn names_match_only_as_written() {
+        assert_eq!(Name::from("kneel"), Name::from("kneel"));
+        assert_ne!(Name::from("kneel"), Name::from("Kneel"));
+        let map: HashMap<Name, i32> = [(Name::from("kneel"), 1)].into();
+        assert_eq!((map.get("kneel"), map.get("KNEEL")), (Some(&1), None));
     }
 }

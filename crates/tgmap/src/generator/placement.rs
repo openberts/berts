@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::START_LOCATION as START;
 use tgck::map::Terrain;
-use tgdata::{Around, Body, Id, ObjectGroup, RandomMapSetup, Shape, TerrainKind};
+use tgdata::{Around, Body, Id, Name, ObjectGroup, RandomMapSetup, Shape, TerrainKind};
 
 use super::Inputs;
 use super::balance::{self, HAIR, Pushes, Spread};
@@ -34,7 +34,7 @@ const REPAINT_REACH: f32 = 2.0;
 /// A side in the match, in the setup's order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Side {
-    pub id: Id,
+    pub id: Name,
     pub team: Option<Id>,
 }
 
@@ -47,17 +47,17 @@ pub struct Object {
     /// Which of its aspects it's shown as, for one shown as one at random.
     pub aspect: Option<usize>,
     pub scale: f32,
-    pub side: Option<Id>,
+    pub side: Option<Name>,
     pub properties: Vec<Id>,
     /// The group that placed it; none for scenery.
-    pub group: Option<Id>,
+    pub group: Option<Name>,
 }
 
 /// What placement puts on a map.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Placement {
     /// Each side's start location, those of sides that have one.
-    pub starts: Vec<(Id, [f32; 2])>,
+    pub starts: Vec<(Name, [f32; 2])>,
     pub objects: Vec<Object>,
 }
 
@@ -75,7 +75,7 @@ pub struct Settings<'a> {
     /// The match's sides, independents included.
     pub sides: &'a [Side],
     /// Each group's value, by the group as the setup writes it.
-    pub values: &'a HashMap<Id, f32>,
+    pub values: &'a HashMap<Name, f32>,
     /// The match's difficulty level.
     pub difficulty: Option<&'a Id>,
     /// What each of the setup's sides has set of the choices drawn for
@@ -193,13 +193,13 @@ struct Placing<'w, 'a, 's> {
     settings: &'s Settings<'s>,
     inputs: &'s Inputs,
     groups: Vec<&'s ObjectGroup>,
-    starts: HashMap<Id, [f32; 2]>,
+    starts: HashMap<Name, [f32; 2]>,
     objects: Vec<Object>,
     /// The blocking shapes of what's placed, each with whether it's
     /// static.
     obstacles: Vec<(Obstacle, bool)>,
     /// What each group has placed, by index into `objects`.
-    by_group: HashMap<Id, Vec<usize>>,
+    by_group: HashMap<Name, Vec<usize>>,
 }
 
 /// An object about to be placed.
@@ -256,7 +256,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
     }
 
     fn majors(&self) -> Vec<&'s Side> {
-        let independent = |id: &Id| {
+        let independent = |id: &Name| {
             let kingdoms = self.settings.setup.kingdoms.iter();
             kingdoms.filter(|k| k.id == *id).any(|k| k.independent)
         };
@@ -459,12 +459,12 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
     /// Whether `at` keeps the distances `group` asks of what's placed.
     fn spaced(&self, group: &ObjectGroup, at: [f32; 2]) -> bool {
         let clear =
-            |of: &Id, least: f32| (self.placed(of)).all(|o| distance(o.position, at) >= least);
+            |of: &Name, least: f32| (self.placed(of)).all(|o| distance(o.position, at) >= least);
         clear(&group.id, group.spacing[0])
             && (group.restrictions.iter()).all(|r| r.groups.iter().all(|g| clear(g, r.least)))
     }
 
-    fn placed<'p>(&'p self, group: &Id) -> impl Iterator<Item = &'p Object> + 'p {
+    fn placed<'p>(&'p self, group: &Name) -> impl Iterator<Item = &'p Object> + 'p {
         let found = self.by_group.get(group).map_or(&[][..], Vec::as_slice);
         found.iter().map(|&i| &self.objects[i])
     }
@@ -476,7 +476,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
         if let Some(&start) = start.filter(|_| group.start_weight != 0.0) {
             score += group.start_weight * distance(start, at);
         }
-        let off = |of: &Id, wanted: f32| -> f32 {
+        let off = |of: &Name, wanted: f32| -> f32 {
             (self.placed(of))
                 .map(|o| (wanted - distance(o.position, at)).abs())
                 .sum()
@@ -960,7 +960,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
 /// The groups placement places, in order: the actor groups that take part
 /// in the match, then every doodad group.
 fn listed<'s>(settings: &Settings<'s>, inputs: &Inputs) -> Vec<&'s ObjectGroup> {
-    let in_match = |id: &Id| settings.sides.iter().any(|s| s.id == *id);
+    let in_match = |id: &Name| settings.sides.iter().any(|s| s.id == *id);
     let level = |id: &Id| inputs.difficulty_levels.iter().position(|l| l == id);
     let applies = |group: &ObjectGroup| match (&group.difficulty, settings.difficulty) {
         (Some(most), Some(chosen)) => match (level(chosen), level(most)) {
@@ -1228,7 +1228,7 @@ mod tests {
 
     fn kingdom(id: &str) -> RandomMapKingdom {
         RandomMapKingdom {
-            id: Id::from(id),
+            id: Name::from(id),
             name: id.into(),
             independent: false,
             playable: true,
@@ -1244,8 +1244,8 @@ mod tests {
 
     fn group(id: &str, side: &str) -> ObjectGroup {
         ObjectGroup {
-            id: Id::from(id),
-            setting: Id::from(id),
+            id: Name::from(id),
+            setting: Name::from(id),
             name: id.into(),
             actor: true,
             range: [1.0, 1.0],
@@ -1260,7 +1260,7 @@ mod tests {
             spacing: [0.0, 0.0],
             start_weight: 10_000.0,
             restrictions: Vec::new(),
-            side: Some(Id::from(side)),
+            side: Some(Name::from(side)),
             difficulty: None,
             properties: Vec::new(),
         }
@@ -1298,7 +1298,7 @@ mod tests {
     fn sides(ids: &[&str]) -> Vec<Side> {
         (ids.iter())
             .map(|&id| Side {
-                id: Id::from(id),
+                id: Name::from(id),
                 team: None,
             })
             .collect()
@@ -1331,7 +1331,7 @@ mod tests {
         setup.reference_size = 100.0;
         setup.balanced = false;
         let placed = run(&setup, &sides(&["a"]), &mut land()).unwrap();
-        assert_eq!(placed.starts, [(Id::from("a"), [100.0, 200.0])]);
+        assert_eq!(placed.starts, [(Name::from("a"), [100.0, 200.0])]);
     }
 
     #[test]
@@ -1352,8 +1352,8 @@ mod tests {
         let setup = setup(vec![kingdom("a"), kingdom("b")], vec![hq]);
         let placed = run(&setup, &sides(&["a", "b"]), &mut land()).unwrap();
         let hq = &placed.objects[0];
-        assert_eq!(placed.starts[0], (Id::from("a"), hq.position));
-        assert_eq!(hq.side, Some(Id::from("a")));
+        assert_eq!(placed.starts[0], (Name::from("a"), hq.position));
+        assert_eq!(hq.side, Some(Name::from("a")));
     }
 
     #[test]
@@ -1364,10 +1364,10 @@ mod tests {
         bunkers.required = vec![required("bunker", None)];
         bunkers.search = Some(Search {
             radius: 12.0,
-            around: Around::Side(Id::from("a")),
+            around: Around::Side(Name::from("a")),
         });
         bunkers.restrictions = vec![tgdata::Restriction {
-            groups: vec![Id::from("corps")],
+            groups: vec![Name::from("corps")],
             least: 12.0,
             wanted: 12.0,
         }];
@@ -1419,7 +1419,7 @@ mod tests {
             .iter()
             .map(|g| g.id.clone())
             .collect();
-        assert_eq!(ids, [Id::from("fine")]);
+        assert_eq!(ids, [Name::from("fine")]);
     }
 
     #[test]

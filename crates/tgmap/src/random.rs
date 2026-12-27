@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use tgck::map::{Actor, Detail, State, Sun, Thing, Updatable};
-use tgdata::{GameData, Id, Nation, RandomMapKingdom, RandomMapSetup, RuleValues};
+use tgdata::{GameData, Id, Name, Nation, RandomMapKingdom, RandomMapSetup, RuleValues};
 
 use crate::generator::{self, Choices, Generated, Inputs, Settings, Side};
 use crate::units::{Outcome, Player, Team};
@@ -22,7 +22,7 @@ pub struct RandomMap {
     /// Each terrain brush's value, in the setup's order.
     pub terrain: Vec<f32>,
     /// Each group's value, by the group as the setup writes it.
-    pub groups: BTreeMap<Id, f32>,
+    pub groups: BTreeMap<Name, f32>,
 }
 
 /// Where the Random Map dialog's choices stand for a setup, before
@@ -34,7 +34,7 @@ pub struct Sliders {
     /// Each terrain entry's value, in the setup's order.
     pub terrain: Vec<f32>,
     /// Each group's value, unscaled, by the group as the setup writes it.
-    pub groups: BTreeMap<Id, f32>,
+    pub groups: BTreeMap<Name, f32>,
 }
 
 impl Sliders {
@@ -58,7 +58,7 @@ impl Sliders {
     /// Whether these are for `setup` as it is: a value for each of its
     /// terrain entries and groups, and one of its sizes.
     pub fn fit(&self, setup: &RandomMapSetup) -> bool {
-        let groups: std::collections::BTreeSet<&Id> =
+        let groups: std::collections::BTreeSet<&Name> =
             setup.groups.iter().map(|g| &g.setting).collect();
         let values = self.terrain.iter().chain(self.groups.values());
         self.terrain.len() == setup.brushes.len()
@@ -251,7 +251,7 @@ impl Map {
                 team: team_of(player_id(i), k),
             })
             .collect();
-        let values: HashMap<Id, f32> = (random.groups.iter())
+        let values: HashMap<Name, f32> = (random.groups.iter())
             .map(|(id, v)| (id.clone(), *v))
             .collect();
         let settings = Settings {
@@ -459,7 +459,7 @@ fn parts(
     let mut terrain = generator::terrain(land);
     terrain.biome = setup.biome.as_ref().map_or_else(String::new, Id::to_string);
     let ground = Ground::new(&heights, &mountain, &terrain, &game.terrain_variations())?;
-    let owner = |side: &Id| {
+    let owner = |side: &Name| {
         (setup.kingdoms.iter())
             .position(|k| k.id == *side)
             .map_or(0, player_id)
@@ -680,7 +680,7 @@ mod tests {
 
     fn kingdom(id: &str, relations: &[(&str, &str)]) -> RandomMapKingdom {
         RandomMapKingdom {
-            id: Id::from(id),
+            id: Name::from(id),
             name: id.to_string(),
             independent: false,
             playable: true,
@@ -727,8 +727,8 @@ mod tests {
 
     fn group(setting: &str, range: [f32; 2], shown: bool) -> ObjectGroup {
         ObjectGroup {
-            id: Id::from(setting),
-            setting: Id::from(setting),
+            id: Name::from(setting),
+            setting: Name::from(setting),
             name: setting.into(),
             actor: false,
             range,
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(sliders.terrain, [10.0, 3.0, 11.0, 2.0]);
         assert_eq!(
             sliders.groups,
-            BTreeMap::from([(Id::from("rocks"), 6.0), (Id::from("trees"), 5.0)])
+            BTreeMap::from([(Name::from("rocks"), 6.0), (Name::from("trees"), 5.0)])
         );
         assert!(sliders.fit(&setup));
     }
@@ -810,8 +810,8 @@ mod tests {
         let mut sliders = Sliders::middle(&setup);
         sliders.size = [448.0, 448.0];
         sliders.terrain = vec![5.0, 4.0, 99.0, 99.0];
-        sliders.groups.insert(Id::from("trees"), 7.0);
-        sliders.groups.insert(Id::from("rocks"), 99.0);
+        sliders.groups.insert(Name::from("trees"), 7.0);
+        sliders.groups.insert(Name::from("rocks"), 99.0);
         let random = RandomMap::settle(&setup, &sliders, || 0.5);
         assert_eq!(random.setup, Id::from("rmc_test"));
         assert_eq!(random.size, [448.0, 448.0]);
@@ -819,8 +819,8 @@ mod tests {
         // hidden grass a quarter along its own. Water is drawn.
         assert_eq!(random.terrain, [5.0, 4.0, 10.5, 2.0]);
         // A hidden group is drawn whatever its slider says.
-        assert_eq!(random.groups[&Id::from("trees")], 7.0001);
-        assert_eq!(random.groups[&Id::from("rocks")], 6.0001);
+        assert_eq!(random.groups[&Name::from("trees")], 7.0001);
+        assert_eq!(random.groups[&Name::from("rocks")], 6.0001);
     }
 
     #[test]
@@ -828,11 +828,11 @@ mod tests {
         let setup = setup();
         let mut sliders = Sliders::middle(&setup);
         sliders.terrain[0] = 5.0;
-        sliders.groups.insert(Id::from("trees"), 7.0);
+        sliders.groups.insert(Name::from("trees"), 7.0);
         let random = RandomMap::settle(&setup, &sliders, || 0.25);
         let offered = random.sliders();
         assert!(offered.fit(&setup));
-        assert_eq!(offered.groups[&Id::from("trees")], 7.0);
+        assert_eq!(offered.groups[&Name::from("trees")], 7.0);
         assert_eq!(RandomMap::settle(&setup, &offered, || 0.25), random);
     }
 
