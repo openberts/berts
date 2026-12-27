@@ -349,7 +349,7 @@ id = "when-walls-stand"
 tags = ["code", "data"]
 text = '''
 - A settlement gets walls from its second level up; at the first it gets none unless `first_level_has_walls`, which no stock settlement sets. Walls it already has at the first level, as a map can store them, stay, but its workers do no wall jobs there: a damaged piece isn't repaired nor a lost one replaced.
-- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise one missing piece at a time as a site, or the whole ring at once with `connected_wall` (stock: Shadow only).
+- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only).
 - Workers don't raise corners. A corner appears whole as soon as the piece on either side of it is there, site or not, goes when neither is, and is upgraded once both its neighbours (or the only one there) are past its level.
 
 In the shipped maps most settlements above the first level have the whole ring standing (65 of 69), two have none and two have part of it; of the 24 at the first level, 7 have the whole ring. Some pieces are damaged and none is a site.
