@@ -624,11 +624,6 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         planner.economy.unpacking.insert(r, region);
-        // A truck already on its way to a spot that still fits in this
-        // region goes on to it.
-        let headed = (o.task.unpack_at)
-            .map(|(spot, _)| spot)
-            .filter(|&spot| world.regions.at(spot) == Some(region) && fits(spot));
         out.push(Goal {
             key: Key::Unpack(r),
             priority: priority.max(0.001),
@@ -636,12 +631,14 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             work: Work::Sent {
                 workers: vec![r],
                 region,
+                // To this think's spot, even if it's on its way to another
+                // (`computer-players#unpack-region`).
                 order: Command::Unpack {
                     organization: r,
-                    at: headed.unwrap_or(at),
+                    at,
                     facing: tgmap::UNPACKED_FACING,
                 },
-                busy: headed.map(|_| r).into_iter().collect(),
+                busy: Vec::new(),
                 bonus: 0.0,
                 strength: escort_wanted(planner.ego(), picture, region),
             },

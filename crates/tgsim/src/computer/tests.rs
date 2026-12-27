@@ -649,8 +649,9 @@ fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
     assert_eq!(w.regions.at(at), Some(0));
 }
 
+// computer-players#unpack-region
 #[test]
-fn its_trucks_on_their_way_are_sent_again_only_to_another_region() {
+fn its_trucks_on_their_way_are_sent_to_the_spot_found_at_each_think() {
     let mut w = base();
     let t = testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
     let mut enemy = testing::raised_company(&mut w, 2);
@@ -660,18 +661,24 @@ fn its_trucks_on_their_way_are_sent_again_only_to_another_region() {
     rate(&mut w, "soldier", 50.0);
     let mut ego = mood();
     ego.goal_engine.unpacking.num_random_regions = 0;
-    let unpacks = |w: &World| {
+    let sent_to = |w: &World| {
         let mut p = planner(vec![ego.clone()]);
         let orders = p.thought(w, 1);
         assert_eq!(p.served(Member::Organization(t)), Some(&Key::Unpack(t)));
-        (orders.iter()).any(|o| matches!(o, Command::Unpack { .. }))
+        let [Command::Unpack { at, .. }] = orders[..] else {
+            panic!("not sent to unpack: {orders:?}");
+        };
+        at
     };
-    // Already headed for the left half, which still wins, it keeps going.
-    w.organizations[t].task.unpack_at = Some(([22.0, 40.0], [0.0, 1.0]));
-    assert!(!unpacks(&w));
-    // Headed into the enemy's half, it's turned back.
-    w.organizations[t].task.unpack_at = Some(([60.0, 40.0], [0.0, 1.0]));
-    assert!(unpacks(&w));
+    let found = sent_to(&w);
+    assert_eq!(w.regions.at(found), Some(0));
+    // Headed for another spot in the region, for the one found or into the
+    // enemy's half, it's sent to the one found.
+    for headed in [[22.0, 40.0], found, [60.0, 40.0]] {
+        w.organizations[t].task.unpack_at = Some((headed, [0.0, 1.0]));
+        assert_eq!(sent_to(&w), found);
+    }
+    assert_ne!(found, [22.0, 40.0]);
 }
 
 #[test]
