@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::Id;
+use crate::{Id, Name};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Terrain {
@@ -128,7 +128,7 @@ pub struct BiomeTerrain {
 /// How a biome's water terrain is coloured.
 #[derive(Debug, Clone, Deserialize)]
 pub struct WaterInfo {
-    pub terrain_ids: Option<Id>,
+    pub terrain_ids: Option<Name>,
     #[serde(default)]
     pub depth_info: Vec<DepthInfo>,
 }
@@ -261,7 +261,7 @@ pub struct StanceDef {
     /// The states it needs, comma-separated.
     pub actor_state: Option<String>,
     /// The `[Aspect]` a thing in it is drawn with.
-    pub aspect_ids: Option<Id>,
+    pub aspect_ids: Option<Name>,
 }
 
 /// A random actor or random object a template can be drawn for, with how
@@ -1241,7 +1241,7 @@ pub struct CharacterComponent {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AspectAnimationSet {
     /// The `[Aspect]` they're for.
-    pub aspect_ids: Option<String>,
+    pub aspect_ids: Option<Name>,
     #[serde(default)]
     pub animation: Vec<Animation>,
 }
@@ -2771,7 +2771,7 @@ pub struct NoiseData {
 /// One of the sides or independents an [`Rmc`] makes.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RmcKingdom {
-    pub ids: Option<Id>,
+    pub ids: Option<Name>,
     pub name: Option<String>,
     pub independent: Option<bool>,
     pub team: Option<Id>,
@@ -2816,7 +2816,7 @@ pub struct RmcHeroes {
 /// by weight.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RmcGroup {
-    pub ids: Option<Id>,
+    pub ids: Option<Name>,
     pub name: Option<String>,
     pub range: Option<[f32; 2]>,
     pub area_factor: Option<f32>,
@@ -2829,15 +2829,15 @@ pub struct RmcGroup {
     pub object: Vec<RmcObject>,
     pub balanced_placement: Option<bool>,
     pub search_radius: Option<f32>,
-    pub search_relative_group_ids: Option<Id>,
-    pub search_relative_kingdom_ids: Option<Id>,
+    pub search_relative_group_ids: Option<Name>,
+    pub search_relative_kingdom_ids: Option<Name>,
     pub intraproximity_min: Option<f32>,
     pub intraproximity_desired: Option<f32>,
     pub starting_location_weight: Option<f32>,
     #[serde(default)]
     pub grouprestriction: Vec<RmcGroupRestriction>,
     /// An actor group's side, or every major side.
-    pub kingdom_ids: Option<Id>,
+    pub kingdom_ids: Option<Name>,
     pub apply_to_all_major_kingdoms: Option<bool>,
     pub difficulty_level: Option<Id>,
     /// Comma list of properties its objects are given.

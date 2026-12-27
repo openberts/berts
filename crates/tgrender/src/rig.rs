@@ -972,8 +972,7 @@ impl Playing {
     /// plain one's for `None` or a look without its own: what it was
     /// playing starts over from the new set.
     pub fn set_look(&mut self, look: Option<&str>) {
-        let look =
-            look.and_then(|l| (self.rig.looks.iter()).position(|(a, _)| a.eq_ignore_ascii_case(l)));
+        let look = look.and_then(|l| (self.rig.looks.iter()).position(|(a, _)| a == l));
         // The dead keep the look they fell in.
         if look == self.look || self.held || self.dying() {
             return;
@@ -1708,7 +1707,7 @@ mod tests {
         let mut p = Playing::new(Arc::new(rig), Vec::new(), 2.0);
         p.use_ability("attack1");
         p.once.as_mut().unwrap().time = 0.4;
-        p.set_look(Some("KNEEL"));
+        p.set_look(Some("kneel"));
         assert_eq!(p.look, Some(0));
         assert_eq!(p.once.as_ref().map(|o| o.time), Some(0.0));
         assert_eq!(
@@ -1717,9 +1716,13 @@ mod tests {
                 .length,
             0.5
         );
-        // A look without its own set plays the plain one's.
-        p.set_look(Some("prone"));
-        assert_eq!((p.look, p.time), (None, 0.0));
+        // A look without its own set plays the plain one's, as does one
+        // written in another case.
+        for other in ["prone", "KNEEL"] {
+            p.set_look(Some("kneel"));
+            p.set_look(Some(other));
+            assert_eq!((p.look, p.time), (None, 0.0), "{other}");
+        }
     }
 
     #[test]

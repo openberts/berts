@@ -88,7 +88,7 @@ pub use fog::{FogSetting, Sight};
 pub use guard::{GUARDING, GuardRules};
 pub use heroes::Hero;
 pub use hotkeys::{Hotkey, HotkeyConfiguration};
-pub use id::Id;
+pub use id::{Id, Name};
 pub use install::Install;
 pub use interface::{
     ActionButton, Backup, Blip, CameraScroll, CameraTurn, Command, CommandId, ConnectionLook,
@@ -1925,6 +1925,11 @@ pub(crate) fn named(value: &str) -> Option<&str> {
 
 pub(crate) fn not_null(id: Option<Id>) -> Option<Id> {
     id.filter(|id| named(id.as_str()).is_some())
+}
+
+/// `name`, unless it's none.
+pub(crate) fn given(name: Option<Name>) -> Option<Name> {
+    name.filter(|n| named(n.as_str()).is_some())
 }
 
 /// The ids a comma separated list names.
