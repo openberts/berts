@@ -5,8 +5,10 @@
 use serde::{Deserialize, Serialize};
 use tgmap::Player;
 
-/// The most sides a match has.
-const MOST: usize = 8;
+/// The most sides taken in a team setup from another machine: far more than
+/// any map has, but few enough to write out. Whether a map has the sides is
+/// for [`Preset::arrange`] to say.
+const MOST_SENT: usize = 255;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "Sent")]
@@ -20,8 +22,8 @@ pub enum Preset {
 }
 
 /// A [`Preset`] as it comes from another machine, taken only where it
-/// could be one a lobby lists, so that a host can't have a guest arrange
-/// more sides than any map has.
+/// could be one a lobby lists for some map, so that a host can't have a
+/// guest write out a setup without end.
 #[derive(Deserialize)]
 enum Sent {
     Custom,
@@ -36,7 +38,8 @@ impl TryFrom<Sent> for Preset {
             Sent::Custom => Ok(Preset::Custom),
             Sent::Setup { teams, alone } => {
                 let sides = teams.iter().try_fold(alone, |n, &t| n.checked_add(t));
-                let fits = teams.len() <= MOST && sides.is_some_and(|n| (2..=MOST).contains(&n));
+                let fits =
+                    teams.len() <= MOST_SENT && sides.is_some_and(|n| (2..=MOST_SENT).contains(&n));
                 match fits && teams.last() != Some(&0) {
                     true => Ok(Preset::Setup { teams, alone }),
                     false => Err("no such team setup"),
@@ -608,6 +611,10 @@ mod tests {
         for preset in Preset::offered(&random(), 4, 20) {
             assert_eq!(taken(&sent(&preset)), Some(preset));
         }
+        // A map may have more sides than either game's own do.
+        let ten = Preset::free_for_all(10);
+        assert_eq!(taken(&sent(&ten)), Some(ten));
+        assert_eq!(taken(&sent(&Preset::free_for_all(MOST_SENT + 1))), None);
         let none = Preset::Setup {
             teams: vec![3, 0],
             alone: 0,
