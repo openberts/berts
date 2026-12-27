@@ -3,6 +3,7 @@
 
 use crate::cache::cached;
 use crate::loader::TextureSource;
+use crate::shade::{self, Shade};
 use crate::textures;
 use bevy::asset::{AssetMut, RenderAssetUsages, uuid_handle};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -254,6 +255,7 @@ pub fn draw(
     mut draws: ResMut<Draws>,
     systems: Query<SystemLook, Without<ParticleMesh>>,
     cameras: Query<CameraLook, Cameras>,
+    (shades, parents): (Query<&Shade>, Query<&ChildOf>),
     mut placed: Query<(&mut Transform, &mut GlobalTransform), With<ParticleMesh>>,
     mut stores: DrawStores,
 ) {
@@ -343,14 +345,18 @@ pub fn draw(
             Blend::Opaque { cutoff } => (2, cutoff),
         };
         let flags = mode + if look.lit { 4 } else { 0 };
-        let [er, eg, eb] = look.emissive;
+        let shade = shade::over(particles.root, &shades, &parents).factor();
+        let [er, eg, eb] = look.emissive.map(|c| c * shade);
+        let [r, g, b, a] = look.colour;
+        let dimmed = if look.own { shade } else { 1.0 };
+        let colour = [r * dimmed, g * dimmed, b * dimmed, a];
         let start = squares.len();
         squares.extend(state.particles.iter().map(|p| Square {
             at: to_world.transform_point3(p.position),
             half: p.radius * p.size * scale,
             colour: match look.tinted {
-                true => std::array::from_fn(|i| p.colour[i] * look.colour[i]),
-                false => look.colour,
+                true => std::array::from_fn(|i| p.colour[i] * colour[i]),
+                false => colour,
             },
             look: [look.layer as f32, flags as f32],
             extra: [er, eg, eb, cutoff],

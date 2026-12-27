@@ -1483,7 +1483,10 @@ impl Models {
         let base = (lit.get(h)).filter(|m| m.base.alpha_mode == AlphaMode::Opaque)?;
         let painted = team.add(TeamMaterial {
             base: base.base.clone(),
-            extension: Team::new(colour, base.extension.ambient.truncate()),
+            extension: Team {
+                ambient: base.extension.ambient,
+                ..Team::new(colour, Vec3::ONE)
+            },
         });
         self.painted.insert(key, painted.clone());
         self.unpainted.insert(painted.id(), h.clone());

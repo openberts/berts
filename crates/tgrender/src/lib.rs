@@ -21,6 +21,7 @@ mod particles;
 pub mod portrait;
 mod rig;
 pub mod screen;
+pub mod shade;
 pub mod shot;
 pub mod space;
 pub mod stored;
@@ -155,7 +156,11 @@ impl Plugin for MapRenderPlugin {
                         .after(particles::play)
                         .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
                         .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
+                    shade::spread
+                        .in_set(shade::Spread)
+                        .after(particles::place_copies),
                     particles::draw
+                        .after(shade::Spread)
                         .after(portrait::layer)
                         .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
                         .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
@@ -199,6 +204,7 @@ impl GroundFog {
 
 /// The map record an object was spawned from, on its root entity.
 #[derive(Component)]
+#[require(shade::Shade)]
 pub struct MapObject(pub Thing);
 
 /// The assets [`spawn_map`] adds to.

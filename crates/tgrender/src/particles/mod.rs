@@ -57,6 +57,8 @@ pub(crate) struct Look {
     /// Its squares take each particle's colour, which its lighting may
     /// ignore.
     pub tinted: bool,
+    /// The colour is the material's own, so the fog of war dims it.
+    pub own: bool,
 }
 
 impl Look {

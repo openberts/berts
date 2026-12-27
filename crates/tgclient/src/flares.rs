@@ -42,13 +42,15 @@ pub fn show(
         let e = *flares.0.entry(flare.id).or_insert_with(|| {
             let template = flare.template.as_str();
             let thing = thing_at(ground, Footing::Ground, flare.id, template, at, [0.0, 1.0]);
-            spawn_model(
+            let e = spawn_model(
                 &mut commands,
                 &mut drawn.0,
                 &mut assets,
                 &thing,
                 |m, c, a, t| m.spawn_object(c, a, t, None),
-            )
+            )?;
+            commands.entity(e).insert(crate::fog::Undimmed);
+            Some(e)
         });
         let Some(e) = e else {
             continue;

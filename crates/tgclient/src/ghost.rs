@@ -114,7 +114,9 @@ pub fn show(
             else {
                 return;
             };
-            commands.entity(e).insert(DespawnOnExit(Screen::Match));
+            commands
+                .entity(e)
+                .insert((crate::fog::Undimmed, DespawnOnExit(Screen::Match)));
             if !fits {
                 commands.entity(e).insert(Unfit);
             }
@@ -225,7 +227,9 @@ pub fn land(
                 let e = drawn
                     .0
                     .spawn_unit(&mut commands, &mut models, &thing, player)?;
-                commands.entity(e).insert(DespawnOnExit(Screen::Match));
+                commands
+                    .entity(e)
+                    .insert((crate::fog::Undimmed, DespawnOnExit(Screen::Match)));
                 if !fits {
                     commands.entity(e).insert(Unfit);
                 }

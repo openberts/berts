@@ -984,6 +984,12 @@ fn plays(app: &mut App) {
                 .run_if(in_state(Screen::Match)),
         )
         .add_plugins((HoldFirstTick, LateTicks, InTouch, perf::Perf))
+        .add_systems(
+            PostUpdate,
+            fog::dim_things
+                .before(tgrender::shade::Spread)
+                .run_if(in_state(Screen::Match)),
+        )
         .configure_sets(Update, Telling.after(carry_out).before(messages::show))
         .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(
