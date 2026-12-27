@@ -175,6 +175,7 @@ mod tests {
         w.rules.economy.sell_factor = 0.5;
         w.rules.sellable.insert("mill".into());
         w.rules.zones.gates.insert("gate".into());
+        w.rules.remains.insert("village".into(), [3.0, 3.0]);
         w
     }
 

@@ -71,7 +71,7 @@ impl World {
 
     /// The game time the building at `b`'s remains are taken off the map,
     /// for one destroyed.
-    fn remains_gone_at(&self, b: usize) -> Option<f32> {
+    pub(crate) fn remains_gone_at(&self, b: usize) -> Option<f32> {
         self.building_remains(b).map(|r| r.gone)
     }
 
