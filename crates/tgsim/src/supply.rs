@@ -171,8 +171,7 @@ impl World {
             if !self.on_beat(b) {
                 continue;
             }
-            let now = self.time;
-            self.buildings[b].properties.retain(|h| h.until > now);
+            self.run_out(Thing::Building(b));
             if !fresh.contains(&b) {
                 self.judge(b, true);
             }

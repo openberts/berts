@@ -78,7 +78,7 @@ impl World {
     /// Whether the unit at `u` is on the map, dying or not: it's come into
     /// being, falling under its parachute or down, and hasn't been taken
     /// off.
-    pub(crate) fn unit_on_map(&self, u: usize) -> bool {
+    pub fn unit_on_map(&self, u: usize) -> bool {
         let unit = &self.units[u];
         let made = !unit.awaited || unit.descent.is_some();
         made && self.unit_gone_at(u).is_none_or(|t| self.time < t)
@@ -156,7 +156,7 @@ impl World {
     }
 
     /// Whether the building at `b` is still there, remains and all.
-    pub(crate) fn building_on_map(&self, b: usize) -> bool {
+    pub fn building_on_map(&self, b: usize) -> bool {
         match self.buildings[b].state {
             State::Standing | State::Disabled => true,
             State::Packed(..) | State::Sold(_) => false,

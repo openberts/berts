@@ -2014,10 +2014,16 @@ impl World {
         t != s && self.matches(s, &weapon.targets, t)
     }
 
-    /// Whether what `t` is has the target types `targets` asks for, as
-    /// `s` sees it, alive or not.
+    /// Whether `t` is still there to fire on and has the target types
+    /// `targets` asks for, as `s` sees it.
     pub fn matches(&self, s: Target, targets: &tgdata::Targets, t: Target) -> bool {
-        self.fighter(t).is_some() && self.reaches(self.user(s), targets, t)
+        self.fighter(t).is_some() && self.has_types(s, targets, t)
+    }
+
+    /// Whether `t` has the target types `targets` asks for, as `s` sees
+    /// it, alive or not.
+    pub fn has_types(&self, s: Target, targets: &tgdata::Targets, t: Target) -> bool {
+        self.any_fighter(t).is_some() && self.reaches(self.user(s), targets, t)
     }
 
     /// `s` as the user of what it fires.
