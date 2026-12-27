@@ -16,7 +16,7 @@ mod text;
 mod tint;
 mod tracers;
 
-use follow::{fade, follow, lay, show_by_time};
+use follow::{fade, follow, lay, shed, show_by_time};
 use notice::{
     AT_WORK, Attacked, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice,
     on_shot, recrossed,
@@ -801,6 +801,7 @@ impl Plugin for EffectsPlugin {
         app.add_systems(
             Update,
             (
+                shed,
                 follow_film,
                 projectiles::fly,
                 notice,
@@ -1647,6 +1648,35 @@ mod tests {
         app.update();
         let effect = app.world().get::<Effect>(e).unwrap();
         assert!(effect.ends.is_some() && effect.by.is_none());
+    }
+
+    #[test]
+    fn a_building_put_up_afresh_drops_only_the_temporary_effects_on_it() {
+        use crate::views::Redressed;
+        use tgrender::screen::ScreenTest;
+        let mut app = App::new();
+        app.add_systems(Update, shed);
+        let world = app.world_mut();
+        let [hit, other] = [(); 2].map(|()| world.spawn_empty().id());
+        let mut on = |anchor, discard| {
+            let effect = Effect {
+                vfx: Id::from("smoke"),
+                by: None,
+                cause: None,
+                ends: None,
+                real: false,
+                discard,
+            };
+            world.spawn((effect, ScreenTest::As(anchor))).id()
+        };
+        let [flash, flames, elsewhere] = [on(hit, true), on(hit, false), on(other, true)];
+        let left =
+            |app: &App| [flash, flames, elsewhere].map(|e| app.world().get::<Effect>(e).is_some());
+        app.update();
+        assert_eq!(left(&app), [true; 3]);
+        app.world_mut().entity_mut(hit).insert(Redressed);
+        app.update();
+        assert_eq!(left(&app), [false, true, true]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use tgsim::{Seen, Target, World};
 
 use crate::fog::{Fog, Look};
 use crate::ui::visible;
-use crate::views::{BuildingView, sunk};
+use crate::views::{BuildingView, Redressed, sunk};
 use crate::{Loaded, Sim};
 
 use super::{
@@ -152,6 +152,24 @@ pub(super) type Playing<'a> = (
     &'a mut Transform,
     &'a mut Visibility,
 );
+
+/// Drops the temporary effects on a building whose model has just been put
+/// up afresh, as if it had gone off screen
+/// ([stances](../../../../docs/spec/stances.toml#look-change-restarts)).
+pub(super) fn shed(
+    mut commands: Commands,
+    redressed: Query<(), Changed<Redressed>>,
+    effects: Query<(Entity, &Effect, &ScreenTest)>,
+) {
+    if redressed.is_empty() {
+        return;
+    }
+    for (e, effect, test) in &effects {
+        if effect.discard && matches!(test, ScreenTest::As(on) if redressed.contains(*on)) {
+            commands.entity(e).despawn();
+        }
+    }
+}
 
 /// Moves attached effects with what they're on, and ends those whose time
 /// is up, whose thing has gone, or that went off screen.

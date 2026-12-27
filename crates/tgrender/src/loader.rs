@@ -84,6 +84,70 @@ pub(crate) struct Loader<'a, 'w> {
     /// The file's archive path.
     pub(crate) path: &'a str,
     pub(crate) view: &'a View,
+    pub(crate) skin: Option<Skin<'a>>,
+}
+
+/// A texture drawn in place of a model's main one.
+pub(crate) struct Skin<'a> {
+    /// Its archive path, before it's searched for.
+    path: &'a str,
+    /// The main texture's name, as [`texture_name`] has it; `None` for a
+    /// model without one, whose every textured part takes the skin.
+    main: Option<String>,
+}
+
+impl<'a> Skin<'a> {
+    /// The skin `view` gives the model `nif`, at `path`, if it gives one.
+    pub(crate) fn of(view: &'a View, nif: &Nif, path: &str) -> Option<Skin<'a>> {
+        let skin = view.skins.get(path)?;
+        let shapes = nif.shapes();
+        let files = shapes.iter().filter_map(|s| {
+            let base = nif
+                .property::<nif::Texturing>(&s.properties)?
+                .base
+                .as_ref()?;
+            let source = nif.get_as::<nif::SourceTexture>(base.source)?;
+            source.file.as_deref()
+        });
+        Some(Skin {
+            path: skin,
+            main: main_texture(path, files.map(texture_name).collect()),
+        })
+    }
+
+    /// Whether it's drawn in place of `texture`.
+    fn replaces(&self, texture: &nif::SourceTexture) -> bool {
+        self.main.as_ref().is_none_or(|main| {
+            let file = texture.file.as_deref();
+            file.is_some_and(|f| texture_name(f) == *main)
+        })
+    }
+}
+
+/// A file's name without its folder or extension, in lower case.
+fn texture_name(file: &str) -> String {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    stem.to_ascii_lowercase()
+}
+
+/// Which of `textures`, those of a model's parts in order, is the main one
+/// of the model at `path`
+/// ([data](../../../docs/spec/data.toml#skin-parts)).
+fn main_texture(path: &str, textures: Vec<String>) -> Option<String> {
+    let first = textures.first()?;
+    if textures.iter().all(|t| t == first) {
+        return Some(first.clone());
+    }
+    let model = texture_name(path);
+    let own = |t: &&String| {
+        t.strip_prefix(&model)
+            .is_some_and(|rest| matches!(rest, "" | "base"))
+    };
+    let named = textures.iter().find(own);
+    named
+        .or_else(|| textures.iter().rfind(|t| t.ends_with("base")))
+        .cloned()
 }
 
 impl<'a> Loader<'a, '_> {
@@ -379,9 +443,27 @@ impl<'a> Loader<'a, '_> {
         }
     }
 
-    /// The base texture `props` give a shape, from a file or embedded.
+    /// Where the skin drawn in place of the base texture `props` give a
+    /// shape comes from, if one is: `Some(None)` for one that's missing.
+    fn skin_source(&self, props: &[nif::Ref]) -> Option<Option<Source<'a>>> {
+        let nif = self.nif;
+        let base = nif.property::<nif::Texturing>(props)?.base.as_ref()?;
+        let texture = nif.get_as::<nif::SourceTexture>(base.source)?;
+        let skin = self.skin.as_ref().filter(|s| s.replaces(texture))?;
+        let found = (self.game).find_skin(self.subfolder, self.view, skin.path);
+        if found.is_none() {
+            warn!("{}: skin {} not found", self.path, skin.path);
+        }
+        Some(found.map(Source::File))
+    }
+
+    /// The base texture a shape with `props` is drawn with: its skin, or
+    /// its own, from a file or embedded.
     fn base_texture(&mut self, props: &[nif::Ref]) -> Option<Handle<Image>> {
-        let source = self.base_source(props)?;
+        let source = match self.skin_source(props) {
+            Some(skin) => skin?,
+            None => self.base_source(props)?,
+        };
         let (game, formats, images) = (self.game, self.textures.formats, &mut self.assets.images);
         cached(&mut self.textures.loaded, &source.key(), || {
             let image = source.load(game, formats)?;
@@ -552,6 +634,25 @@ mod tests {
         assert_eq!(mode(0x00ed, 0), AlphaMode::Blend);
         assert_eq!(mode(0x0200, 64), AlphaMode::Mask(64.0 / 255.0));
         assert_eq!(alpha_mode(None, 1.0), AlphaMode::Opaque);
+    }
+
+    #[test]
+    fn a_skin_replaces_the_texture_named_after_its_model() {
+        let main = |model: &str, files: &[&str]| {
+            main_texture(model, files.iter().map(|f| texture_name(f)).collect())
+        };
+        let is = |name: &str| Some(name.to_string());
+        // Its only one, whatever its name.
+        assert_eq!(main("A/Hut.nif", &["Wall.dds", "wall.tga"]), is("wall"));
+        let airfield = ["Tex\\AirfieldBase.dds", "FighterBase.dds"];
+        assert_eq!(main("A/Airfield.nif", &airfield), is("airfieldbase"));
+        assert_eq!(main("A/hut.nif", &["Ground.dds", "Hut.dds"]), is("hut"));
+        // Else the last that's a base.
+        assert_eq!(
+            main("A/Tower.nif", &["OneBase.dds", "TwoBase.dds", "Smoke.dds"]),
+            is("twobase")
+        );
+        assert_eq!(main("A/Tower.nif", &["One.dds", "Two.dds"]), None);
     }
 
     #[test]
