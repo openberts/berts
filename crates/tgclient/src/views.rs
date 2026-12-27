@@ -589,7 +589,7 @@ pub(crate) fn show_looks(
         if look == view.look.as_ref() {
             continue;
         }
-        let made = building.unpacking.map_or(sim.0.time, |(start, _)| start);
+        let made = (sim.0.unpacking_look_began(view.building)).unwrap_or(sim.0.time);
         drawn.0.redress(
             &mut commands,
             &mut assets,
@@ -623,9 +623,10 @@ pub(crate) fn show_packing(
         let destroyed = matches!(building.state, State::Destroyed(_));
         // A building destroyed mid-way shows only its ruin, and one badly
         // damaged its skin for that.
-        let wanted = match (building.unpacking, building.packing) {
+        let unpacking = sim.0.unpacking_look_began(view.building);
+        let wanted = match (unpacking, building.packing) {
             _ if destroyed || view.look.is_some() => None,
-            (Some((start, _)), _) => Some((start, true)),
+            (Some(began), _) => Some((began, true)),
             (None, Some((start, _))) => Some((start, false)),
             _ => None,
         };
@@ -636,7 +637,7 @@ pub(crate) fn show_packing(
         }
         let gone = matches!(building.state, State::Packed(..) | State::Sold(_));
         if let (Some((start, unpacking)), None) = (wanted, view.packing) {
-            let into = sim.0.time - start;
+            let into = (sim.0.time - start).max(0.0);
             let mut models = assets.models();
             let spawned = drawn.0.spawn_packing(
                 &mut commands,

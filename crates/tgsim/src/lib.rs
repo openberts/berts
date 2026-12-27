@@ -1475,7 +1475,7 @@ pub struct Building {
     pub applied: Vec<Target>,
     pub state: State,
     /// The game times it began and finishes unpacking on, for one that
-    /// unpacked from a truck during the match.
+    /// unpacked from a truck during the match or was stopped packing.
     pub unpacking: Option<(f32, f32)>,
     /// The game times it began and finishes packing on.
     pub packing: Option<(f32, f32)>,

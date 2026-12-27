@@ -700,7 +700,7 @@ impl World {
         };
         // Nor while it researches or recruits.
         let working = !b.queue.is_empty();
-        if b.busy() || working || b.health <= packs.health_min * b.max_health() {
+        if b.busy() || working || b.too_hurt_to_pack(packs) {
             return Err(Refused::Unable);
         }
         Ok(packs.seconds)

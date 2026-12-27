@@ -461,6 +461,7 @@ mod tests {
             offset: [0.0, 0.0],
             facing: [1.0, 0.0],
             seconds: 7.0,
+            unpacking: 7.0,
             health_min: 0.5,
         };
         let mut rules = ranked();

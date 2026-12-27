@@ -1,9 +1,11 @@
 //! Packed buildings unpacking where they're sent, and buildings packing
 //! back up.
 
-use tgmap::{Obstacle, Unpacks};
+use tgmap::{Obstacle, Packs, Unpacks};
 
-use crate::{ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, within};
+use crate::{
+    ARRIVAL_REACH, Building, EXACT_REACH, Left, Notice, Order, State, World, normalised, within,
+};
 
 /// The way a building ordered to unpack facing `facing` faces, as a unit
 /// vector.
@@ -14,6 +16,14 @@ pub(crate) fn unpack_facing(facing: [f32; 2]) -> [f32; 2] {
 /// How many times an organization at the spot tells its truck to unpack
 /// before it gives up for want of room.
 const UNPACK_ASKS: u8 = 2;
+
+impl Building {
+    /// Whether its health is too low for it to pack as `packs` has it, or
+    /// to go on packing.
+    pub(crate) fn too_hurt_to_pack(&self, packs: &Packs) -> bool {
+        self.health <= packs.health_min * self.max_health()
+    }
+}
 
 impl World {
     /// Whether what `unpacks` makes would fit standing at `at` facing
@@ -65,12 +75,43 @@ impl World {
             || (r.unpacked_into).is_some_and(|b| self.buildings[b].unpacking.is_some())
     }
 
+    /// The game time the building at `b`'s unpacking looks to have begun,
+    /// while it's unpacking: its whole length before it ends, however long
+    /// it really takes ([stances#packing-look-clock]).
+    ///
+    /// [stances#packing-look-clock]: ../../../docs/spec/stances.toml
+    pub fn unpacking_look_began(&self, b: usize) -> Option<f32> {
+        let building = &self.buildings[b];
+        let (start, end) = building.unpacking?;
+        let packs = self.rules.packing.get(&building.template);
+        Some(packs.map_or(start, |p| end - p.unpacking))
+    }
+
+    /// Has the building at `b` stop packing and unpack again if it's been
+    /// too badly hurt since it began ([buildings#packing-stopped-by-damage]).
+    ///
+    /// [buildings#packing-stopped-by-damage]: ../../../docs/spec/buildings.toml
+    fn stop_packing_if_hurt(&mut self, b: usize) {
+        let building = &mut self.buildings[b];
+        let Some((start, _)) = building.packing.filter(|_| !building.gone()) else {
+            return;
+        };
+        let Some(packs) = self.rules.packing.get(&building.template) else {
+            return;
+        };
+        if building.too_hurt_to_pack(packs) {
+            let seconds = (self.time - start).min(packs.unpacking);
+            building.packing = None;
+            building.unpacking = Some((self.time, self.time + seconds));
+        }
+    }
+
     /// Unpacks the packed buildings whose organizations have reached where
     /// they were sent to unpack, each leaving the map for the building it
     /// makes, and calls it off for those that can't get there or have no
     /// room. An organization tells its truck at each of its looks, and is
     /// refused twice for want of room before it gives up; a lone truck
-    /// unpacks or gives up at once.
+    /// unpacks or gives up at once. Buildings packing go on with it too.
     pub(crate) fn unpack(&mut self) {
         for r in 0..self.organizations.len() {
             self.unpack_regiment(r);
@@ -81,11 +122,16 @@ impl World {
                 && self.time >= end
             {
                 building.unpacking = None;
+                // Destroyed part way through, it's never finished.
+                if building.gone() {
+                    continue;
+                }
                 let (player, template) = (building.owner, building.template.clone());
                 self.happen(crate::triggers::Happening::Finished { player, template });
             }
         }
         for b in 0..self.buildings.len() {
+            self.stop_packing_if_hurt(b);
             if let Some((_, end)) = self.buildings[b].packing
                 && self.time >= end
             {
@@ -442,6 +488,7 @@ mod tests {
     use tgdata::{Id, Shape};
     use tgmap::{Domain, Obstacle, Tile};
 
+    use crate::triggers::Happening;
     use crate::{Command, Notice, Refused, State, World};
 
     #[test]
@@ -1239,5 +1286,68 @@ mod tests {
         assert!((w.units[u].health - 100.0).abs() < 1e-3);
         // And the truck can go and unpack again.
         w.apply(1, unpack(packed, [30.0, 60.0])).unwrap();
+    }
+
+    /// [`unpacked_convoy`]'s depot, `unpacking` seconds long to unpack, hurt
+    /// to `share` of its health once it's been packing for `after` seconds,
+    /// and stepped once more.
+    fn hurt_packing(unpacking: f32, share: f32, after: f32) -> (World, usize, usize) {
+        let mut w = headquarters();
+        let (r, depot) = unpacked_convoy(&mut w);
+        let packs = w.rules.packing.get_mut(&Id::from("depot")).unwrap();
+        packs.unpacking = unpacking;
+        w.apply(1, Command::Pack { building: depot }).unwrap();
+        run(&mut w, after);
+        assert!(w.buildings[depot].packing.is_some());
+        w.buildings[depot].health = w.buildings[depot].max_health() * share;
+        w.tick();
+        (w, r, depot)
+    }
+
+    #[test]
+    fn a_building_badly_hurt_while_packing_unpacks_again_for_as_long_as_it_packed() {
+        let (mut w, r, depot) = hurt_packing(7.0, 0.5, 3.0);
+        assert!(w.buildings[depot].packing.is_none());
+        let (from, to) = w.buildings[depot].unpacking.unwrap();
+        assert!((to - from - 3.0).abs() < 0.2, "{}", to - from);
+        // It looks as far through as one with that long left to go.
+        let began = w.unpacking_look_began(depot).unwrap();
+        assert!((to - began - 7.0).abs() < 1e-3);
+        assert!(w.unpacking(r) && !w.commands(1, r));
+        // It stands where it was once done, and is too hurt to try again.
+        run(&mut w, 3.5);
+        assert!(!w.buildings[depot].busy() && w.buildings[depot].standing());
+        assert_eq!(w.order_pack(1, depot), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn a_building_stopped_packing_unpacks_no_longer_than_its_unpacking_takes() {
+        let (w, _, depot) = hurt_packing(2.0, 0.3, 5.0);
+        let (from, to) = w.buildings[depot].unpacking.unwrap();
+        assert!((to - from - 2.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_building_destroyed_while_unpacking_is_never_finished() {
+        for destroyed in [false, true] {
+            let (mut w, _, depot) = hurt_packing(7.0, 0.5, 3.0);
+            if destroyed {
+                w.buildings[depot].state = State::Destroyed(w.time);
+            }
+            w.time = w.buildings[depot].unpacking.unwrap().1;
+            w.triggers.happened.clear();
+            w.unpack();
+            assert!(w.buildings[depot].unpacking.is_none());
+            let finished = |h: &Happening| matches!(h, Happening::Finished { .. });
+            assert_eq!(w.triggers.happened.iter().any(finished), !destroyed);
+        }
+    }
+
+    #[test]
+    fn a_building_less_hurt_goes_on_packing() {
+        let (mut w, _, depot) = hurt_packing(7.0, 0.6, 3.0);
+        assert!(w.buildings[depot].packing.is_some());
+        run(&mut w, 4.5);
+        assert!(matches!(w.buildings[depot].state, State::Packed(..)));
     }
 }

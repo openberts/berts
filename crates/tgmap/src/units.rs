@@ -456,8 +456,9 @@ pub struct Packs {
     /// it faces there.
     pub offset: [f32; 2],
     pub facing: [f32; 2],
-    /// Seconds packing takes.
+    /// Seconds packing takes, and unpacking from it.
     pub seconds: f32,
+    pub unpacking: f32,
     /// The share of its health at or below which the building can't pack.
     pub health_min: f32,
 }
@@ -1010,6 +1011,7 @@ impl Recruits {
                 offset: deployment.packed_offset,
                 facing: deployment.packed_facing,
                 seconds: packing.packing,
+                unpacking: packing.unpacking,
                 health_min: packing.pack_health_min,
                 truck: raised,
             };
@@ -1876,7 +1878,8 @@ mod tests {
         let packings = recruits.packings();
         let packs = &packings[&Id::from("depot")];
         assert_eq!(packs.truck.template.as_str(), "truck");
-        assert_eq!((packs.seconds, packs.facing), (8.0, [1.0, 0.0]));
+        assert_eq!((packs.seconds, packs.unpacking), (8.0, 9.0));
+        assert_eq!(packs.facing, [1.0, 0.0]);
 
         // The truck the data gives, though another, listed by a building as
         // the battleship lists amphibious ones, unpacks into it too.
