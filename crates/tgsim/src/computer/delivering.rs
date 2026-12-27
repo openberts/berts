@@ -4,10 +4,10 @@
 use tgdata::Id;
 use tgdata::sai::Recruiting;
 
+use super::choosing;
 use super::economy::find_spot;
-use super::picture::{Picture, combat_value};
+use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
-use crate::Piece;
 
 /// What landing somewhere it can't get to from the recruiter costs.
 const UNREACHABLE: f32 = 10000.0;
@@ -175,13 +175,7 @@ fn brought(
     };
     (picture.organizations.iter())
         .filter(|&&o| planner.serving_of(o).is_some_and(linked))
-        .map(|&o| {
-            let share = match world.buildable(o).is_empty() {
-                true => 1.0,
-                false => combat.penalty_to_builder_cv,
-            };
-            combat_value(world, Piece::Organization(o)) * share
-        })
+        .map(|&o| choosing::strength(world, combat, o))
         .sum()
 }
 

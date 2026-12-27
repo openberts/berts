@@ -1,7 +1,7 @@
 //! How one planning think shares its units out among its goals, and
 //! which goals it carries out.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tgdata::AirJob;
 
@@ -9,7 +9,7 @@ use super::fighting::Told;
 use super::picture::{Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
 use super::{air, economy, fighting, giving, liking, route};
-use crate::{Command, Order, Piece, Shelled};
+use crate::{Command, Order, Piece, Shelled, World};
 
 /// How many times one think settles a goal: once, and once more if units
 /// taken from it drop it below goals not yet settled.
@@ -46,6 +46,38 @@ pub(super) struct Chosen {
     pub told: HashMap<usize, Told>,
     /// The goals reacting may look at again, each with its stored worth.
     pub settled: Vec<(Goal, f32)>,
+    pub fights: Fights,
+}
+
+/// The strength each of a plan's fights has, as it changes until the next
+/// ([computer-players#linked-strength-changes]).
+///
+/// [computer-players#linked-strength-changes]: ../../../../docs/spec/computer-players.toml
+#[derive(Default)]
+pub(super) struct Fights(HashMap<Key, Fight>);
+
+struct Fight {
+    strength: f32,
+    /// The fights a unit on this one counts in, itself included.
+    linked: Vec<Key>,
+}
+
+impl Fights {
+    /// The strength fight `key` has.
+    #[cfg(test)]
+    pub fn strength(&self, key: &Key) -> Option<f32> {
+        self.0.get(key).map(|f| f.strength)
+    }
+
+    /// Has every fight that a unit on `key` counts in have `strength` more.
+    pub fn count(&mut self, key: &Key, strength: f32) {
+        let linked = self.0.get(key).map(|f| f.linked.clone());
+        for other in linked.unwrap_or_default() {
+            if let Some(fight) = self.0.get_mut(&other) {
+                fight.strength += strength;
+            }
+        }
+    }
 }
 
 /// An organization sent to recover, whose place is yet to be chosen.
@@ -93,8 +125,14 @@ pub(super) struct Recall {
 pub(super) fn recalls(planner: &Planner, picture: &Picture, looking: &HashSet<Key>) -> Vec<Recall> {
     let (goals, stored) = planner.settled().iter().cloned().unzip();
     let mut board = Board::new(planner, picture, goals);
-    // Losses are measured from what the plan stored.
+    // Losses are measured from what the plan stored, and with the strength
+    // it left.
     board.stored = stored;
+    for (g, goal) in board.goals.iter().enumerate() {
+        if let Some(fight) = planner.fights().0.get(&goal.key) {
+            board.strength[g] = fight.strength;
+        }
+    }
     (0..board.goals.len())
         .filter_map(|g| {
             let key = board.goals[g].key.clone();
@@ -111,6 +149,22 @@ pub(super) fn recalls(planner: &Planner, picture: &Picture, looking: &HashSet<Ke
             })
         })
         .collect()
+}
+
+/// What each of `goals` is worth as a think starts.
+#[cfg(test)]
+pub(super) fn stored_at_start(planner: &Planner, picture: &Picture, goals: Vec<Goal>) -> Vec<f32> {
+    Board::new(planner, picture, goals).stored
+}
+
+/// The strength each fight of `goals` has as a think starts.
+#[cfg(test)]
+pub(super) fn strength_at_start(
+    planner: &Planner,
+    picture: &Picture,
+    goals: Vec<Goal>,
+) -> Vec<f32> {
+    Board::new(planner, picture, goals).strength
 }
 
 /// What goal `g` of `goals` is worth with the units `set` on it.
@@ -143,9 +197,14 @@ struct Board<'a> {
     stored: Vec<f32>,
     /// For each fight, the steps from its region to every other.
     steps: Vec<Option<Vec<Option<u32>>>>,
-    /// For each fight, those of its kind near enough to share its units'
-    /// strength.
+    /// For each fight, the others it's linked to.
     linked: Vec<Vec<usize>>,
+    /// The strength of the units on each fight and those it's linked to at
+    /// the start of the think, as units joining and leaving have changed it
+    /// since ([computer-players#linked-strength-changes]).
+    ///
+    /// [computer-players#linked-strength-changes]: ../../../../docs/spec/computer-players.toml
+    strength: Vec<f32>,
     /// Every unit, and each one's place in it.
     all: Vec<Member>,
     slot: HashMap<Member, usize>,
@@ -211,7 +270,7 @@ impl<'a> Board<'a> {
                 _ => None,
             })
             .collect();
-        let linked = linked_goals(&goals, &steps, combat);
+        let linked = linked_goals(planner, picture, &goals);
         let planes = air::planes(picture, &[AirJob::Offensive, AirJob::Recon]);
         let reaches = bombard_reaches(picture);
         let owned: HashSet<Member> = goals.iter().filter_map(|g| g.work.own()).collect();
@@ -240,6 +299,7 @@ impl<'a> Board<'a> {
             stored: vec![0.0; n],
             steps,
             linked,
+            strength: vec![0.0; n],
             all,
             slot,
             units,
@@ -266,14 +326,76 @@ impl<'a> Board<'a> {
             if let Some(&g) = held
                 && board.serves(g, m)
             {
-                board.take(g, m);
+                board.holder.insert(m, g);
+                board.members[g].push(m);
             }
         }
         board.kept = board.holder.keys().copied().collect();
+        board.strength = (0..n)
+            .map(|g| {
+                (std::iter::once(&g).chain(&board.linked[g]))
+                    .map(|&h| board.strength_of(&board.members[h]))
+                    .sum()
+            })
+            .collect();
+        let (counted, off) = board.let_go();
         for g in 0..n {
-            board.stored[g] = board.worth(g, &board.members[g]);
+            let set = &board.members[g];
+            board.stored[g] = board.worth_as(g, set, set, board.strength[g] + counted[g]);
+        }
+        for (strength, off) in board.strength.iter_mut().zip(off) {
+            *strength -= off;
         }
         board
+    }
+
+    /// What the units of fights gone idle or ended since the last think
+    /// leave with each goal: strength its stored worth at the start of this
+    /// one still counts, and strength it's short of from then on
+    /// ([computer-players#idle-goal-strength]).
+    ///
+    /// [computer-players#idle-goal-strength]: ../../../../docs/spec/computer-players.toml
+    fn let_go(&self) -> (Vec<f32>, Vec<f32>) {
+        let (planner, picture) = (self.planner, self.picture);
+        let mut counted = vec![0.0; self.goals.len()];
+        let mut off = counted.clone();
+        // One unpacked into its building is still there.
+        let gone = |piece| match piece {
+            Piece::Organization(r) => picture.world.gone_for_good(r),
+            Piece::Building(b) => picture.world.buildings[b].gone(),
+        };
+        let mut idle: BTreeMap<&Key, f32> = BTreeMap::new();
+        for &m in &self.all {
+            if let Some(key) = planner.served(m)
+                && !self.goals.iter().any(|goal| goal.key == *key)
+            {
+                *idle.entry(key).or_default() += self.strength(m);
+            }
+        }
+        for (key, strength) in idle {
+            let near =
+                |attack, from| fights_near(planner, picture, &self.goals, attack, from).into_iter();
+            match *key {
+                Key::Attack(region) | Key::Defend(region) => {
+                    let place = planner.place_in_order(key);
+                    for g in near(matches!(key, Key::Attack(_)), region) {
+                        if planner.place_in_order(&self.goals[g].key) < place {
+                            counted[g] += strength;
+                        }
+                    }
+                }
+                Key::AttackThing(piece) | Key::DefendThing(piece) if !gone(piece) => {
+                    let Some(from) = planner.fighting.made_in(key) else {
+                        continue;
+                    };
+                    for g in near(matches!(key, Key::AttackThing(_)), from) {
+                        off[g] += strength;
+                    }
+                }
+                _ => {}
+            }
+        }
+        (counted, off)
     }
 
     /// Whether unit `r` could serve goal `g` at all.
@@ -299,6 +421,31 @@ impl<'a> Board<'a> {
 
     fn strength(&self, r: Member) -> f32 {
         self.units[self.slot[&r]].strength
+    }
+
+    /// Has goal `g` and the fights it's linked to have `strength` more.
+    fn count(&mut self, g: usize, strength: f32) {
+        self.strength[g] += strength;
+        for &h in &self.linked[g] {
+            self.strength[h] += strength;
+        }
+    }
+
+    /// Puts unit `r`, on no goal, on goal `g`.
+    fn join(&mut self, g: usize, r: Member) {
+        self.kept.remove(&r);
+        self.holder.insert(r, g);
+        self.members[g].push(r);
+        self.count(g, self.strength(r));
+    }
+
+    /// Takes unit `r` off the goal holding it, if any, which it answers.
+    fn leave(&mut self, r: Member) -> Option<usize> {
+        self.kept.remove(&r);
+        let h = self.holder.remove(&r)?;
+        self.members[h].retain(|&m| m != r);
+        self.count(h, -self.strength(r));
+        Some(h)
     }
 
     /// Goal `g`'s worth carried out by the best one of `set`, each starting
@@ -380,12 +527,8 @@ impl<'a> Board<'a> {
 
     /// Goal `g`'s worth with the units `set` on it.
     fn worth(&self, g: usize, set: &[Member]) -> f32 {
-        self.worth_as(
-            g,
-            set,
-            set,
-            self.strength_of(set) + self.linked_strength(g, set),
-        )
+        let more = self.strength_of(set) - self.strength_of(&self.members[g]);
+        self.worth_as(g, set, set, self.strength[g] + more)
     }
 
     /// Goal `g`'s worth with the units `set` on it, going by how far those
@@ -529,17 +672,7 @@ impl<'a> Board<'a> {
         set.iter().map(|&r| self.strength(r)).sum()
     }
 
-    /// The strength of the units on the fights linked to `g`, leaving out
-    /// those in `set`.
-    fn linked_strength(&self, g: usize, set: &[Member]) -> f32 {
-        (self.linked[g].iter())
-            .flat_map(|&h| &self.members[h])
-            .filter(|r| !set.contains(r))
-            .map(|&r| self.strength(r))
-            .sum()
-    }
-
-    /// How far goal `g`, and the fights linked to it, are worth more than
+    /// How far goal `g`, and the fights it's linked to, are worth more than
     /// their stored worth, each with its units as `change` leaves them and
     /// `strength` more on it ([computer-players#goal-worth]).
     ///
@@ -547,16 +680,15 @@ impl<'a> Board<'a> {
     fn above_stored(&self, g: usize, strength: f32, change: impl Fn(&mut Vec<Member>)) -> f32 {
         (std::iter::once(g).chain(self.linked[g].iter().copied()))
             .map(|k| {
-                let on = self.strength_of(&self.members[k]) + self.linked_strength(k, &[]);
                 let mut set = self.members[k].clone();
                 change(&mut set);
-                self.worth_as(k, &set, &set, on + strength) - self.stored[k]
+                self.worth_as(k, &set, &set, self.strength[k] + strength) - self.stored[k]
             })
             .sum()
     }
 
     /// What unit `r` gains goal `g` over its stored worth, across the fights
-    /// linked to it. One on a linked fight already counts again
+    /// it's linked to. One on a linked fight already counts again
     /// ([computer-players#linked-unit-counted-again]).
     ///
     /// [computer-players#linked-unit-counted-again]: ../../../../docs/spec/computer-players.toml
@@ -569,7 +701,7 @@ impl<'a> Board<'a> {
     }
 
     /// What taking unit `r` from goal `h` loses it from its stored worth,
-    /// across the fights linked to it.
+    /// across the fights it's linked to.
     fn loss(&self, h: usize, r: Member) -> f32 {
         -self.above_stored(h, -self.strength(r), |set| set.retain(|&m| m != r))
     }
@@ -653,23 +785,16 @@ impl<'a> Board<'a> {
             | Work::AirAttack { .. }
             | Work::Bombard { .. }
             | Work::Repair { .. } => self.members[g].is_empty(),
-            Work::Force { strength, .. } => {
-                let on: f32 = self.members[g].iter().map(|&r| self.strength(r)).sum();
-                strength.short(on + self.linked_strength(g, &[]))
-            }
+            Work::Force { strength, .. } => strength.short(self.strength[g]),
         }
     }
 
     /// Moves unit `r` to goal `g`, from the goal holding it, which is met
     /// again if it was settled.
     fn take(&mut self, g: usize, r: Member) {
-        self.kept.remove(&r);
-        let Some(h) = self.holder.insert(r, g) else {
-            self.members[g].push(r);
-            return;
-        };
-        self.members[h].retain(|&m| m != r);
-        self.members[g].push(r);
+        let left = self.leave(r);
+        self.join(g, r);
+        let Some(h) = left else { return };
         if self.settled[h] {
             let worth = self.worth(h, &self.members[h]);
             self.rank[h] = ranked(worth);
@@ -701,9 +826,8 @@ impl<'a> Board<'a> {
     }
 
     fn release(&mut self, g: usize) {
-        for r in std::mem::take(&mut self.members[g]) {
-            self.holder.remove(&r);
-            self.kept.remove(&r);
+        for r in self.members[g].clone() {
+            self.leave(r);
         }
     }
 
@@ -954,7 +1078,7 @@ impl<'a> Board<'a> {
                 && self.gain(g, r) > 0.0
                 && self.way_clear(g, r)
             {
-                self.shift(g, r);
+                self.join(g, r);
                 took = true;
             }
         }
@@ -977,14 +1101,20 @@ impl<'a> Board<'a> {
                 }
                 let gain = self.gain(to, r);
                 if gain > 0.0 && gain > self.loss(from, r) && self.way_clear(to, r) {
-                    self.shift(to, r);
+                    self.leave(r);
                 } else if let Some(other) = self.best_swap(from, r, to) {
-                    self.shift(to, r);
-                    self.shift(from, other);
+                    self.leave(r);
+                    self.leave(other);
+                    self.join(from, other);
                 } else {
                     continue;
                 }
+                // Weighed before `r` joins, which may count here too
+                // ([computer-players#worth-while-sharing]).
+                //
+                // [computer-players#worth-while-sharing]: ../../../../docs/spec/computer-players.toml
                 self.weigh_again(from);
+                self.join(to, r);
                 self.weigh_again(to);
             }
         }
@@ -1025,7 +1155,10 @@ impl<'a> Board<'a> {
         put(self, b, s, r);
         let more = [(a, r, s), (b, s, r)].map(|(g, leaving, coming)| {
             let set = &self.members[g];
-            let on = self.strength_of(set) + self.linked_strength(g, set);
+            // Whatever links the two ([computer-players#unit-trades]).
+            //
+            // [computer-players#unit-trades]: ../../../../docs/spec/computer-players.toml
+            let on = self.strength[g] + self.strength(coming) - self.strength(leaving);
             let mut travelling = set.clone();
             if self.fit(g, leaving).seconds.is_some() {
                 travelling.retain(|&m| m != coming);
@@ -1056,22 +1189,14 @@ impl<'a> Board<'a> {
                 false => self.gain(h, r),
             };
             if gain > 0.0 && gain > self.goals[g].priority && self.way_clear(h, r) {
-                self.shift(h, r);
+                self.leave(r);
+                self.join(h, r);
                 self.weigh_again(h);
                 self.weigh_again(g);
                 self.drop_worthless(g);
                 return;
             }
         }
-    }
-
-    /// Moves unit `r` to goal `g` from whatever holds it.
-    fn shift(&mut self, g: usize, r: Member) {
-        self.kept.remove(&r);
-        if let Some(h) = self.holder.insert(r, g) {
-            self.members[h].retain(|&m| m != r);
-        }
-        self.members[g].push(r);
     }
 
     /// Sets goal `g`'s worth again by the units now on it.
@@ -1455,6 +1580,17 @@ impl<'a> Board<'a> {
             orders.extend(given);
             struck.extend(sent_at.map(|p| (p, orders.len())));
         }
+        let fights = (self.goals.iter().enumerate())
+            .filter(|(_, goal)| matches!(goal.work, Work::Force { .. }))
+            .map(|(g, goal)| {
+                let linked = std::iter::once(&g).chain(&self.linked[g]);
+                let fight = Fight {
+                    strength: self.strength[g],
+                    linked: linked.map(|&h| self.goals[h].key.clone()).collect(),
+                };
+                (goal.key.clone(), fight)
+            })
+            .collect();
         let settled = (self.goals.into_iter().zip(self.stored))
             .filter(|(goal, _)| goal.key.unmarks())
             .collect();
@@ -1471,6 +1607,7 @@ impl<'a> Board<'a> {
             recover,
             told,
             settled,
+            fights: Fights(fights),
         }
     }
 }
@@ -1723,36 +1860,56 @@ fn shelled(target: Piece, at: [f32; 2], seen: bool) -> Shelled {
         (Piece::Organization(_), false) => Shelled::Place(at),
     }
 }
-/// For each goal, the others its fight is linked to: those on the same
-/// side of an attack whose regions are near enough its own, by `steps`. One
-/// whose priority has no value adds nothing to another's gains or losses
-/// ([computer-players#priority-without-value]).
+/// For each goal, the others its fight is linked to: the fights over
+/// regions, on the same side of an attack, near enough its own region or
+/// the one its thing stood in when the goal was made. Nothing is linked to
+/// a fight over a thing ([computer-players#linked-goals]).
 ///
-/// [computer-players#priority-without-value]: ../../../../docs/spec/computer-players.toml
-fn linked_goals(
-    goals: &[Goal],
-    steps: &[Option<Vec<Option<u32>>>],
-    combat: &tgdata::sai::Combat,
-) -> Vec<Vec<usize>> {
-    let n = goals.len();
-    (0..n)
+/// [computer-players#linked-goals]: ../../../../docs/spec/computer-players.toml
+fn linked_goals(planner: &Planner, picture: &Picture, goals: &[Goal]) -> Vec<Vec<usize>> {
+    (0..goals.len())
         .map(|g| {
-            let (Work::Force { attack, .. }, Some(steps)) = (&goals[g].work, &steps[g]) else {
+            let Work::Force { region, attack, .. } = goals[g].work else {
                 return Vec::new();
             };
-            let near = |h: usize| match goals[h].work {
-                Work::Force {
-                    region, attack: a, ..
-                } => {
-                    a == *attack
-                        && steps[region].is_some_and(|s| s <= combat.linked_region_distance)
-                }
-                _ => false,
-            };
-            let valued = |h: usize| !goals[h].priority.is_nan();
-            (0..n).filter(|&h| h != g && valued(h) && near(h)).collect()
+            let from = planner.fighting.made_in(&goals[g].key).unwrap_or(region);
+            let mut near = fights_near(planner, picture, goals, attack, from);
+            near.retain(|&h| h != g);
+            near
         })
         .collect()
+}
+
+/// Which of `goals` are fights over regions, on that side of an `attack`,
+/// near enough region `from` to be linked to one there.
+fn fights_near(
+    planner: &Planner,
+    picture: &Picture,
+    goals: &[Goal],
+    attack: bool,
+    from: usize,
+) -> Vec<usize> {
+    let most = (planner.ego().goal_engine.combat).linked_region_distance;
+    let steps = picture.world.regions.steps(from);
+    let near = |goal: &Goal| {
+        let over = match goal.key {
+            Key::Attack(at) if attack => at,
+            Key::Defend(at) if !attack => at,
+            _ => return false,
+        };
+        goal.priority > 0.0 && steps[over].is_some_and(|s| s <= most)
+    };
+    (0..goals.len()).filter(|&h| near(&goals[h])).collect()
+}
+
+/// What the strength of the organization at `r` counts for in a fight,
+/// little if it's a builder.
+pub(super) fn strength(world: &World, combat: &tgdata::sai::Combat, r: usize) -> f32 {
+    let share = match world.buildable(r).is_empty() {
+        true => 1.0,
+        false => combat.penalty_to_builder_cv,
+    };
+    combat_value(world, Piece::Organization(r)) * share
 }
 
 /// What each of `all` brings to a goal.
@@ -1760,20 +1917,12 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
     let world = picture.world;
     (all.iter())
         .map(|&m| match m {
-            Member::Organization(r) => {
-                let builder = !world.buildable(r).is_empty();
-                // Builders count for little in a fight.
-                let share = match builder {
-                    true => combat.penalty_to_builder_cv,
-                    false => 1.0,
-                };
-                Facts {
-                    strength: combat_value(world, Piece::Organization(r)) * share,
-                    builder,
-                    region: picture.region_of(r),
-                    at: world.centre(r),
-                }
-            }
+            Member::Organization(r) => Facts {
+                strength: strength(world, combat, r),
+                builder: !world.buildable(r).is_empty(),
+                region: picture.region_of(r),
+                at: world.centre(r),
+            },
             Member::Plane { base, berth } => Facts {
                 strength: 0.0,
                 builder: false,
