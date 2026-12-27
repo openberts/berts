@@ -253,6 +253,19 @@ impl BannerImages {
         self.plate(game, &banner)?.build
     }
 
+    /// How far over the ground the banner of an organization of `template`
+    /// stands at rest.
+    pub fn stands(&self, template: &str) -> f32 {
+        let stands = self.banners.stands.get(&Id::from(template));
+        stands.copied().unwrap_or(0.0)
+    }
+
+    /// How much higher banners stand on the move, and the seconds they take
+    /// to rise or sink that far.
+    pub fn raise(&self) -> (f32, f32) {
+        self.banners.raise
+    }
+
     /// The plate of the banner `banner`, its model read the first time
     /// it's asked for; `None` where the banner names no plate.
     fn plate(&mut self, game: &GameData, banner: &Id) -> Option<&Plate> {
@@ -322,6 +335,8 @@ impl BannerImages {
 pub struct BannerBuild {
     /// How far across its plate's square is.
     pub across: f32,
+    /// How far the middle of its plate is over its origin.
+    pub middle: f32,
     /// How far its top is over the middle of its plate.
     pub top: f32,
 }
@@ -384,10 +399,12 @@ fn banner_build(nif: &Nif, shape: &str) -> Option<BannerBuild> {
     let points = points.map(|&p| Vec3::from(plate.transform.apply(p)));
     let (low, high) = points.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
     let across = high.x - low.x;
+    let middle = (low.z + high.z) / 2.0;
     let (_, top) = heights(nif)?;
     (across > 0.0).then_some(BannerBuild {
         across,
-        top: top - (low.z + high.z) / 2.0,
+        middle,
+        top: top - middle,
     })
 }
 
@@ -869,6 +886,7 @@ mod tests {
         }
         let build = banner_build(&nif, "plate").unwrap();
         assert!((build.across - 2.0).abs() < 1e-5, "{build:?}");
+        assert!((build.middle - 0.04).abs() < 1e-5, "{build:?}");
         assert!((build.top - 0.5).abs() < 1e-5, "{build:?}");
         let (low, high) = heights(&nif).unwrap();
         assert!((low + 0.46).abs() < 1e-5 && (high - 0.54).abs() < 1e-5);

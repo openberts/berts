@@ -3025,17 +3025,18 @@ impl World {
     pub(crate) fn keep_banners(&mut self) {
         let step = self.step();
         for r in 0..self.organizations.len() {
+            let banner = &mut self.organizations[r].banner;
+            banner.previous = banner.at;
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
             let leader = self.units[l].position;
             let alone = self.lone(r) || self.flown(r);
-            let organization = &self.organizations[r];
-            let off = organization.route_end.is_some() || organization.task.unpack_at.is_some();
-            if !alone && !(off && organization.engaged.is_empty()) {
+            if !alone && !self.follows_leader(r) {
                 self.organizations[r].banner.with_leader = false;
                 continue;
             }
+            let organization = &self.organizations[r];
             let at = organization.banner.at;
             let to = match alone || organization.banner.with_leader {
                 true => leader,
@@ -3052,12 +3053,36 @@ impl World {
             let organization = &mut self.organizations[r];
             organization.banner = Banner {
                 at: to,
+                previous: at,
                 with_leader: to == leader,
             };
             if Tile::at(to) != Tile::at(at) {
                 organization.crossed = self.time;
             }
         }
+    }
+
+    /// Whether the regiment at `r`'s own position follows its leader.
+    fn follows_leader(&self, r: usize) -> bool {
+        let organization = &self.organizations[r];
+        let off = organization.route_end.is_some() || organization.task.unpack_at.is_some();
+        off && organization.engaged.is_empty()
+    }
+
+    /// Whether the regiment at `r`'s banner is raised, as one on the move's
+    /// is ([object-display#map-banner-raised]).
+    ///
+    /// [object-display#map-banner-raised]: ../../../docs/spec/object-display.toml
+    pub fn banner_raised(&self, r: usize) -> bool {
+        let Some(l) = self.pacer_unit(r) else {
+            return false;
+        };
+        let organization = &self.organizations[r];
+        let sliding = self.follows_leader(r) && !organization.banner.with_leader;
+        let driven = organization.route_end.is_some()
+            && self.units[l].driving()
+            && !self.fought_on_the_way(r, l);
+        sliding || driven
     }
 }
 
@@ -3087,8 +3112,15 @@ impl Banner {
     pub(crate) fn at(at: [f32; 2]) -> Banner {
         Banner {
             at,
+            previous: at,
             with_leader: false,
         }
+    }
+}
+
+impl Moved for Banner {
+    fn moved(&self) -> ([f32; 2], [f32; 2]) {
+        (self.previous, self.at)
     }
 }
 
@@ -3542,6 +3574,30 @@ mod tests {
             assert!(w.units[0].moving());
             assert_eq!(w.organizations[0].banner.at, w.units[0].position);
         }
+    }
+
+    #[test]
+    fn a_regiments_banner_is_raised_while_its_leader_drives_or_its_position_slides() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.organizations[0].leader = Some(0);
+        assert!(!w.banner_raised(0), "standing");
+        move_to(&mut w, 7, 0, [10.0, 70.0]);
+        w.plan_pending();
+        run_until(&mut w, 5.0, |w| w.organizations[0].banner.with_leader);
+        assert!(w.banner_raised(0), "driving");
+        // Stopped to wait and look again, its position with him.
+        w.units[0].course.wait = 1.0;
+        assert!(!w.banner_raised(0), "waiting");
+        // Yet to catch up with him, whatever he's doing.
+        w.organizations[0].banner.with_leader = false;
+        assert!(w.banner_raised(0), "sliding");
+        // Driving about in a fight isn't a move.
+        w.units[0].course.wait = 0.0;
+        w.organizations[0].engaged = vec![crate::Piece::Organization(0)];
+        assert!(!w.banner_raised(0), "fighting");
+        w.organizations[0].engaged.clear();
+        run_until(&mut w, 60.0, |w| w.organizations[0].route_end.is_none());
+        assert!(!w.banner_raised(0), "arrived");
     }
 
     #[test]

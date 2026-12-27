@@ -140,6 +140,12 @@ pub struct Banners {
     /// The templates whose organizations fly their faction's banner
     /// instead, where it has one.
     pub follow_faction: HashSet<Id>,
+    /// How far over the ground each template's organizations' banners
+    /// stand at rest, by template id.
+    pub stands: HashMap<Id, f32>,
+    /// How much higher banners stand on the move, and the seconds they take
+    /// to rise or sink that far.
+    pub raise: (f32, f32),
     /// Each banner's decals, by banner id: when each shows, and the
     /// archive path of its first image, in the order the banner lists them.
     pub decals: HashMap<Id, Vec<(BannerDecal, String)>>,
@@ -309,9 +315,15 @@ impl GameData {
         let flies = self.by_template(|t| {
             let view = t.view.as_ref()?;
             let banner = not_null(view.banner_ids.clone())?;
-            Some((banner, view.use_faction_banner == Some(true)))
+            let stands = view.z_offset.unwrap_or(0.0);
+            Some((banner, view.use_faction_banner == Some(true), stands))
         });
-        for (template, (banner, follows)) in flies {
+        out.raise = (
+            self.avar(|v| v.banner_raise_height).unwrap_or(2.0),
+            self.avar(|v| v.banner_raise_speed).unwrap_or(0.5),
+        );
+        for (template, (banner, follows, stands)) in flies {
+            out.stands.insert(template.clone(), stands);
             if follows {
                 out.follow_faction.insert(template.clone());
             }
@@ -692,6 +704,34 @@ mod tests {
             Some("default_banner")
         );
         assert_eq!(flies("unknown", None), None);
+    }
+
+    #[test]
+    fn a_banner_stands_at_the_height_its_template_gives_or_inherits() {
+        let dir = crate::tests::folder(
+            "banner-heights",
+            &[
+                ("index.lst", "AVars.tgi\nOrganizations/o.tgi\n"),
+                (
+                    "AVars.tgi",
+                    "[Vars]\n{\n\tfloat BannerRaiseHeight = 3\n\tfloat BannerRaiseSpeed = 0.25\n}\n",
+                ),
+                (
+                    "Organizations/o.tgi",
+                    "[Template Organization]\n{\n\t[View]\n\t\tz_offset = 5\n\t\tbanner_ids = b\n}\n\
+                     [Thing Template=Organization]\n{\n\tIDS = infantry\n}\n\
+                     [Thing Template=Organization]\n{\n\tIDS = drake\n\t[View]\n\t\tz_offset = 8\n}\n",
+                ),
+            ],
+        );
+        let mut game = crate::tests::empty();
+        game.add_depot(&dir).unwrap();
+        let banners = game.banners();
+        let stands = |t: &str| banners.stands.get(&Id::from(t)).copied();
+        assert_eq!(stands("infantry"), Some(5.0));
+        assert_eq!(stands("drake"), Some(8.0));
+        assert_eq!(banners.raise, (3.0, 0.25));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
