@@ -24,13 +24,13 @@ use crate::selection::{Selection, Thing};
 use crate::ui::visible;
 use crate::{Drawn, Focus, Leaders, Loaded, Local, Screen, Sim, TINTS};
 
-/// How high over the ground under its organization a banner floats, in world
-/// units.
-const HEIGHT: f32 = 4.0;
-
-/// A banner's size, square, as a share of the view's height; the same
-/// however far away its organization is.
-const SIZE: f32 = 0.075;
+/// How the model of a banner that has none to measure is taken to be built:
+/// as the games' own are.
+const USUAL: BannerBuild = BannerBuild {
+    across: 2.41,
+    middle: 0.043,
+    top: 1.204,
+};
 
 /// How far towards the camera each of a banner's layers stands from the one
 /// under it, as a share of the banner's size: enough for depth to keep them
@@ -57,6 +57,44 @@ pub struct Banner {
     ranked: Option<Option<usize>>,
     /// The side whose faction's banner it shows, drawn again on a change.
     owner: u32,
+    /// How far over the ground it stands at rest.
+    stands: f32,
+    /// How its model is built, where it has one to measure.
+    build: Option<BannerBuild>,
+}
+
+/// Whether an organization's banner was raised when last looked at, and the
+/// game time that last changed
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-rise)).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Rise {
+    raised: bool,
+    since: f32,
+}
+
+impl Default for Rise {
+    fn default() -> Rise {
+        Rise {
+            raised: false,
+            since: f32::NEG_INFINITY,
+        }
+    }
+}
+
+impl Rise {
+    /// Takes in whether it's `raised` at game time `now`.
+    fn look(&mut self, raised: bool, now: f32) {
+        if self.raised != raised {
+            *self = Rise { raised, since: now };
+        }
+    }
+
+    /// How far over its height at rest it stands at `now`, raised by
+    /// `height` over `seconds`.
+    fn over(&self, now: f32, (height, seconds): (f32, f32)) -> f32 {
+        let gone = ((now - self.since) / seconds.max(f32::EPSILON)).clamp(0.0, 1.0);
+        height * if self.raised { gone } else { 1.0 - gone }
+    }
 }
 
 /// Where a shown banner is on the view: its rect in the window's logical
@@ -246,18 +284,24 @@ fn owner_colour(sim: &tgsim::World, owner: u32) -> Color {
     Color::srgb_from_array(sim.sides.rgb(owner))
 }
 
-/// How a banner over `at` stands as `camera`, at `view`, sees it: square to
-/// the view and `side` logical pixels across wherever it is
+/// How a banner built as `build`, its model's origin at `origin`, stands as
+/// `camera`, at `view` and zoomed to `zoom`, sees it: square to the view and
+/// scaled by the zoom alone
 /// ([object-display](../../../docs/spec/object-display.toml#map-banner-size)),
 /// and where that is on the view; none when none of it is on screen.
-fn place(camera: &Camera, view: &Transform, side: f32, at: Vec3) -> Option<(Transform, OnScreen)> {
+fn place(
+    camera: &Camera,
+    view: &Transform,
+    zoom: f32,
+    build: Option<BannerBuild>,
+    origin: Vec3,
+) -> Option<(Transform, OnScreen)> {
+    let build = build.unwrap_or(USUAL);
+    let at = origin + Vec3::Y * build.middle * zoom;
+    let across = build.across * zoom;
     let p = camera
         .world_to_viewport(&GlobalTransform::from(*view), at)
         .ok()?;
-    let rect = Rect::from_center_size(p, Vec2::splat(side));
-    if !crate::ui_scale::overlaps_view(camera, rect) {
-        return None;
-    }
     // How many times its half-height the view is away, unset until the
     // camera has first been drawn.
     let focal = camera.clip_from_view().y_axis.y;
@@ -267,10 +311,15 @@ fn place(camera: &Camera, view: &Transform, side: f32, at: Vec3) -> Option<(Tran
     let depth = depth(view, at);
     // The view's height in world units at that depth.
     let height = 2.0 * depth / focal;
+    let side = across / height * camera.logical_viewport_size()?.y;
+    let rect = Rect::from_center_size(p, Vec2::splat(side));
+    if !crate::ui_scale::overlaps_view(camera, rect) {
+        return None;
+    }
     let transform = Transform {
         translation: at,
         rotation: view.rotation,
-        scale: Vec3::splat(SIZE * height),
+        scale: Vec3::splat(across),
     };
     Some((transform, OnScreen { rect, near: -depth }))
 }
@@ -325,11 +374,11 @@ pub struct HqBanner {
     plate: Entity,
     focus: Entity,
     shortage: Entity,
+    /// How far over the ground it stands.
+    stands: f32,
+    /// How its model is built, where it has one to measure.
+    build: Option<BannerBuild>,
 }
-
-/// How high over the ground under an HQ its banner floats, clear of its
-/// roof.
-const HQ_HEIGHT: f32 = 6.0;
 
 /// Spawns a banner for each HQ building that has none yet, in its
 /// division's badge.
@@ -366,6 +415,8 @@ pub fn add_hq_banners(
         let (banners, assets) = (&mut drawn.0.images, &mut *drawn.1);
         let icon = banners.icon(&loaded.game, assets, template);
         let looks = banners.layers(&loaded.game, assets, template, leaders.banner(owner));
+        let build = banners.build(&loaded.game, template, leaders.banner(owner));
+        let stands = banners.stands(template);
         let badge = badge(&sim.0, banners, &loaded.game, assets, template, hq);
         // Its template names none, and never will.
         if icon.is_none() {
@@ -396,6 +447,8 @@ pub fn add_hq_banners(
                 plate,
                 focus,
                 shortage,
+                stands,
+                build,
             });
     }
 }
@@ -412,7 +465,7 @@ pub fn show_hq_banners(
     focus: InFocus,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
-    cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
+    cameras: Query<(&Camera, &Transform, &RtsCamera)>,
     mut banners: Query<
         (
             Entity,
@@ -428,10 +481,10 @@ pub fn show_hq_banners(
     fog: Res<crate::fog::Fog>,
     mut short: bevy::prelude::Local<HashMap<u32, bool>>,
 ) {
-    let Ok((camera, view)) = cameras.single() else {
+    let Ok((camera, view, rts)) = cameras.single() else {
         return;
     };
-    let side = camera.logical_viewport_size().map_or(0.0, |s| s.y * SIZE);
+    let zoom = rts.zoomed();
     // Whether each owner met since the sim last changed can't pay its
     // upkeep.
     if sim.is_changed() {
@@ -446,23 +499,20 @@ pub fn show_hq_banners(
             continue;
         }
         let [x, y] = building.position;
-        let over = world(x, y, loaded.map.ground.height_at([x, y]) + HQ_HEIGHT);
+        let over = world(x, y, loaded.map.ground.height_at([x, y]) + banner.stands);
         // The letterbox hides them with the interface, as it does
         // regiments' banners.
         let seen = fog.building(b) == crate::fog::Look::Shown
             && !crate::curtains::hides_interface(&sim, &fixed);
-        let Some((placed, mut shown)) = seen
+        let Some((placed, shown)) = seen
             .then_some(over)
-            .and_then(|over| place(camera, view, side, over))
+            .and_then(|over| place(camera, view, zoom, banner.build, over))
         else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
         transform.set_if_neq(placed);
-        // For the cursor, as near as an organization's banner there, flying
-        // lower, would be.
-        shown.near = -depth(view, over - Vec3::Y * (HQ_HEIGHT - HEIGHT));
         on_screen.set_if_neq(shown);
         let shown = [banner.plate, banner.shortage, banner.focus];
         let focused = focus.holds(Thing::Building(b));
@@ -507,10 +557,12 @@ pub fn add_banners(
             continue;
         }
         let banners = &mut drawn.images;
-        let icon = banners.icon(&loaded.game, &mut images, organization.template.as_str());
-        let faction = leaders.banner(organization.owner);
         let template = organization.template.as_str();
+        let icon = banners.icon(&loaded.game, &mut images, template);
+        let faction = leaders.banner(organization.owner);
         let looks = banners.layers(&loaded.game, &mut images, template, faction);
+        let build = banners.build(&loaded.game, template, faction);
+        let stands = banners.stands(template);
         // Only organization templates name a banner icon, so a unit outside
         // one, such as a supply truck, flies no banner.
         if icon.is_none() {
@@ -537,7 +589,7 @@ pub fn add_banners(
         let badge = layers.add(&None, white, false);
         let focus = layers.add(&drawn.images.focus, white, false);
         let spawned = layers.spawned;
-        commands.entity(root).add_children(&spawned).insert(Banner {
+        let banner = Banner {
             organization: r,
             plate,
             engaged,
@@ -551,13 +603,27 @@ pub fn add_banners(
             wears: None,
             ranked: None,
             owner: organization.owner,
-        });
+            stands,
+            build,
+        };
+        (commands.entity(root).add_children(&spawned)).insert((banner, Rise::default()));
     }
 }
 
-/// Places each live organization's banner over where its units stand, nearer
-/// ones over farther, and shows its rifles and brackets as they apply; takes
-/// down those of organizations gone for good.
+/// An organization's banner, and how it's placed.
+type Placed<'w> = (
+    Entity,
+    &'w Banner,
+    &'w mut Rise,
+    &'w mut Transform,
+    &'w mut OnScreen,
+    &'w mut Visibility,
+);
+
+/// Places each live organization's banner over its own position
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-height)),
+/// nearer ones over farther, and shows its rifles and brackets as they
+/// apply; takes down those of organizations gone for good.
 #[allow(clippy::too_many_arguments)]
 pub fn show_banners(
     mut commands: Commands,
@@ -569,28 +635,22 @@ pub fn show_banners(
     flashes: Res<crate::marks::Flashes>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
-    cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
-    mut banners: Query<
-        (
-            Entity,
-            &Banner,
-            &mut Transform,
-            &mut OnScreen,
-            &mut Visibility,
-        ),
-        Without<RtsCamera>,
-    >,
+    cameras: Query<(&Camera, &Transform, &RtsCamera)>,
+    mut banners: Query<Placed, Without<RtsCamera>>,
     mut layers: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<Banner>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     fog: Res<crate::fog::Fog>,
     mut short: bevy::prelude::Local<HashMap<u32, bool>>,
+    images: Res<MapBanners>,
 ) {
     // This frame's camera, which moves after transforms propagate.
-    let Ok((camera, view)) = cameras.single() else {
+    let Ok((camera, view, rts)) = cameras.single() else {
         return;
     };
-    let side = camera.logical_viewport_size().map_or(0.0, |s| s.y * SIZE);
+    let zoom = rts.zoomed();
     let t = fixed.overstep_fraction();
+    let now = sim.time_at(t);
+    let raise = images.images.raise();
     let ground = &loaded.map.ground;
     // The letterbox hides them with the interface.
     let letterboxed = crate::curtains::hides_interface(&sim, &fixed);
@@ -599,13 +659,9 @@ pub fn show_banners(
     if sim.is_changed() {
         short.clear();
     }
-    for (entity, banner, mut transform, mut on_screen, mut visibility) in &mut banners {
+    for (entity, banner, mut rise, mut transform, mut on_screen, mut visibility) in &mut banners {
         if sim.0.gone_for_good(banner.organization) {
             commands.entity(entity).despawn();
-            continue;
-        }
-        if letterboxed {
-            visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
         let organization = &sim.0.organizations[banner.organization];
@@ -628,20 +684,25 @@ pub fn show_banners(
         let at = awaited.or(live().next()).filter(|_| !housed).map(|first| {
             let [x, y] = match awaited {
                 Some(_) => organization.position,
-                None => {
-                    let at = live().map(|u| Vec2::from(u.drawn_at(t)));
-                    (at.sum::<Vec2>() / count as f32).to_array()
-                }
+                None => organization.banner.drawn_at(t),
             };
             let footing = drawn.0.footing(first.template.as_str());
-            world(x, y, ground.stand_at(footing, [x, y]) + HEIGHT)
+            world(x, y, ground.stand_at(footing, [x, y]) + banner.stands)
         });
         // With none down for the fog to show, as the ground there is.
         let dropping = awaited.is_some() && count == 0;
         let seen = fog.shows_organization(&sim.0, banner.organization)
             || dropping && fog.at(organization.position) == tgsim::Seen::Visible;
         let at = at.filter(|_| seen);
-        let Some((placed, shown)) = at.and_then(|at| place(camera, view, side, at)) else {
+        let stand = |rise: &Rise| {
+            let at = at? + Vec3::Y * rise.over(now, raise);
+            place(camera, view, zoom, banner.build, at)
+        };
+        // Only one in sight and on screen, letterboxed or not, is looked at.
+        if stand(&rise).is_some() {
+            rise.look(sim.0.banner_raised(banner.organization), now);
+        }
+        let Some((placed, shown)) = stand(&rise).filter(|_| !letterboxed) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
@@ -701,12 +762,9 @@ pub fn badge_banners(
             banner.owner = organization.owner;
             let (banners, assets) = (&mut images.0.images, &mut *images.1);
             let faction = leaders.banner(organization.owner);
-            let looks = banners.layers(
-                &loaded.game,
-                assets,
-                organization.template.as_str(),
-                faction,
-            );
+            let template = organization.template.as_str();
+            let looks = banners.layers(&loaded.game, assets, template, faction);
+            banner.build = banners.build(&loaded.game, template, faction);
             let drawn = [
                 (
                     banner.plate,
@@ -766,9 +824,6 @@ pub fn badge_banners(
 /// ([object-display](../../../docs/spec/object-display.toml#map-banner-bar)).
 #[derive(SystemParam)]
 pub struct MoraleBars<'w, 's> {
-    loaded: Res<'w, Loaded>,
-    leaders: Res<'w, Leaders>,
-    drawn: ResMut<'w, MapBanners>,
     organizations: Query<'w, 's, Flown<Banner>, Without<HealthBar>>,
     hqs: Query<'w, 's, Flown<HqBanner>, Without<HealthBar>>,
 }
@@ -788,26 +843,23 @@ pub struct MoraleBar {
 impl MoraleBars<'_, '_> {
     /// Those to draw of what's selected, `rise` being how high a bar's
     /// middle is over its model's origin.
-    pub fn over(&mut self, sim: &tgsim::World, selection: &Selection, rise: f32) -> Vec<MoraleBar> {
+    pub fn over(&self, sim: &tgsim::World, selection: &Selection, rise: f32) -> Vec<MoraleBar> {
         let selected = |r: &usize| selection.organizations().contains(r);
         let organizations = (self.organizations.iter())
-            .map(|(banner, at, v)| (banner.organization, at, v))
+            .map(|(banner, at, v)| (banner.organization, banner.build, at, v))
             .filter(|(r, ..)| selected(r));
         let hqs = (self.hqs.iter()).filter_map(|(banner, at, v)| {
             let r = sim.buildings[banner.building].unpacked_from?;
             let picked = selection.building() == Some(banner.building) || selected(&r);
-            picked.then_some((r, at, v))
+            picked.then_some((r, banner.build, at, v))
         });
         let mut bars = Vec::new();
-        for (r, banner, visibility) in organizations.chain(hqs) {
+        for (r, build, banner, visibility) in organizations.chain(hqs) {
             let organization = &sim.organizations[r];
             if *visibility == Visibility::Hidden || organization.morale_max <= 0.0 {
                 continue;
             }
-            let template = organization.template.as_str();
-            let faction = self.leaders.banner(organization.owner);
-            let images = &mut self.drawn.images;
-            let Some(build) = images.build(&self.loaded.game, template, faction) else {
+            let Some(build) = build else {
                 continue;
             };
             let (at, scale) = bar_place(banner, build, rise);
@@ -887,6 +939,7 @@ mod tests {
         };
         let build = BannerBuild {
             across: 2.0,
+            middle: 0.0,
             top: 1.25,
         };
         let (at, scale) = bar_place(&banner, build, 0.75);
@@ -908,6 +961,28 @@ mod tests {
         // As near as each other, the later wins.
         let banners = [(building, 4.0), (organization, 4.0)];
         assert_eq!(nearest(banners.into_iter()), Some(organization));
+    }
+
+    #[test]
+    fn a_banner_rises_evenly_and_turns_from_the_far_end() {
+        let raise = (2.0, 0.5);
+        let mut rise = Rise::default();
+        assert_eq!(rise.over(0.0, raise), 0.0);
+        rise.look(true, 10.0);
+        rise.look(true, 10.2);
+        assert_eq!(rise.over(10.0, raise), 0.0);
+        assert_eq!(rise.over(10.25, raise), 1.0);
+        assert_eq!(rise.over(20.0, raise), 2.0);
+        // Stopped halfway up, it sinks from the top.
+        let mut stopped = rise;
+        stopped.look(false, 10.25);
+        assert_eq!(stopped.over(10.25, raise), 2.0);
+        assert_eq!(stopped.over(10.5, raise), 1.0);
+        // Off again halfway down, it rises from the bottom.
+        stopped.look(true, 10.5);
+        assert_eq!(stopped.over(10.5, raise), 0.0);
+        // One that takes no time is there at once.
+        assert_eq!(rise.over(10.1, (2.0, 0.0)), 2.0);
     }
 
     #[test]
@@ -934,6 +1009,8 @@ mod tests {
             wears: None,
             ranked: None,
             owner: 0,
+            stands: 0.0,
+            build: None,
         };
         let hq = |building: usize| HqBanner {
             building,
@@ -942,6 +1019,8 @@ mod tests {
             plate: none,
             focus: none,
             shortage: none,
+            stands: 0.0,
+            build: None,
         };
         let picked = |world: &mut World| {
             let pick = move |organizations: Query<Pointed<Banner>>,

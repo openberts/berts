@@ -1385,6 +1385,9 @@ pub struct View {
     /// Whether they fly their side's faction's banner instead, where the
     /// faction names one.
     pub use_faction_banner: Option<bool>,
+    /// How far over the ground it's drawn, which for an organization is
+    /// how high its banner stands.
+    pub z_offset: Option<f32>,
     /// The image marking it on the minimap, white to take its owner's
     /// colour, drawn square to the map's sides.
     pub minimap_icon: Option<String>,
@@ -2270,6 +2273,10 @@ pub struct AVars {
     pub view_zone_friendly_supply_texture: Option<String>,
     /// How far the pointer moves, in pixels, before a press is a drag.
     pub cursor_drag_threshold: Option<f32>,
+    /// How much higher banners stand on the move, and the seconds they take
+    /// to rise or sink that far.
+    pub banner_raise_height: Option<f32>,
+    pub banner_raise_speed: Option<f32>,
     /// Seconds between redraws of each of the minimap's layers.
     pub minimap_period_update_fog: Option<f32>,
     pub minimap_period_update_supply: Option<f32>,

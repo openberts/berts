@@ -638,7 +638,7 @@ pub(crate) fn show_health(
     units: Query<(&UnitView, Option<&GroundSize>)>,
     buildings: Query<(&BuildingView, Option<&GroundSize>)>,
     mut bars: Query<(&mut Node, &mut ImageNode, &mut Visibility), With<HealthBar>>,
-    mut morale_bars: MoraleBars,
+    morale_bars: MoraleBars,
 ) {
     let mut wanted = Vec::new();
     // A scripted scene shows no bars.

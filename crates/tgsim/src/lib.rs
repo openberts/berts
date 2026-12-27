@@ -630,12 +630,14 @@ pub struct Organization {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Banner {
     pub at: [f32; 2],
+    /// Where it was a tick ago.
+    previous: [f32; 2],
     /// Whether it's caught up with its leader since it set off, and moves
     /// with him from then on.
     with_leader: bool,
 }
 
-digest!(Banner { at, with_leader });
+digest!(Banner { at, with_leader } skip { previous });
 
 /// When an organization looks at how its move is going, and its members
 /// at keeping their places: [movement](../../../docs/spec/movement.toml#regiment-look-times).
