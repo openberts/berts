@@ -718,8 +718,8 @@ mod tests {
         assert!(w.organizations.is_empty() && w.take_notices().is_empty());
         // Nothing waits on it, though the operation is one at a time.
         assert!(w.summoned.is_empty());
-        // It comes down beside the house.
-        for _ in 0..400 {
+        // It comes down on the house and walks round to beside it.
+        for _ in 0..500 {
             w.tick();
         }
         let r = w.organizations.len() - 1;

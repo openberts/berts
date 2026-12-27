@@ -594,9 +594,9 @@ mod tests {
         // Unarmed, so it never draws the guard into a fight.
         w.units[2].fighter = Some(soldier(Vec::new()));
         run(&mut w, 6.5);
-        // A wall from y 24 to 26, short of its reach of the intruder.
+        // Closed ground from y 24 to 26, short of its reach of the intruder.
         for x in 0..40 {
-            w.pathing.set_blocked(Tile::new(x, 12));
+            w.pathing.close(Tile::new(x, 12));
         }
         w.organizations[2].engaged.push(Piece::Organization(1));
         w.tick();
@@ -699,7 +699,7 @@ mod tests {
         w.units[2].fighter = Some(soldier(Vec::new()));
         run(&mut w, 5.0);
         for x in 0..40 {
-            w.pathing.set_blocked(Tile::new(x, 12));
+            w.pathing.close(Tile::new(x, 12));
         }
         w.organizations[2].engaged.push(Piece::Organization(1));
         w.tick();
@@ -714,7 +714,7 @@ mod tests {
             |w: &World| w.organizations[0].order == Order::Pursue(Piece::Organization(2));
         let tries = trying(&mut w, 5.0, pursuing);
         assert!((5..=9).contains(&tries), "{tries}");
-        assert!(w.units[0].position[1] > 22.0);
+        assert!(w.units[0].position[1] > 20.0, "{:?}", w.units[0].position);
         // Once it's no longer fighting what's guarded, back to the post.
         w.organizations[2].engaged.clear();
         run(&mut w, 6.0);

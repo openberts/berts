@@ -163,6 +163,7 @@ impl World {
             marker.under = None;
             if let Some(o) = marker.obstacle.clone() {
                 self.pathing.block(&o);
+                self.put_over_units(&o);
                 self.scenery.push(o);
             }
         }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use tgdata::Id;
-use tgmap::{Domain, Map, Pathing, Role, TerrainIndex, Tile};
+use tgmap::{Domain, Map, Obstacle, Pathing, Role, TerrainIndex, Tile};
 
 use crate::{
     Building, Fate, Fog, Mind, Order, Organization, Outcome, Picture, Rules, Sides, State,
@@ -636,9 +636,29 @@ impl World {
         self.push_buildings(buildings, true);
     }
 
+    /// Has the units `o` has just been put down over count as in it from
+    /// here on, wherever they last stepped from
+    /// ([movement#things-planning-leaves-out]).
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
+    pub(crate) fn put_over_units(&mut self, o: &Obstacle) {
+        for unit in &mut self.units {
+            let stands = (unit.position, unit.facing);
+            let body = unit.shape.map(|s| Obstacle::new(stands.0, stands.1, s));
+            if let Some(from) = &mut unit.stepped_from
+                && body.is_some_and(|body| o.blocks(&body))
+            {
+                *from = stands;
+            }
+        }
+    }
+
     /// Adds buildings, numbering them if `numbered`.
     pub(crate) fn push_buildings(&mut self, buildings: &[tgmap::Building], numbered: bool) {
         for b in buildings {
+            if let Some(o) = &b.obstacle {
+                self.put_over_units(o);
+            }
             let health = b.fighter.health * b.health;
             let stored = |state: &str| b.states.iter().any(|s| s.as_str() == state);
             let hangar = self.hangar(&b.template, true);

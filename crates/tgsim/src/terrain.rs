@@ -2,6 +2,7 @@
 //! them and the speed it holds them to.
 
 use tgdata::{Id, TerrainEffect};
+use tgmap::pathing::CELL_SIZE;
 use tgmap::{TerrainIndex, Tile, TileTerrain};
 
 use crate::{Target, World};
@@ -175,7 +176,7 @@ impl World {
     }
 
     /// What a step from one tile to the next costs the unit at `u`'s route
-    /// beyond its length ([movement#route-step-cost]).
+    /// beyond its length, in tiles ([movement#route-step-cost]).
     ///
     /// [movement#route-step-cost]: ../../../docs/spec/movement.toml
     pub(crate) fn slowing_costs(&self, u: usize) -> impl Fn(Tile, Tile) -> f32 + '_ {
@@ -191,7 +192,7 @@ impl World {
         move |from, to| {
             let (speed, next) = (top.min(limit(from)), limit(to));
             match next < speed {
-                true => penalty * speed / next,
+                true => penalty * speed / next / CELL_SIZE,
                 false => 0.0,
             }
         }
@@ -341,11 +342,12 @@ mod tests {
         w.tile_terrains.set(rock, mountain);
         let top = w.unit_speed(0);
         let cost = w.slowing_costs(0);
-        assert_eq!(cost(open, wood), 0.71 * top);
+        // In tiles, two units each.
+        assert_eq!(cost(open, wood), 0.71 * top / 2.0);
         // Once for each step into it, not for going on through or out of it.
         assert_eq!((cost(wood, deeper), cost(wood, open)), (0.0, 0.0));
         // From the slower ground's own limit, and without the floor.
-        assert_eq!(cost(deeper, rock), 0.71 / 0.0001);
+        assert_eq!(cost(deeper, rock), 0.71 / 0.0001 / 2.0);
         drop(cost);
         w.rules.terrain_rules.free.insert(Id::from("squad"));
         assert_eq!(w.slowing_costs(0)(open, wood), 0.0);
@@ -365,6 +367,7 @@ mod tests {
         w.tile_terrains = tgmap::TileTerrains::uniform(20, tgmap::TileTerrain::default());
         w.tile_terrains.set(Tile::new(6, 8), forest);
         w.units[0].position = Tile::new(7, 4).centre();
+        w.units[0].speed_max = 5.0;
         let to = Tile::new(7, 12).centre();
         let through = |w: &World, x| {
             let gap = Tile::new(x, 8).centre();

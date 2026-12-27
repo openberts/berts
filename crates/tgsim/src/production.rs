@@ -528,6 +528,7 @@ mod tests {
         w.apply(1, commission(0, "truck")).unwrap();
         run(&mut w, 4.0);
         assert!(near(w.units[0].position, [26.0, 20.0]));
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         move_to(&mut w, 1, 0, [26.0, 4.0]);
         for _ in 0..300 {
             w.tick();

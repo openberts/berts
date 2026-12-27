@@ -248,10 +248,8 @@ mod tests {
     #[test]
     fn a_move_stays_entrenched_until_it_plans_and_for_good_if_that_fails() {
         let mut w = trench();
-        for y in 0..w.pathing.side as i32 {
-            w.pathing.set(tgmap::Tile::new(10, y), tgmap::Domain::Naval);
-        }
         run(&mut w, 31.0);
+        close_in(&mut w, 0);
         let across = Command::Move {
             organization: 0,
             to: [30.0, 10.0],
@@ -311,8 +309,10 @@ mod tests {
         }
         run(&mut w, 31.0);
         let (here, facing) = (w.organizations[0].position, w.organizations[0].facing);
-        // Across the water there's no route: it stays as it was, its
-        // attack dropped.
+        // Closed in there's no route: it stays as it was, its attack
+        // dropped.
+        let open = w.pathing.clone();
+        close_in(&mut w, 0);
         let across = Command::Attack {
             organization: 0,
             to: [30.0, 10.0],
@@ -331,6 +331,7 @@ mod tests {
         assert_eq!(w.organizations[0].facing, [0.0, 1.0]);
         assert!(w.entrenched(0));
         // Into the water it heads for the near shore, which ends it.
+        w.pathing = open;
         order(
             &mut w,
             1,

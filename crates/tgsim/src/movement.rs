@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use tgdata::{Id, Shape};
 use tgmap::pathing::CELL_SIZE;
-use tgmap::{Obstacle, Pathing, Tile};
+use tgmap::{Domain, Obstacle, Pathing, Tile};
 
 use crate::astray::Errand;
 use crate::bumping::{Blocker, Others, Surroundings};
@@ -1002,10 +1002,20 @@ impl World {
         r.travelling = false;
         r.turn_to = None;
         r.task.ordered_speed = None;
-        // An attack on the way to its target is over.
-        if r.order == Order::Attack {
+        // An attack on the way to its target is over, though a guard's is
+        // tried again in a while.
+        let after = match r.order {
+            Order::Pursue(e) => Some(e),
+            _ => None,
+        };
+        if after.is_some() || r.order == Order::Attack {
             r.order = Order::Move;
         }
+        if let Some(e) = after {
+            r.task.resume = None;
+            self.found_no_way(organization, e);
+        }
+        let r = &mut self.organizations[organization];
         if let Some(facing) = facing {
             r.facing = facing;
         }
@@ -1587,7 +1597,6 @@ impl World {
         let organization = &mut self.organizations[r];
         organization.tries = organization.tries.saturating_add(1);
         (organization.stage, organization.stage_area) = (route.stage, route.area);
-        // Closed in, it stays where it is, trying, until it may give up.
         let Some(&end) = route.points.first() else {
             return;
         };
@@ -2073,6 +2082,19 @@ impl World {
         exact: bool,
         fresh: bool,
     ) -> Option<Route> {
+        self.plan_without(u, to, exact, fresh, None)
+    }
+
+    /// As [`plan`](Self::plan), with the building `onto` no obstacle: the
+    /// tiles it alone blocks count as open.
+    fn plan_without(
+        &mut self,
+        u: usize,
+        to: [f32; 2],
+        exact: bool,
+        fresh: bool,
+        onto: Option<usize>,
+    ) -> Option<Route> {
         let unit = &self.units[u];
         let off = displacement(unit.position, to);
         let straight = Route {
@@ -2092,8 +2114,8 @@ impl World {
             }
             return Some(straight);
         }
-        let (to, area) = self.headed_for(u, to)?;
-        let way = self.way_found(u, to)?;
+        let (to, area) = self.headed_for(u, to, onto)?;
+        let way = self.way_found(u, to, onto)?;
         Some(Route {
             points: way.points,
             stage: way.stage || area.is_some(),
@@ -2111,7 +2133,7 @@ impl World {
         t: crate::Target,
         fresh: bool,
     ) -> Option<Route> {
-        self.plan_without(u, to, true, fresh, t)
+        self.plan_without(u, to, true, fresh, self.left_out(t))
     }
 
     /// As [`plan`](Self::plan), for the unit at `u` leading its regiment
@@ -2120,46 +2142,29 @@ impl World {
     ///
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     fn plan_led(&mut self, u: usize, to: [f32; 2], exact: bool, fresh: bool) -> Option<Route> {
-        let r = self.units[u].organization;
-        match self.moved_onto(r) {
-            Some(t) => self.plan_without(u, to, exact, fresh, t),
-            None => self.plan(u, to, exact, fresh),
-        }
+        let onto = self.led_onto(u);
+        self.plan_without(u, to, exact, fresh, onto)
     }
 
-    /// As [`plan`](Self::plan), for the unit at `u` on a move to the
-    /// thing `t`: `t` is no obstacle to it, the tiles it alone blocks
-    /// counting as open.
-    fn plan_without(
-        &mut self,
-        u: usize,
-        to: [f32; 2],
-        exact: bool,
-        fresh: bool,
-        t: crate::Target,
-    ) -> Option<Route> {
-        let freed = match t {
-            crate::Target::Building(b) => {
-                (self.buildings[b].obstacle.as_ref()).map(|o| self.pathing.without([o]))
-            }
-            crate::Target::Unit(_) => None,
-        };
-        let Some(freed) = freed else {
-            return self.plan(u, to, exact, fresh);
-        };
-        let kept = std::mem::replace(&mut self.pathing, freed);
-        let route = self.plan(u, to, exact, fresh);
-        self.pathing = kept;
-        route
+    /// The building the organization of the unit at `u` was moved onto,
+    /// which its leader plans with [left out](Self::left_out).
+    fn led_onto(&self, u: usize) -> Option<usize> {
+        let t = self.moved_onto(self.units[u].organization)?;
+        self.left_out(t)
     }
 
     /// Where the unit at `u` sent to `to` heads now: where it
     /// [aims](Self::aimed_at) or, where that's over areas it can't see
-    /// across, the next stage's area and the spot it aims at in it. None
-    /// where there's no route.
-    fn headed_for(&self, u: usize, to: [f32; 2]) -> Option<([f32; 2], Option<u32>)> {
-        let to = self.aimed_at(u, to)?;
-        match self.area_stage(u, to)? {
+    /// across, the next stage's area and the spot it aims at in it, the
+    /// building `onto` no obstacle. None where there's no route.
+    fn headed_for(
+        &self,
+        u: usize,
+        to: [f32; 2],
+        onto: Option<usize>,
+    ) -> Option<([f32; 2], Option<u32>)> {
+        let to = self.aimed_at(u, to, onto)?;
+        match self.area_stage(u, to, onto)? {
             Some((area, at)) => Some((at, Some(area))),
             None => Some((to, None)),
         }
@@ -2171,17 +2176,24 @@ impl World {
     /// no chain of its own kind of area leads there, the chain is cut
     /// short in its own area, or there's no spot to aim at. One standing
     /// on ground closed to it has no area to judge by, and an ethereal one
-    /// none to keep to.
+    /// none to keep to. The building `onto` is left out only of where the
+    /// spot is: it stops a line to an area's centre like any other thing.
     ///
     /// [movement#area-stages]: ../../../docs/spec/movement.toml
-    fn area_stage(&self, u: usize, to: [f32; 2]) -> Option<Option<(u32, [f32; 2])>> {
+    fn area_stage(
+        &self,
+        u: usize,
+        to: [f32; 2],
+        onto: Option<usize>,
+    ) -> Option<Option<(u32, [f32; 2])>> {
         let unit = &self.units[u];
         let (from, domain) = (unit.position, unit.domain);
-        let over_areas = self.rules.terrain_rules.areas
-            && !unit.ethereal
-            && !unit.walking_out
-            && self.pathing.crossable(Tile::at(from), domain);
-        if !over_areas || path::open(&self.pathing, domain, from, to) {
+        let over_areas = self.rules.terrain_rules.areas && self.keeps_to_its_ground(u);
+        // Land units' ground whatever it is, so a ship always goes on
+        // ([movement#no-area-chain]).
+        //
+        // [movement#no-area-chain]: ../../../docs/spec/movement.toml
+        if !over_areas || path::open(&self.pathing, Domain::Land, from, to) {
             return Some(None);
         }
         let chain = self.pathing.chain(from, to)?;
@@ -2202,29 +2214,32 @@ impl World {
             .find(|&a| {
                 let centre = centre(a);
                 let thing_on = !self.pathing.passable(Tile::at(centre), domain);
-                !thing_on && !path::open(&self.pathing, domain, from, centre)
+                !thing_on && !path::clear(&self.pathing, domain, from, centre)
             });
         let Some(area) = next else {
             return Some(None);
         };
-        let at = self.aimed_at(u, centre(area))?;
+        let at = self.aimed_at(u, centre(area), onto)?;
         // Pulled back into another area, that's the one it heads for.
         Some(Some((paths.at(at).unwrap_or(area), at)))
     }
 
-    /// A unit's way to `to`, last waypoint first, as [`World::way_found`]
-    /// has it; none where that finds none.
+    /// The way of the unit at `u` sent to `to`, last waypoint first, to
+    /// where it [heads](Self::headed_for) now; empty where there's
+    /// [no route](Self::no_route).
     pub(crate) fn way(&self, u: usize, to: [f32; 2]) -> Vec<[f32; 2]> {
-        self.way_found(u, to).map(|w| w.points).unwrap_or_default()
+        let onto = self.led_onto(u);
+        (self.headed_for(u, to, onto))
+            .and_then(|(to, _)| self.way_found(u, to, onto))
+            .map_or(Vec::new(), |way| way.points)
     }
 
-    /// A unit's way to `to`, last waypoint first. It passes through the
-    /// obstacles it's caught on ([`World::pathing_for`]), as one put out
-    /// through its building, or beside one unpacked next to it, is. None
-    /// where it's cut short where the unit stands.
-    fn way_found(&self, u: usize, to: [f32; 2]) -> Option<path::Way> {
+    /// A unit's way to `to`, last waypoint first, over the ground as
+    /// [`World::pathing_for`] has it. None where it's cut short where the
+    /// unit stands.
+    fn way_found(&self, u: usize, to: [f32; 2], onto: Option<usize>) -> Option<path::Way> {
         let unit = &self.units[u];
-        let pathing = self.pathing_for(u);
+        let pathing = self.pathing_for(u, onto);
         let mut way = path::find(
             &pathing,
             unit.domain,
@@ -2237,81 +2252,82 @@ impl World {
     }
 
     /// The ground as the unit at `u` finds its way over it: through the
-    /// gates open to it, and clear of the obstacles it's caught on, those
-    /// its shape overlaps and those blocking its tile, which reach further
-    /// than their shapes do.
-    fn pathing_for(&self, u: usize) -> Cow<'_, Pathing> {
+    /// gates open to it, what it stands in and the building `onto`
+    /// ([movement#things-planning-leaves-out]).
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
+    fn pathing_for(&self, u: usize, onto: Option<usize>) -> Cow<'_, Pathing> {
         let unit = &self.units[u];
-        let tile = Tile::at(unit.position);
-        let body = (unit.shape).map(|shape| Obstacle::new(unit.position, unit.facing, shape));
-        let caught: Vec<&Obstacle> = self
-            .obstacles()
-            .filter(|o| o.covers(tile) || body.as_ref().is_some_and(|b| b.overlaps(o)))
-            .collect();
-        // Its own side's gates may be among those it's caught on.
+        let stood = unit.planned_from();
         let owner = self.organizations[unit.organization].owner;
-        let gates = (self.gates_open_to(owner)).map(|(_, o)| o);
-        let through: Vec<&Obstacle> = gates.filter(|o| !caught.contains(o)).collect();
-        match caught.is_empty() && through.is_empty() {
+        let onto = onto.and_then(|b| self.buildings[b].obstacle.as_ref());
+        let gates = self.gates_open_to(owner).map(|(_, o)| o);
+        let mut through: Vec<&Obstacle> = self
+            .obstacles()
+            .filter(|o| stood.as_ref().is_some_and(|s| o.blocks(s)))
+            .collect();
+        for o in gates.chain(onto) {
+            if !through.iter().any(|&t| std::ptr::eq(t, o)) {
+                through.push(o);
+            }
+        }
+        match through.is_empty() {
             true => Cow::Borrowed(&self.pathing),
-            false => Cow::Owned(self.pathing.without(caught.into_iter().chain(through))),
+            false => Cow::Owned(self.pathing.without(through)),
         }
     }
 
     /// Where the unit at `u` sent to `to` aims its route: the first spot on
     /// the line back from `to` towards it, a tile at a time, that it could
-    /// stand on, or, where that spot falls on a thing, the spot a tile out
-    /// from the thing along the thing's facing, on the unit's side. None
-    /// where it would get back to where it stands first, or the spot is
-    /// the very point it stands on.
-    fn aimed_at(&self, u: usize, to: [f32; 2]) -> Option<[f32; 2]> {
+    /// stand on and get to over its own kind of ground, the building `onto`
+    /// no obstacle ([movement#destination-made-standable]). None where that
+    /// gets back to where it stands first.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    fn aimed_at(&self, u: usize, to: [f32; 2], onto: Option<usize>) -> Option<[f32; 2]> {
         let unit = &self.units[u];
         let (from, domain) = (unit.position, unit.domain);
-        // Where it was sent may be where it stands, or beside it; a spot
-        // pulled back onto its own position is no spot.
-        let stands = |at: [f32; 2], pulled: bool| {
-            let own = (at[0] - from[0]).abs() + (at[1] - from[1]).abs() < SAME_POINT;
-            self.pathing.passable(Tile::at(at), domain) && !(pulled && own)
+        let around = Surroundings::but_units(self);
+        let kept = self.keeps_to_its_ground(u);
+        let stands = |at: [f32; 2]| {
+            (!kept || self.pathing.joined(domain, from, at)) && self.room_at(&around, u, at, onto)
         };
-        let off = displacement(from, to);
-        let length = distance(from, to);
-        if stands(to, false) {
+        if stands(to) {
             return Some(to);
         }
-        let mut back = 0.0;
-        while back < length {
-            let t = 1.0 - back / length;
-            let spot = ahead(from, off, t);
-            let pulled = back > 0.0;
-            if pulled && stands(spot, true) {
-                return Some(spot);
-            }
-            // Only a thing keeps it off ground of its own kind.
-            let held_off = self.pathing.crossable(Tile::at(spot), domain);
-            let beside = held_off.then(|| self.beside_blocker(spot, from)).flatten();
-            if let Some(beside) = beside.filter(|&b| stands(b, true)) {
-                return Some(beside);
-            }
-            back += CELL_SIZE;
-        }
-        None
+        pulled_back(to, from, CELL_SIZE)
+            .find_map(|spot| match stands(spot) {
+                true => Some(spot),
+                false => self.beside_wall(spot, from).filter(|&at| stands(at)),
+            })
+            .filter(|at| (at[0] - from[0]).abs() + (at[1] - from[1]).abs() >= SAME_POINT)
     }
 
-    /// The spot a tile out along its facing from the thing blocking the
-    /// tile under `spot`, on `side`'s side of it, if a thing does: the
-    /// middle of the row of tiles along its edge.
-    fn beside_blocker(&self, spot: [f32; 2], side: [f32; 2]) -> Option<[f32; 2]> {
+    /// Whether the unit at `u` can only be sent over ground joined to where
+    /// it stands: not one that nothing stops, nor one on ground closed to
+    /// it, which is joined to none.
+    fn keeps_to_its_ground(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        !unit.ethereal
+            && !unit.walking_out
+            && (self.pathing).crossable(Tile::at(unit.position), unit.domain)
+    }
+
+    /// The spot a tile from `spot` along the facing of the piece of a
+    /// settlement's wall that blocks the tile under it, on `side`'s side,
+    /// if one does.
+    fn beside_wall(&self, spot: [f32; 2], side: [f32; 2]) -> Option<[f32; 2]> {
+        let pieces = &self.rules.zones.wall_pieces;
+        if pieces.is_empty() {
+            return None;
+        }
         let tile = Tile::at(spot);
-        let o = self.obstacles().find(|o| o.covers(tile))?;
-        let [across, _] = tgmap::to_local(o.position, o.facing, spot);
-        let [_, ahead] = tgmap::to_local(o.position, o.facing, side);
-        let half = match o.shape {
-            Shape::Point => 0.0,
-            Shape::Circle { radius } => radius,
-            Shape::Rect { height, .. } => height / 2.0,
-        };
-        let along = (half + CELL_SIZE / 2.0).copysign(ahead);
-        Some(tgmap::from_local(o.position, o.facing, [across, along]))
+        let wall = (self.buildings.iter())
+            .filter(|b| !b.gone() && pieces.contains(&b.template))
+            .filter_map(|b| b.obstacle.as_ref())
+            .find(|o| o.covers(tile))?;
+        let [_, towards] = tgmap::to_local(wall.position, wall.facing, side);
+        Some(ahead(spot, wall.facing, CELL_SIZE.copysign(towards)))
     }
 
     /// Whether the unit at `u` stands on the very spot `to`, where a move
@@ -2327,7 +2343,8 @@ impl World {
     /// it has nowhere to [head](Self::headed_for) for, or its way there is cut
     /// short where it stands.
     pub(crate) fn no_route(&self, u: usize, to: [f32; 2]) -> bool {
-        (self.headed_for(u, to)).is_none_or(|(to, _)| self.way_found(u, to).is_none())
+        let onto = self.led_onto(u);
+        (self.headed_for(u, to, onto)).is_none_or(|(to, _)| self.way_found(u, to, onto).is_none())
     }
 
     /// What the member at `u` of the organization at `r`, heading for its
@@ -3720,6 +3737,9 @@ mod tests {
         pathing.block(&rock);
         let mut w = world(pathing);
         w.scenery.push(rock);
+        for unit in &mut w.units {
+            unit.shape = Some(Shape::Circle { radius: 0.5 });
+        }
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
         run(&mut w, 10.0);
@@ -4659,31 +4679,15 @@ mod tests {
 
     #[test]
     fn a_regiment_closed_in_where_its_leader_stands_gives_up_without_moving() {
-        let mut pathing = Pathing::uniform(20, Domain::Land);
-        // Everything round the leader's tile, 4,5, is blocked.
-        for (x, y) in [
-            (3, 4),
-            (4, 4),
-            (5, 4),
-            (3, 5),
-            (5, 5),
-            (3, 6),
-            (4, 6),
-            (5, 6),
-        ] {
-            pathing.set_blocked(Tile::new(x, y));
-        }
-        let mut w = world(pathing);
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        close_in(&mut w, 0);
         let before: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
-        // It's set off, but nobody moves.
-        assert!(w.organizations[0].travelling);
+        // It never sets off, nor waits out any tries.
+        let r = &w.organizations[0];
+        assert!(!r.travelling && r.route_end.is_none());
         run(&mut w, 3.0);
-        assert!(w.organizations[0].route_end.is_some());
-        run(&mut w, 4.0);
-        assert!(w.organizations[0].route_end.is_none());
-        assert!(!w.organizations[0].travelling);
         let after: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
         assert_eq!(before, after);
     }
@@ -4757,9 +4761,10 @@ mod tests {
         let mut w = lone_vehicle();
         w.pathing = pathing;
         w.rules.terrain_rules.areas = true;
-        assert!(w.no_route(0, [30.0, 10.0]));
+        let to = [30.0, 10.0];
+        assert_eq!(w.aimed_at(0, to, None), Some([14.0, 10.0]));
         w.units[0].ethereal = true;
-        assert!(!w.no_route(0, [30.0, 10.0]));
+        assert_eq!(w.aimed_at(0, to, None), Some(to));
     }
 
     /// Water across rows 8 to 11, with an island beyond, on a map divided
@@ -4813,17 +4818,18 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_sent_onto_another_island_fails_at_once() {
+    fn a_regiment_sent_onto_another_island_heads_for_its_own_near_shore() {
         let mut w = island_beyond_water();
-        let before: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
-        assert!(w.no_route(0, [10.0, 30.0]));
+        assert!(!w.no_route(0, [10.0, 30.0]));
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
+        assert!(w.organizations[0].travelling);
+        assert!(near(w.organizations[0].route_end.unwrap(), [10.0, 14.0]));
+        // There it gives up at once.
+        run(&mut w, 5.0);
+        assert!(near(w.units[0].position, [10.0, 14.0]));
         let r = &w.organizations[0];
         assert!(!r.travelling && r.route_end.is_none());
-        run(&mut w, 1.0);
-        let after: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
-        assert_eq!(before, after);
     }
 
     #[test]
@@ -4833,6 +4839,8 @@ mod tests {
         w.plan_pending();
         run(&mut w, 2.0);
         w.just_looked(0);
+        // Closed in where it's got to.
+        close_in(&mut w, 0);
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.tick();
         let r = &w.organizations[0];
@@ -5313,13 +5321,8 @@ mod tests {
 
     #[test]
     fn a_regiment_whose_move_fails_keeps_where_it_stands_and_drops_an_attack() {
-        let mut pathing = Pathing::uniform(20, Domain::Land);
-        // An island to the north, cut off by water.
-        for x in 0..20 {
-            pathing.set(Tile::new(x, 10), Domain::Naval);
-        }
-        let mut w = world(pathing);
-        w.rules.terrain_rules.areas = true;
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        close_in(&mut w, 0);
         // The right-hand man stands a little off his place.
         w.units[1].position = [11.3, 10.0];
         let position = w.organizations[0].position;
@@ -5514,7 +5517,7 @@ mod tests {
             }
             w.units[0].stand_at(from, [0.0, 1.0]);
             let chain = w.pathing.chain(from, to).expect("joined").areas;
-            match w.area_stage(0, to).expect("a route") {
+            match w.area_stage(0, to, None).expect("a route") {
                 Some((area, _)) => {
                     let along = chain.iter().position(|&a| a == area);
                     assert!(along.is_some_and(|i| i >= 2 && i + 1 < chain.len()));
@@ -5524,6 +5527,219 @@ mod tests {
             }
         }
         assert!(staged > 0 && last > 0, "{staged} {last}");
+    }
+
+    /// Every stage the unit at 0 takes to `to` from any tile it can stand
+    /// on, with where it takes it from.
+    fn stages_to(w: &mut World, to: [f32; 2]) -> Vec<([f32; 2], [f32; 2])> {
+        let mut stages = Vec::new();
+        for tile in (0..40 * 40).map(|i| Tile::of_index(i, 40)) {
+            if w.pathing.passable(tile, w.units[0].domain) {
+                w.units[0].stand_at(tile.centre(), [0.0, 1.0]);
+                if let Some(Some((_, at))) = w.area_stage(0, to, None) {
+                    stages.push((tile.centre(), at));
+                }
+            }
+        }
+        stages
+    }
+
+    /// [movement#no-area-chain]: only a line over ground open to land
+    /// units spares a move its stages, so a ship with open water all the
+    /// way still takes them.
+    ///
+    /// [movement#no-area-chain]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_ship_takes_stages_even_with_open_water_all_the_way() {
+        let to = [62.0, 52.0];
+        // Open but for rocks here and there.
+        let sees_on_stages = |domain| {
+            let mut w = lone_vehicle();
+            w.pathing = Pathing::uniform(40, domain);
+            w.units[0].domain = domain;
+            for (x, y) in (0..5).flat_map(|x| (0..5).map(move |y| (x, y))) {
+                w.pathing.close(Tile::new(8 * x + 3, 8 * y + 5));
+            }
+            let stages = stages_to(&mut w, to);
+            assert!(!stages.is_empty());
+            let sees = |&&(from, _): &&_| crate::path::open(&w.pathing, domain, from, to);
+            stages.iter().filter(sees).count()
+        };
+        assert_eq!(sees_on_stages(Domain::Land), 0);
+        assert!(sees_on_stages(Domain::Naval) > 0);
+    }
+
+    /// [movement#area-stages]: a thing on the line to an area's centre
+    /// makes it a stage as closed ground does.
+    ///
+    /// [movement#area-stages]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_thing_in_the_way_of_an_area_makes_it_a_stage() {
+        let to = [62.0, 52.0];
+        let mut w = lone_vehicle();
+        w.pathing = round_a_lake();
+        let sees = |w: &World, (from, at)| crate::path::open(&w.pathing, Domain::Land, from, at);
+        let stages = stages_to(&mut w, to);
+        assert!(!stages.iter().any(|&line| sees(&w, line)));
+        for x in 0..40 {
+            w.pathing.set_blocked(Tile::new(x, 8));
+        }
+        let stages = stages_to(&mut w, to);
+        assert!(stages.iter().any(|&line| sees(&w, line)));
+    }
+
+    /// [movement#destination-pulled-back]: the near side is the side the
+    /// unit comes from, whichever way the building faces.
+    ///
+    /// [movement#destination-pulled-back]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_unit_sent_onto_a_building_heads_for_the_near_side_with_room_for_it() {
+        let mut w = with_buildings(lone_vehicle(), &[building(5, 7, [30.0, 11.0])]);
+        w.units[0].shape = Some(Shape::Circle { radius: 1.0 });
+        w.units[0].stand_at([10.0, 11.0], [1.0, 0.0]);
+        let at = w.aimed_at(0, [30.0, 11.0], None).unwrap();
+        assert!(at[0] < 30.0 && at[1] == 11.0, "{at:?}");
+        let body = Obstacle::new(at, [1.0, 0.0], Shape::Circle { radius: 1.0 });
+        let house = w.buildings[0].obstacle.as_ref().unwrap();
+        assert!(!house.overlaps(&body));
+        // It's the first such spot back.
+        assert!(
+            !w.pathing
+                .passable(Tile::at([at[0] + 2.0, 11.0]), Domain::Land)
+        );
+        // Moved onto it, it's no obstacle.
+        assert_eq!(w.aimed_at(0, [30.0, 11.0], Some(0)), Some([30.0, 11.0]));
+    }
+
+    /// [movement#destination-made-standable]: a spot so near water that
+    /// the unit's shape would be over it is none it could stand on.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_unit_sent_too_near_water_for_its_shape_stops_a_tile_short() {
+        let mut w = lone_vehicle();
+        w.pathing = lake(20, 8);
+        assert_eq!(w.aimed_at(0, [10.0, 15.5], None), Some([10.0, 15.5]));
+        w.units[0].shape = Some(Shape::Circle { radius: 1.0 });
+        assert_eq!(w.aimed_at(0, [10.0, 15.5], None), Some([10.0, 13.5]));
+    }
+
+    /// [movement#blocked-tiles-not-areas]: with every tile round it
+    /// blocked by things it's not in, a move goes straight at its end.
+    ///
+    /// [movement#blocked-tiles-not-areas]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_unit_closed_in_by_things_drives_straight_at_where_its_sent() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let at = Tile::at(w.units[0].position);
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            w.pathing.set_blocked(at.offset(dx, dy));
+        }
+        assert_eq!(w.way(0, [10.0, 30.0]), [[10.0, 30.0]]);
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        assert!(w.organizations[0].travelling);
+        assert_eq!(w.organizations[0].route, [[10.0, 30.0]]);
+    }
+
+    /// [movement#things-planning-leaves-out]: a unit up against a building
+    /// goes round it, one standing in it straight out through it.
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_unit_plans_through_only_a_building_it_stands_in() {
+        let house = building(5, 7, [20.2, 11.0]);
+        let mut w = with_buildings(lone_vehicle(), &[house]);
+        w.units[0].shape = Some(Shape::Circle { radius: 0.3 });
+        let to = [31.0, 11.0];
+        let house = w.buildings[0].obstacle.clone().unwrap();
+        // From off its west side in to its middle.
+        let (mut against, mut inside) = (0, 0);
+        for x in (0..40).map(|i| 14.0 + 0.2 * i as f32) {
+            w.units[0].stand_at([x, 11.0], [1.0, 0.0]);
+            let body = w.units[0].planned_from().unwrap();
+            let way = w.way(0, to);
+            match house.blocks(&body) {
+                true => assert_eq!(way, [to], "{x}"),
+                false => assert!(way.len() > 1, "{x} {way:?}"),
+            }
+            if house.covers(Tile::at([x, 11.0])) {
+                against += usize::from(!house.blocks(&body));
+                inside += usize::from(house.blocks(&body));
+            }
+        }
+        assert!(against > 0 && inside > 0, "{against} {inside}");
+        // As its last step began, it was still in it.
+        w.units[0].stand_at([14.0, 11.0], [1.0, 0.0]);
+        w.units[0].stepped_from = Some(([20.2, 11.0], [1.0, 0.0]));
+        assert_eq!(w.way(0, to), [to]);
+        // One put down over it since counts from where it stands.
+        w.add_buildings(&[building(6, 7, [14.0, 11.0])]);
+        assert_eq!(w.units[0].stepped_from, Some(([14.0, 11.0], [1.0, 0.0])));
+    }
+
+    /// [movement#things-planning-leaves-out]: what's put down over a unit
+    /// it's in from then on, one clear of it keeping where it stepped from.
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
+    #[test]
+    fn whats_put_down_over_a_unit_it_stands_in_from_then_on() {
+        let mut w = lone_vehicle();
+        w.units[0].shape = Some(Shape::Circle { radius: 0.5 });
+        let here = w.units[0].position;
+        let before = Some(([here[0] - 9.0, here[1]], [1.0, 0.0]));
+        w.units[0].stepped_from = before;
+        let o = |at| Obstacle::new(at, [1.0, 0.0], Shape::Circle { radius: 1.0 });
+        w.put_over_units(&o([here[0] + 9.0, here[1]]));
+        assert_eq!(w.units[0].stepped_from, before);
+        w.put_over_units(&o(here));
+        let stands = (here, w.units[0].facing);
+        assert_eq!(w.units[0].stepped_from, Some(stands));
+    }
+
+    /// [movement#destination-made-standable]: sent across water, its way
+    /// ends on its own shore, never making straight for the far side.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_way_across_water_ends_on_the_near_shore() {
+        let mut w = lone_vehicle();
+        for x in 0..20 {
+            for y in 8..12 {
+                w.pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        w.units[0].shape = Some(Shape::Circle { radius: 0.3 });
+        for y in [6.0, 11.0, 14.2, 14.9] {
+            w.units[0].stand_at([11.0, y], [0.0, 1.0]);
+            for end in w.way(0, [11.0, 30.0]) {
+                assert!(end[1] < 16.0, "{y} {end:?}");
+            }
+        }
+    }
+
+    /// [movement#destination-made-standable]: a spot on a piece of a
+    /// settlement's wall is tried a tile out along the way it faces too.
+    ///
+    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_unit_sent_onto_a_wall_heads_for_beside_it() {
+        // Along its line back, x 14 to 26 is all wall.
+        let mut wall = building(5, 7, [20.0, 11.0]);
+        let long = Shape::Rect {
+            width: 12.0,
+            height: 1.0,
+        };
+        let o = wall.obstacle.as_mut().unwrap();
+        (o.shape, o.soft) = (long, long);
+        let template = wall.template.clone();
+        let mut w = with_buildings(lone_vehicle(), &[wall]);
+        w.units[0].stand_at([10.0, 10.0], [1.0, 0.0]);
+        let to = [20.0, 11.0];
+        let along = w.aimed_at(0, to, None).unwrap();
+        assert!(along[0] < 14.0, "{along:?}");
+        w.rules.zones.wall_pieces.insert(template);
+        assert_eq!(w.aimed_at(0, to, None), Some([20.0, 9.0]));
     }
 
     /// A truck that clips a lake's corner on a stage goes round it.
@@ -5611,7 +5827,7 @@ mod tests {
         for unit in &mut w.units {
             unit.turn_radius = 1.0;
         }
-        move_to(&mut w, 7, 0, [62.0, 40.0]);
+        move_to(&mut w, 7, 0, [62.0, 42.0]);
         for _ in 0..crate::testing::steps_in(60.0) {
             w.tick();
         }

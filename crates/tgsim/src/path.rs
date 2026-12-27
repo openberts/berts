@@ -25,10 +25,14 @@ pub struct Way {
 }
 
 /// The way from `from` towards `to`. Where `to` can't be reached the way
-/// ends at the reachable tile nearest it, as it does where the way would be
-/// longer than [`MOST_STEPS`]; `None` where that cuts it short at the tile
-/// `from` is in. `extra` is what a step from one tile to the next costs
-/// beyond its length, never less than nothing.
+/// ends at the reachable tile nearest it, or where that's the tile `from`
+/// is in, goes straight at `to` ([movement#blocked-tiles-not-areas]). One
+/// that would be longer than [`MOST_STEPS`] ends at the nearest tile
+/// reached by then; `None` where that's the tile `from` is in, or `from` is
+/// off the map. `extra` is what a step from one tile to the next
+/// costs beyond its length, in tiles, never less than nothing.
+///
+/// [movement#blocked-tiles-not-areas]: ../../../docs/spec/movement.toml
 pub fn find(
     pathing: &Pathing,
     domain: Domain,
@@ -39,19 +43,14 @@ pub fn find(
     let start = Tile::at(from);
     let goal = Tile::at(to);
     let (tiles, stage) = search(pathing, domain, start, to, extra);
-    let Some(&end) = tiles.last() else {
-        return Some(Way::default());
+    let &end = tiles.last()?;
+    let last = match end == goal {
+        true => to,
+        false if end == start && stage => return None,
+        false if end == start => to,
+        false => end.centre(),
     };
-    if stage && end == start {
-        return None;
-    }
-    let points = if end == goal {
-        bends(pathing, domain, &tiles, to)
-    } else if end == start {
-        Vec::new()
-    } else {
-        bends(pathing, domain, &tiles, end.centre())
-    };
+    let points = bends(pathing, domain, &tiles, last);
     Some(Way { points, stage })
 }
 
@@ -217,7 +216,7 @@ fn bends(pathing: &Pathing, domain: Domain, tiles: &[Tile], to: [f32; 2]) -> Vec
 
 /// Whether every tile the straight line from `a` to `b` passes through is
 /// passable.
-fn clear(pathing: &Pathing, domain: Domain, a: [f32; 2], b: [f32; 2]) -> bool {
+pub(crate) fn clear(pathing: &Pathing, domain: Domain, a: [f32; 2], b: [f32; 2]) -> bool {
     tiles_along(a, b).all(|tile| pathing.passable(tile, domain))
 }
 
@@ -326,12 +325,7 @@ mod tests {
     #[test]
     fn nowhere_off_the_map() {
         let p = Pathing::uniform(10, Domain::Land);
-        assert!(
-            find(&p, Domain::Land, [-5.0, 3.0], [3.0, 3.0])
-                .unwrap()
-                .points
-                .is_empty()
-        );
+        assert_eq!(find(&p, Domain::Land, [-5.0, 3.0], [3.0, 3.0]), None);
     }
 
     #[test]
