@@ -512,9 +512,10 @@ impl World {
             })
             .collect();
         let domain = self.leader_domain(r);
+        let pathing = self.pathing_through_gates(self.organizations[r].owner);
         points
             .into_iter()
-            .filter(|&(point, _)| path::reaches(&self.pathing, domain, here, point))
+            .filter(|&(point, _)| path::reaches(&pathing, domain, here, point))
             .map(|(point, fuzz)| (point, self.place_score(&rules.scoring, &from, point) + fuzz))
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(point, _)| point)

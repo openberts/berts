@@ -199,6 +199,7 @@ pub struct Thing {
     pub element_component: Option<ElementComponent>,
     pub detection_component: Option<DetectionComponent>,
     pub construction_component: Option<ConstructionComponent>,
+    pub wall_component: Option<WallComponent>,
     pub structure_component: Option<StructureComponent>,
     /// The list a city centre draws its name from.
     pub name_list_ids: Option<Id>,
@@ -504,6 +505,13 @@ pub struct StructureComponent {
     pub support_property: Vec<PropertyRef>,
 }
 
+/// What makes a thing a piece of a settlement's wall.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WallComponent {
+    /// Whether it lets its owner's friends through.
+    pub gate: Option<bool>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ConstructionComponent {
     /// Whether its owner can sell it.
@@ -796,6 +804,7 @@ pub struct SettlementShape {
     /// Across the wall's corners, before its pieces are fitted.
     pub wall_diameter: Option<f32>,
     pub num_wall_sides: Option<u32>,
+    pub num_wall_gates: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -836,6 +845,8 @@ pub struct SettlementLevels {
 pub struct SettlementLevel {
     /// The centre building of a settlement at this level.
     pub settlement_center_ids: Option<Id>,
+    /// How many structures it can have besides its centre.
+    pub max_structures: Option<u32>,
     /// The [`WallSet`] its walls are built from.
     pub wallset_ids: Option<Id>,
 }

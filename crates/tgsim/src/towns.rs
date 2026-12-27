@@ -1,0 +1,252 @@
+//! What a settlement's structures and walls do together with its centre:
+//! "When a centre goes" and gates in "Walls" in
+//! `docs/spec/settlements.toml`.
+
+use std::borrow::Cow;
+
+use tgmap::{Obstacle, Pathing};
+
+use crate::{State, World};
+
+impl World {
+    /// The structures and wall pieces of the settlement at `settlement`
+    /// that are still there, by index into [`World::buildings`].
+    fn town_of(&self, settlement: usize) -> Vec<usize> {
+        let ids: Vec<u32> = self.settlements[settlement].town().collect();
+        (self.buildings.iter().enumerate())
+            .filter(|(_, b)| !b.gone() && ids.contains(&b.id))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Clears away what goes with the building at `b`, just taken off the
+    /// map, if it was a settlement's centre: everything
+    /// ([settlements#settlement-removed]), or if it died, its walls and
+    /// what structures can be sold or cancelled ([settlements#centre-dies]).
+    ///
+    /// [settlements#settlement-removed]: ../../../docs/spec/settlements.toml
+    /// [settlements#centre-dies]: ../../../docs/spec/settlements.toml
+    pub(crate) fn clear_town(&mut self, b: usize) {
+        let Some(s) = self.settlement_of(b) else {
+            return;
+        };
+        match self.buildings[b].state {
+            State::Destroyed(_) => {
+                self.clear_structures(s);
+                self.clear_walls(s);
+            }
+            State::Sold(_) => self.clear_all(s),
+            _ => {}
+        }
+    }
+
+    /// Takes off the map what's left of the settlements whose centres'
+    /// wrecks have gone ([settlements#settlement-removed]).
+    ///
+    /// [settlements#settlement-removed]: ../../../docs/spec/settlements.toml
+    pub(crate) fn clear_towns(&mut self) {
+        for s in 0..self.settlements.len() {
+            let centre = self.settlements[s].centre;
+            let there = (self.buildings.iter())
+                .position(|b| b.id == centre)
+                .is_some_and(|b| self.building_on_map(b));
+            if !there {
+                self.clear_all(s);
+            }
+        }
+    }
+
+    fn clear_all(&mut self, s: usize) {
+        for i in self.town_of(s) {
+            self.remove(i, State::Sold(self.time));
+        }
+    }
+
+    fn clear_walls(&mut self, s: usize) {
+        let walls = self.settlements[s].walls.clone();
+        for i in self.town_of(s) {
+            if walls.contains(&Some(self.buildings[i].id)) {
+                self.remove(i, State::Sold(self.time));
+            }
+        }
+    }
+
+    /// Cancels a settlement's sites and sells its finished structures, for
+    /// the side that owns them ([settlements#structures-cleared]).
+    ///
+    /// [settlements#structures-cleared]: ../../../docs/spec/settlements.toml
+    fn clear_structures(&mut self, s: usize) {
+        let structures = self.settlements[s].structures.clone();
+        for i in self.town_of(s) {
+            let building = &self.buildings[i];
+            if !structures.contains(&building.id) {
+                continue;
+            }
+            if building.constructing {
+                // Refused only for one that isn't its owner's site.
+                _ = self.cancel_construction(building.owner, i);
+            } else if self.sells(i) {
+                self.sell(i);
+            }
+        }
+    }
+
+    /// Has the settlement centred on the building at `b`, if it's one's
+    /// centre, go to `owner` with it: its walls, and its structures unless
+    /// it's `captured`, when they're cleared first
+    /// ([settlements#centre-captured]).
+    ///
+    /// [settlements#centre-captured]: ../../../docs/spec/settlements.toml
+    pub(crate) fn hand_town_over(&mut self, b: usize, owner: u32, captured: bool) {
+        let Some(s) = self.settlement_of(b) else {
+            return;
+        };
+        if captured {
+            self.clear_structures(s);
+        }
+        self.settlements[s].owner = owner;
+        for i in self.town_of(s) {
+            self.hand_over(i, owner);
+        }
+    }
+
+    /// The gates that let `player`'s units through: its friends'
+    /// ([settlements#gates-let-friends-through]).
+    ///
+    /// [settlements#gates-let-friends-through]: ../../../docs/spec/settlements.toml
+    pub(crate) fn gates_open_to(&self, player: u32) -> impl Iterator<Item = (usize, &Obstacle)> {
+        let gates = &self.rules.zones.gates;
+        (self.buildings.iter().enumerate())
+            .filter(|(_, b)| !gates.is_empty() && !b.gone() && gates.contains(&b.template))
+            .filter(move |(_, b)| self.sides.friendly(player, b.owner))
+            .filter_map(|(i, b)| Some((i, b.obstacle.as_ref()?)))
+    }
+
+    /// The ground as `player`'s units find their way over it, through the
+    /// gates open to them.
+    pub(crate) fn pathing_through_gates(&self, player: u32) -> Cow<'_, Pathing> {
+        let gates: Vec<&Obstacle> = self.gates_open_to(player).map(|(_, o)| o).collect();
+        match gates.is_empty() {
+            true => Cow::Borrowed(&self.pathing),
+            false => Cow::Owned(self.pathing.without(gates)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tgdata::{Id, Shape};
+    use tgmap::{Domain, Tile};
+
+    use crate::bumping::{Others, Surroundings};
+    use crate::testing::*;
+    use crate::{State, World};
+
+    /// Player 1's town: a centre 50 at 40,40, a mill 51 that sells for 20,
+    /// a shrine 52 that can't be sold, a mill 53 still being built, a wall
+    /// 54 and a gate 55, and a mill 56 that's no part of it.
+    fn town() -> World {
+        let of = |t, id, x, y| building_of(t, id, 1, [x, y]);
+        let buildings = [
+            of("village", 50, 40.0, 40.0),
+            of("mill", 51, 50.0, 40.0),
+            of("shrine", 52, 50.0, 50.0),
+            of("mill", 53, 40.0, 50.0),
+            of("wall", 54, 30.0, 40.0),
+            of("gate", 55, 30.0, 30.0),
+            of("mill", 56, 60.0, 60.0),
+        ];
+        let mut w = with_buildings(open_ground(), &buildings);
+        w.buildings[3].constructing = true;
+        w.settlements.push(tgmap::Settlement {
+            id: 60,
+            template: "settlement".into(),
+            owner: 1,
+            centre: 50,
+            structures: vec![51, 52, 53],
+            walls: vec![Some(54), None, Some(55)],
+        });
+        let cost = tgdata::Economy {
+            cost: amounts(&[("money", 40.0)]),
+            ..Default::default()
+        };
+        w.rules.economies.insert(Id::from("mill"), cost);
+        w.rules.economy.resources = aa_resources();
+        w.rules.economy.sell_factor = 0.5;
+        w.rules.sellable.insert("mill".into());
+        w.rules.zones.gates.insert("gate".into());
+        w.rules.remains.insert("village".into(), [3.0, 3.0]);
+        w
+    }
+
+    /// The ids of the buildings still there.
+    fn left(w: &World) -> Vec<u32> {
+        (w.buildings.iter())
+            .filter(|b| !b.gone())
+            .map(|b| b.id)
+            .collect()
+    }
+
+    #[test]
+    fn a_fallen_centre_takes_its_walls_and_what_sells_with_it() {
+        let mut w = town();
+        w.remove(0, State::Destroyed(w.time));
+        assert_eq!(left(&w), [52, 56]);
+        let sold: Vec<_> = (w.notices.iter())
+            .filter_map(|n| match n {
+                crate::Notice::Sold { building, paid, .. } => Some((*building, *paid)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sold, [(1, 20.0)]);
+        // The rest goes once its wreck does.
+        w.clear_towns();
+        assert_eq!(left(&w), [52, 56]);
+        w.time = w.remains_gone_at(0).unwrap();
+        w.clear_towns();
+        assert_eq!(left(&w), [56]);
+    }
+
+    #[test]
+    fn a_centre_taken_off_the_map_takes_everything_unsold() {
+        let mut w = town();
+        w.remove(0, State::Sold(w.time));
+        assert_eq!(left(&w), [56]);
+        assert!(!(w.notices.iter()).any(|n| matches!(n, crate::Notice::Sold { .. })));
+    }
+
+    #[test]
+    fn a_captured_centre_brings_its_walls_and_what_cant_be_sold() {
+        let mut w = town();
+        w.change_hands(0, 2);
+        assert_eq!(left(&w), [50, 52, 54, 55, 56]);
+        let owners: Vec<u32> = (w.buildings.iter())
+            .filter(|b| !b.gone())
+            .map(|b| b.owner)
+            .collect();
+        assert_eq!(owners, [2, 2, 2, 2, 1]);
+        assert_eq!(w.settlements[0].owner, 2);
+    }
+
+    #[test]
+    fn a_gate_lets_only_its_owners_friends_through() {
+        let mut w = town();
+        for owner in [1, 2] {
+            let mut m = member(owner, [30.0, 20.0], 4.0);
+            m.shape = Some(Shape::Circle { radius: 0.5 });
+            w.add_new_organization(organization(owner, "squad", owner, m));
+        }
+        let around = Surroundings::new(&w);
+        let drives = |u, y| w.drives_clear(&around, u, ([30.0, 20.0], [30.0, y]), Others::None);
+        assert!(drives(0, 33.0));
+        assert!(!drives(1, 33.0));
+        // A wall lets no one through.
+        assert!(!drives(0, 40.0));
+        let open = |player| {
+            let gate = Tile::at([30.0, 30.0]);
+            (w.pathing_through_gates(player)).passable(gate, Domain::Land)
+        };
+        assert!(open(1));
+        assert!(!open(2));
+    }
+}

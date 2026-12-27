@@ -117,6 +117,10 @@ pub(crate) struct Surroundings {
     passing: Vec<Option<u32>>,
     /// Pairs of owners on the same side or allied, the first the lower.
     friends: BTreeSet<(u32, u32)>,
+    /// Each organization's owner.
+    owners: Vec<u32>,
+    /// The gates open to each owner, by index into [`World::buildings`].
+    open: BTreeMap<u32, BTreeSet<usize>>,
 }
 
 impl Surroundings {
@@ -141,11 +145,22 @@ impl Surroundings {
             .flat_map(|&a| owners.iter().map(move |&b| (a, b)))
             .filter(|&(a, b)| a <= b && world.sides.friendly(a, b))
             .collect();
+        let owners: Vec<u32> = world.organizations.iter().map(|o| o.owner).collect();
+        let open = if world.rules.zones.gates.is_empty() {
+            BTreeMap::new()
+        } else {
+            let each: BTreeSet<u32> = owners.iter().copied().collect();
+            (each.into_iter())
+                .map(|p| (p, world.gates_open_to(p).map(|(b, _)| b).collect()))
+                .collect()
+        };
         Surroundings {
             statics: world.statics.of(world),
             units,
             passing,
             friends,
+            owners,
+            open,
         }
     }
 
@@ -258,7 +273,8 @@ impl Surroundings {
         let statics = near(&self.statics.by_tile, 0.0).into_iter();
         let statics = statics.filter_map(|i| {
             let (b, o) = &self.statics.things[i];
-            (Some(*b) != except && caught(o)).then(|| (first(o), 0, *b))
+            (Some(*b) != except && caught(o) && !self.lets_through(unit, *b))
+                .then(|| (first(o), 0, *b))
         });
         let ignored = |v: usize| unit.ignoring.iter().any(|&(i, _)| i == v);
         // None moves further than a tile in a step.
@@ -289,6 +305,18 @@ impl Surroundings {
                     .unwrap_or(Blocker::Ground(tile)),
             ),
         }
+    }
+
+    /// Whether `b` is a gate open to `unit`
+    /// ([settlements#gates-let-friends-through]).
+    ///
+    /// [settlements#gates-let-friends-through]: ../../../docs/spec/settlements.toml
+    fn lets_through(&self, unit: &Unit, b: Blocker) -> bool {
+        let Blocker::Building(b) = b else {
+            return false;
+        };
+        let owner = self.owners.get(unit.organization);
+        (owner.and_then(|o| self.open.get(o))).is_some_and(|gates| gates.contains(&b))
     }
 
     /// The building or scenery blocking `tile`, other than `except`.

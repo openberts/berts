@@ -87,6 +87,7 @@ pub(crate) fn placed(
         number: None,
         lists: None,
         num_deploying: None,
+        engaged: None,
     };
     let components = organization
         .map(Component::Organization)
@@ -169,6 +170,48 @@ pub(crate) fn hurt(mut thing: Thing, health: f32) -> Thing {
             sink_time: Some(0.0),
             last_damage_time: Some(0.0),
         }));
+    }
+    thing
+}
+
+/// A stored settlement of `template` whose centre needs the thing `on`,
+/// with `structures`, then a piece or none at each wall place.
+pub(crate) fn stored_settlement(
+    id: u32,
+    template: &str,
+    (centre, on): (Thing, u32),
+    structures: Vec<Thing>,
+    walls: Vec<Option<Thing>>,
+) -> Thing {
+    use tgck::map::{Component, Settlement, State};
+    let mut centre = centre;
+    if let Some(actor) = centre.actor_mut()
+        && let State::Decoded { trailer, .. } = &mut actor.state
+    {
+        trailer.required_object = Some(on);
+    }
+    let owner = centre.actor().map_or(0, |a| a.kingdom);
+    let mut thing = placed(id, template, owner, None, None);
+    thing.head.position = centre.head.position;
+    let settlement = Settlement {
+        version: 8,
+        updatable: None,
+        level: 0,
+        old_centre: None,
+        structures: structures.len(),
+        walls: walls.iter().map(|w| u32::from(w.is_some())).collect(),
+        parts: (std::iter::once(centre).chain(structures))
+            .chain(walls.into_iter().flatten())
+            .collect(),
+        walls_changed: Some(0.0),
+        damage: None,
+        layout: Some(None),
+        workers: Some((0, 0)),
+    };
+    if let Some(actor) = thing.actor_mut()
+        && let State::Decoded { components, .. } = &mut actor.state
+    {
+        components.push(Component::Settlement(Box::new(settlement)));
     }
     thing
 }

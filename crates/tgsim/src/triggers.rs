@@ -1447,6 +1447,7 @@ impl World {
         }
         if let Some(b) = building {
             self.hand_over(b, k);
+            self.hand_town_over(b, k, false);
         }
         if let Some(r) = r {
             self.change_side(r, k);

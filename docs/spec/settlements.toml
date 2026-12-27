@@ -36,7 +36,7 @@ Whenever a centre is placed whole (a placeholder replaced at match start, or pla
 - its required object (`required_object_ids = marker_settlement` on every Kohan II nation's centre) is created at the spot first, unless one is already there for it;
 - the centre is created;
 - the settlement is created at the centre's position, owned by the same side, with the centre as its centre;
-- the settlement builds its walls, if its level has any (a first level has none unless `first_level_has_walls`; the stock settlements leave it off, so a village starts without walls). If the settlement can't take the centre, all of them are removed again and a line is posted to the message log.
+- the settlement builds its walls, if its level has any (a first level has none unless `first_level_has_walls`; the stock settlements leave it off, so a village starts without walls), whole. If the settlement can't take the centre, all of them are removed again and a line is posted to the message log.
 '''
 
 [[topic.rule]]
@@ -55,12 +55,60 @@ text = '''When a centre dies, at that moment its settlement's sites are cancelle
 [[topic.rule]]
 id = "settlement-removed"
 tags = ["code", "data"]
-text = '''The settlement itself goes only when its centre leaves the map: for one that died, once its wreck is gone (`rot_time` and `sink_time`, 3 each on Kohan II's buildings). Until then it still keeps its side alive.'''
+text = '''The settlement itself goes only when its centre leaves the map: for one that died, once its wreck is gone (`rot_time` and `sink_time`, 3 each on Kohan II's buildings). Until then it still keeps its side alive. However the centre goes, everything of the settlement's still standing goes with it at once: its structures, walls and [wall placeholders](#wall-placeholders). Its marker is left, [free again](#marker-freed), unless a trigger [removed the centre](#marker-removed).'''
 
 [[topic.rule]]
 id = "centre-captured"
 tags = ["code", "data"]
 text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre that changes side any other way, such as by a trigger, takes its structures along unsold.'''
+
+[[topic]]
+title = "Settlements stored in a map"
+intro = '''Most of Kohan II's campaign maps, and a few others, hold settlements already founded; every save made with settlements standing does too. One is stored as a single record that holds its centre, structures and walls ([layout](saved-games.toml#layout-settlement)). It loads the same way from a map and from a save.'''
+
+[[topic.rule]]
+id = "stored-settlement-loads"
+tags = ["code", "data"]
+text = '''
+The centre, structures and wall pieces come into the world as recorded: template, position, facing, health and owner. None of [placing a centre](#placing-centre) happens: no walls are added, no marker is made, nothing is charged. The rest is worked out:
+- Its level is the one that names its centre's template ([settlement-center-ids](#settlement-center-ids)), whatever level the record says.
+- Its wall placeholders aren't in the record. Once every thing in the file has loaded they're made afresh, one at each wall place of its definition round the settlement's position, owned by its side. One with no room is just missing.
+- With no layout in the record, as in every shipped map, it picks one and a starting place in it at random, as a new settlement does.
+- It claims its [zone](#zone-claimed), and wall pieces it lacks are left to its workers ([when-walls-stand](#when-walls-stand)).
+
+In the shipped maps every part has the settlement's own side, and the settlement stands exactly where its centre does.
+'''
+quirk = '''A placeholder's ground decal should be hidden while a finished piece stands on it ([wall-placeholders](#wall-placeholders)). Those made on loading aren't told of the pieces already standing, so by the code their decals show under the walls until the piece there is next changed or lost; not checked in the game.'''
+
+[[topic.rule]]
+id = "stored-settlement-refused"
+tags = ["code"]
+text = '''
+A stored settlement loads whole or not at all. If any part can't be loaded, the settlement and every part of it are left off the map, with a warning, and loading goes on with the next thing. That is when:
+- its own template, or its centre's, a structure's or a wall piece's, is unknown;
+- a part belongs to a side that [isn't in the match](outcome.toml#unheld-sides);
+- any of them has no room, by the ordinary test for a map's things ([objects](objects.toml#room-conditions), [zone-spacing](#zone-spacing)), made for each part as it's read: centre, then structures, then walls. Nothing is moved to make it fit;
+- the centre's marker isn't in the world ([stored-centre-marker](#stored-centre-marker));
+- its definition has no level with that centre, or it has more structures than the level's `max_structures`;
+- the number of wall places in the record isn't the number its definition works out to ([wall-shape](#wall-shape)).
+
+One fault costs only the piece: a wall piece whose template isn't its place's piece at the settlement's level or a lower one is dropped, and its place is left empty.
+'''
+
+[[topic.rule]]
+id = "stored-centre-marker"
+tags = ["code", "data"]
+text = '''
+The centre and its marker name each other: the centre's `required_object` is the marker's id, and the marker, in USED_REQUIRED_OBJECTS, has the centre's id as its `actor`. That list loads before the settlements do.
+- As the centre comes in, its marker is put [in use](#marker-in-use). It needn't be at the centre's exact spot, though in every shipped map it is.
+- A centre whose `required_object` isn't in the world is refused, and its settlement with it. One whose `required_object` is 0 takes a free marker under it, and is refused if there's none.
+- A marker in that list whose building didn't load is [free](#marker-freed) once everything has loaded.
+'''
+
+[[topic.rule]]
+id = "stored-settlement-side-gone"
+tags = ["code"]
+text = '''A settlement whose side [isn't in the match](outcome.toml#unheld-sides) never comes in: no centre, structures, walls or placeholders. Its marker, unless that side owns it too (none is owned in the shipped maps), stays, bare and free to build on.'''
 
 [[topic]]
 title = "Denizens"
@@ -297,9 +345,30 @@ tags = ["data"]
 text = '''Kohan II's settlements, sides / gates / `wall_diameter` before fitting: human 4 / 4 / 40 (a gate on every side), Drauga 10 / 5 / 32 (sides 1, 3, 5, 7, 9), Gauri 6 / 4 / 38 (sides 1, 2, 4, 5), Shadow 9 / 4 / 40 (sides 2, 4, 6, 8), Undead 5 / 5 / 42, Haroun 9 / 0 / 40.'''
 
 [[topic.rule]]
+id = "when-walls-stand"
+tags = ["code", "data"]
+text = '''
+- A settlement gets walls from its second level up; at the first it gets none unless `first_level_has_walls`, which no stock settlement sets. Walls it already has at the first level, as a map can store them, stay, but its workers do no wall jobs there: a damaged piece isn't repaired nor a lost one replaced.
+- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only).
+- Workers don't raise corners. A corner appears whole as soon as the piece on either side of it is there, site or not, goes when neither is, and is upgraded once both its neighbours (or the only one there) are past its level.
+
+In the shipped maps most settlements above the first level have the whole ring standing (65 of 69), two have none and two have part of it; of the 24 at the first level, 7 have the whole ring. Some pieces are damaged and none is a site.
+'''
+
+[[topic.rule]]
 id = "wall-placeholders"
-tags = ["code", "guess"]
-text = '''From the moment a settlement exists, a placeholder thing stands at each wall piece's place, the `[Placeholders]` segment, corner or gate one by the piece's kind, with the level-1 wallset piece's footprint, whether the wall is built or not. They keep the wall's ring clear of buildings (that's the template's word; the blocking itself isn't traced). A missing placeholder refuses the settlement.'''
+tags = ["code", "data"]
+text = '''
+From the moment a settlement is founded until it goes, a placeholder thing stands at each wall piece's place, whether the wall is built or not: the `[Placeholders]` segment, corner or gate one by the piece's kind, with the level-1 wallset piece's footprint.
+- It blocks only what is `blocking` and never moves, so nothing can be built on the wall's ring. Units and regiments walk through it, whoever they belong to. The settlement's own wall pieces, and all others, ignore it.
+- Its ground decal shows while its place is empty or has only a site, and is hidden while a finished piece stands there.
+- When a settlement is founded or placed, a placeholder that can't be made refuses the settlement.
+'''
+
+[[topic.rule]]
+id = "walls-block"
+tags = ["code", "data"]
+text = '''A wall piece, standing or a site, is a building like any other to whatever walks or is built: it blocks everyone, its own side included, [gates](#gates-let-friends-through) apart. Wall pieces don't obstruct one another.'''
 
 [[topic.rule]]
 id = "gates-let-friends-through"
@@ -521,7 +590,7 @@ text = '''A structure belongs to its settlement from the moment its site appears
 [[topic.rule]]
 id = "structures-cleared"
 tags = ["code", "data"]
-text = '''When a settlement's centre dies or is captured, each of its sites is cancelled for all that was paid, and each finished structure that `can_sell` (every stock one) is sold for the usual half ([sell-factor](buildings.toml#sell-factor)). The money goes to the side that owned the settlement, not the attacker. A structure that can't be sold stays standing.'''
+text = '''When a settlement's centre dies or is captured, each of its sites is cancelled for all that was paid, and each finished structure that `can_sell` (every stock one) is sold for the usual half ([sell-factor](buildings.toml#sell-factor)). The money goes to the side that owned the settlement, not the attacker. A structure that can't be sold stands until [the settlement goes](#settlement-removed).'''
 
 [[topic]]
 title = "Data"
@@ -560,3 +629,8 @@ asked = 2026-11-16
 q = '''At an upgrade, does the new building start with its inventory full ([denizen-inventory](#denizen-inventory)) or empty? Only its empty places take the old building's denizens, so a full one takes none and gets only the top-ups.'''
 by = "analysis"
 asked = 2026-12-04
+
+[[open]]
+q = '''Some property lets a settlement raise and upgrade its walls without workers, unless it's under siege or its centre is dying. Which property that is, and whether any stock one does it.'''
+by = "analysis"
+asked = 2026-12-26

@@ -38,7 +38,7 @@ text = '''Independent sides (the map's `independent` flag: on the stock maps, th
 [[topic.rule]]
 id = "unheld-sides"
 tags = ["code", "game", "data"]
-text = '''A side that nobody holds when the match is launched, neither a player nor an AI, isn't in the match at all and counts for nothing here. That covers the lobby's Closed slots and Open slots left empty alike: the two are treated the same at launch. The exception is a side the map marks `required`, which stays and is given an AI if nobody holds it (on the stock skirmish maps only the independent sides are required, and they get no AI). Seen when a map is started with only the host's side: the other player sides are gone from the start.'''
+text = '''A side that nobody holds when the match is launched, neither a player nor an AI, isn't in the match at all and counts for nothing here. That covers the lobby's Closed slots and Open slots left empty alike: the two are treated the same at launch. The exception is a side the map marks `required`, which stays and is given an AI if nobody holds it (on the stock skirmish maps only the independent sides are required, and they get no AI). Seen when a map is started with only the host's side: the other player sides are gone from the start. So is everything the map gives such a side: each thing it owns is left off the map as it loads, with whatever is stored inside it (a regiment's members, a [settlement](settlements.toml#stored-settlement-side-gone)'s parts).'''
 
 [[topic]]
 title = "The default defeat rule"

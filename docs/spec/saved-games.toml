@@ -1,6 +1,6 @@
 subject = "Saved games"
 summary = '''Saved games as files: the kinds there are, where they go, how a reader tells one from a map, what a save holds that a map doesn't and how those records are laid out, the Save and Load dialogs, and what loading a save does up to play resuming. What the less obvious values in any map or save mean is in [saved state](saved-state.toml); how a campaign's missions follow one another in [campaigns](campaigns.toml).'''
-games = '''traced in AA; the samples in tg-analysis's `resources/aa/saves` were made with the real game. Kohan II shares the format but wasn't checked.'''
+games = '''traced in AA; the samples in tg-analysis's `resources/aa/saves` were made with the real game. Kohan II shares the format; only its settlements and walls were checked.'''
 
 [[topic]]
 title = "Kinds of saved game"
@@ -131,9 +131,42 @@ tags = ["code", "data"]
 text = '''A flare a player has put down as a signal to allies (component bit 26): its `updatable`; version (up to 2); then the signal: version (up to 1); the flare's own thing id; a u1; the thing id of the kingdom that put it down; the order it stands for (a `command`); how strongly computer players weigh it (f4, 0 for the default); the thing id of the actor it was put on and a u1 whether it was put on one; the kingdom it's meant for and a u1 whether there is one; two f4s set to -1 when it's made and not seen used; a u1 whether it was put on a place; when it goes (f4) and a u1 whether it goes then; from version 1 a further u1.'''
 
 [[topic.rule]]
-id = "layout-wall-metagame"
+id = "layout-settlement"
 tags = ["code", "data"]
-text = '''A wall piece (component bit 12, which no AA template has): version (up to 1); from 1 its `updatable`; a u4 that's read and cleared. A World War II army on the campaign map (component bit 27): version (up to 1); battles it has fought this turn (u4); the territory it's in (u4 id); the territories it has been in this turn (count, u4 ids); the territories it's ordered through (count, u4 ids); its divisions (count, then each a division definition's id as a string); its `updatable` last. Settlements (component bit 14) aren't laid out here; AA has none.'''
+text = '''
+Kohan II only. A settlement (component bit 14) in a map or a save: version (up to 8; every readable shipped map has 8); from 1 its `updatable`; then:
+- its level (u4, 0 the first), which loading works out again;
+- at versions 2 and 3 only, a u4 (the centre's id; 0 refuses the settlement);
+- its centre, a whole actor record as in the thing lists (`thing_head` on, class 3), with no size before it, as a regiment's members are;
+- its structures: a count (u4), then a whole actor record each;
+- its walls: the number of places (u4), then for each place a u4, 0 for an empty one, and if it isn't 0 the piece's whole actor record. The places go round the polygon of [wall-shape](settlements.toml#wall-shape): the corner at vertex 0, side 0's pieces from that corner on, the corner at vertex 1, and so on;
+- from 5 when its walls last changed (f4, game time);
+- from 6 the last damage done to it (a `damage`);
+- from 7 a u1 and, if set, its layout's id (string) and the next place to try in it (u4). A map is written without it, a save with it;
+- from 8 the wall place its workers start from (u4) and a u1, which way round they go. Before 8 both are drawn at random.
+
+Wall placeholders are in no record ([settlements](settlements.toml#stored-settlement-loads)).
+'''
+
+[[topic.rule]]
+id = "settlement-parts-inside"
+tags = ["code", "data"]
+text = '''A settlement's centre, structures and wall pieces are stored only inside its record, never in a thing list of their own, like a regiment's members. That holds for maps and saves alike, however the settlement came about, so one founded in play is written as a map's is. A centre that is still a site has no settlement yet: it's in DYNAMIC_THINGS by itself. Either way its marker is in USED_REQUIRED_OBJECTS, which holds every marker with a building on it; a free marker is in DYNAMIC_THINGS.'''
+
+[[topic.rule]]
+id = "layout-settlement-parts"
+tags = ["code", "data"]
+text = '''
+What reading a settlement's parts needs beyond an AA building's record:
+- A wall piece (component bit 12, which no AA template has): version (up to 1); from 1 its `updatable`; its settlement's thing id (u4), which loading ignores, the settlement claiming its own pieces.
+- A structure (bit 13) goes up to version 14 in Kohan II. The u4 after its `updatable` is its settlement's thing id, likewise ignored; from 14, between `pause_reason` and `city`, a u1 and, if set, an id (string): the limit its queue is held up by.
+- An actor goes up to version 15 in Kohan II, which adds two 4-byte fields at the end of its trailer. The first is 0 in the one shipped map that has them (`kow_c3m11`). The second is the game time at which the last of what was engaging it (`engaged_by`) let it go; it's garbage in that map.
+'''
+
+[[topic.rule]]
+id = "layout-metagame"
+tags = ["code", "data"]
+text = '''A World War II army on the campaign map (component bit 27): version (up to 1); battles it has fought this turn (u4); the territory it's in (u4 id); the territories it has been in this turn (count, u4 ids); the territories it's ordered through (count, u4 ids); its divisions (count, then each a division definition's id as a string); its `updatable` last.'''
 
 [[topic]]
 title = "What loading keeps and what it makes again"

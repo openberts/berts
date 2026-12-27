@@ -266,10 +266,12 @@ impl World {
     /// centre at `building`, only its own settlement's count, and those
     /// in none.
     fn stands(&self, player: u32, building: Option<usize>, ids: &[Id]) -> bool {
-        let centres: HashSet<u32> = self.settlements.iter().map(|s| s.centre).collect();
-        let own = building.and_then(|b| self.buildings.get(b)).map(|b| b.id);
-        let settled = own.is_some_and(|id| centres.contains(&id));
-        let counts = |b: &Building| !settled || Some(b.id) == own || !centres.contains(&b.id);
+        let settlement = building.and_then(|b| self.settlement_of(b));
+        let others: HashSet<u32> = (self.settlements.iter().enumerate())
+            .filter(|&(s, _)| settlement.is_some_and(|own| own != s))
+            .flat_map(|(_, s)| s.structures.iter().copied().chain([s.centre]))
+            .collect();
+        let counts = |b: &Building| !others.contains(&b.id);
         (self.buildings.iter()).any(|b| {
             b.owner == player && b.standing() && !b.busy() && ids.contains(&b.template) && counts(b)
         })

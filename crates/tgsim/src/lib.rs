@@ -80,6 +80,7 @@ mod testing;
 pub mod timings;
 use timings::timed;
 mod told;
+mod towns;
 mod triggers;
 mod value;
 mod views;
@@ -2276,6 +2277,7 @@ impl World {
         timed!(self.keep_entrenchment());
         timed!(self.keep_groups());
         timed!(self.keep_company());
+        timed!(self.clear_towns());
         timed!(self.clear_markers());
         timed!(self.construct());
         timed!(self.close_in());
@@ -2597,7 +2599,9 @@ digest!(tgmap::Settlement {
     id,
     template,
     owner,
-    centre
+    centre,
+    structures,
+    walls
 });
 
 crate::hash::digest_fieldless!(Step, Outcome);

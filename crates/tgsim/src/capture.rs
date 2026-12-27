@@ -108,6 +108,7 @@ impl World {
         });
         self.score_capture(b, owner);
         self.hand_over(b, owner);
+        self.hand_town_over(b, owner, true);
         self.notices.push(Notice::Captured {
             player: owner,
             building: b,

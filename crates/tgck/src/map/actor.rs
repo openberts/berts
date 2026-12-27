@@ -10,6 +10,7 @@ use super::flight::{Aircraft, AircraftMind, Transport};
 use super::mind::Mind;
 use super::organization::{ElementState, Organization};
 use super::players::Ability;
+use super::settlement::{Settlement, Wall};
 use crate::{Cursor, Error, Field, Result, Writer, record};
 
 /// The `actor` of `rmp.ksy`.
@@ -63,6 +64,8 @@ pub enum Component {
     Aircraft(Aircraft),
     Transport(Box<Transport>),
     Denizen(Denizen),
+    Wall(Wall),
+    Settlement(Box<Settlement>),
     Mind(Box<Mind>),
     /// Not decoded, but read to its exact end.
     Framed {
@@ -200,6 +203,8 @@ decoded! {
     AIRCRAFT => Aircraft,
     TRANSPORT => Transport,
     DENIZEN => Denizen,
+    WALL => Wall,
+    SETTLEMENT => Settlement,
 }
 
 /// A component's state that decodes into a type of its own.
@@ -240,6 +245,7 @@ decode_plain! {
     Projectile: |p| Some(p.updatable);
     Aircraft: |a| Some(a.updatable);
     Denizen: |d| Some(d.updatable);
+    Wall: |w| w.updatable;
 }
 
 impl Decode for Box<Transport> {
@@ -263,6 +269,18 @@ impl Decode for Organization {
     }
     fn updatable(&self) -> Option<Updatable> {
         Some(self.updatable)
+    }
+}
+
+impl Decode for Box<Settlement> {
+    fn decode(cur: &mut Cursor, depth: u32) -> Result<Self> {
+        Settlement::parse_nested(cur, depth).map(Box::new)
+    }
+    fn encode(&self, w: &mut Writer) -> Result<()> {
+        self.write(w)
+    }
+    fn updatable(&self) -> Option<Updatable> {
+        self.updatable
     }
 }
 
@@ -495,6 +513,8 @@ record! {
         number: u32 where v >= 10,
         lists: TrailerLists where v >= 11,
         num_deploying: u32 where v >= 13,
+        /// `old`, then `last_engaged_time`.
+        engaged: (u32, f32) where v >= 15,
     }
 }
 
@@ -514,7 +534,7 @@ impl Actor {
     /// aren't decoded.
     const MIN_VERSION: u32 = 9;
     /// The newest version the game reads.
-    const MAX_VERSION: u32 = 14;
+    const MAX_VERSION: u32 = 15;
 
     /// Reads an actor whose end is known: its state is kept raw when it
     /// doesn't decode to exactly that end.
@@ -537,7 +557,7 @@ impl Actor {
         Actor::parse_nested(cur, 0)
     }
 
-    /// As [`Actor::parse`], for an actor `depth` organizations down.
+    /// As [`Actor::parse`], for an actor `depth` records down.
     pub(super) fn parse_nested(cur: &mut Cursor, depth: u32) -> Result<Self> {
         let mut actor = Actor::parse_header(cur)?;
         actor.state = actor.parse_state(cur, depth)?;
@@ -1021,7 +1041,7 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
 }
 
 fn skip_structure(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("structure", 0..=13)?;
+    let v = cur.version("structure", 0..=14)?;
     if v >= 6 {
         Updatable::parse(cur)?;
     }
@@ -1034,10 +1054,16 @@ fn skip_structure(cur: &mut Cursor) -> Result<()> {
             skip_queued(cur, v)?;
         }
         cur.bytes(8)?;
-        for from in [11, 12, 7] {
+        for from in [11, 12] {
             if v >= from {
                 cur.u32()?;
             }
+        }
+        if v >= 14 && cur.u8()? != 0 {
+            cur.string()?;
+        }
+        if v >= 7 {
+            cur.u32()?;
         }
     }
     Ok(())
@@ -1241,6 +1267,22 @@ impl Actor {
     pub fn organization_mut(&mut self) -> Option<&mut Organization> {
         self.component_mut(|c| match c {
             Component::Organization(o) => Some(o),
+            _ => None,
+        })
+    }
+
+    /// The settlement this actor is, if its record holds one.
+    pub fn settlement(&self) -> Option<&Settlement> {
+        self.component(|c| match c {
+            Component::Settlement(s) => Some(&**s),
+            _ => None,
+        })
+    }
+
+    /// [`Actor::settlement`], mutably.
+    pub fn settlement_mut(&mut self) -> Option<&mut Settlement> {
+        self.component_mut(|c| match c {
+            Component::Settlement(s) => Some(&mut **s),
             _ => None,
         })
     }
@@ -1461,6 +1503,7 @@ mod tests {
                 recent_attacks: vec![[8, 9, 10]],
             }),
             num_deploying: Some(11),
+            engaged: None,
         }
     }
 

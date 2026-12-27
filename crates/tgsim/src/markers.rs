@@ -101,8 +101,7 @@ impl World {
         let markers = (self.props.iter())
             .filter(|p| p.standing() && rules.reserving.contains(&p.template))
             .filter(|p| {
-                // Under a centre, its settlement claims the ground instead,
-                // as one the map stores does with a centre it doesn't have.
+                // Under a centre, its settlement claims the ground instead.
                 let under = p.marker.as_ref().and_then(|m| m.under);
                 under.is_none_or(|id| {
                     building(id)
@@ -188,12 +187,9 @@ impl World {
         };
         let (owner, centre) = (building.owner, building.id);
         let id = self.take_ids(1);
-        self.settlements.push(tgmap::Settlement {
-            id,
-            template,
-            owner,
-            centre,
-        });
+        let rules = &self.rules.zones;
+        let settlement = tgmap::Settlement::new(id, template, owner, centre, rules);
+        self.settlements.push(settlement);
     }
 }
 

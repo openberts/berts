@@ -14,8 +14,8 @@ use tgck::map::{
     Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, DamageTail,
     Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
     FlightPiece, FlightStates, Fly, Head, IdManager, Layout, MapFile, Mind, MindBase,
-    Organization as Record, OrganizationMind, Placement, Position, Projectile, Property, State,
-    Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
+    Organization as Record, OrganizationMind, Placement, Position, Projectile, Property,
+    Settlement, State, Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -107,7 +107,10 @@ impl Saving<'_> {
         self.world.light(&mut file.sun, self.world.time);
         let explored = self.explored_by_bit(&file);
         explored_tiles(&mut file, &explored);
-        let shells: HashMap<u32, Thing> = (std::mem::take(&mut file.things).into_iter())
+        let (settlements, others): (Vec<Thing>, Vec<Thing>) = std::mem::take(&mut file.things)
+            .into_iter()
+            .partition(|t| t.settlement().is_some());
+        let shells: HashMap<u32, Thing> = (others.into_iter())
             .filter(|t| t.actor().and_then(Actor::projectile).is_some())
             .map(|t| (t.head.id, t))
             .collect();
@@ -129,6 +132,12 @@ impl Saving<'_> {
         schedule_minds(&mut file.updatables, &mut file.things);
         fly_planes(&mut file.updatables, &mut file.things);
         self.shells(&mut file, shells);
+        put_settlements(
+            &self.world.settlements,
+            &self.world.rules().zones,
+            &mut file.things,
+            settlements,
+        );
         let used = file.used_required_objects.iter().flatten();
         let things =
             (file.things.iter().chain(used)).flat_map(|t| std::iter::once(t).chain(t.members()));
@@ -1232,6 +1241,17 @@ fn new_thing(
         sink_time: Some(0.0),
         last_damage_time: Some(-1.0),
     }));
+    bodiless_thing(id, template, owner, at, components)
+}
+
+/// As [`new_thing`], for what has no body.
+fn bodiless_thing(
+    id: u32,
+    template: &str,
+    owner: u32,
+    at: ([f32; 3], [f32; 2]),
+    components: Vec<Component>,
+) -> Thing {
     let mut actor = Actor {
         version: ACTOR_VERSION,
         kingdom: owner,
@@ -1255,6 +1275,7 @@ fn new_thing(
                     recent_attacks: Vec::new(),
                 }),
                 num_deploying: Some(0),
+                engaged: None,
             }),
         },
     };
@@ -1285,8 +1306,11 @@ fn new_thing(
 
 /// Puts each of `props` that marks where a building stands where a map
 /// keeps it: among `things` while it's free, else in the list answered,
-/// saying what's on it. `used` is that list as it was loaded, whose
-/// records it keeps.
+/// saying what's on it, as the building says what it's on
+/// ([settlements#stored-centre-marker]). `used` is that list as it was
+/// loaded, whose records it keeps.
+///
+/// [settlements#stored-centre-marker]: ../../../docs/spec/settlements.toml
 fn put_markers(props: &[tgsim::Prop], things: &mut Vec<Thing>, used: Vec<Thing>) -> Vec<Thing> {
     let markers: HashMap<u32, &tgsim::Prop> = (props.iter())
         .filter(|p| p.marker.is_some())
@@ -1320,7 +1344,104 @@ fn put_markers(props: &[tgsim::Prop], things: &mut Vec<Thing>, used: Vec<Thing>)
             None => things.push(thing),
         }
     }
+    let stood_on: HashMap<u32, u32> = (out.iter())
+        .map(|t| (t.placement.actor, t.head.id))
+        .collect();
+    for thing in things {
+        let marker = stood_on.get(&thing.head.id);
+        if let (Some(&marker), Some(actor)) = (marker, thing.actor_mut())
+            && let State::Decoded { trailer, .. } = &mut actor.state
+        {
+            trailer.required_object = Some(marker);
+        }
+    }
     out
+}
+
+/// Puts each of `settlements` among `things`, holding its centre,
+/// structures and wall pieces in place of them
+/// ([saved-games#settlement-parts-inside]). One of the `records` the match
+/// was loaded with keeps what it doesn't change. A settlement whose centre
+/// has fallen isn't kept, nor is what's left of it.
+///
+/// [saved-games#settlement-parts-inside]: ../../../docs/spec/saved-games.toml
+fn put_settlements(
+    settlements: &[tgmap::Settlement],
+    rules: &tgdata::ZoneRules,
+    things: &mut Vec<Thing>,
+    records: Vec<Thing>,
+) {
+    let mut records: HashMap<u32, Thing> = records.into_iter().map(|t| (t.head.id, t)).collect();
+    let held: HashSet<u32> = (settlements.iter())
+        .flat_map(|s| s.town().chain([s.centre]))
+        .collect();
+    let mut parts: HashMap<u32, Thing> = things
+        .extract_if(.., |t| held.contains(&t.head.id))
+        .map(|t| (t.head.id, t))
+        .collect();
+    for s in settlements {
+        let Some(centre) = parts.remove(&s.centre) else {
+            continue;
+        };
+        let at = centre.head.position;
+        let facing = [centre.head.facing[0], centre.head.facing[1]];
+        let plan = rules.plans.get(&s.template);
+        let level = plan.and_then(|p| p.level_of(&Id::from(centre.head.template.as_str())));
+        let mut thing = records.remove(&s.id).unwrap_or_else(|| {
+            let component = Component::Settlement(Box::new(new_settlement()));
+            let template = s.template.as_str();
+            let mut made = bodiless_thing(s.id, template, s.owner, (at, facing), vec![component]);
+            if let Some(actor) = made.actor_mut() {
+                actor.states = NEW_THING;
+            }
+            made
+        });
+        thing.placement.seen_by = centre.placement.seen_by;
+        let Some(actor) = thing.actor_mut() else {
+            continue;
+        };
+        actor.kingdom = s.owner;
+        let Some(settlement) = actor.settlement_mut() else {
+            continue;
+        };
+        if let Some(level) = level {
+            settlement.level = level as u32;
+        }
+        settlement.parts = vec![centre];
+        (settlement.parts).extend(s.structures.iter().filter_map(|id| parts.remove(id)));
+        settlement.structures = settlement.parts.len() - 1;
+        settlement.walls.clear();
+        for piece in &s.walls {
+            let piece = piece.and_then(|id| parts.remove(&id));
+            settlement.walls.push(u32::from(piece.is_some()));
+            settlement.parts.extend(piece);
+        }
+        things.push(thing);
+    }
+}
+
+/// A settlement's record with nothing in it yet.
+fn new_settlement() -> Settlement {
+    Settlement {
+        version: Settlement::MAX_VERSION,
+        updatable: Some(idle()),
+        level: 0,
+        old_centre: None,
+        parts: Vec::new(),
+        structures: 0,
+        walls: Vec::new(),
+        walls_changed: Some(0.0),
+        damage: Some(Damage {
+            attacker: 0,
+            credited: 0,
+            name: String::new(),
+            amount: 0.0,
+            time: 0.0,
+            tail: DamageTail::Words([0, 10]),
+        }),
+        layout: Some(None),
+        workers: Some((0, 0)),
+    }
 }
 
 /// Gives every mind an updatable id of its own and an entry in the
@@ -2290,6 +2411,62 @@ mod tests {
     }
 
     #[test]
+    fn settlements_are_saved_holding_what_still_stands_of_them() {
+        let thing = |id, template: &str| {
+            new_thing(id, template, 1, ([4.0, 5.0, 0.0], [0.0, 1.0]), Vec::new())
+        };
+        let settlement =
+            |id, centre, structures: &[u32], walls: &[Option<u32>]| tgmap::Settlement {
+                id,
+                template: "town".into(),
+                owner: 2,
+                centre,
+                structures: structures.to_vec(),
+                walls: walls.to_vec(),
+            };
+        let settlements = [
+            // One from the file, one founded since, and one whose centre
+            // has fallen but not a structure of it.
+            settlement(10, 11, &[12, 13], &[None, Some(14), Some(15)]),
+            settlement(20, 21, &[], &[None]),
+            settlement(30, 31, &[32], &[]),
+        ];
+        let mut record = new_settlement();
+        record.workers = Some((7, 1));
+        let component = Component::Settlement(Box::new(record));
+        let at = Default::default();
+        let mut records = vec![bodiless_thing(10, "town", 1, at, vec![component])];
+        records[0].head.name = "Home".into();
+        let mut things: Vec<Thing> = [1, 11, 12, 15, 21, 32]
+            .map(|id| thing(id, if id == 21 { "keep" } else { "hall" }))
+            .into();
+        let level = |centre: &str| tgdata::SettlementLevel {
+            centre: centre.into(),
+            max_structures: 2,
+            pieces: Default::default(),
+        };
+        let plan = tgdata::SettlementPlan {
+            levels: vec![level("hall"), level("keep")],
+            places: Vec::new(),
+        };
+        let rules = tgdata::ZoneRules {
+            plans: [("town".into(), plan)].into(),
+            ..Default::default()
+        };
+        put_settlements(&settlements, &rules, &mut things, records);
+        let ids: Vec<Vec<u32>> = things.iter().map(ids_in).collect();
+        assert_eq!(ids, [vec![1], vec![10, 11, 12, 15], vec![20, 21]]);
+        let (kept, made) = (&things[1], &things[2]);
+        assert_eq!(kept.head.name, "Home");
+        assert_eq!(kept.actor().unwrap().kingdom, 2);
+        let (kept, made) = (kept.settlement().unwrap(), made.settlement().unwrap());
+        assert_eq!((kept.structures, kept.level), (1, 0));
+        assert_eq!(kept.walls, [0, 0, 1]);
+        assert_eq!(kept.workers, Some((7, 1)));
+        assert_eq!((made.level, &made.walls[..]), (1, &[0][..]));
+    }
+
+    #[test]
     fn markers_are_saved_among_the_things_only_while_nothing_stands_on_them() {
         let prop = |id, under, gone| tgsim::Prop {
             id,
@@ -2320,7 +2497,12 @@ mod tests {
             prop(5, Some(91), false),
             prop(6, Some(93), false),
         ];
+        things.push(new_thing(92, "hall", 0, Default::default(), Vec::new()));
         let used = put_markers(&props, &mut things, used);
+        let hall = things.iter().position(|t| t.head.id == 92).unwrap();
+        let hall = things.remove(hall);
+        let on = hall.actor().unwrap().trailer().unwrap().required_object;
+        assert_eq!(on, Some(2));
         let list = |things: &[Thing]| -> Vec<_> {
             let of = |t: &Thing| (t.head.id, t.placement.actor, t.head.name.clone());
             things.iter().map(of).collect()

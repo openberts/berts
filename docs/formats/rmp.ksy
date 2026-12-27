@@ -2134,7 +2134,7 @@ types:
         type: u4
         valid:
           min: 9
-          max: 14
+          max: 15
         doc: Earlier versions are undecoded.
       - id: kingdom
         type: u4
@@ -2168,12 +2168,12 @@ types:
     instances:
       is_decoded:
         value: |
-          (components & 0x0c005000) == 0 and ((components & 0x10) == 0
+          (components & 0x0c000000) == 0 and ((components & 0x10) == 0
             or (template_components & 0x800180) != 0)
         doc: |
-          Whether every component's layout is decoded: not a Wall,
-          Settlement, Flare or MetaGame, nor the mind of a template that's
-          neither an organization, an aircraft nor an element.
+          Whether every component's layout is decoded: not a Flare or
+          MetaGame, nor the mind of a template that's neither an
+          organization, an aircraft nor an element.
   component_slot:
     params:
       - id: slot
@@ -2208,7 +2208,9 @@ types:
             9: plain_component
             10: denizen
             11: supply
+            12: wall
             13: structure
+            14: settlement
             15: construction
             16: recruit
             17: experience
@@ -2309,6 +2311,14 @@ types:
         type: u4
         if: version >= 13
         doc: How many units are deploying onto it.
+      - id: old
+        type: u4
+        if: version >= 15
+        doc: Of unknown meaning; 0 in the one shipped map that has it.
+      - id: last_engaged_time
+        type: f4
+        if: version >= 15
+        doc: The game time the last of `engaged_by` let it go; garbage in that map.
   recent_attack:
     seq:
       - id: attacker
@@ -2810,6 +2820,89 @@ types:
       - id: member
         type: actor_thing(3)
         if: index >= 0
+  settlement:
+    doc: |
+      A settlement, holding the whole records of its centre, structures and
+      wall pieces, which are in no thing list of their own.
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 8
+      - id: updatable
+        type: updatable
+        if: version >= 1
+      - id: level
+        type: u4
+        doc: 0 the first; the game works it out again from the centre.
+      - id: old_centre
+        type: u4
+        if: version >= 2 and version <= 3
+        doc: The centre's thing id.
+      - id: centre
+        type: actor_thing(3)
+      - id: num_structures
+        type: u4
+      - id: structures
+        type: actor_thing(3)
+        repeat: expr
+        repeat-expr: num_structures
+      - id: num_walls
+        type: u4
+      - id: walls
+        type: wall_place
+        repeat: expr
+        repeat-expr: num_walls
+        doc: |
+          The wall's places round its polygon: the corner at the first
+          vertex, the pieces of the side after it, the next corner, and so on.
+      - id: walls_changed
+        type: f4
+        if: version >= 5
+        doc: When its walls last changed.
+      - id: last_damage
+        type: damage
+        if: version >= 6
+        doc: The last hit any of it took.
+      - id: has_layout
+        type: flag
+        if: version >= 7
+      - id: layout
+        type: string
+        if: version >= 7 and has_layout.value == 1
+        doc: The layout its structures are placed by; a map's has none.
+      - id: layout_next
+        type: u4
+        if: version >= 7 and has_layout.value == 1
+        doc: The next place in its layout to try.
+      - id: workers_start
+        type: u4
+        if: version >= 8
+        doc: The wall place its workers start from.
+      - id: workers_way
+        type: u1
+        if: version >= 8
+        doc: Which way round the wall they go.
+  wall_place:
+    seq:
+      - id: filled
+        type: u4
+        doc: 0 where no piece stands, else 1.
+      - id: piece
+        type: actor_thing(3)
+        if: filled != 0
+  wall:
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 1
+      - id: updatable
+        type: updatable
+        if: version >= 1
+      - id: settlement
+        type: u4
+        doc: Its settlement's thing id, which the game ignores.
   denizen:
     doc: Keeps the denizens, such as militia and aircraft, that a building houses.
     seq:
@@ -2882,13 +2975,15 @@ types:
       - id: version
         type: u4
         valid:
-          max: 13
+          max: 14
       - id: updatable
         type: updatable
         if: version >= 6
-      - id: old
+      - id: settlement
         type: u4
-        doc: Ignored by the game.
+        doc: |
+          The thing id of the settlement it belongs to, which the game
+          ignores: a settlement claims its own structures.
       - id: old2
         type: strings
         if: version < 1
@@ -2917,6 +3012,13 @@ types:
         type: s4
         if: version >= 12
         doc: -1 if the queue isn't paused.
+      - id: has_limit
+        type: flag
+        if: version >= 14
+      - id: limit
+        type: string
+        if: version >= 14 and has_limit.value == 1
+        doc: The id of the limit its queue is held up by.
       - id: city
         type: u4
         if: version >= 7

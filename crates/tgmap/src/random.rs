@@ -624,6 +624,7 @@ fn actor(
         number: None,
         lists: None,
         num_deploying: None,
+        engaged: None,
     };
     let mut thing = scenery(id, template, at, facing, ground, water_based);
     thing.head.class = tgck::map::ACTOR;

@@ -20,6 +20,7 @@ pub mod pathing;
 mod props;
 mod random;
 mod regions;
+mod settlements;
 mod tile;
 mod tile_terrains;
 mod towns;
@@ -39,6 +40,7 @@ pub use pathing::{Domain, Pathing, Zone};
 pub use props::{Marker, Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
+pub use settlements::Settlement;
 pub use tgck::map::Relation;
 pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
@@ -83,8 +85,9 @@ pub struct Map {
     pub teams: Vec<Team>,
     pub organizations: Vec<Organization>,
     pub buildings: Vec<Building>,
-    /// The settlements that came with the centres put in place of
-    /// placeholders. Being invisible, they aren't among [`Map::things`].
+    /// The settlements stored in it and those that came with the centres
+    /// put in place of placeholders. They aren't among [`Map::things`],
+    /// though their parts are.
     pub settlements: Vec<Settlement>,
     /// The obstacles that aren't buildings, such as trees and rocks.
     pub scenery: Vec<Obstacle>,
@@ -114,9 +117,12 @@ pub struct Map {
     /// The sight-givers and markers placed in it. A marker with a building
     /// on it isn't among [`Map::things`].
     pub props: Vec<Prop>,
-    /// The zones claimed by the settlements the map stores and the
-    /// placeholders it keeps, for as long as the match lasts.
+    /// The zones claimed by the settlement placeholders it keeps, for as
+    /// long as the match lasts.
     pub claims: Vec<Claim>,
+    /// The ids of the markers made for buildings put in place of others,
+    /// which aren't the map's own.
+    made_markers: HashSet<u32>,
     /// The soft shape of each organization template, which places a
     /// regiment of it in an area.
     pub organization_soft: HashMap<Id, Shape>,
@@ -631,6 +637,13 @@ impl Map {
         }
         let named = triggers.as_ref().map(Named::new);
         let bodies = &recruits.bodies;
+        let zone_rules = &recruits.zone_rules;
+        warnings.extend(settlements::check(
+            &mut things,
+            &mut used,
+            bodies,
+            zone_rules,
+        ));
         retain(&mut things, |t| {
             let keep = body_of(bodies, t).is_some();
             if !keep {
@@ -651,17 +664,19 @@ impl Map {
         for thing in &mut used {
             snap(thing, bodies);
         }
-        let zone_rules = &recruits.zone_rules;
-        let mut markers: Vec<Prop> = (used.iter())
-            .map(|t| marker_under(t, t.placement.actor, bodies))
-            .collect();
-        markers.extend(marked(
+        let made = marked(
             &mut things,
+            &mut used,
             &replaced,
             zone_rules,
             bodies,
             &mut next,
-        ));
+        );
+        let mut markers: Vec<Prop> = (used.iter())
+            .map(|t| marker_under(t, t.placement.actor, bodies))
+            .collect();
+        let made_markers = made.iter().map(|m| m.id).collect();
+        markers.extend(made);
         let pathing_of = |terrain: &Terrain, ground: &Ground| {
             let mut pathing = Pathing::new(terrain, &variations, game.area_rules());
             pathing.set_heights(|at| ground.height_at(at));
@@ -688,6 +703,25 @@ impl Map {
         );
         retain(&mut things, |t| !off_map.contains(&t.head.id));
         warnings.extend(unplaced);
+        let stored = settlements::unpacked(&mut things, &crowded);
+        // A marker whose building didn't load is free
+        // ([settlements#stored-centre-marker]); one made for it goes too.
+        //
+        // [settlements#stored-centre-marker]: ../../../docs/spec/settlements.toml
+        let there: HashSet<u32> = (buildings::standing(&things))
+            .map(|(t, _)| t.head.id)
+            .filter(|id| !crowded.contains(id))
+            .collect();
+        markers.retain(|m| {
+            let under = m.marker.as_ref().and_then(|m| m.under);
+            under.is_some_and(|b| there.contains(&b))
+        });
+        for mut marker in used {
+            if !there.contains(&marker.placement.actor) {
+                marker.placement.actor = 0;
+                things.push(marker);
+            }
+        }
         let mut town_members = HashMap::new();
         if let Some(numbers) = numbers.as_mut().filter(|_| !replaced.is_empty()) {
             let kept = (buildings::standing(&things))
@@ -756,8 +790,9 @@ impl Map {
                 b.members.extend(members);
             }
         }
-        let settlements = founded(&centres, &buildings, next);
+        let mut settlements = settlements::founded(&centres, &buildings, next, zone_rules);
         let mut spare = next + settlements.len() as u32..;
+        settlements.extend(stored);
         let ids: HashSet<u32> = buildings.iter().map(|b| b.id).collect();
         let by_id: HashMap<u32, Obstacle> = obstacles.iter().cloned().collect();
         let mut props = props::props(
@@ -768,18 +803,11 @@ impl Map {
             |t| zone_rules.marks(t),
             &by_id,
         );
-        // One made for a building with no room goes with it.
-        markers.retain(|m| {
-            let under = m.marker.as_ref().and_then(|m| m.under);
-            under.is_none_or(|b| !crowded.contains(&b) && !off_map.contains(&b))
-        });
         props.extend(markers);
         let claims = (standing.iter())
             .filter(|t| {
                 let template = template_id(t);
-                let reserves = zone_rules.reserving.contains(&template);
-                zone_rules.walls.contains_key(&template)
-                    || (reserves && !zone_rules.marks(&template))
+                zone_rules.reserving.contains(&template) && !zone_rules.marks(&template)
             })
             .map(|t| Claim {
                 template: template_id(t),
@@ -831,6 +859,7 @@ impl Map {
             cameras,
             props,
             claims,
+            made_markers,
             organization_soft: recruits.organization_soft(),
             rules,
             given,
@@ -1317,9 +1346,21 @@ impl Map {
         let owned_by_leaver = |t: &Thing| owner(t).is_some_and(|o| leaving.contains(&o));
         self.things.retain(|t| !owned_by_leaver(t));
         self.organizations.retain(|r| !leaving.contains(&r.owner));
-        self.settlements.retain(|s| !leaving.contains(&s.owner));
         (self.props).retain(|p| !p.owner.is_some_and(|o| leaving.contains(&o)));
         (self.claims).retain(|c| !c.owner.is_some_and(|o| leaving.contains(&o)));
+        // A settlement goes whole or not at all.
+        let mut fallen = HashSet::new();
+        self.settlements.retain(|s| {
+            let parts = || std::iter::once(s.centre).chain(s.town());
+            let goes = leaving.contains(&s.owner)
+                || (self.buildings.iter())
+                    .any(|b| leaving.contains(&b.owner) && parts().any(|p| p == b.id));
+            if goes {
+                fallen.extend(parts());
+            }
+            !goes
+        });
+        self.things.retain(|t| !fallen.contains(&t.head.id));
         // A building whose own owner stays still goes with an organization
         // it stands in that leaves.
         let standing: HashSet<u32> = buildings::standing(&self.things)
@@ -1330,37 +1371,27 @@ impl Map {
             leaving.contains(&b.owner) || !standing.contains(&b.id)
         });
         let left: HashSet<u32> = self.buildings.iter().map(|b| b.id).collect();
-        self.props.retain(|p| {
+        // Its marker stays, free, unless it was only made for it
+        // ([settlements#stored-settlement-side-gone]).
+        //
+        // [settlements#stored-settlement-side-gone]: ../../../docs/spec/settlements.toml
+        let gone = |p: &Prop| {
             let under = p.marker.as_ref().and_then(|m| m.under);
-            under.is_none_or(|b| !before.contains(&b) || left.contains(&b))
-        });
+            under.is_some_and(|b| before.contains(&b) && !left.contains(&b))
+        };
+        self.props
+            .retain(|p| !(gone(p) && self.made_markers.contains(&p.id)));
+        for p in self.props.iter_mut().filter(|p| gone(p)) {
+            let Some(marker) = &mut p.marker else {
+                continue;
+            };
+            marker.under = None;
+            if let Some(o) = &marker.obstacle {
+                self.pathing.block(o);
+                self.scenery.push(o.clone());
+            }
+        }
     }
-}
-
-/// A settlement, grouping its centre building with the rest of its town.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Settlement {
-    pub id: u32,
-    pub template: Id,
-    pub owner: u32,
-    /// Its centre's id, among [`Map::buildings`].
-    pub centre: u32,
-}
-
-/// The settlements of `centres`, each a centre's id with its settlement's
-/// template, numbered from `next`. A centre that wasn't placed brings none.
-fn founded(centres: &[(u32, Id)], buildings: &[Building], next: u32) -> Vec<Settlement> {
-    let placed: HashMap<u32, u32> = buildings.iter().map(|b| (b.id, b.owner)).collect();
-    (centres.iter())
-        .filter_map(|(centre, template)| Some((*centre, template, *placed.get(centre)?)))
-        .zip(next..)
-        .map(|((centre, template, owner), id)| Settlement {
-            id,
-            template: template.clone(),
-            owner,
-            centre,
-        })
-        .collect()
 }
 
 /// The id after the highest of `things` and their organizations' members.
@@ -1501,13 +1532,14 @@ fn marker_under(t: &Thing, under: u32, bodies: &Bodies) -> Prop {
 }
 
 /// The markers under those of `things` put in place of others, by id in
-/// `replaced`, that have to stand on one: whichever is there already,
-/// taken off `things`, or else one made for it, numbered from `next`
-/// ([match-start#replacement-requirements]).
+/// `replaced`, that have to stand on one: whichever is there already goes
+/// from `things` to `used`; the others get one made, numbered from `next`
+/// and given back ([match-start#replacement-requirements]).
 ///
 /// [match-start#replacement-requirements]: ../../../docs/spec/match-start.toml
 fn marked(
     things: &mut Vec<Thing>,
+    used: &mut Vec<Thing>,
     replaced: &[u32],
     rules: &ZoneRules,
     bodies: &Bodies,
@@ -1525,18 +1557,18 @@ fn marked(
         let there = things
             .iter()
             .position(|t| template_id(t) == *template && same_spot(units::ground_position(t), at));
-        let marker = match there {
-            Some(i) => things.remove(i),
-            None => {
-                let mut made = of.clone();
-                made.head.id = *next;
-                made.head.template = template.to_string();
-                made.head.name = String::new();
-                *next += 1;
-                made
-            }
-        };
-        out.push(marker_under(&marker, id, bodies));
+        if let Some(i) = there {
+            let mut marker = things.remove(i);
+            marker.placement.actor = id;
+            used.push(marker);
+            continue;
+        }
+        let mut made = of.clone();
+        made.head.id = *next;
+        made.head.template = template.to_string();
+        made.head.name = String::new();
+        *next += 1;
+        out.push(marker_under(&made, id, bodies));
     }
     out
 }
@@ -1569,8 +1601,9 @@ struct Placed {
 /// ([objects#units-load-past-things]). Things that don't block, and
 /// ethereal ones, need only be on the map. An organization's members are
 /// placed with it, and one without room takes the organization and all its
-/// members with it. A thing `zoning` keeps off its ground is without room
-/// too ([settlements#zone-spacing-tested]).
+/// members with it, as one of a settlement's parts does. A thing `zoning`
+/// keeps off its ground is without room too
+/// ([settlements#zone-spacing-tested]).
 ///
 /// [settlements#zone-spacing-tested]: ../../../docs/spec/settlements.toml
 /// [objects#units-load-past-things]: ../../../docs/spec/objects.toml
@@ -1609,7 +1642,19 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
     }
     // Which of `fixed` settlements can't have in their zones.
     let mut lasting: Vec<usize> = Vec::new();
-    let mut place = |t: &Thing, fixed: &mut Vec<Obstacle>, near: &mut Near, added: &mut Vec<_>| {
+    // Which are wall pieces, which don't get in one another's way
+    // ([settlements#walls-block]).
+    //
+    // [settlements#walls-block]: ../../../docs/spec/settlements.toml
+    let mut pieces: HashSet<usize> = HashSet::new();
+    let mut place = |t: &Thing,
+                     zones: &mut Zones,
+                     fixed: &mut Vec<Obstacle>,
+                     near: &mut Near,
+                     added: &mut Vec<_>| {
+        // Those of a group that's gone are no longer there.
+        lasting.retain(|&i| i < fixed.len());
+        pieces.retain(|&i| i < fixed.len());
         let Some(body) = body_of(bodies, t) else {
             return Fit::Room;
         };
@@ -1620,8 +1665,6 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
         let blocks = body.blocking.is_some() && !body.ethereal;
         let template = template_id(t);
         if zones.rules.radius > 0.0 {
-            // Those of a group that's gone are no longer there.
-            lasting.retain(|&i| i < fixed.len());
             let new = Newcomer {
                 template: &template,
                 owner: owner(t),
@@ -1648,7 +1691,9 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
             .collect();
         others.sort_unstable();
         others.dedup();
-        let in_the_way = body.fixed && others.iter().any(|&i| fixed[i].overlaps(&o));
+        let piece = zones.rules.wall_pieces.contains(&template);
+        let in_the_way = body.fixed
+            && (others.iter()).any(|&i| !(piece && pieces.contains(&i)) && fixed[i].overlaps(&o));
         if !pathing.ground_for(&o, domain) || in_the_way {
             return Fit::Crowded;
         }
@@ -1660,6 +1705,9 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
             if keeps_settlements_off(zones.rules, &template) {
                 lasting.push(fixed.len());
             }
+            if piece {
+                pieces.insert(fixed.len());
+            }
             fixed.push(o);
         }
         zones.claims.extend(claimed(zones.rules, &template, t));
@@ -1668,14 +1716,19 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
     for t in things {
         let members = t.members();
         let group = std::iter::once(t).chain(members);
-        let before = fixed.len();
+        let before = (fixed.len(), zones.claims.len());
         added.clear();
         // The editor keeps a member that only lacks room and goes on, so
         // one further on off the map still drops the lot.
         let mut first_crowded = None;
         let mut off_map = None;
-        for m in group.clone() {
-            match place(m, &mut fixed, &mut near, &mut added) {
+        // A settlement needs only what its parts do
+        // ([settlements#stored-settlement-refused]).
+        //
+        // [settlements#stored-settlement-refused]: ../../../docs/spec/settlements.toml
+        let tested = usize::from(t.settlement().is_some());
+        for m in group.clone().skip(tested) {
+            match place(m, &mut zones, &mut fixed, &mut near, &mut added) {
                 Fit::Room => {}
                 Fit::Crowded => {
                     first_crowded.get_or_insert(m);
@@ -1690,7 +1743,8 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) 
             continue;
         };
         // Nothing of a group that's gone stands in the way of what follows.
-        fixed.truncate(before);
+        fixed.truncate(before.0);
+        zones.claims.truncate(before.1);
         for tile in added.drain(..).rev() {
             near.get_mut(&tile).and_then(Vec::pop);
         }
@@ -2740,11 +2794,23 @@ mod tests {
             ..ZoneRules::default()
         };
         let mut next = 10;
-        let made = marked(&mut things, &[1, 3, 4], &rules, &HashMap::new(), &mut next);
+        let mut used = Vec::new();
+        let made = marked(
+            &mut things,
+            &mut used,
+            &[1, 3, 4],
+            &rules,
+            &HashMap::new(),
+            &mut next,
+        );
         let made: Vec<_> = (made.iter())
             .map(|p| (p.id, p.position[0], p.marker.as_ref().unwrap().under))
             .collect();
-        assert_eq!(made, [(10, 20.0, Some(1)), (2, 60.0, Some(3))]);
+        assert_eq!(made, [(10, 20.0, Some(1))]);
+        let used: Vec<_> = (used.iter())
+            .map(|t| (t.head.id, t.placement.actor))
+            .collect();
+        assert_eq!(used, [(2, 3)]);
         assert_eq!(next, 11);
         assert_eq!(
             things.iter().map(|t| t.head.id).collect::<Vec<_>>(),
@@ -2981,7 +3047,8 @@ mod tests {
             (9, settlement.clone()),
             (6, settlement.clone()),
         ];
-        let found = founded(&centres, &[centre(4, 1), centre(6, 2)], 20);
+        let placed = [centre(4, 1), centre(6, 2)];
+        let found = settlements::founded(&centres, &placed, 20, &ZoneRules::default());
         let found: Vec<_> = found.iter().map(|s| (s.id, s.owner, s.centre)).collect();
         assert_eq!(found, [(20, 1, 4), (21, 2, 6)]);
     }

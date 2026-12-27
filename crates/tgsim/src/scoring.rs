@@ -616,6 +616,8 @@ mod tests {
             template: "village".into(),
             owner: 2,
             centre: 20,
+            structures: Vec::new(),
+            walls: Vec::new(),
         });
         w.start_score();
         assert_eq!(count(&w, 2, C::SettlementsOwned), 1.0);
