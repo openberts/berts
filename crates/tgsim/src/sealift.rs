@@ -651,10 +651,14 @@ impl World {
     /// the line reaches the land `to` stands on, if that tile or one
     /// round it is of that land.
     fn landing_point(&self, at: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+        // Off it there's no land, nor an end to the tiles on the way.
+        if !self.on_the_map(to) {
+            return None;
+        }
         let water = |t: Tile| self.pathing.joined(Domain::Naval, at, t.centre());
         let land = |t: Tile| self.pathing.joined(Domain::Land, to, t.centre());
         let mut last = None;
-        for tile in tiles_along(at, to) {
+        for tile in crate::path::tiles_along(at, to) {
             if land(tile) {
                 break;
             }
@@ -1037,50 +1041,10 @@ fn arriving_distance(at: [f32; 2], to: [f32; 2]) -> f32 {
     }
 }
 
-/// The tiles the straight line from `from` to `to` passes through, in
-/// order, both ends' included.
-fn tiles_along(from: [f32; 2], to: [f32; 2]) -> Vec<Tile> {
-    let size = tgmap::pathing::CELL_SIZE;
-    let (mut tile, last) = (Tile::at(from), Tile::at(to));
-    let way = crate::displacement(from, to);
-    let step = way.map(|d| if d > 0.0 { 1 } else { -1 });
-    // How far along the line, as a fraction of it, the next tile edge
-    // on each axis is, and how far each tile across takes it.
-    let next = |axis: usize, at: i32| {
-        if way[axis] == 0.0 {
-            return f32::INFINITY;
-        }
-        let edge = (at + i32::from(step[axis] > 0)) as f32 * size;
-        (edge - from[axis]) / way[axis]
-    };
-    let mut crossing = [next(0, tile.x), next(1, tile.y)];
-    let across = way.map(|d| {
-        if d == 0.0 {
-            f32::INFINITY
-        } else {
-            size / d.abs()
-        }
-    });
-    let mut tiles = vec![tile];
-    while tile != last && tiles.len() < 100_000 {
-        let axis = usize::from(crossing[1] < crossing[0]);
-        if crossing[axis] > 1.0 {
-            break;
-        }
-        match axis {
-            0 => tile.x += step[0],
-            _ => tile.y += step[1],
-        }
-        crossing[axis] += across[axis];
-        tiles.push(tile);
-    }
-    tiles
-}
-
 #[cfg(test)]
 mod tests {
     use tgdata::{DeployPoints, Id, Sealift, Shape};
-    use tgmap::{Domain, Tile};
+    use tgmap::{Domain, Pathing, Tile};
 
     use super::Leg;
     use crate::targets::Thing;
@@ -2166,5 +2130,12 @@ mod tests {
             w.apply(1, deliver_from(ship, [30.0, 40.0])),
             Err(crate::Refused::Unable)
         );
+    }
+
+    #[test]
+    fn theres_nowhere_to_land_off_the_map() {
+        let w =
+            World::from_organizations(Default::default(), Pathing::uniform(10, Domain::Land), &[]);
+        assert_eq!(w.landing_point([1.0, 1.0], [1e12, 1.0]), None);
     }
 }
