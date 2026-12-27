@@ -15,7 +15,7 @@ use tgmap::{Ground, from_local};
 
 use bevy::pbr::ExtendedMaterial;
 
-use crate::decals::{DecalMaterial, Lifted, MARK_SORT};
+use crate::decals::{DecalMaterial, MARK_SORT, OnGround};
 use crate::loader::{embedded_image, parse_nif};
 use crate::portrait;
 use crate::rig::Nodes;
@@ -425,6 +425,8 @@ pub fn mark_material(image: Option<Handle<Image>>, colour: Color) -> StandardMat
 /// covers it: drawn with the ground, over its other decals and before the
 /// water, which is drawn over it
 /// ([effects](../../../docs/spec/effects.toml#decal-under-water)).
+/// The fog of war doesn't dim it, as it's for the player rather than
+/// something there.
 pub fn ground_mark_material(image: Option<Handle<Image>>, colour: Color) -> DecalMaterial {
     let base = mark_material(image, colour);
     // Lifted over the ground as much as other marks are.
@@ -434,7 +436,7 @@ pub fn ground_mark_material(image: Option<Handle<Image>>, colour: Color) -> Deca
             depth_bias: MARK_SORT,
             ..base
         },
-        extension: Lifted { lift },
+        extension: OnGround::new(lift, None),
     }
 }
 

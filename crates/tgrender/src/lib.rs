@@ -99,6 +99,7 @@ impl Plugin for MapRenderPlugin {
         // doesn't load it.
         bevy::shader::load_shader_library!(app, "lighting.wesl");
         embedded_asset!(app, "blend.wesl");
+        embedded_asset!(app, "decals.wesl");
         embedded_asset!(app, "water.wesl");
         embedded_asset!(app, "glow.wesl");
         embedded_asset!(app, "lit.wesl");
@@ -179,9 +180,22 @@ impl Plugin for MapRenderPlugin {
     }
 }
 
-/// The ground's material, whose fog of war the game draws.
+/// The fog of war over a map, which the game draws and the ground and
+/// what's laid on it are dimmed by.
 #[derive(Resource, Clone)]
-pub struct GroundFog(pub Handle<GroundMaterial>);
+pub struct GroundFog {
+    /// As [`blend::fog_image`] makes it. Many materials share it, so it's
+    /// written over rather than replaced, at the size it is.
+    pub image: Handle<Image>,
+    /// The map's size, in world units.
+    pub(crate) size: f32,
+}
+
+impl GroundFog {
+    pub fn new(image: Handle<Image>, size: f32) -> GroundFog {
+        GroundFog { image, size }
+    }
+}
 
 /// The map record an object was spawned from, on its root entity.
 #[derive(Component)]
@@ -201,6 +215,7 @@ pub struct MapAssets<'w> {
     formats: Res<'w, CompressedImageFormatSupport>,
     edge: Res<'w, Edge>,
     picking: Res<'w, MeshPicking>,
+    fog: Option<Res<'w, GroundFog>>,
 }
 
 impl MapAssets<'_> {
@@ -230,8 +245,8 @@ pub fn spawn_map(
 ) -> Models {
     let fade = assets.edge.fade();
     let prepared = terrain::prepare(game, &map.ground, &map.terrain, fade);
-    if let Some(material) = spawn_land(commands, assets, prepared, &map.sun, ()) {
-        commands.insert_resource(GroundFog(material));
+    if let Some(fog) = spawn_land(commands, assets, prepared, &map.sun, ()) {
+        commands.insert_resource(fog);
     }
     spawn_objects(commands, assets, game, map, markers, |t| !leave_out(t), ())
 }
@@ -284,30 +299,31 @@ pub fn spawn_objects(
 }
 
 /// Spawns the ground and water [`terrain::prepare`]d for a map, and its
-/// sun's light, each with `tag`. The ground's material is
-/// returned, for its fog of war.
+/// sun's light, each with `tag`, returning the ground's fog
+/// of war.
 pub fn spawn_land(
     commands: &mut Commands,
     assets: &mut MapAssets,
     prepared: terrain::Prepared,
     sun: &Sun,
     tag: impl Bundle + Clone,
-) -> Option<Handle<GroundMaterial>> {
+) -> Option<GroundFog> {
     let (shade, map_sun) = (prepared.shade, prepared.sun);
     let built = prepared.finish(&mut assets.images);
     let ground = built.ground.map(|(mut mesh, material)| {
         if assets.picking.0 {
             mesh.asset_usage = RenderAssetUsages::default();
         }
-        let material = assets.ground_materials.add(material);
+        let blend = &material.extension;
+        let fog = GroundFog::new(blend.fog.clone(), blend.layers.edge.x);
         commands.spawn((
             Name::new("ground"),
             Mesh3d(assets.meshes.add(mesh)),
-            MeshMaterial3d(material.clone()),
+            MeshMaterial3d(assets.ground_materials.add(material)),
             NotShadowCaster,
             tag.clone(),
         ));
-        material
+        fog
     });
     if let Some((mesh, material)) = built.water {
         commands.spawn((
