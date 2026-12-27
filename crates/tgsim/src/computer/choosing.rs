@@ -1784,8 +1784,8 @@ fn goal_fits(
             Work::AirAttack { .. } => (all.iter())
                 .map(|&m| air_fit(planner, picture, goal, m))
                 .collect(),
-            Work::Bombard { target, at, seen } => (all.iter())
-                .map(|&m| bombard_fit(planner, picture, goal, (*target, *at, *seen), reaches, m))
+            Work::Bombard { target, .. } => (all.iter())
+                .map(|&m| bombard_fit(planner, picture, goal, *target, reaches, m))
                 .collect(),
             Work::Repair { piece, at } => (all.iter())
                 .map(|&m| repair_fit(planner, picture, goal, *piece, *at, m))
@@ -1908,37 +1908,16 @@ fn repair_fit(
     }
 }
 
-/// How far a thing can be from each of its side's bombarders and still
-/// perhaps be in reach. For an organization: its members' longest
-/// bombarding reach, from the farthest of them, with room for the thing's
-/// size. For a building: [`building_bombard_reach`]
+/// How far each of its side's bombarders reaches, centre to centre
 /// ([computer-players#bombarder-reach]).
 ///
 /// [computer-players#bombarder-reach]: ../../../../docs/spec/computer-players.toml
 fn bombard_reaches(picture: &Picture) -> HashMap<Member, f32> {
-    /// Room for the size of what's shelled, which ranges are measured to
-    /// the edge of.
-    const SIZE: f32 = 30.0;
     let world = picture.world;
-    let organizations = (picture.organizations.iter().copied())
-        .filter(|&r| world.bombards_at_all(r))
-        .map(|r| {
-            let centre = world.centre(r);
-            let reach = (world.survivors(r))
-                .filter_map(|u| {
-                    let fighter = world.units[u].fighter.as_ref()?;
-                    let ranges = world.ranges(u);
-                    let longest = (fighter.weapons.iter().zip(ranges))
-                        .filter(|(w, _)| w.bombard && !w.defends)
-                        .map(|(_, range)| range)
-                        .fold(0.0, f32::max);
-                    Some(longest + crate::distance(centre, world.units[u].position))
-                })
-                .fold(0.0, f32::max);
-            (Member::Organization(r), reach + SIZE)
-        });
-    let buildings = (picture.buildings.iter().copied())
-        .filter_map(|b| Some((Member::Building(b), building_bombard_reach(world, b)?)));
+    let organizations = (picture.organizations.iter())
+        .filter_map(|&r| Some((Member::Organization(r), world.first_bombard_range(r)?)));
+    let buildings = (picture.buildings.iter())
+        .filter_map(|&b| Some((Member::Building(b), building_bombard_reach(world, b)?)));
     organizations.chain(buildings).collect()
 }
 
@@ -1956,55 +1935,47 @@ pub(super) fn building_bombard_reach(world: &crate::World, b: usize) -> Option<f
     (range > 0.0).then_some(range)
 }
 
-/// How unit `m` fits bombard `goal` on a thing, at `at` and `seen` or not: an organization
-/// already in reach of it, by its combat value, or a building in reach of
-/// where it really is. A building stays on the goal once on it, however
-/// far the target goes ([computer-players#bombarders]).
+/// How unit `m` fits bombard `goal` on `piece`: a bombarder in reach of
+/// where that really is, or already on the goal, however far the target
+/// has gone since ([computer-players#bombarders]).
 ///
 /// [computer-players#bombarders]: ../../../../docs/spec/computer-players.toml
 fn bombard_fit(
     planner: &Planner,
     picture: &Picture,
     goal: &Goal,
-    (piece, at, seen): (Piece, [f32; 2], bool),
+    piece: Piece,
     reaches: &HashMap<Member, f32>,
     m: Member,
 ) -> Fit {
-    let world = picture.world;
-    let target = shelled(piece, at, seen);
+    let (ego, world, kind) = (planner.ego(), picture.world, goal.key.kind());
     let Some(&reach) = reaches.get(&m) else {
         return Fit::default();
     };
-    let kind = goal.key.kind();
-    match m {
-        Member::Organization(r) => {
-            let serves =
-                crate::within(world.centre(r), at, reach) && world.bombards_from_here(r, target);
-            if !serves {
-                return Fit::default();
-            }
-            Fit {
-                serves,
-                seconds: None,
-                preference: liking::preference(planner.ego(), world, kind, r),
-                combat: combat_value(world, Piece::Organization(r)),
-                explorer: 0.0,
-            }
-        }
-        Member::Building(b) => {
-            let now = world.middle(piece);
-            let held = planner.served(m) == Some(&goal.key);
-            if !held && !crate::within(world.buildings[b].position, now, reach) {
-                return Fit::default();
-            }
-            Fit {
-                serves: true,
-                seconds: None,
-                preference: liking::building_preference(planner.ego(), world, kind, b),
-                combat: combat_value(world, Piece::Building(b)),
-                explorer: 0.0,
-            }
-        }
-        Member::Plane { .. } => Fit::default(),
+    let (own, preference) = match m {
+        Member::Organization(r) => (
+            Piece::Organization(r),
+            liking::preference(ego, world, kind, r),
+        ),
+        Member::Building(b) => (
+            Piece::Building(b),
+            liking::building_preference(ego, world, kind, b),
+        ),
+        Member::Plane { .. } => return Fit::default(),
+    };
+    let position = |piece| match piece {
+        Piece::Organization(r) => world.standing_point(r),
+        Piece::Building(b) => world.buildings[b].position,
+    };
+    let held = planner.served(m) == Some(&goal.key);
+    if !held && !crate::within(position(own), position(piece), reach) {
+        return Fit::default();
+    }
+    Fit {
+        serves: true,
+        seconds: None,
+        preference,
+        combat: combat_value(world, own),
+        explorer: 0.0,
     }
 }
