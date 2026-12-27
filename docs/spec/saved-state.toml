@@ -646,9 +646,9 @@ text = '''Guard ([combat](combat.toml), Guard orders). `guard_doing` (`guard_unk
 id = "group-pending-facing"
 tags = ["code"]
 text = '''
-The `organization_mind`'s own `facing` is a facing the regiment has still to turn to, (0, 0) for none. It's set whenever the regiment starts a move or a guard: to the facing the move or guard order carried, and to (0, 0) for one that carried none and for the moves a regiment makes for itself (running from a rout, retreating, closing on a target). It's used up at the regiment's first look once it's idle, or at its next look while reforming: the regiment turns to it at once, its places with it, as on arriving with a facing ([movement](movement.toml#regiment-arrival-facing)), and it goes back to (0, 0). The turn sends no one anywhere: a member already on its way to its place keeps going where it was sent and faces the new way when it stops; one already standing in place stays as it is.
+The `organization_mind`'s own `facing` is a facing the regiment has still to turn to, (0, 0) for none. It's set whenever the regiment sets off on a Move, a Run, an attack on the ground or a guard, and again when it takes one up after a fight: to the facing the order carried, and to (0, 0) for one that carried none and for the moves a regiment makes for itself (running from a rout, retreating, closing on a target). It's used up at the regiment's first look once it's idle, or at its next look while reforming: the regiment turns to it at once, its places with it, as on arriving with a facing ([movement](movement.toml#regiment-arrival-facing)), and it goes back to (0, 0). The turn sends no one anywhere: a member already on its way to its place keeps going where it was sent and faces the new way when it stops; one already standing in place stays as it is.
 
-So while a regiment reforms it's almost always (0, 0): a rout or retreat cleared it as the regiment set off. Only a fight that broke out before a move's or guard's facing was used, and that ended in a reform, leaves one there. A save writes (0, 0) for a reforming regiment.
+So while a regiment reforms it's almost always (0, 0): a rout or retreat cleared it as the regiment set off. Only a fight that broke out before such an order's facing was used, and that ended in a reform, leaves one there. A save writes (0, 0) for a reforming regiment.
 '''
 
 [[topic.rule]]
@@ -744,7 +744,13 @@ under = "Orders and minds"
 [[topic.rule]]
 id = "order-facing-speed-queue"
 tags = ["code"]
-text = '''`command` `unknown1` is three values: a facing, (x, y), to turn to on arrival; a speed (f4), 0 for full speed, never more than the actor's top speed; and whether the order goes on the end of the actor's queue instead of replacing what it's doing (u1, the player's modifier key). The facing counts only with flag 0x8 and the speed only with flag 0x10.'''
+text = '''
+`command` `unknown1` is three values: a facing, (x, y), to turn to on arrival; a speed (f4), 0 for full speed, never more than the actor's top speed; and whether the order goes on the end of the actor's queue instead of replacing what it's doing (u1, the player's modifier key). The facing counts only with flag 0x8 and the speed only with flag 0x10.
+
+An attack on the ground is a `kill` with flag 0x4 and its `position`, and keeps its facing as a `move` does:
+- Queued, in its entry in `commands` (a group's order, in the group's queue). It's read when the regiment takes the order up.
+- Being carried out, in three places: the `command`, which isn't read again for it; `move_facing`, the order's own copy, which it goes by when it takes up again after a fight; and the mind's own `facing` ([group-pending-facing](#group-pending-facing)), which it turns to on arriving. So for the facing to be honoured after loading, a regiment on its way needs it in both of the last two; one saved during a fight that interrupted the order, or reforming after it, needs it in `move_facing`.
+'''
 
 [[topic.rule]]
 id = "order-yes-no"

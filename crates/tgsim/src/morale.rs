@@ -1205,7 +1205,11 @@ mod tests {
                     to,
                     facing,
                 },
-                false => Command::Attack { organization, to },
+                false => Command::Attack {
+                    organization,
+                    to,
+                    facing: None,
+                },
             };
             w.apply(1, order).unwrap();
             assert_ne!(w.activity(0), "mind_resting");

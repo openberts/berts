@@ -1766,6 +1766,7 @@ mod tests {
         let attack = crate::Command::Attack {
             organization: 0,
             to: [30.0, 10.0],
+            facing: None,
         };
         w.apply(1, attack).unwrap();
         run(&mut w, 0.5);

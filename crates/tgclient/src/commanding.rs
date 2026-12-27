@@ -460,7 +460,11 @@ pub(crate) fn send(
                 to,
                 facing,
             },
-            actions::Aim::Attack => tgsim::Command::Attack { organization, to },
+            actions::Aim::Attack => tgsim::Command::Attack {
+                organization,
+                to,
+                facing,
+            },
             actions::Aim::Bombard => tgsim::Command::Bombard {
                 organization,
                 target: tgsim::Shelled::Place(to),

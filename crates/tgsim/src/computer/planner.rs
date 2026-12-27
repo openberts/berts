@@ -155,6 +155,7 @@ impl Approach {
             Approach::Attack => Command::Attack {
                 organization: r,
                 to,
+                facing: None,
             },
             Approach::Move => Command::Move {
                 organization: r,

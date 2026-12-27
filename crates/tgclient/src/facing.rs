@@ -1,5 +1,5 @@
-//! Dragging out the way a move, guard or run on a place is to face: such an
-//! order isn't given when the button goes down, but when it's let go,
+//! Dragging out the way a move, guard, run or attack on a place is to face:
+//! such an order isn't given when the button goes down, but when it's let go,
 //! facing along the drag, or with no facing for a click.
 
 use bevy::prelude::*;
@@ -28,7 +28,7 @@ pub struct Drag {
 
 /// Whether `aim` on a place takes a facing dragged out.
 pub(crate) fn takes_facing(aim: Aim) -> bool {
-    matches!(aim, Aim::Move | Aim::Guard | Aim::Run)
+    matches!(aim, Aim::Move | Aim::Guard | Aim::Run | Aim::Attack)
 }
 
 /// The way an order pressed down at `at` and let go at `to` faces: along
@@ -116,8 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn only_moves_guards_and_runs_take_a_facing() {
-        assert!(takes_facing(Aim::Move) && takes_facing(Aim::Guard) && takes_facing(Aim::Run));
-        assert!(!takes_facing(Aim::Attack) && !takes_facing(Aim::Explore));
+    fn only_moves_guards_runs_and_attacks_take_a_facing() {
+        for aim in [Aim::Move, Aim::Guard, Aim::Run, Aim::Attack] {
+            assert!(takes_facing(aim), "{aim:?}");
+        }
+        assert!(!takes_facing(Aim::Bombard) && !takes_facing(Aim::Explore));
     }
 }

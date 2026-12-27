@@ -66,7 +66,9 @@ impl World {
                 target,
             } => self.may_bombard(player, organization, target),
             Command::Guard { organization, .. } => self.may_post(player, organization),
-            Command::Attack { organization, to } if self.shells_ground(organization) => {
+            Command::Attack {
+                organization, to, ..
+            } if self.shells_ground(organization) => {
                 self.may_shell(player, organization, Shelled::Place(to))
             }
             Command::Move { organization, .. }
@@ -269,10 +271,18 @@ impl World {
                 to,
                 facing,
             } => self.order_move(organization, to, facing),
-            Command::Attack { organization, to } if bombard => {
-                self.order_bombard(organization, Shelled::Place(to))
-            }
-            Command::Attack { organization, to } => self.order_attack(organization, to),
+            // Shelling the ground, it never turns to the facing
+            // ([combat#locked-bombard-slot]).
+            //
+            // [combat#locked-bombard-slot]: ../../../docs/spec/combat.toml
+            Command::Attack {
+                organization, to, ..
+            } if bombard => self.order_bombard(organization, Shelled::Place(to)),
+            Command::Attack {
+                organization,
+                to,
+                facing,
+            } => self.order_attack(organization, to, facing),
             Command::Run {
                 organization,
                 to,
@@ -474,9 +484,11 @@ impl World {
         let fine = match command {
             Command::Move { to, facing, .. }
             | Command::Guard { to, facing, .. }
-            | Command::Run { to, facing, .. } => on_map(to) && facing.as_ref().is_none_or(finite),
-            Command::Attack { to, .. }
-            | Command::Explore { to, .. }
+            | Command::Run { to, facing, .. }
+            | Command::Attack { to, facing, .. } => {
+                on_map(to) && facing.as_ref().is_none_or(finite)
+            }
+            Command::Explore { to, .. }
             | Command::AirRecon { at: to, .. }
             | Command::AirAttack { at: to, .. }
             | Command::Bombard {
@@ -769,10 +781,10 @@ impl World {
         self.advance(organization, target, Order::Move, None, facing);
     }
 
-    fn order_attack(&mut self, organization: usize, target: [f32; 2]) {
+    fn order_attack(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
         // It leaves any fight to go, as a move does.
         self.leave_fight(organization);
-        self.advance(organization, target, Order::Attack, None, None);
+        self.advance(organization, target, Order::Attack, None, facing);
     }
 
     /// Sends an organization after `enemy`, or its `unit`; onto one it

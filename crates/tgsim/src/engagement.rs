@@ -1183,6 +1183,7 @@ mod tests {
         let attack = Command::Attack {
             organization: 0,
             to: [20.0, 10.0],
+            facing: None,
         };
         w.apply(1, attack).unwrap();
         assert!(w.organizations[0].engaged.is_empty());
@@ -1333,6 +1334,7 @@ mod tests {
             Command::Attack {
                 organization: 0,
                 to: [10.0, 50.0],
+                facing: Some([1.0, 0.0]),
             },
         )
         .unwrap();
@@ -1350,6 +1352,9 @@ mod tests {
         run(&mut w, 25.0);
         assert!(near(w.organizations[0].position, [10.0, 50.0]));
         assert!(!w.underway(0));
+        // The fight didn't lose the facing it was dragged out with
+        // (`movement#regiment-arrival-facing`).
+        assert!(near(w.organizations[0].facing, [1.0, 0.0]));
         assert_eq!(w.organizations[0].order, Order::Move);
         assert_eq!(w.organizations[0].current_formation(), 0);
     }
@@ -1455,6 +1460,7 @@ mod tests {
             Command::Attack {
                 organization: 0,
                 to: [10.0, 50.0],
+                facing: None,
             },
         )
         .unwrap();

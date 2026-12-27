@@ -365,7 +365,11 @@ impl World {
                 to,
                 facing,
             }],
-            Carried::Attack(to) => vec![Command::Attack { organization, to }],
+            Carried::Attack { to, facing } => vec![Command::Attack {
+                organization,
+                to,
+                facing,
+            }],
             // Onto an enemy it becomes an attack on it.
             Carried::MoveOnto(id) | Carried::PursueOnto(id) => vec![Command::MoveOnto {
                 organization,
@@ -665,7 +669,20 @@ impl World {
                 None => self.thing_id(p.into()),
             })),
             Order::Run => Some(Carried::Run { to: headed, facing }),
-            Order::Attack => Some(Carried::Attack(headed)),
+            Order::Attack => Some(match (&t.pending, t.resume) {
+                (Some(p), _) => Carried::Attack {
+                    to: p.to,
+                    facing: p.ordered.then_some(p.facing),
+                },
+                (None, Some((to, facing))) => Carried::Attack {
+                    to,
+                    facing: Some(facing),
+                },
+                (None, None) => Carried::Attack {
+                    to: o.position,
+                    facing: o.turn_to,
+                },
+            }),
             Order::Move => {
                 if let Some(p) = &t.pending {
                     let facing = p.ordered.then_some(p.facing);
@@ -693,7 +710,7 @@ impl World {
         Some(match *command {
             Command::Move { to, facing, .. } => Carried::Move { to, facing },
             Command::Run { to, facing, .. } => Carried::Run { to, facing },
-            Command::Attack { to, .. } => Carried::Attack(to),
+            Command::Attack { to, facing, .. } => Carried::Attack { to, facing },
             Command::Pursue { enemy, unit, .. } => Carried::Pursue(match unit {
                 Some(u) => self.units[u].id,
                 None => self.thing_id(enemy.into()),
@@ -1344,7 +1361,38 @@ mod tests {
             })
         );
         w.organizations[0].order = Order::Attack;
-        assert_eq!(w.orders(0).current, Some(Carried::Attack(to)));
+        assert_eq!(
+            w.orders(0).current,
+            Some(Carried::Attack {
+                to,
+                facing: Some(facing)
+            })
+        );
+    }
+
+    #[test]
+    fn a_saved_attack_on_the_ground_keeps_the_facing_it_was_dragged_out_with() {
+        // `saved-state#order-facing-speed-queue`
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let to = [30.0, 30.0];
+        for facing in [Some([1.0, 0.0]), None] {
+            let attack = Command::Attack {
+                organization: 0,
+                to,
+                facing,
+            };
+            let mut w = world(pathing());
+            order(&mut w, 7, attack.clone());
+            let command = Box::new(attack);
+            order(&mut w, 7, Command::Queued { command });
+            run(&mut w, 1.0);
+            let saved = w.orders(0);
+            let kept = Carried::Attack { to, facing };
+            assert_eq!(saved.current, Some(kept.clone()));
+            assert_eq!(saved.queued, [kept]);
+            let loaded = reload(&w, 0, world(pathing()));
+            assert_eq!(loaded.orders(0), saved);
+        }
     }
 
     #[test]

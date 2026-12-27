@@ -776,6 +776,7 @@ mod tests {
         let attack = |to| Command::Attack {
             organization: 0,
             to,
+            facing: None,
         };
         let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
         w.organizations[0].locked_bombard = true;

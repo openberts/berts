@@ -316,6 +316,7 @@ mod tests {
         let across = Command::Attack {
             organization: 0,
             to: [30.0, 10.0],
+            facing: None,
         };
         order(&mut w, 1, across);
         run(&mut w, 2.0);

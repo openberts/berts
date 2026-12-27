@@ -410,6 +410,21 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_facing_no_finite_way_is_refused() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        for x in [f32::INFINITY, f32::NAN] {
+            let attack = Command::Attack {
+                organization: 0,
+                to: [10.0, 30.0],
+                facing: Some([x, 0.0]),
+            };
+            assert!(w.apply(7, attack.clone()).is_err(), "{x}");
+            assert!(w.apply(7, queued(attack)).is_err(), "{x}");
+        }
+        assert!(w.organizations[0].queue.is_empty() && !w.underway(0));
+    }
+
+    #[test]
     fn a_queued_order_is_checked_as_given_and_a_refused_one_goes_into_no_queue() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         w.apply(7, to([10.0, 30.0])).unwrap();

@@ -253,7 +253,11 @@ text = '''**Getting onto its route.** Every point keeps the leader's heading, so
 [[topic.rule]]
 id = "regiment-arrival-facing"
 tags = ["code"]
-text = '''When the regiment arrives (within 0.5 of where it was sent), it faces along the route's last leg. If the move order carried a facing (the player drags one out as the order is given, [commands](commands.toml#targeted-commands)), the regiment turns to it at once instead, its places turning with it, and the order's facing is then forgotten. Then every member is sent to its place, each on a move of its own from where it stands, and faces the regiment's facing when it gets there.'''
+text = '''
+When the regiment arrives (within 0.5 of where it was sent), it faces along the route's last leg. If its order carried a facing (a Move, a Run, a guard of a place or an attack on the ground can, [commands](commands.toml#order-facing)), the regiment turns to it at once instead, its places turning with it, and the order's facing is then forgotten. Then every member is sent to its place, each on a move of its own from where it stands, and faces the regiment's facing when it gets there.
+
+A fight on the way doesn't lose the order's facing: the order takes up again with it, and the regiment turns to it on arriving. Only a chase during the fight does ([combat](combat.toml#chase-loses-move)).
+'''
 
 [[topic]]
 title = "Keeping place"
@@ -446,7 +450,7 @@ The fresh group is made of everything selected before any regiment is asked whet
 [[topic.rule]]
 id = "group-stand-in-move"
 tags = ["code"]
-text = '''That stand-in Move is still part of the group's order, not one given to the regiment alone. It heads for the regiment's own place round the order's point, or round the thing as it moves, whatever the order was (a bombard or an attack on a place included), as the group's own move there would ([group-place-aim](#group-place-aim)); it doesn't go to the exact point clicked. It keeps pace with the group like the others ([arrival-timing](#arrival-timing)), if it takes part ([who-takes-part](#who-takes-part)), and the group's order isn't done until it too is at rest ([group-order-done](#group-order-done)). This is the same for an order given at once and for one queued with Shift, when the group takes it up, and again whenever the group gives its order again ([group-resends-order](#group-resends-order)).'''
+text = '''That stand-in Move is still part of the group's order, not one given to the regiment alone. It heads for the regiment's own place round the order's point, or round the thing as it moves, whatever the order was (a bombard or an attack on a place included), as the group's own move there would ([group-place-aim](#group-place-aim)); it doesn't go to the exact point clicked. It carries no facing, even when the group's order does. It keeps pace with the group like the others ([arrival-timing](#arrival-timing)), if it takes part ([who-takes-part](#who-takes-part)), and the group's order isn't done until it too is at rest ([group-order-done](#group-order-done)). This is the same for an order given at once and for one queued with Shift, when the group takes it up, and again whenever the group gives its order again ([group-resends-order](#group-resends-order)).'''
 
 [[topic.rule]]
 id = "leaving-group"
@@ -505,6 +509,7 @@ tags = ["code"]
 text = '''
 The way the group faces is a direction on the map, f; a place (x, y) in the group's frame lies x × (f.y, −f.x) + y × f from the centre on the map, so y is ahead and x sideways.
 - Any order on a place or a thing (a move, a guard, an attack, a bombard, Run, Explore) sets f when the group takes it up: the order's own facing if it carried one, else the direction from the group's centre to the order's point (the thing's position for an order on a thing). The centre here is that of its regiments, worked out as a selection's is ([spread-from-selection-centre](#spread-from-selection-centre)), or, for a group that had finished its last order, the point it was put at then (below), so a queued move faces from the previous order's point to its own.
+- An order's own facing is handed on with the order: each regiment given a Move, a Run, a guard of a place or an attack on the ground also turns to it on arriving ([regiment-arrival-facing](#regiment-arrival-facing)), again when the group gives the order again after a fight. With none, each faces along its own route's last leg, not the group's way.
 - An order with no target leaves f as it was, and the places are worked out with it.
 - A fresh group takes f from the group last made for the same selection group ([selection](selection.toml#control-groups): the saved group, or the player's one stand-in for unsaved selections), if that group is still there; a group is gone once it has no regiments. Otherwise it starts at (0, −1). The regiments' own facings and earlier groups play no part.
 '''
@@ -514,7 +519,7 @@ id = "group-place-aim"
 tags = ["code"]
 text = '''
 While the group is carrying out an order (not while it's in a fight, below), a regiment heads for its place rather than the order's own point: the order's point (or the thing's position, as it moves) plus its place laid onto the map as the group faces. A place that would fall outside the circle of the group's zone radius round that point is pulled in along the line to the point, to the first tile centre inside. It does so:
-- for any order on a place other than a bombard: a move, a guard;
+- for any order on a place other than a bombard: a move, a guard, an attack on the ground;
 - for a move onto a thing it can't attack;
 - for an attack, a guard or a bombard on a thing, and a bombard on a place, only while the regiment stands outside that circle; inside it, it heads for the target itself.
 The group looks at this when it hands out the order and again at each of its once-a-second timing passes; a regiment whose aim changes is sent on afresh, and isn't timed that pass.
@@ -523,7 +528,7 @@ The group looks at this when it hands out the order and again at each of its onc
 [[topic.rule]]
 id = "group-order-done"
 tags = ["code"]
-text = '''A group's order is done when, at a timing pass, every one of its regiments is at rest or reforming. The group is then put at the order's point (its centre if the order was on a thing that is gone) and, unless the order was a stop or more orders are queued for it, every regiment is sent on a move to its place round that point. Then the group takes up its next queued order, if any, at its next look (once a second). A group whose order is on a thing that's gone, or whose order none of its regiments taking part can carry out, drops it the same way, at its centre.'''
+text = '''A group's order is done when, at a timing pass, every one of its regiments is at rest or reforming. The group is then put at the order's point (its centre if the order was on a thing that is gone) and, unless the order was a stop or more orders are queued for it, every regiment is sent on a move to its place round that point, with no facing, so one already there stays facing as it is. Then the group takes up its next queued order, if any, at its next look (once a second). A group whose order is on a thing that's gone, or whose order none of its regiments taking part can carry out, drops it the same way, at its centre.'''
 
 [[topic.rule]]
 id = "group-supply-zone-buffer"
