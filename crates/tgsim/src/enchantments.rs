@@ -6,7 +6,7 @@ use tgdata::{CombatEffect, Enchantment, Id};
 use crate::combat::{Hit, caught, damage, resistance};
 use crate::strikes::Incoming;
 use crate::targets::{Thing, User};
-use crate::{Held, Piece, Refused, Target, World, bounding_radius};
+use crate::{Held, Piece, Refused, State, Target, World, bounding_radius};
 
 impl World {
     /// Carries out `player`'s enchantment `operation`, aimed at `at` or
@@ -198,7 +198,8 @@ impl World {
     }
 
     /// Looks at what each thing holds for a time once a second, on its own
-    /// second: what's run its time goes. Then each unit and building takes
+    /// second: what's run its time goes, but for the dead's
+    /// ([`World::run_out`]). Then each unit and building takes
     /// the damage a second of what it holds for a time and its side's
     /// technologies do it.
     pub(crate) fn keep_enchantments(&mut self) {
@@ -208,11 +209,11 @@ impl World {
             self.organizations[r].properties.retain(|h| h.until > now);
         }
         for b in (0..self.buildings.len()).filter(|&b| due(b)) {
-            self.buildings[b].properties.retain(|h| h.until > now);
+            self.run_out(Thing::Building(b));
         }
         for u in 0..self.units.len() {
             if due(u) {
-                self.units[u].properties.retain(|h| h.until > now);
+                self.run_out(Thing::Unit(u));
                 self.suffer(Target::Unit(u));
             }
         }
@@ -220,6 +221,25 @@ impl World {
             if due(b) {
                 self.suffer(Target::Building(b));
             }
+        }
+    }
+
+    /// Drops what `t` has held its time of. A dead thing's stop counting
+    /// down until its remains are taken off the map
+    /// ([special-ops#property-per-thing]).
+    ///
+    /// [special-ops#property-per-thing]: ../../../docs/spec/special-ops.toml
+    pub(crate) fn run_out(&mut self, t: Thing) {
+        let lies = match t {
+            Thing::Unit(u) => self.units[u].died.is_some() && self.unit_on_map(u),
+            Thing::Building(b) => {
+                matches!(self.buildings[b].state, State::Destroyed(_)) && self.building_on_map(b)
+            }
+            Thing::Organization(_) | Thing::Prop(_) => false,
+        };
+        let now = self.time;
+        if let Some(held) = self.held_by_mut(t).filter(|_| !lies) {
+            held.retain(|h| h.until > now);
         }
     }
 
@@ -273,8 +293,9 @@ fn target_of(t: Thing) -> Option<Target> {
 
 #[cfg(test)]
 mod tests {
+    use crate::targets::Thing;
     use crate::testing::*;
-    use crate::{Piece, Refused, Target, World};
+    use crate::{Piece, Refused, State, Target, World};
     use tgdata::{CombatEffect, Damage, Enchantment, Id, Operation, Targets};
 
     fn targets(required: &[&str], excluded: &[&str]) -> Targets {
@@ -369,6 +390,33 @@ mod tests {
         assert_eq!(w.organizations[0].morale, morale + 1.0);
         run(&mut w, 5.5);
         assert!(!holds(&w, 0, "courage") && w.defense(Target::Unit(0)) == Some((0.0, 0.0)));
+    }
+
+    #[test]
+    fn the_dead_keep_what_they_held_until_their_remains_go() {
+        let mut w = enchanted();
+        w.rules.remains.insert("soldier".into(), [15.0, 5.0]);
+        let courage = Id::from("courage");
+        w.operate(1, &courage, [10.0, 12.0], None).unwrap();
+        w.kill(0);
+        // Its 10 seconds run out for the living alone.
+        run(&mut w, 12.0);
+        assert!(w.unit_on_map(0) && holds(&w, 0, "courage"));
+        assert!(!holds(&w, 1, "courage"));
+        run(&mut w, 10.0);
+        assert!(!w.unit_on_map(0) && !holds(&w, 0, "courage"));
+    }
+
+    #[test]
+    fn a_destroyed_building_keeps_what_it_held_until_its_remains_go() {
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        w.rules.remains.insert("house".into(), [15.0, 5.0]);
+        w.bestow(Thing::Building(0), 2, &Id::from("sandbags"), 10.0, None);
+        w.buildings[0].state = State::Destroyed(w.time);
+        run(&mut w, 12.0);
+        assert_eq!(w.buildings[0].properties.len(), 1);
+        run(&mut w, 10.0);
+        assert!(w.buildings[0].properties.is_empty());
     }
 
     #[test]

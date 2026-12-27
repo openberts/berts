@@ -130,7 +130,7 @@ impl World {
     /// The look the building at `b` is drawn with: that of the last of its
     /// template's stances whose health and states it meets. `None` for its
     /// plain one. A building changes stance at once, so none is kept.
-    pub fn building_look(&self, b: usize) -> Option<&Id> {
+    pub fn building_look(&self, b: usize) -> Option<&Name> {
         let stances = self.rules.stances.get(&self.buildings[b].template)?;
         let share = self.health_share(Target::Building(b))?;
         let states = std::cell::LazyCell::new(|| self.building_states(b));

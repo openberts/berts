@@ -195,7 +195,7 @@ pub(crate) struct BuildingView {
     turrets: TurretYaws,
     /// The look its model is drawn in, if it's in another skin than its
     /// plain one's.
-    look: Option<tgdata::Id>,
+    look: Option<tgdata::Name>,
     /// The model it plays while it packs or unpacks, shown in its place,
     /// and whether it's unpacking.
     pub(crate) packing: Option<(Entity, bool)>,

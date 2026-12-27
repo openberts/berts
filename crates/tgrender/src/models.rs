@@ -1214,7 +1214,7 @@ impl Models {
 
     /// Whether `look` draws `template`'s model in another skin, for
     /// [`Self::redress`].
-    pub fn has_dress(&self, template: &str, look: &Id) -> bool {
+    pub fn has_dress(&self, template: &str, look: &tgdata::Name) -> bool {
         (self.view(template)).is_some_and(|v| v.dresses.iter().any(|d| d.ids == *look))
     }
 
@@ -1228,7 +1228,7 @@ impl Models {
         assets: &mut ModelAssets,
         root: Entity,
         thing: &Thing,
-        look: Option<&Id>,
+        look: Option<&tgdata::Name>,
         colour: SideColour,
         children: &Children,
         clock: ModelClock,

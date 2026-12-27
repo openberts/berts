@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use tgdata::{Id, VfxCue, VfxTint};
+use tgdata::{Id, Targets, VfxCue, VfxTint};
 use tgrender::Tint;
 use tgsim::{Target, World};
 
@@ -12,9 +12,8 @@ use crate::Sim;
 use crate::fog::{Fog, Look};
 use crate::views::{BuildingView, UnitView};
 
+use super::Effects;
 use super::notice::Seen;
-use super::play::fits;
-use super::{Aim, Effects};
 
 /// A tint a property or state shows: its effect, its pulse, and whether it
 /// runs on the wall clock rather than game time.
@@ -26,8 +25,8 @@ const STEPS: f32 = 16.0;
 
 impl Effects {
     /// The tints `me`, of `template`, shows as last `seen`, in order: those
-    /// of the properties it holds, then those that entering each of its
-    /// states started, which last until it leaves it.
+    /// of the properties it holds, dead or not, then those that entering
+    /// each of its states started, which last until it leaves it.
     pub(super) fn tints(
         &self,
         sim: &World,
@@ -37,7 +36,7 @@ impl Effects {
     ) -> Vec<Shown<'_>> {
         let held = (seen.held.iter())
             .flat_map(|p| self.properties.get(p).into_iter().flatten())
-            .filter(|c| fits(sim, &c.targets, Some(me), Some(Aim::Thing(me))));
+            .filter(|c| c.targets == Targets::default() || sim.has_types(me, &c.targets, me));
         let entered = (self.objects.get(template).into_iter())
             .flat_map(|o| &o.entered)
             .filter(|(state, _)| seen.states.contains(state))

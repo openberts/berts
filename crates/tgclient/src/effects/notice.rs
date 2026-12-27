@@ -94,14 +94,18 @@ pub(super) const RAISE: &str = "VFXCONSTRUCTIONRAISEMODIFIER";
 
 pub(super) use tgsim::states::DEAD;
 
-/// The properties a unit holds while it lives; a regiment's leader plays
-/// those its regiment holds, as the regiment's.
+/// The properties a unit holds, until its remains are taken off the map
+/// ([special-ops](../../../../docs/spec/special-ops.toml#whenadded-effects));
+/// a regiment's living leader plays those its regiment holds, as the
+/// regiment's.
 pub(super) fn held(sim: &World, unit: usize) -> Vec<Id> {
-    if !sim.units[unit].alive() {
+    let alive = sim.units[unit].alive();
+    let lies = sim.units[unit].died.is_some() && sim.unit_on_map(unit);
+    if !alive && !lies {
         return Vec::new();
     }
     let organization = &sim.organizations[sim.units[unit].organization];
-    let leads = organization.leader.map(|p| organization.units[p]) == Some(unit);
+    let leads = alive && organization.leader.map(|p| organization.units[p]) == Some(unit);
     let regiments = (organization.properties.iter()).filter(|_| leads);
     let mut out: Vec<Id> = Vec::new();
     for p in sim.lasting(unit).chain(regiments.map(|h| &h.property)) {
@@ -112,11 +116,13 @@ pub(super) fn held(sim: &World, unit: usize) -> Vec<Id> {
     out
 }
 
-/// The properties a building holds for a time while it stands.
-pub(super) fn building_held(b: &tgsim::Building) -> Vec<Id> {
-    match b.gone() {
-        true => Vec::new(),
-        false => b.properties.iter().map(|h| h.property.clone()).collect(),
+/// The properties a building holds for a time, until it's off the map,
+/// remains and all.
+pub(super) fn building_held(sim: &World, b: usize) -> Vec<Id> {
+    let properties = &sim.buildings[b].properties;
+    match sim.building_on_map(b) {
+        true => properties.iter().map(|h| h.property.clone()).collect(),
+        false => Vec::new(),
     }
 }
 
@@ -285,7 +291,7 @@ pub(super) fn notice(
             target: b.shot_at,
             applied: &b.applied,
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
-            held: building_held(b),
+            held: building_held(sim, view.building),
             attack: Attacked::default(),
             defended: Shot::default(),
         };
@@ -497,6 +503,27 @@ mod tests {
         let leader = w.organizations[0].units[0];
         assert_eq!(held(&w, leader), [Id::from("resupplied")]);
         w.organizations[0].leader = None;
+        assert!(held(&w, leader).is_empty());
+    }
+
+    #[test]
+    fn the_dead_hold_their_own_properties_until_their_remains_go() {
+        let mut rules = tgsim::Rules::default();
+        rules.remains.insert("soldier".into(), [1.0, 1.0]);
+        let mut w = crate::orders::testing::fresh_by(rules);
+        let hold = |property: &str| tgsim::Held {
+            property: Id::from(property),
+            until: 100.0,
+            by: None,
+        };
+        let leader = w.organizations[0].units[0];
+        w.organizations[0].leader = Some(0);
+        w.organizations[0].properties.push(hold("resupplied"));
+        w.units[leader].properties.push(hold("courage"));
+        assert_eq!(held(&w, leader), ["courage", "resupplied"].map(Id::from));
+        w.units[leader].died = Some(w.time);
+        assert_eq!(held(&w, leader), [Id::from("courage")]);
+        w.time += 2.0;
         assert!(held(&w, leader).is_empty());
     }
 }

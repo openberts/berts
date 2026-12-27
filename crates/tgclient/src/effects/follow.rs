@@ -7,15 +7,15 @@ use tgrender::Playing as Rigged;
 use tgrender::decals::{DecalMaterial, decal_colour, drape};
 use tgrender::screen::{OnScreen, ScreenTest};
 use tgrender::space::map_point;
-use tgsim::{Seen, Target};
+use tgsim::{Seen, Target, World};
 
 use crate::fog::{Fog, Look};
 use crate::ui::visible;
-use crate::views::{BuildingView, Redressed};
+use crate::views::{BuildingView, Redressed, sunk};
 use crate::{Loaded, Sim};
 
 use super::{
-    Effect, Effects, Follow, InSight, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied,
+    Cause, Effect, Effects, Follow, InSight, NightOnly, NotInFilm, OnThing, Stopped, Subject, Tied,
 };
 
 /// A picture laid on the ground that takes time to show or to go.
@@ -127,6 +127,16 @@ pub(super) fn only_recalled(
     }
 }
 
+/// Whether `thing`'s remains are drawn as taken off the map, which is up
+/// to a step before the sim takes them, at game time `now`.
+fn sunk_away(sim: &World, thing: Target, now: f32) -> bool {
+    let remains = match thing {
+        Target::Unit(u) => sim.unit_remains(u),
+        Target::Building(b) => sim.building_remains(b),
+    };
+    remains.is_some_and(|r| sunk(r, now).is_none())
+}
+
 /// What [`follow`] reads and moves of an effect.
 pub(super) type Playing<'a> = (
     Entity,
@@ -165,7 +175,7 @@ pub(super) fn shed(
 /// is up, whose thing has gone, or that went off screen.
 pub(super) fn follow(
     mut commands: Commands,
-    (time, real): (Res<Time>, Res<Time<Real>>),
+    (time, real, fixed): (Res<Time>, Res<Time<Real>>, Res<Time<Fixed>>),
     sim: Res<Sim>,
     mut effects: Query<Playing>,
     (lit, fog): (Res<Effects>, Res<Fog>),
@@ -173,11 +183,16 @@ pub(super) fn follow(
     (rigs, screens): (Query<&Rigged>, Query<&OnScreen>),
 ) {
     let now = time.elapsed_secs_f64();
+    let drawn = sim.time_at(fixed.overstep_fraction());
     // A building's view stays once it's gone, and fog hides one that's
-    // still there, so that's asked of the sim.
-    let stays = |anchor: Entity| {
-        (anchors.get(anchor).ok())
-            .filter(|(_, _, b)| b.is_none_or(|v| !sim.0.buildings[v.building].gone()))
+    // still there, so that's asked of the sim. What a property shows stays
+    // on its remains.
+    let stays = |anchor: Entity, held: bool| {
+        let there = |b: usize| match held {
+            true => sim.0.building_on_map(b),
+            false => !sim.0.buildings[b].gone(),
+        };
+        (anchors.get(anchor).ok()).filter(|(_, _, b)| b.is_none_or(|v| there(v.building)))
     };
     for (
         e,
@@ -207,7 +222,11 @@ pub(super) fn follow(
             commands.entity(e).despawn();
             continue;
         }
-        let orphaned = tied.is_some_and(|t| stays(t.0).is_none());
+        let held = matches!(effect.cause, Some(Cause::Holding(_)));
+        let orphaned = tied.is_some_and(|t| stays(t.0, held).is_none());
+        // Left showing as its thing's remains go, for its end to fade it.
+        let ending =
+            held && matches!(effect.by, Some(Subject::Thing(t)) if sunk_away(&sim.0, t, drawn));
         if stopped || orphaned {
             // A picture with a time to go in goes over it, from however
             // much of it shows, left where it lies.
@@ -217,6 +236,11 @@ pub(super) fn follow(
                     (f.life, f.settled) = (Some((clock - f.made) as f32), false);
                     effect.ends = Some(clock + f64::from(f.decal.fade[1]));
                     commands.entity(e).remove::<(Tied, Stopped)>();
+                    // The property's own end, still to come if its thing's
+                    // model went first, mustn't start it over.
+                    if held {
+                        effect.by = None;
+                    }
                     if let Some(mut lying) = lying {
                         lying.on = None;
                     }
@@ -230,7 +254,9 @@ pub(super) fn follow(
             }
             continue;
         }
-        if let Some((_, shown, _)) = tied.and_then(|t| stays(t.0)) {
+        if let Some((_, shown, _)) = tied.and_then(|t| stays(t.0, held))
+            && !ending
+        {
             visibility.set_if_neq(with(shown));
         }
         // Scenery's effects go when it's cleared, and are hidden with it
@@ -243,12 +269,14 @@ pub(super) fn follow(
             visibility.set_if_neq(with(shown));
         }
         if let Some(mut f) = follow {
-            let Some((root, shown, building)) = stays(f.anchor) else {
+            let Some((root, shown, building)) = stays(f.anchor, held) else {
                 commands.entity(e).despawn();
                 continue;
             };
             // Hidden with what it's on, as in the fog.
-            visibility.set_if_neq(with(shown));
+            if !ending {
+                visibility.set_if_neq(with(shown));
+            }
             // What's on a site stays on the ground as its model's sunk.
             let standing = building.filter(|v| sim.0.buildings[v.building].constructing);
             let root = match standing {
