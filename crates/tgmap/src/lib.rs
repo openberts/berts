@@ -25,6 +25,7 @@ mod tile_terrains;
 mod towns;
 mod underway;
 mod units;
+mod zones;
 
 pub use areas::{Area, AreaShape};
 pub use buildings::Building;
@@ -35,7 +36,7 @@ pub use orders::{Carried, Orders, put_joining, put_unloading};
 pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
-pub use props::{Prop, PropTemplate};
+pub use props::{Marker, Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
@@ -56,12 +57,13 @@ pub use units::{
     Arrangement, BUILDING_PADDING, Division, Formation, Member, Organization, Outcome, Packs,
     Player, Recruits, START_LOCATION, Team, Trailer, UNPACKED_FACING, Unpacks, owner, relation,
 };
+pub use zones::{Claim, Newcomer, Zones, keeps_settlements_off, same_spot};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tgck::map::{Rule, RuleValue, Terrain, Thing, Value};
-use tgdata::{GameData, Id, Nation, RuleKind, RuleValues, Shape};
+use tgdata::{GameData, Id, Nation, RuleKind, RuleValues, Shape, ZoneRules};
 
 pub struct Map {
     /// The file name without its extension, e.g. `(2v2)Berlin`.
@@ -109,8 +111,12 @@ pub struct Map {
     pub areas: Vec<Area>,
     /// The views its triggers move the camera to.
     pub cameras: Vec<Camera>,
-    /// The sight-givers and markers placed in it.
+    /// The sight-givers and markers placed in it. A marker with a building
+    /// on it isn't among [`Map::things`].
     pub props: Vec<Prop>,
+    /// The zones claimed by the settlements the map stores and the
+    /// placeholders it keeps, for as long as the match lasts.
+    pub claims: Vec<Claim>,
     /// The soft shape of each organization template, which places a
     /// regiment of it in an area.
     pub organization_soft: HashMap<Id, Shape>,
@@ -487,7 +493,13 @@ impl Map {
             .flat_map(|t| std::iter::once(t).chain(t.members()))
             .filter_map(|t| Some((t.head.id, t.actor()?.denizen()?.clone())))
             .collect();
+        let used = or_warn(
+            map.used_required_objects().map(Option::unwrap_or_default),
+            "used markers",
+            &mut warnings,
+        );
         let parts = Parts {
+            used,
             title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
             mountain: map.mountain_height_map().map_err(err)?.map,
@@ -591,6 +603,7 @@ impl Map {
             objectives,
             given,
             mut warnings,
+            mut used,
         } = parts;
         let mut terrain = terrain;
         let variations = game.terrain_variations();
@@ -599,7 +612,7 @@ impl Map {
         let cameras = things.iter().filter_map(Camera::of).collect();
         // Past every id the map has, kept or not, since triggers name things
         // by id.
-        let mut next = next_id(&things);
+        let mut next = next_id(&things).max(next_id(&used));
         let none = HashMap::new();
         let nations = starting.as_ref().map_or(&none, |s| s.nations);
         let (mut centres, mut replaced) = play_as(&mut things, &mut players, nations, recruits);
@@ -634,6 +647,21 @@ impl Map {
                 snap(member, bodies);
             }
         }
+        used.retain(|t| body_of(bodies, t).is_some());
+        for thing in &mut used {
+            snap(thing, bodies);
+        }
+        let zone_rules = &recruits.zone_rules;
+        let mut markers: Vec<Prop> = (used.iter())
+            .map(|t| marker_under(t, t.placement.actor, bodies))
+            .collect();
+        markers.extend(marked(
+            &mut things,
+            &replaced,
+            zone_rules,
+            bodies,
+            &mut next,
+        ));
         let pathing_of = |terrain: &Terrain, ground: &Ground| {
             let mut pathing = Pathing::new(terrain, &variations, game.area_rules());
             pathing.set_heights(|at| ground.height_at(at));
@@ -648,7 +676,16 @@ impl Map {
             off_map,
             crowded,
             warnings: unplaced,
-        } = placed(&things, bodies, &pathing);
+        } = placed(
+            &things,
+            bodies,
+            &pathing,
+            Zoning {
+                rules: zone_rules,
+                markers: &markers,
+                replaced: &replaced.iter().copied().collect(),
+            },
+        );
         retain(&mut things, |t| !off_map.contains(&t.head.id));
         warnings.extend(unplaced);
         let mut town_members = HashMap::new();
@@ -722,12 +759,34 @@ impl Map {
         let settlements = founded(&centres, &buildings, next);
         let mut spare = next + settlements.len() as u32..;
         let ids: HashSet<u32> = buildings.iter().map(|b| b.id).collect();
-        let props = props::props(
+        let by_id: HashMap<u32, Obstacle> = obstacles.iter().cloned().collect();
+        let mut props = props::props(
             buildings::standing(&standing),
             &recruits.prop_templates(),
             &game.sights(),
             &ids,
+            |t| zone_rules.marks(t),
+            &by_id,
         );
+        // One made for a building with no room goes with it.
+        markers.retain(|m| {
+            let under = m.marker.as_ref().and_then(|m| m.under);
+            under.is_none_or(|b| !crowded.contains(&b) && !off_map.contains(&b))
+        });
+        props.extend(markers);
+        let claims = (standing.iter())
+            .filter(|t| {
+                let template = template_id(t);
+                let reserves = zone_rules.reserving.contains(&template);
+                zone_rules.walls.contains_key(&template)
+                    || (reserves && !zone_rules.marks(&template))
+            })
+            .map(|t| Claim {
+                template: template_id(t),
+                owner: owner(t),
+                position: units::ground_position(t),
+            })
+            .collect();
         let scenery = obstacles
             .into_iter()
             .filter(|(id, _)| !ids.contains(id))
@@ -771,6 +830,7 @@ impl Map {
             areas,
             cameras,
             props,
+            claims,
             organization_soft: recruits.organization_soft(),
             rules,
             given,
@@ -810,6 +870,8 @@ struct Parts {
     mountain: tgck::map::HeightMap,
     terrain: Terrain,
     things: Vec<Thing>,
+    /// The markers with buildings on them.
+    used: Vec<Thing>,
     /// How many updatables the map stores, which its defenders are
     /// checked against.
     defenders: Option<u32>,
@@ -1257,13 +1319,20 @@ impl Map {
         self.organizations.retain(|r| !leaving.contains(&r.owner));
         self.settlements.retain(|s| !leaving.contains(&s.owner));
         (self.props).retain(|p| !p.owner.is_some_and(|o| leaving.contains(&o)));
+        (self.claims).retain(|c| !c.owner.is_some_and(|o| leaving.contains(&o)));
         // A building whose own owner stays still goes with an organization
         // it stands in that leaves.
         let standing: HashSet<u32> = buildings::standing(&self.things)
             .map(|(t, _)| t.head.id)
             .collect();
+        let before: HashSet<u32> = self.buildings.iter().map(|b| b.id).collect();
         take_buildings(&mut self.buildings, &mut self.pathing, |b| {
             leaving.contains(&b.owner) || !standing.contains(&b.id)
+        });
+        let left: HashSet<u32> = self.buildings.iter().map(|b| b.id).collect();
+        self.props.retain(|p| {
+            let under = p.marker.as_ref().and_then(|m| m.under);
+            under.is_none_or(|b| !before.contains(&b) || left.contains(&b))
         });
     }
 }
@@ -1414,6 +1483,74 @@ fn without(things: &[Thing], gone: &HashSet<u32>) -> Vec<Thing> {
     out
 }
 
+/// The marker `t`, with the building of id `under` on it.
+fn marker_under(t: &Thing, under: u32, bodies: &Bodies) -> Prop {
+    let body = body_of(bodies, t);
+    let shape = body.and_then(|b| Some((b.blocking.filter(|_| b.fixed && !b.ethereal)?, b.soft)));
+    Prop {
+        id: t.head.id,
+        template: template_id(t),
+        owner: None,
+        position: units::ground_position(t),
+        facing: units::unit_facing(t),
+        marker: Some(Marker {
+            obstacle: shape.map(|(shape, soft)| obstacle_of(t, shape, soft)),
+            under: Some(under),
+        }),
+    }
+}
+
+/// The markers under those of `things` put in place of others, by id in
+/// `replaced`, that have to stand on one: whichever is there already,
+/// taken off `things`, or else one made for it, numbered from `next`
+/// ([match-start#replacement-requirements]).
+///
+/// [match-start#replacement-requirements]: ../../../docs/spec/match-start.toml
+fn marked(
+    things: &mut Vec<Thing>,
+    replaced: &[u32],
+    rules: &ZoneRules,
+    bodies: &Bodies,
+    next: &mut u32,
+) -> Vec<Prop> {
+    let mut out = Vec::new();
+    for id in created(things, replaced) {
+        let Some(of) = things.iter().find(|t| t.head.id == id) else {
+            continue;
+        };
+        let Some(template) = rules.required.get(&template_id(of)) else {
+            continue;
+        };
+        let at = units::ground_position(of);
+        let there = things
+            .iter()
+            .position(|t| template_id(t) == *template && same_spot(units::ground_position(t), at));
+        let marker = match there {
+            Some(i) => things.remove(i),
+            None => {
+                let mut made = of.clone();
+                made.head.id = *next;
+                made.head.template = template.to_string();
+                made.head.name = String::new();
+                *next += 1;
+                made
+            }
+        };
+        out.push(marker_under(&marker, id, bodies));
+    }
+    out
+}
+
+/// What [`placed`] keeps settlements' zones clear by.
+struct Zoning<'a> {
+    rules: &'a ZoneRules,
+    /// The markers with buildings on them.
+    markers: &'a [Prop],
+    /// The ids of the things put in place of others as the match starts,
+    /// which the zones hold to more than the map's own.
+    replaced: &'a HashSet<u32>,
+}
+
 /// What [`placed`] found.
 #[derive(Debug, Default)]
 struct Placed {
@@ -1432,10 +1569,12 @@ struct Placed {
 /// ([objects#units-load-past-things]). Things that don't block, and
 /// ethereal ones, need only be on the map. An organization's members are
 /// placed with it, and one without room takes the organization and all its
-/// members with it.
+/// members with it. A thing `zoning` keeps off its ground is without room
+/// too ([settlements#zone-spacing-tested]).
 ///
+/// [settlements#zone-spacing-tested]: ../../../docs/spec/settlements.toml
 /// [objects#units-load-past-things]: ../../../docs/spec/objects.toml
-fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
+fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, zoning: Zoning) -> Placed {
     enum Fit {
         Room,
         OffMap,
@@ -1450,7 +1589,27 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
     // The tiles the group being placed has added to `near`, to take back
     // if the group goes.
     let mut added: Vec<Tile> = Vec::new();
-    let place = |t: &Thing, fixed: &mut Vec<Obstacle>, near: &mut Near, added: &mut Vec<_>| {
+    let mut zones = Zones {
+        rules: zoning.rules,
+        claims: Vec::new(),
+    };
+    for m in zoning.markers {
+        let under = m.marker.as_ref().and_then(|m| m.under);
+        let on = things.iter().find(|t| Some(t.head.id) == under);
+        // A centre's own settlement claims the ground instead.
+        if zoning.rules.reserving.contains(&m.template)
+            && on.is_some_and(|t| !zoning.rules.centres.contains_key(&template_id(t)))
+        {
+            zones.claims.push(Claim {
+                template: m.template.clone(),
+                owner: None,
+                position: m.position,
+            });
+        }
+    }
+    // Which of `fixed` settlements can't have in their zones.
+    let mut lasting: Vec<usize> = Vec::new();
+    let mut place = |t: &Thing, fixed: &mut Vec<Obstacle>, near: &mut Near, added: &mut Vec<_>| {
         let Some(body) = body_of(bodies, t) else {
             return Fit::Room;
         };
@@ -1458,7 +1617,24 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
         if !pathing.on_map(&o) {
             return Fit::OffMap;
         }
-        if body.blocking.is_none() || body.ethereal {
+        let blocks = body.blocking.is_some() && !body.ethereal;
+        let template = template_id(t);
+        if zones.rules.radius > 0.0 {
+            // Those of a group that's gone are no longer there.
+            lasting.retain(|&i| i < fixed.len());
+            let new = Newcomer {
+                template: &template,
+                owner: owner(t),
+                ground: &o,
+                blocks: blocks && body.fixed,
+                stored: !zoning.replaced.contains(&t.head.id),
+            };
+            if !zones.admit(pathing, lasting.iter().map(|&i| &fixed[i]), &new) {
+                return Fit::Crowded;
+            }
+        }
+        if !blocks {
+            zones.claims.extend(claimed(zones.rules, &template, t));
             return Fit::Room;
         }
         let domain = if body.water_based {
@@ -1481,8 +1657,12 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
                 near.entry(tile).or_default().push(fixed.len());
                 added.push(tile);
             }
+            if keeps_settlements_off(zones.rules, &template) {
+                lasting.push(fixed.len());
+            }
             fixed.push(o);
         }
+        zones.claims.extend(claimed(zones.rules, &template, t));
         Fit::Room
     };
     for t in things {
@@ -1528,6 +1708,21 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
         set.extend(group.map(|m| m.head.id));
     }
     out
+}
+
+/// The zone `t`, of `template`, claims once it's placed, if it does: a
+/// centre's is its settlement's.
+fn claimed(rules: &ZoneRules, template: &Id, t: &Thing) -> Option<Claim> {
+    let claims = rules.reserving.contains(template) || rules.walls.contains_key(template);
+    let template = match claims {
+        true => template,
+        false => rules.centres.get(template)?,
+    };
+    Some(Claim {
+        template: template.clone(),
+        owner: owner(t),
+        position: units::ground_position(t),
+    })
 }
 
 /// What blocks the ground, by id, of the objects standing on the map:
@@ -1916,6 +2111,16 @@ fn default_stockpile(players: &mut [Player], amount: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`placed`] in a game without settlements.
+    fn fitted(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
+        let zoning = Zoning {
+            rules: &ZoneRules::default(),
+            markers: &[],
+            replaced: &HashSet::new(),
+        };
+        super::placed(things, bodies, pathing, zoning)
+    }
 
     #[test]
     fn a_saves_preview_lists_the_playable_sides_that_take_part() {
@@ -2344,7 +2549,7 @@ mod tests {
         ];
         let mut pathing = Pathing::uniform(8, Domain::Land);
         pathing.tiles[6 + 8] = 2;
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = fitted(&things, &bodies, &pathing);
         assert_eq!(placed.off_map, HashSet::from([7, 11, 12, 13]));
         assert_eq!(placed.crowded, HashSet::from([4, 5, 8, 9, 10]));
         assert_eq!(
@@ -2404,7 +2609,7 @@ mod tests {
             at(7, "hut", [12.0, 12.0]),
         ];
         let pathing = Pathing::uniform(8, Domain::Land);
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = fitted(&things, &bodies, &pathing);
         assert!(placed.off_map.is_empty());
         assert_eq!(placed.crowded, HashSet::from([2, 3, 11, 4, 5, 6]));
     }
@@ -2436,7 +2641,7 @@ mod tests {
         ];
         let pathing = Pathing::uniform(8, Domain::Land);
         // A building is still refused in a building's way.
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = fitted(&things, &bodies, &pathing);
         assert_eq!(placed.crowded, HashSet::from([4]));
     }
 
@@ -2469,7 +2674,7 @@ mod tests {
         for (x, y) in [(3, 3), (6, 3), (3, 6), (6, 6), (15, 3)] {
             pathing.tiles[y * 20 + x] = 2;
         }
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = fitted(&things, &bodies, &pathing);
         assert!(placed.off_map.is_empty());
         assert_eq!(placed.crowded, HashSet::from([2]));
     }
@@ -2515,6 +2720,83 @@ mod tests {
         assert_eq!(at("wall", [10.4, 7.6]), [10.0, 8.0, 3.0]);
         assert_eq!(at("wall", [10.6, -0.4]), [11.0, 0.0, 3.0]);
         assert_eq!(at("tree", [10.4, 7.6]), [10.4, 7.6, 3.0]);
+    }
+
+    #[test]
+    fn a_centre_put_in_place_of_another_thing_gets_a_marker_unless_one_is_there() {
+        let at = |id, template: &str, x: f32| {
+            let mut t = placed(id, template, 0, None, None);
+            t.head.position = [x, 40.0, 0.0];
+            t
+        };
+        let mut things = vec![
+            at(1, "hall", 20.0),
+            at(2, "marker", 60.0),
+            at(3, "hall", 60.0),
+            at(4, "tree", 90.0),
+        ];
+        let rules = ZoneRules {
+            required: [(Id::from("hall"), Id::from("marker"))].into(),
+            ..ZoneRules::default()
+        };
+        let mut next = 10;
+        let made = marked(&mut things, &[1, 3, 4], &rules, &HashMap::new(), &mut next);
+        let made: Vec<_> = (made.iter())
+            .map(|p| (p.id, p.position[0], p.marker.as_ref().unwrap().under))
+            .collect();
+        assert_eq!(made, [(10, 20.0, Some(1)), (2, 60.0, Some(3))]);
+        assert_eq!(next, 11);
+        assert_eq!(
+            things.iter().map(|t| t.head.id).collect::<Vec<_>>(),
+            [1, 3, 4]
+        );
+    }
+
+    #[test]
+    fn things_too_near_a_zone_are_left_off_a_map_as_it_loads() {
+        let radius = 10.0;
+        let ids = |ids: &[&str]| ids.iter().map(|&i| Id::from(i)).collect();
+        let rules = ZoneRules {
+            radius,
+            reserving: ids(&["marker", "placeholder"]),
+            required: [(Id::from("camp"), Id::from("marker"))].into(),
+            lasting: ids(&["lair", "marker"]),
+            ..ZoneRules::default()
+        };
+        let body = tgdata::Body {
+            blocking: Some(Shape::Circle { radius: 2.0 }),
+            shape: Shape::Circle { radius: 2.0 },
+            soft: Shape::Circle { radius: 2.0 },
+            fixed: true,
+            ..Default::default()
+        };
+        let templates = ["marker", "placeholder", "camp", "lair", "fort"];
+        let bodies: Bodies = templates.map(|t| (Id::from(t), body.clone())).into();
+        let at = |id, template: &str, x: f32| {
+            let mut t = placed(id, template, 0, None, None);
+            t.head.position = [x, 40.0, 0.0];
+            t
+        };
+        let things = [
+            at(1, "placeholder", 20.0),
+            // Zones two radii apart are clear of each other.
+            at(2, "marker", 40.0),
+            at(3, "marker", 59.0),
+            at(4, "lair", 31.0),
+            at(5, "fort", 30.5),
+            at(6, "camp", 70.0),
+        ];
+        // The camp's marker is under it, so isn't among the things.
+        let markers = [marker_under(&at(7, "marker", 70.0), 6, &bodies)];
+        let zoning = Zoning {
+            rules: &rules,
+            markers: &markers,
+            replaced: &HashSet::new(),
+        };
+        let pathing = Pathing::uniform(80, Domain::Land);
+        let found = super::placed(&things, &bodies, &pathing, zoning);
+        assert_eq!(found.crowded, [3, 4].into());
+        assert!(found.off_map.is_empty());
     }
 
     #[test]

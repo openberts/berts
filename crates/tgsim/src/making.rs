@@ -49,8 +49,20 @@ impl World {
         if let Some(kind) = self.rules.props.get(template).copied() {
             let to = self.made_spot(at, Some(kind.shape), Domain::Land)?;
             let to = self.stood_at(template, to);
-            if kind.blocks && !self.stays(to, kind.shape, Domain::Land) {
+            let ground = crate::delivery::spot(to, FACING, Some(kind.shape));
+            if kind.blocks
+                && !(self.stays(to, kind.shape, Domain::Land)
+                    && self.zones_admit(owner, template, &ground))
+            {
                 return None;
+            }
+            let marker = (self.rules.zones.marks(template)).then(|| tgmap::Marker {
+                obstacle: kind.blocks.then_some(ground),
+                under: None,
+            });
+            if let Some(o) = marker.as_ref().and_then(|m| m.obstacle.clone()) {
+                self.pathing.block(&o);
+                self.scenery.push(o);
             }
             let id = self.take_ids(1);
             self.props.push(Prop {
@@ -61,6 +73,7 @@ impl World {
                 facing: FACING,
                 died: None,
                 gone: false,
+                marker,
             });
             return Some(id);
         }
@@ -97,12 +110,23 @@ impl World {
         owner: u32,
         at: [f32; 2],
     ) -> Option<u32> {
+        // A free marker blocks, so there's never a clear spot on one
+        // ([settlements#trigger-made-building]).
+        //
+        // [settlements#trigger-made-building]: ../../../docs/spec/settlements.toml
+        if (self.rules.zones.required).contains_key(&building.template) {
+            return None;
+        }
         let (shape, domain) = self.made_body(&building.template);
         let shape = shape.or(building.obstacle.as_ref().map(|o| o.shape));
         let to = self.made_spot(at, shape, domain)?;
         let to = self.stood_at(&building.template, to);
         let blocks = building.obstacle.as_ref().map(|o| o.shape);
-        if blocks.is_some_and(|shape| !self.stays(to, shape, domain)) {
+        let stays = |shape| {
+            let ground = crate::delivery::spot(to, FACING, Some(shape));
+            self.stays(to, shape, domain) && self.zones_admit(owner, &building.template, &ground)
+        };
+        if blocks.is_some_and(|shape| !stays(shape)) {
             return None;
         }
         (building.id, building.owner) = (self.take_ids(1), owner);

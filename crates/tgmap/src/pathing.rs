@@ -145,6 +145,9 @@ pub struct Pathing {
     pub side: usize,
     /// Row-major bits per tile.
     pub(crate) tiles: Vec<u8>,
+    /// Row-major, the tiles the map marks closed though their terrain is
+    /// land.
+    closed_land: Arc<Vec<bool>>,
     /// Row-major, how many obstacles cover each tile, so that one going
     /// leaves the others' tiles blocked.
     blockers: Vec<u16>,
@@ -178,7 +181,16 @@ impl Pathing {
                 None => LAND,
             })
             .collect();
-        Pathing::uncut(terrain.side, tiles, rules)
+        let closed_land = tile_variations(terrain, variations)
+            .map(|(t, v)| {
+                let land = v.map_or(!undefined_is_water(t), |v| v.land);
+                land && t.flags & CLOSED_TILE != 0
+            })
+            .collect();
+        Pathing {
+            closed_land: Arc::new(closed_land),
+            ..Pathing::uncut(terrain.side, tiles, rules)
+        }
     }
 
     /// A map of one kind of tile, for tests and tools.
@@ -202,6 +214,7 @@ impl Pathing {
             path_areas: Arc::default(),
             area_rules,
             blockers: vec![0; tiles.len()],
+            closed_land: Arc::new(vec![false; tiles.len()]),
             tiles,
             heights: None,
             floats: None,
@@ -401,15 +414,15 @@ impl Pathing {
     /// A tile `o`'s shape overlaps that isn't `domain`'s, as
     /// [`ground_for`](Self::ground_for) looks for one.
     pub fn closed_under(&self, o: &Obstacle, domain: Domain) -> Option<Tile> {
-        if reach(o.shape) < EDGE {
-            let tile = Tile::at(o.position);
-            return (!self.crossable(tile, domain)).then_some(tile);
-        }
-        // A rectangle square to the map meets every tile in its box.
-        let square_to_map = matches!(o.shape, Shape::Rect { .. }) && o.facing.contains(&0.0);
-        spanned(o.bounds(o.shape))
-            .filter(|&tile| square_to_map || o.meets(&tile_square(tile)))
-            .find(|&tile| !self.crossable(tile, domain))
+        overlapped(o).find(|&tile| !self.crossable(tile, domain))
+    }
+
+    /// Whether every tile `o`'s shape overlaps, as
+    /// [`ground_for`](Self::ground_for) has it, is of a land terrain, even
+    /// one the map marks closed.
+    pub fn land_under(&self, o: &Obstacle) -> bool {
+        let closed = |tile: Tile| (tile.index(self.side)).is_some_and(|i| self.closed_land[i]);
+        overlapped(o).all(|tile| self.crossable(tile, Domain::Land) || closed(tile))
     }
 
     /// Whether something blocking that takes up `o`'s shape could stand
@@ -499,6 +512,18 @@ impl Pathing {
             self.set_blocked(tile);
         }
     }
+}
+
+/// The tiles `o`'s shape overlaps, which may be off the map: the one under
+/// it for a shape with no size.
+fn overlapped(o: &Obstacle) -> impl Iterator<Item = Tile> + '_ {
+    let point = reach(o.shape) < EDGE;
+    // A rectangle square to the map meets every tile in its box.
+    let square_to_map = matches!(o.shape, Shape::Rect { .. }) && o.facing.contains(&0.0);
+    let boxed = (!point).then(|| spanned(o.bounds(o.shape)));
+    (point.then(|| Tile::at(o.position)).into_iter())
+        .chain(boxed.into_iter().flatten())
+        .filter(move |&tile| point || square_to_map || o.meets(&tile_square(tile)))
 }
 
 /// The tiles an obstacle blocks: of those under its soft shape's box, the

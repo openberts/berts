@@ -112,6 +112,14 @@ impl Saving<'_> {
             .map(|t| (t.head.id, t))
             .collect();
         file.things = self.things()?;
+        let used = file.used_required_objects.take();
+        let kept = used.is_some();
+        let used = put_markers(
+            &self.world.props,
+            &mut file.things,
+            used.unwrap_or_default(),
+        );
+        file.used_required_objects = (kept || !used.is_empty()).then_some(used);
         self.fog_marks(&mut file, &explored, &text);
         for thing in &mut file.things {
             shown_name(thing, &text);
@@ -121,7 +129,9 @@ impl Saving<'_> {
         schedule_minds(&mut file.updatables, &mut file.things);
         fly_planes(&mut file.updatables, &mut file.things);
         self.shells(&mut file, shells);
-        let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
+        let used = file.used_required_objects.iter().flatten();
+        let things =
+            (file.things.iter().chain(used)).flat_map(|t| std::iter::once(t).chain(t.members()));
         let ids: Vec<u32> = things.map(|t| t.head.id).collect();
         cover_ids(&mut file.ids, ids)?;
         // A save keeps its text beside the ids instead.
@@ -1265,11 +1275,52 @@ fn new_thing(
         placement: Placement {
             scale: 1.0,
             variation: -1,
+            actor: 0,
             seen_by: 0,
             remembered: Vec::new(),
         },
         detail: Detail::Actor(actor),
     }
+}
+
+/// Puts each of `props` that marks where a building stands where a map
+/// keeps it: among `things` while it's free, else in the list answered,
+/// saying what's on it. `used` is that list as it was loaded, whose
+/// records it keeps.
+fn put_markers(props: &[tgsim::Prop], things: &mut Vec<Thing>, used: Vec<Thing>) -> Vec<Thing> {
+    let markers: HashMap<u32, &tgsim::Prop> = (props.iter())
+        .filter(|p| p.marker.is_some())
+        .map(|p| (p.id, p))
+        .collect();
+    let on = |id: &u32| Some(markers.get(id)?.marker.as_ref()?.under);
+    let moved = |t: &Thing| {
+        markers
+            .get(&t.head.id)
+            .is_some_and(|p| p.gone || p.covered())
+    };
+    let mut records: HashMap<u32, Thing> = (used.into_iter())
+        .chain(things.iter().filter(|&t| moved(t)).cloned())
+        .map(|t| (t.head.id, t))
+        .collect();
+    things.retain(|t| !moved(t));
+    let there: HashSet<u32> = things.iter().map(|t| t.head.id).collect();
+    let mut out = Vec::new();
+    for prop in props.iter().filter(|p| !p.gone && !there.contains(&p.id)) {
+        let Some(under) = on(&prop.id) else {
+            continue;
+        };
+        let mut thing = records.remove(&prop.id).unwrap_or_else(|| {
+            let [x, y] = prop.position;
+            let at = ([x, y, 0.0], prop.facing);
+            new_thing(prop.id, prop.template.as_str(), 0, at, Vec::new())
+        });
+        thing.placement.actor = under.unwrap_or(0);
+        match under {
+            Some(_) => out.push(thing),
+            None => things.push(thing),
+        }
+    }
+    out
 }
 
 /// Gives every mind an updatable id of its own and an entry in the
@@ -2236,6 +2287,51 @@ mod tests {
             remembered_view(&thing, String::new(), true, &picture).progress,
             30.0
         );
+    }
+
+    #[test]
+    fn markers_are_saved_among_the_things_only_while_nothing_stands_on_them() {
+        let prop = |id, under, gone| tgsim::Prop {
+            id,
+            template: "marker".into(),
+            owner: None,
+            position: [id as f32, 5.0],
+            facing: [0.0, 1.0],
+            died: None,
+            gone,
+            marker: Some(tgmap::Marker {
+                obstacle: None,
+                under,
+            }),
+        };
+        let record = |id, actor| {
+            let mut t = new_thing(id, "marker", 0, Default::default(), Vec::new());
+            t.head.name = format!("mark {id}");
+            t.placement.actor = actor;
+            t
+        };
+        let mut things: Vec<Thing> = [1, 2, 3].map(|id| record(id, 0)).into();
+        let used = vec![record(4, 90), record(5, 91)];
+        let props = [
+            prop(1, None, false),
+            prop(2, Some(92), false),
+            prop(3, None, true),
+            prop(4, None, false),
+            prop(5, Some(91), false),
+            prop(6, Some(93), false),
+        ];
+        let used = put_markers(&props, &mut things, used);
+        let list = |things: &[Thing]| -> Vec<_> {
+            let of = |t: &Thing| (t.head.id, t.placement.actor, t.head.name.clone());
+            things.iter().map(of).collect()
+        };
+        let named = |id: u32, actor| (id, actor, format!("mark {id}"));
+        assert_eq!(list(&things), [named(1, 0), named(4, 0)]);
+        assert_eq!(
+            list(&used),
+            [named(2, 92), named(5, 91), (6, 93, String::new())]
+        );
+        assert_eq!(used[2].head.position, [6.0, 5.0, 0.0]);
     }
 
     #[test]

@@ -9,6 +9,7 @@ description = "The data of games on TimeGate's engine, such as Axis & Allies (20
 publish = false
 
 [dependencies]
+libm = "0.2.16"
 log = "0.4"
 tgck = { path = "../tgck" }
 serde = { version = "1", features = ["derive"] }

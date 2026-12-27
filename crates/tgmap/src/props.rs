@@ -7,6 +7,7 @@ use tgck::map::Thing;
 use tgdata::{Fighter, Id, Shape, Sight};
 
 use crate::Bodies;
+use crate::obstacle::Obstacle;
 
 /// A prop placed in the map.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +18,20 @@ pub struct Prop {
     pub owner: Option<u32>,
     pub position: [f32; 2],
     pub facing: [f32; 2],
+    /// For one that marks where some building has to stand.
+    pub marker: Option<Marker>,
+}
+
+/// What a prop buildings stand on, such as a settlement marker, is beyond
+/// other props ([settlements#marker-in-use]).
+///
+/// [settlements#marker-in-use]: ../../../docs/spec/settlements.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marker {
+    /// The ground it keeps others off while nothing stands on it.
+    pub obstacle: Option<Obstacle>,
+    /// The id of the building standing on it, if any.
+    pub under: Option<u32>,
 }
 
 /// What a prop's template gives each one.
@@ -56,21 +71,30 @@ pub fn prop_templates(
 
 /// The props among the things placed in a map, each with its owner, that
 /// aren't `taken` as something else: those whose template is a prop's and
-/// sees.
+/// sees, or `marks` where buildings stand.
 pub(crate) fn props<'a>(
     standing: impl Iterator<Item = (&'a Thing, Option<u32>)>,
     templates: &HashMap<Id, PropTemplate>,
     sights: &HashMap<Id, Sight>,
     taken: &HashSet<u32>,
+    marks: impl Fn(&Id) -> bool,
+    obstacles: &HashMap<u32, Obstacle>,
 ) -> Vec<Prop> {
     standing
         .filter(|(t, _)| !taken.contains(&t.head.id))
         .filter_map(|(t, owner)| {
             let template = crate::template_id(t);
             let kind = templates.get(&template)?;
-            sights.get(&template)?;
+            let marker = marks(&template).then(|| Marker {
+                obstacle: obstacles.get(&t.head.id).cloned(),
+                under: None,
+            });
+            if marker.is_none() && !sights.contains_key(&template) {
+                return None;
+            }
             Some(Prop {
                 id: t.head.id,
+                marker,
                 template,
                 owner: owner.filter(|_| kind.ownable),
                 position: crate::units::ground_position(t),

@@ -1787,8 +1787,9 @@ types:
   thing_list:
     doc: |
       DYNAMIC_THINGS, the objects placed on the map, or
-      USED_REQUIRED_OBJECTS, which no shipped map has any of. The game reads
-      the latter from world version 25.
+      USED_REQUIRED_OBJECTS, those a building stands on because it needs
+      them there, such as the marker under a K2 settlement's centre; no AA
+      map has any. The game reads the latter from world version 25.
     params:
       - id: index_name
         type: str
@@ -1876,7 +1877,9 @@ types:
         type: u4
         doc: |
           The thing id of the actor it belongs to, which moves it and takes
-          it away with itself; 0 for none, as in every shipped map.
+          it away with itself; 0 for none, as for everything in
+          DYNAMIC_THINGS in the shipped maps. For one of
+          USED_REQUIRED_OBJECTS, the building standing on it.
       - id: seen_by
         type: u2
         doc: |

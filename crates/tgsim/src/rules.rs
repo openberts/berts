@@ -257,6 +257,8 @@ pub struct Rules {
     pub axis_locked: HashSet<Id>,
     /// The templates whose things keep to the tile grid.
     pub tile_locked: HashSet<Id>,
+    /// What keeps the ground round settlements clear.
+    pub zones: tgdata::ZoneRules,
     /// How far beyond its footprint a building being built needs clear
     /// ground.
     pub building_padding: f32,
@@ -504,6 +506,7 @@ impl Default for Rules {
             buildable: HashMap::new(),
             axis_locked: HashSet::new(),
             tile_locked: HashSet::new(),
+            zones: Default::default(),
             building_padding: tgmap::BUILDING_PADDING,
             short_routes: crate::short_route::ShortRoutes::default(),
             decays: HashMap::new(),

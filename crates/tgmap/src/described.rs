@@ -680,6 +680,7 @@ fn placement() -> Placement {
     Placement {
         scale: 1.0,
         variation: -1,
+        actor: 0,
         seen_by: 0,
         remembered: Vec::new(),
     }

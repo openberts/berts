@@ -1,6 +1,6 @@
 subject = "Construction and repair"
 summary = '''How regiments put up new buildings (AA's engineers and their bunkers), how a building site grows to a finished building, cancelling a site, and how buildings are repaired. The buttons and the Build menu are in [commands](commands.toml#build-menu).'''
-games = '''traced in AA's engine and data. Kohan II runs the same code for both, with its own builders and its settlements' Build Structure menu (below); its data is unchecked against these rules.'''
+games = '''traced in AA's engine and data. Kohan II runs the same code for both, with its own builders; rules marked Kohan II were traced there, the rest are unchecked against its data.'''
 
 [[topic]]
 title = "Who builds and what"
@@ -33,7 +33,7 @@ text = '''A regiment can be ordered to build while any member on the map can, an
 [[topic.rule]]
 id = "build-structure"
 tags = ["code"]
-text = '''Kohan II only: its settlements offer their `AvailableStructures` through the separate Build Structure command (`build_structure`). No AA thing offers it.'''
+text = '''Kohan II only: a settlement puts up its own structures, with no regiment sent, through the separate Build Structure command: [settlements](settlements.toml#building-structures). No AA thing offers it.'''
 
 [[topic]]
 title = "Placing"
@@ -124,8 +124,8 @@ text = '''The place is tested for room to stand again as the site appears, padde
 
 [[topic.rule]]
 id = "enemies-nearby"
-tags = ["code"]
-text = '''Kohan II only: a settlement centre can't be started with an enemy in the area round the place: "There are enemies nearby" (`construct_error_enemies_nearby`).'''
+tags = ["code", "data"]
+text = '''Kohan II only: a settlement centre can't be started, nor a structure ordered, where any tile under its shape lies in an enemy's guard zone (the circle of `guard_range` round each living enemy thing with a `[DenizenComponent]`, as in [morale](morale.toml#rout-destination)): "There are enemies nearby" (`construct_error_enemies_nearby`). Enemy troops standing there don't count for this.'''
 
 [[topic.rule]]
 id = "starts-building"
@@ -312,7 +312,7 @@ title = "Cancelling and losing a site"
 [[topic.rule]]
 id = "cancel"
 tags = ["code", "data"]
-text = '''Cancel (`construction_cancel`: "Cancel", "Cancels the current action.", slot 11, `high_importance`, key C) shows while the selected building is under construction. It removes the site at once, without a death (no death effects, no lost line), and refunds the template's `[Cost]` in full, unadjusted, capped by the stockpile's maximum ([economy](economy.toml)).'''
+text = '''Cancel (`construction_cancel`: "Cancel", "Cancels the current action.", slot 11, `high_importance`, key C) shows while the selected building is under construction. It removes the site at once, without a death (no death effects, no lost line), and refunds the template's `[Cost]` in full, unadjusted (in Kohan II, exactly what was paid for it), capped by the stockpile's maximum ([economy](economy.toml)).'''
 
 [[topic.rule]]
 id = "site-destroyed"

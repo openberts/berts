@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tgck::map::{Kingdoms, Relation, RestrictionGroups, Team as StoredTeam, Thing};
 use tgdata::{
     Body, DeployPoints, Deployment, Fighter, GameData, Id, Layout, OrganizationComponent, Ranges,
-    Shape,
+    Shape, ZoneRules,
 };
 
 use crate::Bodies;
@@ -894,6 +894,7 @@ pub struct Recruits {
     packs_into: HashMap<Id, Id>,
     /// The settlement each centre building goes with.
     pub(crate) settlements: HashMap<Id, Id>,
+    pub(crate) zone_rules: ZoneRules,
     /// How far beyond its footprint a building needs clear ground.
     padding: f32,
 }
@@ -929,8 +930,14 @@ impl Recruits {
             recruit_times: game.recruit_times(),
             packs_into: game.packs_into(),
             settlements,
+            zone_rules: game.zone_rules(),
             padding: game.building_padding().unwrap_or(BUILDING_PADDING),
         }
+    }
+
+    /// What keeps the ground round settlements clear.
+    pub fn zone_rules(&self) -> &ZoneRules {
+        &self.zone_rules
     }
 
     /// How far beyond its footprint a building needs clear ground, to
@@ -1357,6 +1364,7 @@ mod tests {
                 recruit_times: HashMap::new(),
                 packs_into: HashMap::new(),
                 settlements: HashMap::new(),
+                zone_rules: ZoneRules::default(),
                 padding: BUILDING_PADDING,
             }
         }

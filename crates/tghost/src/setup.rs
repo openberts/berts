@@ -403,6 +403,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         buildable,
         axis_locked: game.axis_locked(),
         tile_locked: game.tile_locked(),
+        zones: raising.zone_rules().clone(),
         building_padding: raising.padding(),
         short_routes: {
             let (wait, examined, moving, swept) = game.low_pathing();

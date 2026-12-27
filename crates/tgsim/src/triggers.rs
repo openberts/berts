@@ -1467,7 +1467,7 @@ impl World {
 
     /// Takes `t` off the map at once, without its dying, or with its
     /// remains if it's died; false for one already gone.
-    fn remove_thing(&mut self, t: Thing) -> bool {
+    pub(crate) fn remove_thing(&mut self, t: Thing) -> bool {
         let now = self.time;
         let units = match t {
             Thing::Unit(u) => vec![u],
@@ -1484,7 +1484,11 @@ impl World {
                 if !self.building_on_map(b) {
                     return false;
                 }
-                self.remove(b, State::Sold(now));
+                match self.marker_of(b) {
+                    // The two go together.
+                    Some(p) => _ = self.remove_prop(p),
+                    None => self.remove(b, State::Sold(now)),
+                }
                 return true;
             }
             Thing::Prop(p) => return self.remove_prop(p),
@@ -4583,6 +4587,7 @@ mod tests {
             facing: [0.0, 1.0],
             died: None,
             gone: false,
+            marker: None,
         });
         let marker = w.props.len() - 1;
         let kill = element(

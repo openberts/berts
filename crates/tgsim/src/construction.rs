@@ -235,8 +235,12 @@ impl World {
     }
 
     /// Where a placement preview of `building` stands for a pointer at
-    /// `at`: on the tile grid for a tile-locked template.
+    /// `at`: on the free marker there for one that has to stand on one, else
+    /// on the tile grid for a tile-locked template.
     pub fn place_preview(&self, building: &tgmap::Building, at: [f32; 2]) -> [f32; 2] {
+        if let Some(marker) = self.marker_near(building, at) {
+            return marker;
+        }
         match self.rules.tile_locked.contains(&building.template) {
             true => tgmap::snap_to_tiles(building.obstacle.as_ref().map(|o| o.shape), at),
             false => at,
@@ -246,7 +250,11 @@ impl World {
     /// Whether `player` could put up a building of `template` at `at`
     /// facing `facing`: all of it on ground the side has explored, with
     /// room round it as far as the side can tell, the enemy units it sees
-    /// there counting against it.
+    /// there counting against it, and what it has to stand on free there.
+    /// The zones settlements claim keep it off only ground in sight
+    /// ([settlements#zone-spacing-tested]).
+    ///
+    /// [settlements#zone-spacing-tested]: ../../../docs/spec/settlements.toml
     pub fn room_to_build(
         &self,
         player: u32,
@@ -256,7 +264,16 @@ impl World {
     ) -> bool {
         let footprint = self.footprint(template, at, facing);
         let room = self.build_room(template, at, facing);
-        (footprint.zip(room)).is_some_and(|(f, r)| self.room_in_sight(player, &f, &r, true))
+        let Some((ground, room)) = footprint.zip(room) else {
+            return false;
+        };
+        let Some(marker) = self.marker_at(template, ground.position) else {
+            return false;
+        };
+        let under = marker.and_then(|p| self.marker_ground(p));
+        self.room_in_sight(player, &ground, &room, under, true)
+            && (self.ground_seen(player, &ground) != crate::Seen::Visible
+                || self.zones_admit(player, template, &ground))
     }
 
     /// Where a building of `template` put up at `at` facing `facing` would
@@ -437,8 +454,14 @@ impl World {
         // units only enemies' ([construction#room-retested]).
         let room = self.build_room(&template, build.at, build.facing);
         let enemies = self.unit_spots(|u| self.in_way_of(player, u));
+        let ground = self.footprint(&template, build.at, build.facing);
+        let marker = (ground.as_ref()).and_then(|g| self.marker_at(&template, g.position));
+        let under = marker.flatten().and_then(|p| self.marker_ground(p));
         let clear = |room: &Obstacle| {
-            self.clear(room) && self.pathing.room_for(room, Domain::Land, &enemies)
+            marker.is_some()
+                && self.clear_but(room, under)
+                && self.pathing.room_for(room, Domain::Land, &enemies)
+                && (ground.as_ref()).is_some_and(|g| self.zones_admit(player, &template, g))
         };
         let site = (room.filter(clear)).and_then(|_| self.rules.buildable.get(&template).cloned());
         let Some(mut site) = site else {
@@ -452,6 +475,9 @@ impl World {
         site.id = self.take_ids(1);
         site.owner = player;
         site.health = 1.0 / site.fighter.health.max(1.0);
+        if let Some(p) = marker.flatten() {
+            self.stand_on(p, site.id);
+        }
         self.set_down(&mut site, build.at, build.facing);
         if let Some(o) = &site.obstacle {
             self.clear_under(o);
@@ -623,6 +649,7 @@ impl World {
                 if full && building.constructing {
                     building.constructing = false;
                     let template = building.template.clone();
+                    self.found_settlement(b);
                     self.score_built(b);
                     self.happen(Happening::Finished { player, template });
                     self.notices.push(Notice::Constructed {

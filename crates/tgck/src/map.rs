@@ -733,6 +733,8 @@ pub struct Thing {
 pub struct Placement {
     pub scale: f32,
     pub variation: i32,
+    /// The id of the actor it belongs to; 0 for none.
+    pub actor: u32,
     pub seen_by: u16,
     /// What each kingdom slot remembers of it under the fog, if anything;
     /// empty in a map.
@@ -936,12 +938,13 @@ impl Placement {
         rec.expect("placement version", PLACEMENT_VERSION)?;
         let scale = rec.f32()?;
         let variation = rec.i32()?;
-        rec.expect("placement's actor", 0)?;
+        let actor = rec.u32()?;
         let seen_by = rec.u16()?;
         let remembered = rec.slots("remembered view", |cur, _| Remembered::parse(cur))?;
         Ok(Placement {
             scale,
             variation,
+            actor,
             seen_by,
             remembered,
         })
@@ -951,7 +954,7 @@ impl Placement {
         w.u32(PLACEMENT_VERSION);
         w.f32(self.scale);
         w.i32(self.variation);
-        w.u32(0);
+        w.u32(self.actor);
         w.u16(self.seen_by);
         w.slots("remembered views", &self.remembered, |w, view, _| {
             view.write(w)
@@ -1290,6 +1293,7 @@ mod tests {
         let placement = Placement {
             scale: 1.0,
             variation: -1,
+            actor: 7,
             seen_by: 0b101,
             remembered: vec![
                 None,
