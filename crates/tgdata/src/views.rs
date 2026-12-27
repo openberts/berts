@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use smart_default::SmartDefault;
 
 use crate::{
-    GameData, Id, Shape, Template, add_renames, beside, combat::conform, defs, not_null,
+    GameData, Id, Name, Shape, Template, add_renames, beside, combat::conform, defs, not_null,
     terrain::in_subfolder, ui_path,
 };
 
@@ -74,7 +74,7 @@ pub struct View {
 /// it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dress {
-    pub ids: Id,
+    pub ids: Name,
     skin: Option<String>,
     texture_renames: Vec<(String, String)>,
     object_animations: Vec<Animation>,
@@ -130,7 +130,7 @@ impl View {
 
     /// The view its objects are drawn with in `look`, if that's one of its
     /// [`Dress`]es.
-    pub fn dressed(&self, look: &Id) -> Option<View> {
+    pub fn dressed(&self, look: &Name) -> Option<View> {
         let dress = self.dresses.iter().find(|d| d.ids == *look)?;
         let mut view = self.clone();
         view.object_animations = dress.object_animations.clone();
@@ -413,7 +413,7 @@ impl GameData {
             .filter(|a| a.model.as_deref().map(path).as_ref() == dressed)
             .filter_map(|a| {
                 Some(Dress {
-                    ids: a.ids.clone()?,
+                    ids: a.ids.as_ref()?.as_str().into(),
                     skin: skin(file, prefix, a),
                     texture_renames: renames(a),
                     object_animations: played(a),
