@@ -56,9 +56,6 @@ pub(super) struct Memory {
     ///
     /// [computer-players#recover-orders-held]: ../../../../docs/spec/computer-players.toml
     held: Vec<Command>,
-    /// Each region's influence, its side's own and its enemies', as its
-    /// strength picture last had it.
-    strength: Vec<(f32, f32)>,
     /// How many of the map's sides, in its order, reach the last to have
     /// had a thing that can't move in each region.
     fixed_sides: HashMap<usize, usize>,
@@ -176,15 +173,6 @@ impl Memory {
     /// Takes the recover orders waiting for a plan.
     pub fn take_held(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.held)
-    }
-
-    /// Keeps each region's influence, its side's own and its enemies',
-    /// mobile and static, for its reactions until the picture's next
-    /// refresh.
-    pub fn remember_strength(&mut self, picture: &Picture) {
-        self.strength = (0..picture.owned.len())
-            .map(|g| (picture.owned[g], picture.enemy[g] + picture.enemy_static[g]))
-            .collect();
     }
 
     /// Notes which sides have things that can't move in each region now.
@@ -1250,8 +1238,8 @@ fn standing(planner: &Planner, world: &World, known: &[Known], region: usize) ->
         return Standing::Combat;
     }
     let ratio = planner.ego().reactive_ai.threatened_region_influence_ratio;
-    match planner.fighting.strength.get(region) {
-        Some(&(own, enemy)) if own > 0.0 && enemy / own < ratio => Standing::Unthreatened,
+    match planner.influence(region) {
+        Some((own, enemy)) if own > 0.0 && enemy / own < ratio => Standing::Unthreatened,
         _ => Standing::Threatened,
     }
 }

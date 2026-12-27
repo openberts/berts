@@ -748,8 +748,10 @@ fn it_attacks_an_enemy_it_knows_of() {
 }
 
 #[test]
-fn it_goes_to_the_regions_centre_for_an_enemy_it_only_remembers() {
-    let mut w = testing::skirmish();
+fn it_goes_to_the_regions_centre_for_a_building_it_only_remembers() {
+    let house = testing::building(50, 2, [10.0, 30.0]);
+    let mut w = testing::with_buildings(testing::skirmish(), &[house]);
+    w.units[1].died = Some(0.0);
     rated_halves(&mut w);
     let sight = tgdata::Sight {
         range: 15.0,
@@ -758,7 +760,7 @@ fn it_goes_to_the_regions_centre_for_an_enemy_it_only_remembers() {
     w.rules.sights.insert(Id::from("squad"), sight);
     w.set_fog(tgdata::FogSetting::Explored);
     let mut ego = mood();
-    likes(&mut ego, "squad", 500.0);
+    likes(&mut ego, "house", 500.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     let mut p = planner(vec![ego]);
     let place = |w: &mut World, at: [f32; 2]| {
@@ -767,7 +769,7 @@ fn it_goes_to_the_regions_centre_for_an_enemy_it_only_remembers() {
         w.tick();
     };
     place(&mut w, [15.0, 25.0]);
-    let enemy = crate::Piece::Organization(1);
+    let enemy = crate::Piece::Building(0);
     assert!(p.thought(&w, 1).contains(&Command::MoveOnto {
         organization: 0,
         piece: enemy,
@@ -1569,8 +1571,6 @@ fn shell_house(priority: f32) -> super::planner::Goal {
         cost: 0.0,
         work: Work::Bombard {
             target: Piece::Building(0),
-            at: [50.0, 10.0],
-            seen: true,
         },
     }
 }
@@ -1736,23 +1736,16 @@ fn a_regiments_bombard_reach_is_to_where_its_target_really_is() {
     rated_halves(&mut w);
     testing::rate(&mut w, "soldier", 50.0);
     let target = Piece::Organization(1);
-    let goal = |at| Goal {
+    let goal = Goal {
         key: Key::Bombard(target),
         priority: 50.0,
         cost: 0.0,
-        work: Work::Bombard {
-            target,
-            at,
-            seen: false,
-        },
+        work: Work::Bombard { target },
     };
     let p = planner(vec![mood()]);
-    for (really, remembered, taken) in [
-        ([10.0, 70.0], [10.0, 20.0], false),
-        ([10.0, 20.0], [10.0, 70.0], true),
-    ] {
+    for (really, taken) in [([10.0, 70.0], false), ([10.0, 20.0], true)] {
         testing::put_organization(&mut w, 1, really);
-        let serving = shared_out(&p, &w, vec![goal(remembered)]);
+        let serving = shared_out(&p, &w, vec![goal.clone()]);
         assert_eq!(serving.contains_key(&Member::Organization(0)), taken);
     }
 }
@@ -2996,6 +2989,33 @@ fn it_knows_only_enemy_buildings_its_side_has_seen() {
     assert!(!known(&w, &mut Vec::new()));
 }
 
+// computer-players#follows-side-fog
+#[test]
+fn it_forgets_an_enemy_unit_once_its_side_loses_sight_of_it() {
+    let mut w = testing::skirmish();
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Explored);
+    let there = w.units[1].position;
+    let mut memory = Vec::new();
+    let mut knows = |w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        (picture.known.iter()).any(|k| k.piece == Piece::Organization(1))
+    };
+    testing::shift(&mut w, 0, [there[0], there[1] - 5.0]);
+    w.look();
+    assert!(w.sees_units(1)[1]);
+    assert!(knows(&w));
+    let far = w.pathing.size() - 5.0;
+    testing::shift(&mut w, 0, [far, far]);
+    w.look();
+    assert!(!w.sees_units(1)[1]);
+    assert!(!knows(&w));
+}
+
 /// Player 1's rifleman and player 2's, both in the left half, as player
 /// 1's computer player pictures the match.
 fn pictured(change: impl Fn(&mut World)) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
@@ -3134,12 +3154,7 @@ fn an_enemy_regiment_that_cant_move_blocks_the_way_as_a_building_does() {
         if fixed {
             w.units[1].speed_max = 0.0;
         }
-        let mut memory = vec![super::picture::Known {
-            piece: crate::Piece::Organization(1),
-            at: w.centre(1),
-            seen: false,
-        }];
-        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
         super::route::blocking(&picture)[0]
     };
     assert!(!blocks(false));
@@ -5031,8 +5046,7 @@ fn reacting_puts_a_regiment_in_formation_by_its_regions_strength() {
         ego.reactive_ai.threatened_region_influence_ratio = ratio;
         let mut p = planner(vec![ego]);
         if pictured {
-            let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
-            p.fighting.remember_strength(&picture);
+            p.refresh_strength(&w, 1);
         }
         formation_orders(super::fighting::react(&mut p, &w, 1))
     };
@@ -5072,6 +5086,16 @@ fn reacting_counts_an_enemy_next_door_it_knows_of_as_combat() {
     w.tick();
     assert!(!w.sees_units(1)[1]);
     assert_eq!(react(&w), [], "neither seen nor remembered");
+    // Nor does one its last plan saw count, having gone out of sight since.
+    let mut p = planner(vec![formations_mood()]);
+    p.serve(Member::Organization(0), Key::Attack(0));
+    p.know(super::picture::Known {
+        piece: Piece::Organization(1),
+        at: w.centre(1),
+        seen: true,
+    });
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert_eq!(formation_orders(orders), [], "out of sight since");
 }
 
 /// A map of four regions in a row, `M1`, `M2` on the main land mass, a

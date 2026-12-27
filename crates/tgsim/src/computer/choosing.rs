@@ -1703,8 +1703,10 @@ pub(super) fn unit_orders(
             }
             None => Some(Command::Stop { organization: r }),
         },
-        Work::Bombard { target, at, seen } => {
-            let target = shelled(*target, *at, *seen);
+        Work::Bombard { target } => {
+            // A building out of sight is shelled where it stood by the order
+            // itself.
+            let target = Shelled::Thing(*target);
             // A building on it would refuse the order, as it refuses a
             // person's, so it's left unordered and only holds the goal
             // ([computer-players#building-bombard-refused]).
@@ -1851,15 +1853,6 @@ fn air_fit(planner: &Planner, picture: &Picture, goal: &Goal, m: Member) -> Fit 
     }
 }
 
-/// What a bombard order on `target` shells: the thing itself when it's
-/// seen, else where it was last. A building is shelled where it stood
-/// while it's out of sight, by the order itself.
-fn shelled(target: Piece, at: [f32; 2], seen: bool) -> Shelled {
-    match (target, seen) {
-        (_, true) | (Piece::Building(_), false) => Shelled::Thing(target),
-        (Piece::Organization(_), false) => Shelled::Place(at),
-    }
-}
 /// For each goal, the others its fight is linked to: the fights over
 /// regions, on the same side of an attack, near enough its own region or
 /// the one its thing stood in when the goal was made. Nothing is linked to
