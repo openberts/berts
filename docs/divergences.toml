@@ -400,9 +400,9 @@ id = "refused-blocks"
 title = "Refused blocks"
 kind = "tolerance"
 plays-out = "same-on-stock"
-rules = ["data#error-anywhere-refuses-block"]
-text = '''A block that doesn't read is skipped on its own, where the original also skips the rest of its file. Only data the original refuses plays out differently.'''
-why = '''Here, a block that doesn't read is most often one this project's types don't read yet, not a fault in the data, so ending its file would drop stock content.'''
+rules = ["data#duplicate-ends-file", "data#error-anywhere-refuses-block", "random-maps#setup-sides-limit"]
+text = '''A block that doesn't read, or a random map setup with too many sides, is skipped on its own with a warning in the log, where the original stops with an error box. Only data the original refuses plays out differently.'''
+why = '''Here, a block that doesn't read is most often one this project's types don't read yet, not a fault in the data, so stopping would keep the stock games from starting.'''
 see = ["crates/tgdata/src/lib.rs#logged"]
 
 [[group.divergence]]

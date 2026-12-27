@@ -8,6 +8,13 @@ use crate::strings::localized;
 use crate::terrain::terrain_kind;
 use crate::{GameData, Id, Strings, TerrainKind, defs};
 
+/// The most sides a setup has where the settings don't say, and the least
+/// and most they can say ([random-maps#setup-sides-limit]).
+///
+/// [random-maps#setup-sides-limit]: ../../../docs/spec/random-maps.toml
+const SIDES: i32 = 8;
+const SIDES_BOUNDS: [i32; 2] = [2, 16];
+
 /// The random map a lobby the player hosts starts on when it has nothing
 /// else to: the setup, if one is named, the size if it offers that, and
 /// the team setup as games advertise it, e.g. `4v4`.
@@ -573,18 +580,40 @@ impl GameData {
     pub fn random_map_setups(&self) -> Vec<RandomMapSetup> {
         let strings = self.strings();
         let files = self.parse_tgis(|n| n.starts_with("randommap/") || n.starts_with("templates/"));
-        setups(&crate::scoped(&files), &strings)
+        let most = most_sides(self.svar(|v| v.kingdoms_max));
+        setups(&crate::scoped(&files), most, &strings)
     }
 }
 
-fn setups(files: &[crate::Scoped], strings: &Strings) -> Vec<RandomMapSetup> {
+/// The most sides a setup has where the settings give `set`.
+fn most_sides(set: Option<i32>) -> usize {
+    let [least, most] = SIDES_BOUNDS;
+    set.unwrap_or(SIDES).clamp(least, most) as usize
+}
+
+/// The setups in `files`, but for any with more than `most` sides.
+fn setups(files: &[crate::Scoped], most: usize, strings: &Strings) -> Vec<RandomMapSetup> {
     let setups = files.iter().flat_map(|s| {
-        s.root.blocks_of("RMC").filter_map(|b| {
+        s.root.blocks_of("RMC").filter_map(move |b| {
             let order = brush_order(&s.templates.resolve(b));
-            setup(s.deserialize(b)?, &order, strings)
+            let read = crate::logged(s.file, b, within(s.deserialize(b)?, most))?;
+            setup(read, &order, strings)
         })
     });
     setups.collect()
+}
+
+/// `r`, unless it has more than `most` sides, independents aside.
+fn within(r: defs::Rmc, most: usize) -> Result<defs::Rmc, tgi::Error> {
+    let majors = r.kingdom.iter().filter(|k| !k.independent.unwrap_or(false));
+    match majors.count() {
+        n if n > most => Err(tgi::Error {
+            line: None,
+            message: format!("{n} sides, where a setup has at most {most}"),
+            missing: false,
+        }),
+        _ => Ok(r),
+    }
 }
 
 /// The kinds of a setup's terrain brushes, in the order it writes them,
@@ -967,6 +996,10 @@ mod tests {
 \tshow_ui = false\n\tterrain_ids = temperate_mountain\n}\n";
 
     fn read(text: &str) -> Vec<RandomMapSetup> {
+        read_within(text, 8)
+    }
+
+    fn read_within(text: &str, most: usize) -> Vec<RandomMapSetup> {
         let files = [
             ("t.tgi".to_string(), tgi::parse(TEMPLATES)),
             ("r.tgi".to_string(), tgi::parse(text)),
@@ -977,7 +1010,39 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        setups(&crate::scoped(&files), &strings)
+        setups(&crate::scoped(&files), most, &strings)
+    }
+
+    #[test]
+    fn a_setup_with_more_sides_than_the_settings_allow_is_refused() {
+        // `AARMC` gives each a side already.
+        let setup = |id: &str, sides: usize, independents: usize| {
+            let side =
+                "\t[Kingdom Template=RMCKingdomMajor]\n\t{\n\t\tIDS = side\n\t\tname = \"\"\n\t}\n";
+            let independent = "\t[Kingdom Template=RMCKingdom]\n\t{\n\t\tIDS = minor\n\t\tname = \"\"\n\t\tindependent = true\n\t}\n";
+            format!(
+                "[RMC template=AARMC]\n{{\n\tIDS = {id}\n\tname = \"\"\n\tdescription = \"\"\n\tbiome = b\n{}{}}}\n",
+                side.repeat(sides - 1),
+                independent.repeat(independents)
+            )
+        };
+        let text = setup("over", 5, 0) + &setup("within", 4, 3);
+        let ids = |most| -> Vec<String> {
+            let setups = read_within(&text, most);
+            setups.iter().map(|s| s.id.to_string()).collect()
+        };
+        assert_eq!(ids(4), ["within"]);
+        assert_eq!(ids(5), ["over", "within"]);
+    }
+
+    #[test]
+    fn the_most_sides_is_kept_within_bounds() {
+        let svars: defs::SVars =
+            crate::tests::read("[SVars]\n{\n\tint KingdomsMax = 10\n}\n", "SVars");
+        assert_eq!(most_sides(svars.kingdoms_max), 10);
+        assert_eq!(most_sides(None), 8);
+        assert_eq!(most_sides(Some(-1)), 2);
+        assert_eq!(most_sides(Some(20)), 16);
     }
 
     #[test]

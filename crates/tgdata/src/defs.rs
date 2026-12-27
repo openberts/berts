@@ -1852,6 +1852,8 @@ pub struct SVars {
     pub elevation_default: Option<f32>,
     /// A map tile's side as a power of two of a metre.
     pub map_g_tile_resolution_bits: Option<u32>,
+    /// The most sides a random map setup has, independents aside.
+    pub kingdoms_max: Option<i32>,
     /// What random maps fall back on: how often to try again, the most of
     /// a map water and mountains may cover, and how markers are spread.
     pub rmg_num_retries: Option<u32>,
