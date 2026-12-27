@@ -62,6 +62,7 @@ impl World {
             });
             if let Some(o) = marker.as_ref().and_then(|m| m.obstacle.clone()) {
                 self.pathing.block(&o);
+                self.put_over_units(&o);
                 self.scenery.push(o);
             }
             let id = self.take_ids(1);

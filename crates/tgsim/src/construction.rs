@@ -1038,7 +1038,7 @@ pub(crate) mod tests {
         let side = w.pathing.side as i32;
         for x in 0..side {
             for y in 12..14 {
-                w.pathing.set_blocked(Tile::new(x, y));
+                w.pathing.close(Tile::new(x, y));
             }
         }
         w.units[0].position = [10.0, 29.0];
@@ -1562,9 +1562,9 @@ pub(crate) mod tests {
     #[test]
     fn a_repair_out_of_reach_is_given_up() {
         let mut w = damaged_house(80.0);
-        // A wall right across the map between them.
+        // Closed ground right across the map between them.
         for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, 6));
+            w.pathing.close(tgmap::Tile::new(x, 6));
         }
         w.apply(1, repair()).unwrap();
         run(&mut w, 20.0);

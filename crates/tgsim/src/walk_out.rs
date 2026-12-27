@@ -197,6 +197,19 @@ mod tests {
         w
     }
 
+    /// [recruiting#walk-out]: something put up over it on its way leaves
+    /// it still excused the house it's in by then.
+    ///
+    /// [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
+    #[test]
+    fn one_built_over_on_its_walk_still_has_room_in_what_it_was_made_in() {
+        let mut w = walking_out([10.0, 11.5]);
+        let made = (w.units[0].position, w.units[0].facing);
+        w.units[0].stepped_from = Some(made);
+        w.add_buildings(&[building(6, 7, w.units[0].position)]);
+        assert!(w.walk_out_room(0, w.units[0].position, true));
+    }
+
     /// Walked out to `to`, then caught under a wall put up where it stopped.
     fn walled_in(to: [f32; 2]) -> crate::World {
         let mut w = walking_out(to);

@@ -125,14 +125,20 @@ pub(crate) struct Surroundings {
 
 impl Surroundings {
     pub(crate) fn new(world: &World) -> Surroundings {
-        let mut units: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
+        let mut around = Surroundings::but_units(world);
         for (v, unit) in world.units.iter().enumerate() {
             if let Some(o) = unit.stood_on().filter(|_| in_the_way(unit)) {
                 for tile in o.footprint() {
-                    units.entry(tile).or_default().push(v);
+                    around.units.entry(tile).or_default().push(v);
                 }
             }
         }
+        around
+    }
+
+    /// As [`new`](Self::new) with no units listed, for tests units don't
+    /// count in.
+    pub(crate) fn but_units(world: &World) -> Surroundings {
         let passing: Vec<Option<u32>> = (0..world.organizations.len())
             .map(|r| {
                 let o = &world.organizations[r];
@@ -156,7 +162,7 @@ impl Surroundings {
         };
         Surroundings {
             statics: world.statics.of(world),
-            units,
+            units: BTreeMap::new(),
             passing,
             friends,
             owners,
@@ -319,6 +325,25 @@ impl Surroundings {
         (owner.and_then(|o| self.open.get(o))).is_some_and(|gates| gates.contains(&b))
     }
 
+    /// The buildings and scenery on `tile` that `unit`, standing `here`,
+    /// plans without: what it stands in, the gates open to it and `except`.
+    fn left_out_at<'a>(
+        &'a self,
+        tile: Tile,
+        unit: &'a Unit,
+        here: Option<&'a Obstacle>,
+        except: Option<Blocker>,
+    ) -> impl Iterator<Item = &'a Obstacle> {
+        let on = self.statics.by_tile.get(&tile).into_iter().flatten();
+        on.map(|&i| &self.statics.things[i])
+            .filter(move |(b, o)| {
+                Some(*b) == except
+                    || self.lets_through(unit, *b)
+                    || here.is_some_and(|h| o.blocks(h))
+            })
+            .map(|(_, o)| o)
+    }
+
     /// The building or scenery blocking `tile`, other than `except`.
     fn blocking_tile(&self, tile: Tile, except: Option<Blocker>) -> Option<Blocker> {
         let on = self.statics.by_tile.get(&tile)?;
@@ -347,6 +372,16 @@ impl Unit {
         let soft = self.fighter.as_ref().map_or(shape, |f| f.soft);
         let at = Obstacle::new(self.position, self.facing, shape);
         Some(Obstacle { soft, ..at })
+    }
+
+    /// Its blocking shape where it stood as its last step began, or where
+    /// it stands if it's taken none since it was put there: what that is
+    /// in, it plans without ([movement#things-planning-leaves-out]).
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
+    pub(crate) fn planned_from(&self) -> Option<Obstacle> {
+        let (at, facing) = self.stepped_from.unwrap_or((self.position, self.facing));
+        self.shape.map(|shape| Obstacle::new(at, facing, shape))
     }
 
     /// When it came onto `tile`, as [`World::keep_footing`] numbers it;
@@ -697,8 +732,14 @@ impl World {
     ///
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     pub(crate) fn onto_left_out(&self, u: usize) -> Option<usize> {
-        match self.going_onto(u) {
-            Some(Target::Building(b)) if self.buildings[b].obstacle.is_some() => Some(b),
+        self.going_onto(u).and_then(|t| self.left_out(t))
+    }
+
+    /// `t`, if it's a building that blocks: what a move to it is planned
+    /// without.
+    pub(crate) fn left_out(&self, t: Target) -> Option<usize> {
+        match t {
+            Target::Building(b) if self.buildings[b].obstacle.is_some() => Some(b),
             _ => None,
         }
     }
@@ -707,7 +748,10 @@ impl World {
     /// destination is made standable: on a tile open to it that nothing
     /// blocks, its shape there over no tile closed to it and in no
     /// building or scenery. Units don't count, nor does the building
-    /// `onto`, the one it's [going onto](Self::onto_left_out).
+    /// `onto`, the one it's [going onto](Self::onto_left_out), nor what
+    /// planning leaves out ([movement#things-planning-leaves-out]).
+    ///
+    /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
     pub(crate) fn room_at(
         &self,
         around: &Surroundings,
@@ -717,22 +761,22 @@ impl World {
     ) -> bool {
         let unit = &self.units[u];
         let tile = Tile::at(at);
-        let open = match onto.and_then(|b| self.buildings[b].obstacle.as_ref()) {
-            Some(o) => self.pathing.passable_without(tile, unit.domain, o),
-            None => self.pathing.passable(tile, unit.domain),
-        };
+        let except = onto.map(Blocker::Building);
+        let stood = unit.planned_from();
+        let left_out = || around.left_out_at(tile, unit, stood.as_ref(), except);
+        let open = self.pathing.passable(tile, unit.domain)
+            || (self.pathing).passable_without(tile, unit.domain, left_out());
         if !open {
             return false;
         }
         let units = |_: usize| None;
         let place = (at, unit.facing);
-        let except = onto.map(Blocker::Building);
         (around.blocker_but(
             &self.pathing,
             units,
             unit,
             place,
-            None,
+            stood.as_ref(),
             Others::None,
             except,
         ))

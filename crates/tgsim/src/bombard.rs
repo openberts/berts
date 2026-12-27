@@ -510,8 +510,7 @@ impl World {
     /// members no orders meanwhile; or ends the order where it's got there
     /// with still none in reach.
     fn bombard_from_nearer(&mut self, r: usize, b: Bombardment, now: Bombardment) {
-        // A regiment closed in stands still while it tries again, till its
-        // move gives up.
+        // One stopped short is still on its move, till that gives up.
         let trying = self.organizations[r].route_end.is_some() || self.underway(r);
         if b.moving && !trying {
             if let Shelled::Thing(p) = b.target {
@@ -1239,9 +1238,9 @@ mod tests {
     #[test]
     fn a_regiment_that_gets_there_with_none_in_reach_gives_up() {
         let mut w = shelling(vec![mortar(10.0)]);
-        // A wall right across the map, from y 22 to 24, short of its reach.
+        // Closed ground right across the map, from y 22 to 24, short of its reach.
         for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, 11));
+            w.pathing.close(tgmap::Tile::new(x, 11));
         }
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
@@ -1254,13 +1253,10 @@ mod tests {
 
     #[test]
     fn a_regiment_with_no_route_gives_up_for_good_without_word() {
-        // A lone mortarman with a channel right across the map between him
-        // and the enemy.
+        // A lone mortarman closed in where he stands.
         let mut w = shelling(vec![mortar(10.0)]);
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Naval);
-        }
-        w.rules.terrain_rules.areas = true;
+        let open = w.pathing.clone();
+        close_in(&mut w, 0);
         w.organizations[0].control_range = 4.0;
         w.notices.clear();
         w.apply(1, bombard(ENEMY)).unwrap();
@@ -1272,32 +1268,32 @@ mod tests {
                 .all(|n| !matches!(n, Notice::BombardTargetLost { .. }))
         );
         // Nothing tries again once there's a way.
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Land);
-        }
+        w.pathing = open;
         run(&mut w, 3.0);
         assert!(!w.units[0].moving());
         assert!(near(w.units[0].position, [10.0, 10.0]));
     }
 
+    /// Runs `w` for `seconds`, its first unit stopped short every step.
+    fn run_held(w: &mut World, seconds: f32) {
+        for _ in 0..steps_in(seconds) {
+            w.tick();
+            w.units[0].halt();
+        }
+    }
+
     #[test]
     fn a_regiment_brought_short_gives_up_only_once_five_seconds_have_passed() {
-        // A wall right across the map just ahead, so it's stopped short at
-        // once and tries again and again.
+        // Stopped short over and over, it's sent on again and again.
         let mut w = shelling(vec![mortar(10.0)]);
-        let open = w.pathing.clone();
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, 6));
-        }
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
-        run(&mut w, 4.5);
+        run_held(&mut w, 4.5);
         assert!(w.organizations[0].task.bombarding);
         assert!(w.organizations[0].tries >= 3);
-        run(&mut w, 2.0);
+        run_held(&mut w, 3.0);
         assert!(w.organizations[0].task.bombard.is_none());
-        // Over for good, once the way's open too.
-        w.pathing = open;
+        // Over for good, once nothing stops it too.
         let at = w.units[0].position;
         run(&mut w, 3.0);
         assert!(near(w.units[0].position, at));
@@ -1305,28 +1301,21 @@ mod tests {
 
     #[test]
     fn a_regiment_re_aimed_tries_afresh_but_its_time_runs_from_setting_off() {
-        // Closed in where it stands, so it tries again and again, and given
-        // longer than its tries take before it may give up.
+        // Stopped short over and over, so it tries again and again, and
+        // given longer than its tries take before it may give up.
         let mut w = shelling(vec![mortar(10.0)]);
-        for x in 3..=7 {
-            for y in 3..=7 {
-                if (x, y) != (5, 5) {
-                    w.pathing.set_blocked(tgmap::Tile::new(x, y));
-                }
-            }
-        }
         w.rules.move_fail_seconds = 8.0;
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
-        run(&mut w, 6.0);
+        run_held(&mut w, 6.0);
         assert!(w.organizations[0].tries >= 3);
         // Off to the side, far enough for it to turn after it.
         w.units[1].position = [25.0, 35.0];
         put_organization(&mut w, 1, [25.0, 35.0]);
-        run(&mut w, 2.5);
+        run_held(&mut w, 2.5);
         // Past its time, but it's not tried three times since.
         assert!(w.organizations[0].task.bombard.is_some_and(|b| b.moving));
-        run(&mut w, 3.0);
+        run_held(&mut w, 3.0);
         assert!(w.organizations[0].task.bombard.is_none());
     }
 
@@ -1431,14 +1420,12 @@ mod tests {
 
     #[test]
     fn a_member_with_no_way_to_its_target_leaves_the_rest_shelling() {
-        // The rifleman's place holds a mortar too short to reach, with a
-        // channel right across the map between him and the enemy.
+        // The rifleman's place holds a mortar too short to reach, and he's
+        // closed in where he stands.
         let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
         w.units[1].fighter_mut().weapons = vec![mortar(5.0)];
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Naval);
-        }
-        w.rules.terrain_rules.areas = true;
+        let open = w.pathing.clone();
+        close_in(&mut w, 1);
         assert!(w.no_route(1, [10.0, 35.0]));
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 3.0);
@@ -1447,9 +1434,7 @@ mod tests {
         assert!(!w.units[1].moving());
         // It tries again each second the order lasts, so sets off once
         // there's a way.
-        for x in 0..w.pathing.side as i32 {
-            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Land);
-        }
+        w.pathing = open;
         run_until(&mut w, 1.1, |w| w.units[1].moving());
         assert!(w.units[1].moving());
     }

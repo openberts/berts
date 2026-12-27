@@ -103,6 +103,19 @@ pub(crate) fn organization(
     }
 }
 
+/// Closes the ground on every tile round the one the unit at `u` stands
+/// on, and makes it too big to move within that, so it has no way
+/// anywhere.
+pub(crate) fn close_in(w: &mut World, u: usize) {
+    w.units[u].shape = Some(tgdata::Shape::Circle { radius: 1.0 });
+    let at = tgmap::Tile::at(w.units[u].position);
+    for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+        if (dx, dy) != (0, 0) {
+            w.pathing.close(at.offset(dx, dy));
+        }
+    }
+}
+
 /// Has `player` move the organization at `organization` to `to`.
 pub(crate) fn move_to(w: &mut World, player: u32, organization: usize, to: [f32; 2]) {
     w.apply(

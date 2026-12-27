@@ -341,12 +341,17 @@ impl Pathing {
             .is_some_and(|i| self.blockers[i] == 0 && self.tiles[i] & bits(domain) != 0)
     }
 
-    /// As [`passable`](Self::passable), were `o`, which stands on the map,
-    /// not there: a tile it alone blocks counts as open.
-    pub fn passable_without(&self, tile: Tile, domain: Domain, o: &Obstacle) -> bool {
+    /// As [`passable`](Self::passable), were `obstacles`, which stand on
+    /// the map, not there: a tile they alone block counts as open.
+    pub fn passable_without<'a>(
+        &self,
+        tile: Tile,
+        domain: Domain,
+        obstacles: impl IntoIterator<Item = &'a Obstacle>,
+    ) -> bool {
         tile.index(self.side).is_some_and(|i| {
-            let others = self.blockers[i].saturating_sub(u16::from(o.covers(tile)));
-            others == 0 && self.tiles[i] & bits(domain) != 0
+            let left_out = obstacles.into_iter().filter(|o| o.covers(tile)).count();
+            usize::from(self.blockers[i]) <= left_out && self.tiles[i] & bits(domain) != 0
         })
     }
 
@@ -983,10 +988,11 @@ mod tests {
         let (a, b) = (o(11.0), o(11.5));
         p.block(&a);
         let tile = Tile::new(5, 5);
-        assert!(p.passable_without(tile, Domain::Land, &a));
-        assert!(!p.passable_without(tile, Domain::Naval, &a));
+        assert!(p.passable_without(tile, Domain::Land, [&a]));
+        assert!(!p.passable_without(tile, Domain::Naval, [&a]));
         p.block(&b);
-        assert!(!p.passable_without(tile, Domain::Land, &a));
+        assert!(!p.passable_without(tile, Domain::Land, [&a]));
+        assert!(p.passable_without(tile, Domain::Land, [&a, &b]));
     }
 
     #[test]

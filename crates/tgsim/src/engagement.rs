@@ -1856,14 +1856,14 @@ mod tests {
         assert!(w.organizations[0].position[1] < 21.0);
     }
 
-    /// [`skirmish`] with a wall right across the map between the two, the
+    /// [`skirmish`] with closed ground right across the map between the two, the
     /// first as near the other as it can get and closing in on it; and
-    /// the map as it was without the wall.
+    /// the map as it was without it.
     fn walled_off() -> (crate::World, tgmap::Pathing) {
         let mut w = skirmish();
         let open = w.pathing.clone();
         for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, 10));
+            w.pathing.close(tgmap::Tile::new(x, 10));
         }
         w.units[0].position = [11.0, 19.0];
         w.units[0].target = Some(Target::Unit(1));

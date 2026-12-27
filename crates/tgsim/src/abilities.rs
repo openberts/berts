@@ -1745,10 +1745,10 @@ mod tests {
     fn lone_units_with_no_way_to_what_hit_them_give_up_and_stand() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
         w.units[0].fighter = Some(soldier(vec![rifle(4.0, 10.0)]));
-        // A wall right across the map between them.
+        // Closed ground right across the map between them.
         let row = tgmap::Tile::at([0.0, 15.0]).y;
         for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(tgmap::Tile::new(x, row));
+            w.pathing.close(tgmap::Tile::new(x, row));
         }
         hit_by(&mut w, 0, 1);
         w.tick();
