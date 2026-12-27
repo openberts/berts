@@ -108,8 +108,16 @@ impl World {
             Command::Recruit {
                 settlement,
                 ref template,
+                ref design,
                 ref hero,
-            } => (self.may_recruit(player, settlement, template, hero.as_ref())).map(drop),
+            } => (self.may_recruit(
+                player,
+                settlement,
+                template,
+                design.as_deref(),
+                hero.as_ref(),
+            ))
+            .map(drop),
             Command::Deliver {
                 building,
                 ref template,
@@ -334,8 +342,15 @@ impl World {
             Command::Recruit {
                 settlement,
                 template,
+                design,
                 hero,
-            } => self.recruit(player, settlement, &template, hero.as_ref())?,
+            } => self.recruit(
+                player,
+                settlement,
+                &template,
+                design.as_deref(),
+                hero.as_ref(),
+            )?,
             Command::AttachHero { organization, hero } => {
                 self.attach_hero(player, organization, &hero)?
             }

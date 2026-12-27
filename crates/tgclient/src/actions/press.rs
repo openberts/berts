@@ -415,6 +415,7 @@ impl Presser<'_, '_> {
                         Some(settlement) => tgsim::Command::Recruit {
                             settlement,
                             template: template.clone(),
+                            design: None,
                             hero: None,
                         },
                         None => tgsim::Command::Commission {
@@ -669,7 +670,14 @@ pub(super) fn recruit_refused(
             (None, _) => sim.buildings[building].template.to_string(),
         }
     };
-    looks.recruit.refused(refused, &recruit.look.name, cost, hq)
+    let limit = || {
+        let organization = recruit.organization.as_ref()?;
+        let over = sim.over_limit(sim.owner(recruiter), organization)?;
+        let kinds = &sim.rules().economy.resources;
+        let named = kinds.iter().find(|k| k.id == over);
+        Some(named.map_or_else(|| over.to_string(), |k| k.name.clone()))
+    };
+    (looks.recruit).refused(refused, &recruit.look.name, cost, hq, limit)
 }
 
 /// The HQ the selection begins with, by its id, which shows Command All:

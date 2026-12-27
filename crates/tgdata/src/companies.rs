@@ -54,6 +54,53 @@ impl GameData {
             })
             .collect()
     }
+
+    /// The units a company designed at each settlement template can have,
+    /// by the settlement's id: the recruitable elements this kind of
+    /// settlement could ever have the structures for
+    /// ([recruiting#editor-candidates]). Heroes aren't among them, as only
+    /// a side's pool gives those.
+    ///
+    /// [recruiting#editor-candidates]: ../../../docs/spec/recruiting.toml
+    pub fn settlement_units(&self) -> HashMap<Id, HashSet<Id>> {
+        let definitions = self.definitions();
+        let heroes: HashSet<Id> = self.heroes().into_iter().map(|h| h.id).collect();
+        let units: Vec<&Id> = (definitions.things.iter())
+            .filter(|t| element(&t.thing) && !heroes.contains(&t.id))
+            .map(|t| &t.id)
+            .collect();
+        let requires = self.requirements();
+        let upgrades = self.upgrades();
+        (definitions.things.iter())
+            .filter_map(|t| {
+                let possible =
+                    possible_structures(t.thing.settlement_component.as_ref()?, &upgrades);
+                let units = (units.iter())
+                    .filter(|u| buildable(requires.get(**u), &possible))
+                    .map(|&u| u.clone())
+                    .collect();
+                Some((t.id.clone(), units))
+            })
+            .collect()
+    }
+
+    /// The company templates that can be recruited, whichever settlements
+    /// could have their units.
+    pub fn company_templates(&self) -> HashSet<Id> {
+        let definitions = self.definitions();
+        let things = definitions.by_id(&self.translations());
+        let layouts = self.layouts();
+        (definitions.things.iter())
+            .filter(|t| company(&t.thing, &layouts, &things).is_some())
+            .map(|t| t.id.clone())
+            .collect()
+    }
+}
+
+/// Whether `thing` is an element that can be recruited, as units are unless
+/// they say otherwise.
+fn element(thing: &defs::Thing) -> bool {
+    thing.element_component.is_some() && Recruitable::of(thing, Recruitable::Yes) != Recruitable::No
 }
 
 /// The units of `thing`'s design, for a company template that can be
@@ -76,12 +123,8 @@ fn company(
         return None;
     }
     let units: Vec<Id> = o.slot.iter().filter_map(|s| s.unit().cloned()).collect();
-    let element = |u: &Id| {
-        things.get(u).is_some_and(|t| {
-            t.element_component.is_some() && Recruitable::of(t, Recruitable::Yes) != Recruitable::No
-        })
-    };
-    (!units.is_empty() && units.iter().all(element)).then_some(units)
+    let known = |u: &Id| things.get(u).is_some_and(|t| element(t));
+    (!units.is_empty() && units.iter().all(known)).then_some(units)
 }
 
 /// Every structure a settlement could ever have: its centres at every
@@ -127,6 +170,7 @@ mod tests {
             retreat: None,
             primary,
             locked: Vec::new(),
+            required: Vec::new(),
             kinds: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),

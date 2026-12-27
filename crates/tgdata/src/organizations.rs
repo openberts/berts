@@ -42,6 +42,8 @@ pub struct Layout {
     pub primary: Option<usize>,
     /// Which slots are locked, whose members stand for the organization.
     pub locked: Vec<bool>,
+    /// Which slots have to be filled.
+    pub required: Vec<bool>,
     /// Each slot's property, e.g. `front`, which the object display groups
     /// members' cards by.
     pub kinds: Vec<Id>,
@@ -286,6 +288,7 @@ fn layout(l: &defs::OrganizationLayout, known: Known) -> Option<Layout> {
         retreat,
         primary: l.slot.iter().position(|s| s.primary),
         locked: l.slot.iter().map(|s| s.locked).collect(),
+        required: l.slot.iter().map(|s| s.required).collect(),
         kinds: (l.slot.iter())
             .map(|s| Id::from(s.property_ids.as_deref().unwrap_or_default()))
             .collect(),
@@ -324,6 +327,17 @@ fn slot_positions(
 mod tests {
     use super::*;
     use crate::Efficiency;
+
+    #[test]
+    fn a_layouts_slots_are_required_unless_they_say_otherwise() {
+        let text = "[OrganizationLayout]\n{\n\tIDS = l\n\t[Slot]\n\tproperty_IDS = front\n\
+                    \t[Slot]\n\tproperty_IDS = flank\n\trequired = false\n}\n";
+        let files = [("l.tgi".to_string(), tgi::parse(text))];
+        let files = scoped(&files);
+        let layout: defs::OrganizationLayout = files[0].read("OrganizationLayout").next().unwrap();
+        let required: Vec<bool> = layout.slot.iter().map(|s| s.required).collect();
+        assert_eq!(required, [true, false]);
+    }
 
     #[test]
     fn an_organizations_group_priority_counts_only_from_1() {

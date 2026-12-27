@@ -119,6 +119,7 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
                     let recruit = Command::Recruit {
                         settlement,
                         template: template.clone(),
+                        design: None,
                         hero: None,
                     };
                     (recruit, Carried::Out)

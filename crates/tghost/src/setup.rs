@@ -306,6 +306,9 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             debug!("can't commission {t}: {e}");
         }
     }
+    let blueprints = (game.company_templates().into_iter())
+        .filter_map(|t| Some((t.clone(), raising.blueprint(t.as_str())?)))
+        .collect();
     let heroes = game.heroes();
     let hero_templates = heroes.iter().map(|h| h.id.clone()).collect();
     let combat_profiles = game.combat_profiles();
@@ -369,6 +372,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         enchantment_types: game.enchantment_types(),
         property_requires: game.property_requirements(),
         kept_from_members: game.kept_from_members(),
+        passed_to_recruits: game.passed_to_recruits(),
         not_disposable: game.not_disposable(),
         properties: game.properties(),
         suns: (game.sun_presets().into_iter())
@@ -430,6 +434,8 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         conducts: game.conducts(),
         recruit_lists,
         raisable,
+        blueprints,
+        settlement_units: game.settlement_units(),
         airlifts,
         sealifts: game.sealifts(),
         transports: game.transports(),

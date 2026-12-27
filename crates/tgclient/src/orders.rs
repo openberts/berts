@@ -1103,6 +1103,7 @@ pub(crate) mod testing {
             efficiency: None,
             locked_bombard: false,
             foremost: None,
+            design: None,
             uncommanded: false,
             unpacks: None,
         };
@@ -1161,6 +1162,7 @@ pub(crate) mod testing {
             efficiency: None,
             locked_bombard: false,
             foremost: None,
+            design: None,
             uncommanded: false,
             unpacks: None,
         };
