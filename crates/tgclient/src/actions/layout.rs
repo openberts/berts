@@ -558,8 +558,6 @@ pub(crate) fn ready(
                 && lacking.properties.is_empty()
                 && lacking.structures.is_empty()
         }
-        // Nothing opens the company editor.
-        Entry::CustomCompany => false,
         Entry::Cancel
         | Entry::AirAttack
         | Entry::AirRecon
@@ -571,6 +569,7 @@ pub(crate) fn ready(
         | Entry::Build(_)
         | Entry::CancelSite
         | Entry::CancelFlare
+        | Entry::CustomCompany
         | Entry::ResetFavourites
         | Entry::TeamCommands
         | Entry::AllAllies

@@ -315,6 +315,9 @@ pub struct Rules {
     /// The units companies designed at each settlement template can have,
     /// by the settlement's.
     pub settlement_units: HashMap<Id, HashSet<Id>>,
+    /// The layout a company designed at each settlement template starts
+    /// from, by the settlement's.
+    pub starting_layouts: HashMap<Id, tgdata::Layout>,
     /// The aircraft that flies in each organization template that's
     /// delivered, by template.
     pub airlifts: HashMap<Id, tgdata::Airlift>,
@@ -536,6 +539,7 @@ impl Default for Rules {
             raisable: HashMap::new(),
             blueprints: HashMap::new(),
             settlement_units: HashMap::new(),
+            starting_layouts: HashMap::new(),
             airlifts: HashMap::new(),
             sealifts: HashMap::new(),
             transports: HashMap::new(),

@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use tgdata::widgets::{Edge, SCREEN, Tiles, Widget};
 use tgrender::textures;
 
+use super::laid::{self, Kit, Laid};
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
 use super::{GAME, Pictures};
 use crate::actions::{Said, Tip};
@@ -135,23 +136,75 @@ impl Built {
         )))
         .id();
         self.pane.lines = lines;
-        let mut pane = screen.spawn((self.node, self.pane, Pickable::IGNORE));
+        // Over what's in front of the interface, which goes up before it.
+        let layer = GlobalZIndex(crate::ui::layer::IN_FRONT);
+        let mut pane = screen.spawn((self.node, self.pane, layer, Pickable::IGNORE));
         pane.add_child(lines);
         if let Some((image, border)) = self.frame {
-            let tile = SliceScaleMode::Tile { stretch_value: 1.0 };
-            let slicer = TextureSlicer {
-                border: BorderRect::all(border),
-                center_scale_mode: tile,
-                sides_scale_mode: tile,
-                max_corner_scale: 1.0,
-            };
-            pane.insert((
-                ImageNode::new(image).with_mode(NodeImageMode::Sliced(slicer)),
-                Sliced,
-            ));
+            pane.insert(sliced(image, border));
         }
         pane.id()
     }
+}
+
+/// An image from [`framed`], drawn sliced at the layouts' size.
+pub(super) fn sliced(image: Handle<Image>, border: f32) -> impl Bundle {
+    let tile = SliceScaleMode::Tile { stretch_value: 1.0 };
+    let slicer = TextureSlicer {
+        border: BorderRect::all(border),
+        center_scale_mode: tile,
+        sides_scale_mode: tile,
+        max_corner_scale: 1.0,
+    };
+    (
+        ImageNode::new(image).with_mode(NodeImageMode::Sliced(slicer)),
+        Sliced,
+    )
+}
+
+/// The pane in the company editor, which says what the tooltips' own pane
+/// would while it's up, and of the design in hand otherwise.
+#[derive(Component)]
+pub(super) struct Drafts;
+
+/// Spawns the [`Drafts`] pane `panel` lays out over `at` in `parent`.
+pub(super) fn drafts(
+    commands: &mut Commands,
+    parent: Entity,
+    (panel, at): (&Widget, tgdata::widgets::Rect),
+    kit: &mut Kit,
+) {
+    if let Some(view) = &panel.view {
+        laid::elements(commands, parent, view, at, kit);
+    }
+    let Some((label, words)) = (panel.child("Label")).and_then(|l| Some((l, l.label_part()?)))
+    else {
+        return;
+    };
+    let game = kit.pictures.game;
+    let font = kit.font(words);
+    let title = game.tooltip_title_font().unwrap_or_else(|| font.clone());
+    kit.letters.read(game, kit.faces, &title);
+    let within = label.bounds(panel.bounds(at));
+    let column = Node {
+        flex_direction: FlexDirection::Column,
+        overflow: Overflow::clip(),
+        ..default()
+    };
+    let place = Laid::over(within, Vec2::ZERO);
+    let lines = commands
+        .spawn((place, column, Pickable::IGNORE, ChildOf(parent)))
+        .id();
+    let pane = Pane {
+        font,
+        title,
+        body: Color::srgb_from_array(words.colour),
+        key: super::key_colour(game),
+        short: super::short_colour(game),
+        said: None,
+        lines,
+    };
+    commands.spawn((Drafts, pane, Node::default(), ChildOf(parent)));
 }
 
 /// One image of a tiled decal's six, for slicing into nine: the corners'
@@ -207,40 +260,53 @@ pub(super) fn framed(pictures: &mut Pictures, tiles: &Tiles) -> Option<(Handle<I
 }
 
 /// Shows in the pane what the grid's button under the cursor says, or else
-/// the hint under it, if the layouts' screen docks it there.
+/// the hint under it, if the layouts' screen docks it there; or while the
+/// company editor's up, in its pane instead ([recruiting#editor-tooltips]).
+///
+/// [recruiting#editor-tooltips]: ../../../../../docs/spec/recruiting.toml
 pub fn show(
     said: Res<Said>,
     hinted: Res<Hinted>,
+    drafted: Option<Res<crate::company_editor::Drafted>>,
     letters: Res<Letters>,
     looks: Option<Res<crate::object_display::Looks>>,
-    pane: Single<(Entity, &mut Node, &mut Pane)>,
+    mut panes: Query<(Entity, &mut Node, &mut Pane, Has<Drafts>)>,
     mut commands: Commands,
 ) {
-    let (entity, mut node, mut pane) = pane.into_inner();
-    let docked = (hinted.0.as_ref()).filter(|h| h.dock == entity);
-    crate::ui::show(&mut node, said.0.is_some() || docked.is_some());
-    // Compared before it's copied, as it's mostly unchanged.
-    let same = match (&pane.said, &said.0, docked) {
-        (Some(Saying::Tip(was)), Some(tip), _) => was == tip,
-        (Some(Saying::Hint(name, hint)), None, Some(h)) => *name == h.name && *hint == h.hint,
-        (None, None, None) => true,
-        _ => false,
-    };
-    if same {
-        return;
+    let drafting = panes.iter().any(|(.., drafts)| drafts);
+    let docks = panes.iter().find(|(.., drafts)| !drafts).map(|p| p.0);
+    let docked = (hinted.0.as_ref()).filter(|h| Some(h.dock) == docks);
+    for (_, mut node, mut pane, drafts) in &mut panes {
+        if drafting && !drafts {
+            crate::ui::show(&mut node, false);
+            continue;
+        }
+        let draft = (drafted.as_ref()).and_then(|d| d.0.as_ref().filter(|_| drafts));
+        let tip = said.0.as_ref().or(draft.filter(|_| docked.is_none()));
+        crate::ui::show(&mut node, tip.is_some() || docked.is_some());
+        // Compared before it's copied, as it's mostly unchanged.
+        let same = match (&pane.said, tip, docked) {
+            (Some(Saying::Tip(was)), Some(tip), _) => was == tip,
+            (Some(Saying::Hint(name, hint)), None, Some(h)) => *name == h.name && *hint == h.hint,
+            (None, None, None) => true,
+            _ => false,
+        };
+        if same {
+            continue;
+        }
+        let saying = match (tip, docked) {
+            (Some(tip), _) => Some(Saying::Tip(tip.clone())),
+            (None, Some(h)) => Some(Saying::Hint(h.name.clone(), h.hint.clone())),
+            (None, None) => None,
+        };
+        let mut lines = commands.entity(pane.lines);
+        lines.despawn_children();
+        if let Some(saying) = &saying {
+            let glyphs = looks.as_ref().map(|l| &l.glyphs);
+            lines.with_children(|lines| write(lines, &pane, &letters, glyphs, saying));
+        }
+        pane.said = saying;
     }
-    let saying = match (&said.0, docked) {
-        (Some(tip), _) => Some(Saying::Tip(tip.clone())),
-        (None, Some(h)) => Some(Saying::Hint(h.name.clone(), h.hint.clone())),
-        (None, None) => None,
-    };
-    let mut lines = commands.entity(pane.lines);
-    lines.despawn_children();
-    if let Some(saying) = &saying {
-        let glyphs = looks.as_ref().map(|l| &l.glyphs);
-        lines.with_children(|lines| write(lines, &pane, &letters, glyphs, saying));
-    }
-    pane.said = saying;
 }
 
 /// The pane's lines for what it says.
@@ -317,12 +383,29 @@ fn write(
             }
         }
         Saying::Tip(tip) => {
-            let more = tip.help.is_some()
-                || !tip.table.is_empty()
-                || !tip.notes.is_empty()
-                || tip.why.is_some()
-                || !tip.units.is_empty();
-            title(lines, &tip.title, more);
+            if let Some(ahead) = &tip.ahead {
+                let parts = [
+                    (&ahead.before, pane.body),
+                    (&ahead.key, pane.key),
+                    (&ahead.after, pane.body),
+                ];
+                lines.spawn(line("", pane.body)).with_children(|line| {
+                    for (words, colour) in parts {
+                        let font = letters.font(&pane.font);
+                        line.spawn((TextSpan::new(words), font, TextColor(colour)));
+                    }
+                });
+            }
+            if tip.title != Marked::default() {
+                title(lines, &tip.title, tip.more());
+            }
+            let blank = |lines: &mut ChildSpawnerCommands| {
+                lines.spawn(text("\u{a0}", pane.body));
+            };
+            if let Some(needs) = &tip.needs {
+                lines.spawn(line(needs, pane.short));
+                blank(lines);
+            }
             if let Some(help) = &tip.help {
                 lines.spawn(line(help, pane.body));
             }
@@ -376,10 +459,12 @@ fn write(
                 lines.spawn(line(why, pane.short));
             }
             let above = !tip.table.is_empty() || tip.why.is_some();
-            if above && !tip.units.is_empty() {
-                lines.spawn(text("\u{a0}", pane.body));
-            }
-            for unit in &tip.units {
+            for (n, unit) in (tip.groups.iter().enumerate())
+                .flat_map(|(g, group)| group.iter().enumerate().map(move |(n, l)| ((g, n), l)))
+            {
+                if n.1 == 0 && (above || n.0 > 0) {
+                    blank(lines);
+                }
                 let colour = if unit.offered { pane.body } else { pane.short };
                 let Some(number) = &unit.number else {
                     lines.spawn(line(&unit.name, colour));
@@ -398,7 +483,14 @@ fn write(
                     .spawn((Node::default(), apart, Pickable::IGNORE))
                     .with_children(|line| {
                         line.spawn((text(&unit.name, colour), Node::default(), name));
-                        line.spawn(text(number, colour));
+                        // What's left of the line, wrapping within it.
+                        let wraps = Node {
+                            flex_grow: 1.0,
+                            flex_basis: px(0),
+                            min_width: px(0),
+                            ..default()
+                        };
+                        line.spawn(((text(number, colour), broken), wraps));
                     });
             }
         }

@@ -24,7 +24,23 @@ text = '''So a `b` or `r` value only looks screen-relative when the parent reach
 [[topic.rule]]
 id = "draw-order"
 tags = ["code"]
-text = '''Within a parent, widgets are drawn in the order they were added to it, each over those before. A menu screen adds its layout file's top-level widgets itself, choosing which and in what order, so the file's order alone doesn't decide what's on top; a widget can also be put behind all its siblings instead of over them. Each screen's spec says its order where it matters, as for the [debriefing](campaigns.toml#debriefing-draw-order).'''
+text = '''Within a parent, widgets are drawn in the order they were added to it, each over those before, apart from the few that [always stay in front](#always-in-front). A menu screen adds its layout file's top-level widgets itself, choosing which and in what order, so the file's order alone doesn't decide what's on top; a widget can also be put behind all its siblings instead of over them. Each screen's spec says its order where it matters, as for the [debriefing](campaigns.toml#debriefing-draw-order).'''
+
+[[topic.rule]]
+id = "always-in-front"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+A few pieces of the match screen are drawn over the others whatever order they were added in. From the front:
+- The resource bar, the commander experience label and `DisplayBannerPanel`.
+- The resource bar's preview.
+- Kohan II's [company editor](recruiting.toml#editor-overlaps).
+- Everything else on the match screen, in the order added.
+
+Windows opened over the match, the game menu, message boxes and tooltips aren't part of this order: they're over all of it, the resource bar included.
+
+So Axis & Allies' resource bar and preview are drawn over the control panel's frame, and its bar over its preview while either slides.
+'''
 
 [[topic.rule]]
 id = "layout-stretch"
@@ -1122,11 +1138,6 @@ asked = 2026-11-22
 q = '''`ref/aa/screenshots` notes the campaign's windows over a battle with "the game keeps running behind"; the rules above say a campaign mission pauses. A check in the real game (does the paused label blink behind the objectives window in a campaign mission?) would settle it.'''
 by = "analysis"
 asked = 2026-11-22
-
-[[open]]
-q = '''Which of two overlapping screen widgets draws on top: does AA's resource bar draw over the control panel's frame, or show through it?'''
-by = "analysis"
-asked = 2026-11-16
 
 [[open]]
 q = '''When exactly `KingdomDropDown`, `DisplayBannerPanel` and `Subtitles` show.'''

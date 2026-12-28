@@ -144,3 +144,58 @@ fn every_settlement_starts_with_favourites_it_could_recruit() {
         assert!(game.read(path).is_some(), "{path}");
     }
 }
+
+#[test]
+fn a_front_line_unit_picks_the_template_of_a_design() {
+    let Some(install) = std::env::var_os("K2_INSTALL") else {
+        eprintln!("skipped: set K2_INSTALL");
+        return;
+    };
+    let mut game = GameData::open(Path::new(&install)).unwrap();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    for depot in ["k2", "common"] {
+        game.add_depot(&data.join(depot)).unwrap();
+    }
+    let setup = Setup {
+        map: game.find_map("(1v1)Battleground").unwrap(),
+        ..Setup::default()
+    };
+    let w = tghost::start(&game, &setup, |_| {}, || {}).unwrap().world;
+    let mut placed = 0;
+    for (settlement, s) in w.settlements.iter().enumerate() {
+        let player = s.owner;
+        if player == 0 {
+            continue;
+        }
+        let blank = w.blank_design(settlement).expect("a layout to start from");
+        assert!(blank.units.iter().all(Option::is_none));
+        assert!(!w.design_ready(player, settlement, &blank));
+        let layout = w.design_layout(settlement, &blank).unwrap();
+        let front = layout.front().expect("a front line");
+        let flank = (layout.kinds.iter())
+            .position(|k| k.as_str() == "flank")
+            .expect("flankers");
+        let flanker = &w.candidates(player, settlement, &layout.kinds[flank])[0];
+        let flanked = (w.place(player, settlement, &blank, flank, flanker)).unwrap();
+        assert_eq!(flanked.template, None, "only the front line picks one");
+        for unit in w.candidates(player, settlement, &layout.kinds[front]) {
+            let Some(design) = w.place(player, settlement, &flanked, front, &unit) else {
+                continue;
+            };
+            let template = design.template.as_ref().expect("a template");
+            let theirs = w.design_layout(settlement, &design).unwrap();
+            assert_eq!(design.units.len(), theirs.kinds.len(), "{template}");
+            let front = theirs.front().unwrap();
+            assert_eq!(design.units[front].as_ref(), Some(&unit), "{template}");
+            // The flankers stay wherever the template has a place for them.
+            let kept = (theirs.kinds.iter().zip(&theirs.locked).zip(&design.units))
+                .find(|((k, locked), _)| k.as_str() == "flank" && !**locked);
+            if let Some((_, unit)) = kept {
+                assert_eq!(unit.as_ref(), Some(flanker), "{template}");
+            }
+            assert_eq!(w.place(player, settlement, &design, front, &unit), None);
+            placed += 1;
+        }
+    }
+    assert!(placed > 0);
+}

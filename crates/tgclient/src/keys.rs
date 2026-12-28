@@ -398,6 +398,7 @@ pub fn send(
     displays: Res<crate::displays::Displays>,
     politics: Option<Res<crate::politics::Politics>>,
     grid: Option<Res<crate::actions::Shown>>,
+    editor: Option<Res<crate::company_editor::Editor>>,
     mut intents: MessageWriter<Intent>,
 ) {
     if keys.get_just_pressed().next().is_none() {
@@ -410,8 +411,13 @@ pub fn send(
     // The keys that recruit a favourite are the bar's own while it's up,
     // though the match has other uses for them.
     let bar = window.is_none() && grid.is_some_and(|g| g.favourites.is_some());
+    let editing = bar && editor.is_some_and(|editor| editor.0.is_some());
+    // As are those of the company editor.
     let favourite = |action: &str, scope: &Scope| {
-        bar && crate::favourites::recruits(action) && scope.given_in(crate::favourites::WIDGET)
+        let theirs =
+            crate::favourites::recruits(action) || editing && crate::favourites::saves(action);
+        (bar && theirs && scope.given_in(crate::favourites::WIDGET))
+            || (editing && scope.given_in(crate::company_editor::WIDGET))
     };
     let favoured = (bindings.just_pressed(&keys)).any(|(action, scope)| favourite(action, scope));
     let heard: Vec<_> = (bindings.just_pressed(&keys))

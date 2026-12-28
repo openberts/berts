@@ -80,6 +80,7 @@ impl Built {
                     ..on_screen(self.at)
                 },
                 Holder,
+                GlobalZIndex(crate::ui::layer::IN_FRONT),
                 Marked::plain(self.title),
                 Hint(String::new()),
                 Blocks,

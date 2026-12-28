@@ -8,8 +8,9 @@ use bevy::ui_widgets::Button;
 use super::actions::{GAP, PAD};
 use super::object_display::SIZE;
 use crate::actions::Shown;
+use crate::company_editor;
 use crate::favourites::{self, Bar, Favourite, FavouriteButton, Looks, Picture};
-use crate::intent::Asks;
+use crate::intent::{Asks, LeftOnly};
 use crate::ui::{self, Blocks, Edge, Shade, Surface};
 
 /// A button's border, and the size of the small pictures on it.
@@ -71,6 +72,7 @@ fn button(bar: &mut ChildSpawnerCommands, looks: &Looks, slot: usize) {
     bar.spawn((
         FavouriteButton(slot),
         Asks::new(favourites::asks(slot)),
+        LeftOnly,
         Button,
         Hovered::default(),
         Node {
@@ -124,10 +126,19 @@ fn button(bar: &mut ChildSpawnerCommands, looks: &Looks, slot: usize) {
     });
 }
 
-/// Lights the button under the cursor, where pressing it does something.
-pub fn light(shown: Res<Shown>, mut buttons: Query<(&FavouriteButton, &Hovered, &mut Edge)>) {
+/// Lights the button under the cursor, where pressing it does something,
+/// and flashes them all while the company editor waits for one.
+pub(crate) fn light(
+    shown: Res<Shown>,
+    editor: Res<company_editor::Editor>,
+    looks: Option<Res<company_editor::Looks>>,
+    time: Res<Time<Real>>,
+    mut buttons: Query<(&FavouriteButton, &Hovered, &mut Edge)>,
+) {
+    let flash = company_editor::bar_lit(&editor, looks.as_deref(), time.elapsed_secs());
     for (button, hovered, mut edge) in &mut buttons {
         let offered = shown.favourite(button.0).is_some_and(Favourite::offered);
-        edge.set_if_neq(Edge::lit(false, hovered.get() && offered, Edge::Clear));
+        let works = offered || editor.0.is_some();
+        edge.set_if_neq(Edge::lit(flash, hovered.get() && works, Edge::Clear));
     }
 }

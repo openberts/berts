@@ -32,10 +32,19 @@ impl Asks {
     }
 }
 
+/// A button only the left mouse button presses.
+#[derive(Component)]
+pub struct LeftOnly;
+
+/// A button a mouse button other than the left went down on, whose
+/// activation as it's let go isn't a press.
+#[derive(Component)]
+pub struct NotLeft;
+
 /// Sends what a pressed button asks for.
 pub fn send(
     activate: On<bevy::ui_widgets::Activate>,
-    asks: Query<&Asks>,
+    asks: Query<&Asks, Without<NotLeft>>,
     mut intents: MessageWriter<Intent>,
 ) {
     if let Ok(asks) = asks.get(activate.entity) {
@@ -70,4 +79,30 @@ impl Asked {
 /// Whether any of `intents` asks for `name`, reading them all.
 pub fn asked(intents: &mut MessageReader<Intent>, name: &str) -> bool {
     Asked::read(intents).wants(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::ui_widgets::Activate;
+
+    use super::*;
+
+    #[test]
+    fn a_button_pressed_by_another_mouse_button_asks_for_nothing() {
+        let mut app = App::new();
+        app.add_message::<Intent>().add_observer(send);
+        let world = app.world_mut();
+        let button = world.spawn((Asks::new("Go"), LeftOnly)).id();
+        let asked = |world: &mut World| {
+            world.trigger(Activate { entity: button });
+            let read = |mut intents: MessageReader<Intent>| asked(&mut intents, "Go");
+            let asked = world.run_system_once(read).unwrap();
+            world.resource_mut::<Messages<Intent>>().clear();
+            asked
+        };
+        assert!(asked(world));
+        world.entity_mut(button).insert(NotLeft);
+        assert!(!asked(world));
+    }
 }

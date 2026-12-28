@@ -84,6 +84,33 @@ impl GameData {
             .collect()
     }
 
+    /// The layout a company designed at each settlement template starts
+    /// from, by the settlement's id ([recruiting#editor-opens]).
+    ///
+    /// [recruiting#editor-opens]: ../../../docs/spec/recruiting.toml
+    pub fn starting_layouts(&self) -> HashMap<Id, Layout> {
+        let layouts = self.layouts();
+        (self.definitions().things.iter())
+            .filter_map(|t| {
+                let settlement = t.thing.settlement_component.as_ref()?;
+                let listed = crate::listed(settlement.default_layout_ids.as_deref());
+                let first = listed.iter().find_map(|l| layouts.get(l))?;
+                Some((t.id.clone(), first.clone()))
+            })
+            .collect()
+    }
+
+    /// The units that list something to build, such as settlers.
+    pub fn builders(&self) -> HashSet<Id> {
+        let builds = |t: &defs::Thing| {
+            (t.builder_component.as_ref()).is_some_and(|b| !b.build_actor.is_empty())
+        };
+        (self.definitions().things.iter())
+            .filter(|t| builds(&t.thing))
+            .map(|t| t.id.clone())
+            .collect()
+    }
+
     /// The company templates each settlement template's favourites start
     /// as, by the settlement's id, those with a unit that builds first
     /// ([recruiting#default-layouts]).
@@ -123,6 +150,16 @@ impl GameData {
         self.property_effects(|p| {
             let glyph = p.role_glyph.as_deref().filter(|_| p.is_role_property)?;
             crate::ui_path(glyph)
+        })
+    }
+
+    /// What the game calls each property that says what part a unit plays,
+    /// by the property's id.
+    pub fn role_names(&self) -> HashMap<Id, String> {
+        let strings = self.strings();
+        self.property_effects(|p| {
+            let name = p.name.as_deref().filter(|_| p.is_role_property)?;
+            crate::strings::localized(&strings, Some(name))
         })
     }
 
@@ -236,6 +273,7 @@ mod tests {
             locked: Vec::new(),
             required: Vec::new(),
             kinds: Vec::new(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         }

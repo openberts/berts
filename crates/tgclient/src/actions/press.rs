@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::{CommandId, Id};
 
+use crate::company_editor::{self, Board, Editor, Open};
 use crate::control_groups::ControlGroups;
 use crate::favourites::{self, Favourites};
 use crate::intent::{Asked, Intent};
@@ -146,6 +147,7 @@ pub struct Presser<'w, 's> {
     page: ResMut<'w, Page>,
     aimed_for: ResMut<'w, AimedFor>,
     time: Res<'w, Time>,
+    real: Res<'w, Time<Real>>,
     sounds: ResMut<'w, crate::sound::Sounds>,
     refusal: ResMut<'w, Refusal>,
     chat: ResMut<'w, crate::chat::Chat>,
@@ -155,6 +157,9 @@ pub struct Presser<'w, 's> {
     words: Res<'w, crate::confirm::Words>,
     confirming: Res<'w, crate::confirm::Confirming>,
     favourites: Option<Res<'w, favourites::Looks>>,
+    kept: ResMut<'w, Favourites>,
+    editor: ResMut<'w, Editor>,
+    drafting: Option<Res<'w, company_editor::Looks>>,
     commands: Commands<'w, 's>,
 }
 
@@ -302,8 +307,7 @@ impl Presser<'_, '_> {
                     }
                 }
             }
-            // Dimmed, as nothing opens the company editor.
-            Entry::CustomCompany => {}
+            Entry::CustomCompany => self.draw_up(None),
             Entry::ResetFavourites => self.reset_favourites(),
             Entry::Cancel | Entry::TeamCancel => *self.page = Page::Orders,
             Entry::TeamCommands => *self.page = Page::Allies,
@@ -517,15 +521,27 @@ impl Presser<'_, '_> {
 
     /// Recruits the favourite in the bar's `slot` and closes the menu,
     /// whatever comes of it, but for one that isn't offered or a settlement
-    /// under siege, where nothing happens ([recruiting#favourite-click]).
+    /// under siege, where nothing happens. While the company editor's open
+    /// it's loaded into that instead, or what's there is kept in its slot
+    /// if that's being waited for ([recruiting#favourite-click]).
     ///
     /// [recruiting#favourite-click]: ../../../../docs/spec/recruiting.toml
     fn press_favourite(&mut self, slot: usize) {
+        if let Some(open) = &self.editor.0 {
+            if open.saving.is_none() {
+                self.draw_up(self.design_in(slot));
+                return;
+            }
+            self.keep_design(slot);
+            if let Some(open) = &mut self.editor.0 {
+                open.saving = None;
+            }
+            return;
+        }
         let sim = &self.sim.0;
         let building = self.selection.building();
-        let (Some(favourite), Some(player), Some(b), Some(settlement)) = (
+        let (Some(favourite), Some(b), Some(settlement)) = (
             (self.shown.favourite(slot)).filter(|f| f.offered()),
-            self.local.0,
             building,
             favourites::settlement(sim, building),
         ) else {
@@ -534,16 +550,27 @@ impl Presser<'_, '_> {
         if sim.buildings[b].besieged.is_some() {
             return;
         }
-        let template = favourite.template.clone();
-        let order = tgsim::Command::Recruit {
-            settlement,
-            template: template.clone(),
-            design: Some(favourite.units.clone()),
-            hero: None,
+        let (design, title) = (favourite.design.clone(), favourite.title.clone());
+        self.recruit((b, settlement), &design, &title);
+    }
+
+    /// The design in the bar's `slot`, if it has one.
+    fn design_in(&self, slot: usize) -> Option<tgsim::Design> {
+        self.shown.favourite(slot).map(|f| f.design.clone())
+    }
+
+    /// Orders the company `design` makes, called `title`, at a settlement
+    /// given by its centre and itself, and closes the menu, even if it's
+    /// refused.
+    fn recruit(&mut self, (b, settlement): (usize, usize), design: &tgsim::Design, title: &str) {
+        let sim = &self.sim.0;
+        let (Some(player), Some(order)) = (self.local.0, sim.recruit_order(settlement, design))
+        else {
+            return;
         };
         if let Err(refused) = self.orders.give(sim, player, order) {
-            debug!("can't recruit {template}: {refused:?}");
-            if let Some(company) = sim.design(settlement, &template, &favourite.units) {
+            debug!("can't recruit {title}: {refused:?}");
+            if let Some(company) = sim.design(settlement, design) {
                 let over = sim.over_limit(player, &company);
                 // The limit is what's said where the cost is short as well.
                 let refused = match (refused, &over) {
@@ -553,7 +580,7 @@ impl Presser<'_, '_> {
                 let limit = || over.map(|over| limit_name(sim, &over));
                 let cost = || sim.cost(b, &company);
                 let words = &self.looks.recruit;
-                let text = words.refused(refused, &favourite.title, cost, String::new, limit);
+                let text = words.refused(refused, title, cost, String::new, limit);
                 if let Some(text) = text {
                     self.failed.write(Failed {
                         text,
@@ -564,6 +591,92 @@ impl Presser<'_, '_> {
             }
         }
         *self.page = Page::Orders;
+    }
+
+    /// Opens the company editor on `design`, or a blank one, or puts that in
+    /// place of what it has.
+    fn draw_up(&mut self, design: Option<tgsim::Design>) {
+        let sim = &self.sim.0;
+        let Some(looks) = &self.drafting else {
+            return;
+        };
+        let board = Board {
+            sim,
+            looks,
+            names: &self.looks.names,
+        };
+        if let Some(open) = &mut self.editor.0 {
+            open.load(&board, design);
+            return;
+        }
+        let building = self.selection.building();
+        let settlement = favourites::settlement(sim, building);
+        if let (Some(b), Some(settlement), Some(player)) = (building, settlement, self.local.0) {
+            self.editor.0 = Open::new(&board, (b, settlement), player, design);
+        }
+    }
+
+    /// Keeps the company editor's design in the bar's `slot`
+    /// ([recruiting#save-to-favorites]).
+    ///
+    /// [recruiting#save-to-favorites]: ../../../../docs/spec/recruiting.toml
+    fn keep_design(&mut self, slot: usize) {
+        if let (Some(open), Some(looks)) = (&self.editor.0, &self.favourites) {
+            let kind = &self.sim.0.settlements[open.settlement].template;
+            self.kept.store(looks, kind, slot, &open.design);
+        }
+    }
+
+    /// Does what's `asked` of the company editor, or by a right click on a
+    /// favourite, which stores what's open or opens what's stored.
+    fn edit(&mut self, asked: &Asked, favourites: usize) {
+        for slot in 0..favourites {
+            let edits = asked.wants(&favourites::edits(slot));
+            if self.editor.0.is_none() {
+                if edits {
+                    self.draw_up(self.design_in(slot));
+                    return;
+                }
+            } else if edits || asked.wants(&favourites::saves_in(slot)) {
+                self.keep_design(slot);
+            }
+        }
+        let (Some(looks), Some(_)) = (&self.drafting, &self.editor.0) else {
+            return;
+        };
+        let board = Board {
+            sim: &self.sim.0,
+            looks,
+            names: &self.looks.names,
+        };
+        // Only what's asked of it counts as changing it.
+        let editor = self.editor.bypass_change_detection();
+        let Some(open) = &mut editor.0 else {
+            return;
+        };
+        let was = open.clone();
+        for intent in asked.all() {
+            open.asked(&board, intent);
+        }
+        if asked.wants(company_editor::SAVE) {
+            open.saving = Some(self.real.elapsed_secs());
+        }
+        let open = open.clone();
+        if open != was {
+            self.editor.set_changed();
+        }
+        if asked.wants(company_editor::CLOSE) {
+            *self.page = Page::Orders;
+        } else if asked.wants(company_editor::RECRUIT) && open.ready {
+            let at = (open.building, open.settlement);
+            let title = (self.favourites.as_ref()).and_then(|looks| {
+                let (sim, names) = (&self.sim.0, &self.looks.names);
+                let design = open.design.clone();
+                favourites::favourite(sim, looks, names, design, at, open.player)
+            });
+            let title = title.map(|f| f.title).unwrap_or_default();
+            self.recruit(at, &open.design, &title);
+        }
     }
 
     /// Whether the button in `slot` shows as pressable.
@@ -730,6 +843,7 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
     }
     let wanted = |name: &str| asked.wants(name);
     let favourites = presser.shown.favourites.as_ref().map_or(0, Vec::len);
+    presser.edit(&asked, favourites);
     if let Some(slot) = (0..favourites).find(|&s| wanted(&favourites::asks(s))) {
         presser.press_favourite(slot);
         return;

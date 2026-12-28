@@ -46,7 +46,7 @@ tags = ["code", "data", "guess"]
 checked = ["aa", "k2"]
 text = '''
 The requirements are on a unit's `[ElementComponent]`:
-- `required_properties` is met when the recruiter has the property (in Kohan II, the settlement or the thing recruiting), or, for a technology (`is_technology`), when the side has it (how a side gets one: [research](research.toml));
+- `required_properties` is met when the recruiter has the property (in Kohan II, the settlement or the thing recruiting), or when the side itself holds it: a technology, or in Kohan II its faction's property, such as `faction_council` ([how a side gets them](research.toml#gaining-technologies));
 - `required_structures` is met by a finished structure of that template, or one upgraded from it however many times, standing in the recruiter's settlement (its centre included) or belonging to no settlement. Structures in the side's other settlements don't count, nor do ones still being built. In Kohan II a town, city or citadel centre counts as `human_center_village`, so a settlement's level matters only through its centre. AA has no settlements, so there any of the side's finished structures counts.
 - Where several structures are listed (`human_woodmill,human_library`) all are needed. An element has no "any of" switch: a `required_structures_any` on its `[ElementComponent]` is ignored, both here and in the editor's check below (only research items have one, [research](research.toml)).
 '''
@@ -113,6 +113,113 @@ The menu closes, bringing back the object display and the settlement's own comma
 '''
 
 [[topic.rule]]
+id = "design-tooltip"
+tags = ["code", "data"]
+text = '''
+A design's tooltip, on a favourite, reads as follows, from the top ([editor-design-panel](#editor-design-panel) says how the editor shows it):
+- on a favourite while the company editor is open, a line with the key that saves to that slot: "%s Save to Favorite" (`hotkey_save_to_slot`), the key in brackets and yellow;
+- the title, "%s Company" (`ui_tooltip_organization_title`) with the name of the front-line unit, in the `ToolTipName` font; the rest is in the default one. A favourite's title has the key that recruits it in front, as [key-in-brackets](commands.toml#key-in-brackets) does: "(1)Bowman Company";
+- after a blank line, "Cost" and "Upkeep" when the design is offered, the template's own plus every position's unit's, as the company will pay them (below). When it isn't, "Requires" and what's missing instead, left out when there's nothing to name, as for a hero who isn't available;
+- after another blank line, a line for each filled position in the layout's order: the unit's name, with "x" and the number (`ui_tooltip_elements_number`) when the position holds more than one. The number isn't written straight after the name but in a column of its own ("Bowman", a gap, then "x4"): it starts `UITabWidth` (`AVars_Locale.tgi`, 100) layout units from the text's left edge, or one space after the name when the name reaches past that. A unit that isn't offered has its line in the colour of the "Requires" heading.
+'''
+
+[[topic]]
+title = "Company editor"
+under = "Company designs (Kohan II)"
+only = ["k2"]
+checked = ["k2"]
+intro = '''Where the player makes a design, opened from the [Recruit menu](#recruit-menu). Places and sizes are in the 1024 × 768 layout ([interface](interface.toml#layout-units-and-placement)).'''
+
+[[topic.rule]]
+id = "editor-opens"
+tags = ["code", "data"]
+text = '''Custom Company opens the editor on the first layout in the settlement's `default_layout_ids` (`company_standard`, or the Shadow's `horde_standard`) with every position empty, the captain included, and no company template chosen. All its positions list their candidates from the start. It never reopens on the last design, and pressing Custom Company while it's open starts it over. A favourite opens it on a copy of that design ([right click](#favourite-right-click)).'''
+
+[[topic.rule]]
+id = "editor-on-screen"
+tags = ["code", "data"]
+text = '''The editor (`GameOrganizationEditor` in `UI/Game/organization_editor.tgi`) is a panel over the match, not a window that stops it: the game carries on, and the map, control panel and favourites bar beside it work as usual. It covers 798 × 579 from 226, 0, the right of the screen down to y 579, and takes the pointer there as [any widget](interface.toml#widget-pointer-capture) does.'''
+
+[[topic.rule]]
+id = "editor-overlaps"
+tags = ["code", "data"]
+text = '''
+Nothing moves or hides to make room for the editor. Where it overlaps the rest of the match screen ([always-in-front](interface.toml#always-in-front)):
+- The resource bar (605, 0 to the screen's right edge, 25 high) and the [preview bar](economy.toml#preview-bar) directly below it, to y 50, are drawn over the editor's top right corner. `DisplayBannerPanel`, when it shows, is over the editor too.
+- The editor is drawn over everything else it overlaps: the group strip along the top and the message log, from x 226 on, the time message, the upkeep shortage icon, the side panel, and the top of the control panel (to y 579).
+
+What's under the editor shows only faintly: its background is black at 85% opacity (217 of 255).
+'''
+
+[[topic.rule]]
+id = "editor-closes"
+tags = ["code", "data"]
+text = '''The editor's Cancel button, Escape and Backspace each close it and the Recruit menu with it, dropping the design. While it's open Escape does only that, and doesn't bring up the game menu. Anything else that [closes the Recruit menu](#recruit-menu-closes) closes the editor too. The settlement coming under siege closes neither. No key is mapped to its Recruit or Save button.'''
+
+[[topic.rule]]
+id = "editor-panels"
+tags = ["code", "data"]
+text = '''
+Each position of the layout has a panel, locked ones included, stacked down the left at x 31.
+- The `PrimarySlot` position's panel is `SlotDefinitionPanel_Primary`, whatever that position is. Every other position's is the `SlotDefinitionPanel_<n>` for its `number` of units.
+- The primary's comes first, with its top `definition_panel_primary_vertical_offset` (31) down the editor. The rest follow in the layout's order, each `definition_panel_vertical_offset` (0) below the bottom of the one before. Panels are 129 high, `SlotDefinitionPanel_1` 74.
+- `company_standard`: Captain at 31, Front 160, Flank 289, Support 1 418, Support 2 492.
+- An engineer or settler company: Captain at 31, Front 160, its second group 289.
+- `horde_standard`: Captain at 31, Front 160, Flank 289.
+- `company_siege`: its one front unit is the primary, so Front is at 31 in the primary's panel, and Flank at 160.
+'''
+
+[[topic.rule]]
+id = "editor-panel-label"
+tags = ["code", "data"]
+text = '''A panel's label is its position's `name` in the layout ("Captain", "Front", "Flank", "Support 1", "Support 2"). It never changes with what's placed there.'''
+
+[[topic.rule]]
+id = "editor-design-panel"
+tags = ["code", "data"]
+text = '''The panel at the right (`ToolTipPanel`) always shows the design as it stands: the [design's tooltip](#design-tooltip) with its title, "Cost" and "Upkeep" and a line for each filled position. It never has "Requires", and no line takes that colour, whatever isn't offered. Until a front-line unit has given the design a template the panel is blank, even with a captain or flank placed.'''
+
+[[topic.rule]]
+id = "editor-tooltips"
+tags = ["code", "data"]
+text = '''While the editor is open every tooltip, the favourites' included, shows over its `ToolTipPanel`, at that panel's place and size, covering the design there. Candidates and placed units have [one](#editor-unit-tooltip). Recruit has one only under siege: "Cannot recruit while under siege." (`ui_tooltip_cannot_recruit_while_under_siege`). Save and Cancel have none.'''
+
+[[topic.rule]]
+id = "editor-unit-tooltip"
+tags = ["code"]
+text = '''
+The tooltip of a unit in the editor reads, from the top, leaving out what doesn't apply:
+- its name;
+- on a greyed candidate, "Requires" and what's missing, then a blank line. A placed unit's never has this;
+- "Cost" and "Upkeep", for one unit, then a blank line;
+- "Health" (its maximum), "Defense" and "Speed";
+- after a blank line, a line for each ability that needs no property and that it has at its experience (a hero's own, otherwise none): the ability's name and, in the column [design tooltips](#design-tooltip) use, its damage and a word for its recharge rate. One that does no damage is just its name;
+- after a blank line, "Roles", "Provides", "Technology" and "Gains" (the properties of the settlement and side it would be made with), as lists of names;
+- its `description`.
+'''
+
+[[topic.rule]]
+id = "editor-preview"
+tags = ["code"]
+text = '''All the time the editor is open, the [preview bar](economy.toml#preview-bar) shows what the design would cost, changing with it. Before there's a template it counts the units placed so far.'''
+
+[[topic.rule]]
+id = "editor-recruit"
+tags = ["code"]
+text = '''Recruit orders the company and closes the editor and the Recruit menu, even when the order is then refused, as for [a favourite](#favourite-click).'''
+
+[[topic.rule]]
+id = "editor-save"
+tags = ["code", "data"]
+text = '''Save is always enabled, even for an incomplete design, and leaves the editor open. What it does is under [save-to-favorites](#save-to-favorites).'''
+
+[[topic]]
+title = "Placing units in the company editor"
+under = "Company editor"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
 id = "editor-candidates"
 tags = ["code"]
 text = '''
@@ -121,34 +228,79 @@ In the editor the player places units into positions. A unit is listed for a pos
 - the side may have it (no side-wide allowance bars it);
 - it's recruitable (units default to `recruitable = YES`) and is an element (has an `ElementComponent`);
 - every structure in its `required_structures` is one this kind of settlement could ever have: its centres at every level, its `[AvailableStructures]`, and what those upgrade into. This is what keeps other nations' units out of a settlement's editor. A unit with no required structures passes for every settlement;
-- it isn't hidden for this settlement (above). Greyed units are listed but can't be placed.
+- it isn't [hidden](#offered-greyed-or-hidden) for this settlement. Greyed units are listed but can't be placed.
 '''
 
 [[topic.rule]]
 id = "editor-candidate-order"
 tags = ["code", "data"]
-text = '''The editor lists a position's candidates in two groups: first the units that can't build, then, after a divider, the builders (units with a `BuilderComponent` that lists something to build, such as settlers and engineers). Each group is in alphabetical order of the units' displayed names, ignoring case, and by id where names are equal. The captain position's candidates include the side's available heroes ([companies](companies.toml#the-heroes-menu)).'''
+text = '''A position's candidates are in two groups: builders (units with a `BuilderComponent` that lists something to build, such as settlers and engineers) on the left, then a divider, then the rest. Each group is in alphabetical order of the units' displayed names, ignoring case, and by id where names are equal. Only `SlotDefinitionPanel_4` has places for builders (`elements_number_builders`), so in every other panel builders aren't shown at all: an engineer company's second group shows no candidates. The captain position's candidates include the side's available heroes ([companies](companies.toml#the-heroes-menu)).'''
+
+[[topic.rule]]
+id = "editor-candidate-grid"
+tags = ["code", "data"]
+text = '''
+The candidate buttons fill `lines` rows, left to right and then down.
+- `elements_number` counts the places for ordinary units and `elements_number_builders` those for builders, each group taking its number / `lines` columns, rounded up. So 10 over 2 lines is 5 columns, and `SlotDefinitionPanel_4`'s 8 and 2 are 4 columns and 1.
+- The columns are spread evenly over the panel's width less the arrows' width and `separation_buttons_scroll`, and the rows over its height, first and last flush with the edges. With the shipped 312 × 100 panel and 44 × 47 buttons, columns are 59.5 apart and rows 53.
+- The arrows are flush with the panel's right edge, at the heights their data gives.
+- The divider is halfway across the gap after the last builder column. It shows only in a panel with places for builders, whether or not there are any.
+'''
+
+[[topic.rule]]
+id = "editor-scrolling"
+tags = ["code"]
+text = '''
+- The arrows, and the mouse wheel over the candidates (forward as the up arrow), scroll both groups by a full page, each by its own number of places. Neither goes before its first unit or past its last.
+- The up arrow shows when either group is scrolled. The down arrow shows when more ordinary units follow the ones showing, or when the builders are already scrolled and more follow. An arrow that doesn't show is hidden, not greyed.
+- A list goes back to its start whenever the panels are filled afresh: when the editor opens, when a favourite is loaded, and when a front-line choice [changes the design](#front-line-template), except as [editor-captain-not-drawn](#editor-captain-not-drawn) says.
+'''
+quirk = '''With more builders than places but no more ordinary units, the down arrow never shows, though the wheel still scrolls. And the wheel scrolls a list that already fits, down to its last unit alone. Both look like slips: the arrows were evidently meant to show whenever there's more, and the wheel to stop with them.'''
+
+[[topic.rule]]
+id = "editor-candidate-look"
+tags = ["code", "data"]
+text = '''A candidate shows the unit's icon with the player's colour in it, as [a favourite's](#favourite-icon) does, and greyed as [one not offered](#favourite-disabled) is when the unit isn't. A greyed one's frame still lights and presses. Nothing marks the unit already placed, and the "targeted" border in the data is never shown.'''
+
+[[topic.rule]]
+id = "editor-place-unit"
+tags = ["code"]
+text = '''A left click on an offered candidate puts it in the position, replacing what was there. A position holds one kind of unit, so one click fills all its places. Clicking the unit already there changes nothing, and so does clicking a greyed one, with no message. A right click on a candidate does nothing, and a double click is just two clicks.'''
+
+[[topic.rule]]
+id = "editor-placed-picture"
+tags = ["code", "data"]
+text = '''
+What's placed shows at the right of the position's panel; an empty position shows nothing there.
+- The primary position shows one moving model, filling its button on a black background: the unit's portrait (`portrait_ids`), or the unit's own model if it has none. Every captain, hero and siege unit shipped has one. It's seen through the portrait's own camera ([portrait-camera](object-display.toml#portrait-camera)), or without one from `ModelVE`'s defaults (`position` 1, -1, 1 towards `look_at` 0, 0, 0). It plays its idle and fidgets as in the [portrait box](object-display.toml#portrait-box), in real time.
+- Any other shows an icon for each of its units, all the same one, with the player's colour as a candidate has. They fill `lines` rows, spread to the panel's edges: a pair one above the other, a four in a square with steps of 48 across and 51 down.
+'''
+
+[[topic.rule]]
+id = "editor-clear"
+tags = ["code", "data"]
+text = '''The clear button empties its position. It shows for positions that aren't `required`, whether or not they hold anything (the flank and supports), and never for the front or captain. Right-clicking a placed unit's picture empties its position too, the captain's included, but not a locked one's. A left click on the picture does nothing.'''
 
 [[topic.rule]]
 id = "front-line-template"
 tags = ["code", "data"]
-text = '''The front line picks the template. Choosing a front-line unit the current template can't take switches the design to the first company template, in data order, that the side may have and whose locked position holds that unit, keeping the units already placed wherever the new layout takes them. Flank, support and captain are free choices. With nothing chosen yet, the editor starts from the settlement's `default_layout_ids` (`company_standard`).'''
+text = '''
+The front line picks the template. Choosing a front-line unit the current template can't take switches the design to the first company template, in data order, that the side may have and whose locked front holds that unit; if there's none, nothing happens. Flank, support and captain are free choices, before a front unit is chosen as well as after.
+- The new design starts as the template's own, with the units it names, usually a captain and any locked group.
+- The units already placed then replace the template's: each goes to the first position not yet taken that has the same property and isn't locked.
+- A unit with no such position is dropped, and the old front unit gives way to the new one. A position that was empty keeps the template's own unit, so choosing the first front unit also puts in the template's captain if none was chosen.
+'''
+
+[[topic.rule]]
+id = "editor-captain-not-drawn"
+tags = ["code"]
+text = '''The first front-line choice after Custom Company redraws only the front's panel, as long as the template has the layout the editor opened on and every unit already placed fits. The template's captain is then in the design, its text and its cost, but the captain's panel goes on looking empty until something else redraws it. Every other choice that changes the template redraws all the panels.'''
+quirk = '''The panel evidently should show the captain the design has.'''
 
 [[topic.rule]]
 id = "design-complete"
 tags = ["code"]
-text = '''The editor's Recruit button is enabled when the design is complete (locked positions as the template has them, every required position filled), every unit in it is offered and the settlement isn't under siege. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)).'''
-
-[[topic.rule]]
-id = "design-tooltip"
-tags = ["code", "data"]
-text = '''
-A design's tooltip (on a favourite, and on the editor's Recruit button) reads, from the top:
-- on a favourite while the company editor is open, a line with the key that saves to that slot: "%s Save to Favorite" (`hotkey_save_to_slot`), the key in brackets and yellow;
-- the title, "%s Company" (`ui_tooltip_organization_title`) with the name of the front-line unit, in the `ToolTipName` font; the rest is in the default one. A favourite's title has the key that recruits it in front, as [key-in-brackets](commands.toml#key-in-brackets) does: "(1)Bowman Company";
-- after a blank line, "Cost" and "Upkeep" when the design is offered, the template's own plus every position's unit's, as the company will pay them (below). When it isn't, "Requires" and what's missing instead, left out when there's nothing to name, as for a hero who isn't available;
-- after another blank line, a line for each filled position in the layout's order: the unit's name, with "x" and the number (`ui_tooltip_elements_number`) when the position holds more than one. The number isn't written straight after the name but in a column of its own ("Bowman", a gap, then "x4"): it starts `UITabWidth` (`AVars_Locale.tgi`, 100) layout units from the text's left edge, or one space after the name when the name reaches past that. A unit that isn't offered has its line in the colour of the "Requires" heading.
-'''
+text = '''The editor's Recruit button is enabled when a front-line unit has given the design a template, the design is complete (locked positions as the template has them, every required position filled), every unit in it is offered and the settlement isn't under siege. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)). This, and which candidates are greyed, is kept up to date while the editor is open; which units are listed is not, until the panels are filled afresh. A placed unit or hero that stops being offered stays in the design, and Recruit greys.'''
 
 [[topic]]
 title = "Favourites"
@@ -232,24 +384,58 @@ Templates with a builder unit come first, then the rest, until the 20 slots are 
 '''
 
 [[topic.rule]]
+id = "load-last-company"
+tags = ["code"]
+text = '''The game remembers the last design the player recruited in this match, whether from a favourite or the editor and at whichever settlement, with its hero if it named one. An order refused for gold or the unit limit counts too. Load Last Company would recruit it again at the selected settlement if it's offered there, but nothing in the shipped game gives that command ([recruit-menu](#recruit-menu)).'''
+
+[[topic]]
+title = "Saving a favourite"
+under = "Favourites"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
 id = "save-to-favorites"
 tags = ["code", "data"]
 text = '''
 Only the company editor's design can be stored, so only while the editor is open. Whatever was in the slot is replaced. There are three ways:
-- the editor's Save button, then a click on a slot. Until then the cursor is `save_to_favorite` and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
+- the editor's Save button, then a click on a slot or its recruit key. Until then the [cursor changes](#save-wait-cursor) and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
 - a right click on a slot;
 - the slot's `SaveToFavorite` key (Ctrl, or Ctrl and Shift, with the digit), which stores it at once.
 '''
 
 [[topic.rule]]
 id = "save-wait-ends"
-tags = ["code"]
-text = '''The Save button's wait ends on a left click on a slot, which stores the design there, or, storing nothing, on a left or right click on the map. Clicks on other buttons don't end it, and nor does a right click on a slot, though that stores the design too.'''
+tags = ["code", "data"]
+text = '''
+The Save button's wait ends on:
+- a left click on a slot, or the slot's [recruit key](#favourite-click), which stores the design there;
+- a left click on the map, or a right click on the map, the minimap or a blank part of the interface. These store nothing, and ending the wait is all they do: nothing is selected, deselected or ordered and no rally point is set, so the editor stays open;
+- another command that asks for a target being armed, or a dialog opening or closing over the match.
+
+The rest of the interface works as usual meanwhile, and using it doesn't end the wait: clicks on buttons, the editor's included, a left click on the minimap, and a right click on a slot, though that stores the design too.
+'''
 
 [[topic.rule]]
-id = "load-last-company"
+id = "save-wait-cursor"
+tags = ["code", "data"]
+text = '''During the wait the cursor is `save_to_favorite` everywhere, over the interface as well as the map, whatever it points at.'''
+
+[[topic.rule]]
+id = "save-wait-outlives-editor"
 tags = ["code"]
-text = '''The game remembers the last design the player recruited in this match, whether from a favourite or the editor and at whichever settlement, with its hero if it named one. An order refused for gold or the unit limit counts too. Load Last Company would recruit it again at the selected settlement if it's offered there, but nothing in the shipped game gives that command ([recruit-menu](#recruit-menu)).'''
+text = '''Closing the editor, by Escape, Cancel or Recruit, doesn't end the wait: the cursor stays, and the next click on the map is used up ending it. If the Recruit menu is opened again first, a left click on a slot, or its key, ends the wait without recruiting, or stores the design if the editor is open again.'''
+quirk = '''There's nothing left to save once the editor has gone, so closing it was evidently meant to end the wait.'''
+
+[[topic.rule]]
+id = "save-without-front-line"
+tags = ["code"]
+text = '''
+Saving a design before its front-line unit is chosen empties the slot, whatever it held, and the units placed so far can't be got back from it. Clicked, or opened in the editor, it's an [empty slot](#favourite-empty), and it has an empty slot's tooltip. Until the game is next started, though, two traces of the design show:
+- its role icons, for the flank and support units placed;
+- what those units would cost, on the [preview bar](#favourite-preview), while it's pointed at.
+'''
+quirk = '''The slot keeps the units without a company template, which nothing can use and which isn't kept from one run to the next. It was evidently meant to be refused, or to leave the slot plainly empty.'''
 
 [[topic]]
 title = "Cost, limit and time"
@@ -473,11 +659,6 @@ by = "analysis"
 asked = 2026-11-16
 
 [[open]]
-q = '''Whether closing the company editor with Escape while its Save button waits for a slot also ends the wait, or leaves the cursor as it was until the next click.'''
-by = "implementer"
-asked = 2026-12-28
-
-[[open]]
-q = '''What comes of saving a design in the company editor with its captain (a required position) taken out, then clicking that favourite: whether the editor lets it be saved, and what company the order makes. The bar shows such a favourite as offered.'''
+q = '''What company the order makes when a favourite saved with its captain (a required position) taken out is clicked. The editor lets it be saved, and the bar shows it as offered.'''
 by = "analysis"
 asked = 2026-12-28
