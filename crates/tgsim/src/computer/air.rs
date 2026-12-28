@@ -46,12 +46,11 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if planner.air.struck.contains_key(&known.piece) {
             continue;
         }
-        // What it can't see, it weighs as it last saw it: in no fight, whole.
-        let fighting = known.seen && fighting(world, known.piece);
-        let health = match known.seen {
-            true => health(picture, known.piece),
-            false => 1.0,
-        };
+        // Seen or not, as it really is ([computer-players#air-attack-priority]).
+        //
+        // [computer-players#air-attack-priority]: ../../../../docs/spec/computer-players.toml
+        let fighting = fighting(world, known.piece);
+        let health = health(picture, known.piece);
         let mut priority = piece_worth(ego, picture, known.piece, Parts::TARGET);
         let mut bonus = false;
         if fighting {
@@ -69,7 +68,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             };
             bonus = true;
         }
-        if known.seen && resupplying(picture, known.piece) {
+        if resupplying(world, known.piece) {
             priority *= air.resupplying_mult;
             bonus = true;
         }
@@ -124,13 +123,11 @@ fn health(picture: &Picture, piece: Piece) -> f32 {
     }
 }
 
-/// Whether a thing is being made good: an organization hurt and in
-/// supply.
-fn resupplying(picture: &Picture, piece: Piece) -> bool {
+/// Whether a thing is an organization that uses supply and is in it,
+/// whether or not it needs anything.
+fn resupplying(world: &World, piece: Piece) -> bool {
     match piece {
-        Piece::Organization(r) => {
-            picture.world.organizations[r].in_supply && picture.health(r) < 1.0
-        }
+        Piece::Organization(r) => world.uses_supply(r) && world.organizations[r].in_supply,
         Piece::Building(_) => false,
     }
 }
