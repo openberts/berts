@@ -253,11 +253,7 @@ impl Teller<'_> {
         if !(plain > 0.0 && plain.is_finite()) {
             return None;
         }
-        let paces = self.looks.speeds.iter();
-        let (_, word) = paces
-            .into_iter()
-            .find(|(r, _)| (r[0]..r[1]).contains(&speed))?;
-        let word = self.modified(word.clone(), speed, plain);
+        let word = self.modified(self.looks.pace(speed)?.to_string(), speed, plain);
         Some(self.row("ui_tooltip_item_title_speed", word))
     }
 
@@ -295,10 +291,7 @@ impl Teller<'_> {
 
     /// What the game calls a template, technology or property.
     fn named(&self, id: &Id) -> Option<String> {
-        let looks = self.looks;
-        (looks.names.get(id).cloned())
-            .or_else(|| looks.properties.get(id).map(|l| l.name.clone()))
-            .filter(|n| !n.is_empty())
+        self.looks.named(id)
     }
 
     /// The Recruits row of the building at `b`: the recruitable templates

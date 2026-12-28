@@ -790,6 +790,9 @@ impl Runway {
 /// Kohan II centre building with the rest of its town.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SettlementComponent {
+    /// The layouts a company designed there can start from, the first of
+    /// them where nothing else says.
+    pub default_layout_ids: Option<String>,
     pub levels: Option<SettlementLevels>,
     /// How its walls are laid out.
     pub shape: Option<SettlementShape>,
@@ -1502,6 +1505,7 @@ pub struct OrganizationLayout {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct LayoutSlot {
+    pub name: Option<String>,
     /// The property a member needs to fill it.
     pub property_ids: Option<String>,
     #[serde(default)]

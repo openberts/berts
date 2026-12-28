@@ -44,6 +44,7 @@ mod cheats;
 mod cli;
 mod clock;
 mod commanding;
+mod company_editor;
 mod confirm;
 mod connection;
 mod control_groups;
@@ -886,6 +887,7 @@ fn plays(app: &mut App) {
         .add_observer(actions::hold_card_button)
         .add_observer(actions::press_card_button)
         .add_observer(control_groups::press)
+        .add_observer(company_editor::right_click)
         .add_message::<messages::Refused>()
         .add_message::<messages::Failed>()
         .add_message::<messages::ToldOff>()
@@ -911,6 +913,8 @@ fn plays(app: &mut App) {
         .init_resource::<supply::Border>()
         .init_resource::<favourites::Favourites>()
         .init_per_match::<favourites::Drawings>()
+        .init_per_match::<company_editor::Editor>()
+        .init_per_match::<company_editor::Drafted>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
         .init_resource::<supply::Outline>()
@@ -968,6 +972,7 @@ fn plays(app: &mut App) {
                     button_flashes::setup,
                     actions::setup,
                     favourites::setup,
+                    company_editor::setup,
                     object_display::setup,
                     resource_bar::setup,
                     supply::setup,
@@ -1064,6 +1069,7 @@ fn plays(app: &mut App) {
                 (
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
+                    company_editor::keep,
                     actions::fill_slots,
                     (actions::name_slots, favourites::name),
                     button_flashes::follow,
@@ -1098,7 +1104,22 @@ fn plays(app: &mut App) {
                     formations::name,
                 )
                     .chain(),
-                resource_bar::show.after(actions::hover),
+                (
+                    resource_bar::show.after(actions::hover),
+                    (
+                        company_editor::picture.after(hud::Draw),
+                        company_editor::portray,
+                        company_editor::light_recruit,
+                        company_editor::wheel
+                            .before(actions::act)
+                            .before(camera::Controls)
+                            .run_if(takes_input),
+                        company_editor::interrupt
+                            .run_if(company_editor::saving)
+                            .run_if(not(takes_input).or_else(special_ops::armed)),
+                    )
+                        .run_if(resource_exists::<company_editor::Portrait>),
+                ),
                 (messages::tell, messages::refuse, messages::show).chain(),
                 messages::list.after(messages::tell).after(displays::Keys),
                 chat::keys
@@ -1121,8 +1142,10 @@ fn plays(app: &mut App) {
                     focus,
                     (select, actions::right_click.run_if(ui::pointer_away))
                         .run_if(not(actions::aiming))
+                        .run_if(not(company_editor::saving))
                         .run_if(not(special_ops::armed)),
                     actions::aim.run_if(ui::pointer_away),
+                    company_editor::stop_saving.run_if(company_editor::saving),
                     facing::let_go,
                     placing::place.run_if(ui::pointer_away),
                     special_ops::give,

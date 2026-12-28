@@ -47,11 +47,27 @@ pub struct Layout {
     /// Each slot's property, e.g. `front`, which the object display groups
     /// members' cards by.
     pub kinds: Vec<Id>,
+    /// What the game calls each slot, e.g. `Flank`; empty for one it
+    /// doesn't name.
+    pub names: Vec<String>,
     /// What its broken formation's property gives it while it has no
     /// formation.
     pub broken: CombatEffect,
     /// The target types its broken formation's property gives.
     pub broken_types: Vec<Id>,
+}
+
+impl Layout {
+    /// How many members each slot holds once it's filled.
+    pub fn numbers(&self) -> Vec<usize> {
+        let start = &self.formations[self.default];
+        start.slots.iter().map(Vec::len).collect()
+    }
+
+    /// The first locked slot, whose unit a company design is known by.
+    pub fn front(&self) -> Option<usize> {
+        self.locked.iter().position(|&l| l)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +165,7 @@ impl GameData {
             organized: &organized,
             herding: &herding,
             effects: &effects,
+            strings: &self.strings(),
         };
         files
             .iter()
@@ -238,6 +255,7 @@ struct Known<'a> {
     organized: &'a HashSet<Id>,
     herding: &'a HashSet<Id>,
     effects: &'a HashMap<Id, Gives>,
+    strings: &'a crate::Strings,
 }
 
 /// What a formation's properties give the regiment in it.
@@ -291,6 +309,10 @@ fn layout(l: &defs::OrganizationLayout, known: Known) -> Option<Layout> {
         required: l.slot.iter().map(|s| s.required).collect(),
         kinds: (l.slot.iter())
             .map(|s| Id::from(s.property_ids.as_deref().unwrap_or_default()))
+            .collect(),
+        names: (l.slot.iter())
+            .map(|s| crate::strings::localized(known.strings, s.name.as_deref()))
+            .map(Option::unwrap_or_default)
             .collect(),
         broken: (l.broken_property.as_ref())
             .and_then(crate::experience::combat_effect)
@@ -390,6 +412,7 @@ mod tests {
             organized: &HashSet::new(),
             herding: &HashSet::new(),
             effects: &effects,
+            strings: &crate::Strings::default(),
         };
         let layout = layout(&l, known).unwrap();
         assert_eq!(layout.broken.efficiency.desired, Some(0.5));
@@ -440,6 +463,7 @@ mod tests {
             organized: &organized,
             herding: &HashSet::new(),
             effects: &effects,
+            strings: &crate::Strings::default(),
         };
         assert_eq!(layout(&three(""), known).unwrap().retreat, Some(1));
         let named = three("\tretreat_formation_IDS = wedge\n");

@@ -69,6 +69,9 @@ pub(crate) fn ui(world: &mut World) -> Ui {
         if let Some(f) = world.get::<crate::favourites::FavouriteButton>(b.entity) {
             return favourites.get(f.0)?.clone();
         }
+        if let Some(c) = world.get::<crate::company_editor::Candidate>(b.entity) {
+            return (!c.offered).then(|| "Not available".to_string());
+        }
         let slot = world.get::<crate::actions::Slot>(b.entity)?;
         whys[slot.0].clone()
     };

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
 
-use crate::actions::{COLUMNS, Page, Quantity, ROWS, SLOTS, Said, Shown, Slot, lit, widget};
+use crate::actions::{COLUMNS, Page, Quantity, ROWS, SLOTS, Said, Shown, Slot, Tip, lit, widget};
 use crate::displays::Icon;
 use crate::intent::Asks;
 use crate::ui::{self, Blocks, Click, Edge, Font, Ink, Shade, Surface, label, tooltip};
@@ -188,6 +188,7 @@ type TooltipOnly = (With<Tooltip>, Without<Slot>);
 #[derive(SystemParam)]
 pub struct TipParts<'w, 's> {
     tooltip: Single<'w, 's, (Entity, &'static mut Node, Ref<'static, Tooltip>), TooltipOnly>,
+    editor: Res<'w, crate::company_editor::Editor>,
     commands: Commands<'w, 's>,
 }
 
@@ -195,7 +196,8 @@ impl TipParts<'_, '_> {
     /// Shows the tip, or hides the box for none.
     fn say(&mut self, said: &Res<Said>) {
         let (entity, node, fresh) = &mut *self.tooltip;
-        ui::show(node, said.0.is_some());
+        // The company editor says them itself.
+        ui::show(node, said.0.is_some() && self.editor.0.is_none());
         if !said.is_changed() && !fresh.is_added() {
             return;
         }
@@ -204,65 +206,76 @@ impl TipParts<'_, '_> {
         };
         let mut tooltip = self.commands.entity(*entity);
         tooltip.despawn_children();
-        tooltip.with_children(|parent| {
-            ui::marked(parent, &tip.title, Font::HudTitle, Ink::Body);
-            if let Some(help) = &tip.help {
-                parent.spawn(label(help.clone(), Font::Small, Ink::Help));
-            }
-            if !tip.table.is_empty() {
-                parent
-                    .spawn(Node {
-                        display: Display::Grid,
-                        grid_template_columns: vec![GridTrack::auto(), GridTrack::flex(1.0)],
-                        column_gap: px(PAD * 2.0),
-                        row_gap: px(2),
-                        ..default()
-                    })
-                    .with_children(|table| {
-                        for row in &tip.table {
-                            table.spawn(label(row.label.clone(), Font::Small, Ink::Help));
-                            table
-                                .spawn(Node {
-                                    column_gap: px(PAD),
-                                    align_items: AlignItems::Center,
-                                    ..default()
-                                })
-                                .with_children(|cell| {
-                                    for q in &row.amounts {
-                                        quantity(cell, q);
-                                    }
-                                });
-                        }
-                    });
-            }
-            for note in &tip.notes {
-                parent.spawn(label(note.clone(), Font::Small, Ink::Help));
-            }
-            if let Some(why) = &tip.why {
-                parent.spawn(label(why.clone(), Font::Small, Ink::Warn));
-            }
-            if !tip.units.is_empty() {
-                parent
-                    .spawn(Node {
-                        display: Display::Grid,
-                        grid_template_columns: vec![GridTrack::auto(), GridTrack::flex(1.0)],
-                        column_gap: px(PAD * 2.0),
-                        row_gap: px(2),
-                        // Apart from what's above.
-                        margin: UiRect::top(px(PAD)),
-                        ..default()
-                    })
-                    .with_children(|table| {
-                        for unit in &tip.units {
-                            let ink = if unit.offered { Ink::Body } else { Ink::Warn };
-                            let number = unit.number.clone().unwrap_or_default();
-                            for words in [unit.name.clone(), number] {
-                                table.spawn(label(words, Font::Small, ink));
+        tooltip.with_children(|parent| write(parent, tip));
+    }
+}
+
+/// Writes what `tip` says in its box.
+pub(super) fn write(parent: &mut ChildSpawnerCommands, tip: &Tip) {
+    if let Some(ahead) = &tip.ahead {
+        ui::marked(parent, ahead, Font::Small, Ink::Help);
+    }
+    if tip.title != ui::Marked::default() {
+        ui::marked(parent, &tip.title, Font::HudTitle, Ink::Body);
+    }
+    if let Some(needs) = &tip.needs {
+        parent.spawn(label(needs.clone(), Font::Small, Ink::Warn));
+    }
+    if let Some(help) = &tip.help {
+        parent.spawn(label(help.clone(), Font::Small, Ink::Help));
+    }
+    if !tip.table.is_empty() {
+        parent
+            .spawn(Node {
+                display: Display::Grid,
+                grid_template_columns: vec![GridTrack::auto(), GridTrack::flex(1.0)],
+                column_gap: px(PAD * 2.0),
+                row_gap: px(2),
+                ..default()
+            })
+            .with_children(|table| {
+                for row in &tip.table {
+                    table.spawn(label(row.label.clone(), Font::Small, Ink::Help));
+                    table
+                        .spawn(Node {
+                            column_gap: px(PAD),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        })
+                        .with_children(|cell| {
+                            for q in &row.amounts {
+                                quantity(cell, q);
                             }
-                        }
-                    });
-            }
-        });
+                        });
+                }
+            });
+    }
+    for note in &tip.notes {
+        parent.spawn(label(note.clone(), Font::Small, Ink::Help));
+    }
+    if let Some(why) = &tip.why {
+        parent.spawn(label(why.clone(), Font::Small, Ink::Warn));
+    }
+    for group in &tip.groups {
+        parent
+            .spawn(Node {
+                display: Display::Grid,
+                grid_template_columns: vec![GridTrack::auto(), GridTrack::flex(1.0)],
+                column_gap: px(PAD * 2.0),
+                row_gap: px(2),
+                // Apart from what's above.
+                margin: UiRect::top(px(PAD)),
+                ..default()
+            })
+            .with_children(|table| {
+                for unit in group {
+                    let ink = if unit.offered { Ink::Body } else { Ink::Warn };
+                    let number = unit.number.clone().unwrap_or_default();
+                    for words in [unit.name.clone(), number] {
+                        table.spawn(label(words, Font::Small, ink));
+                    }
+                }
+            });
     }
 }
 

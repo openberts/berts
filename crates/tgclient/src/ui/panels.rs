@@ -135,6 +135,10 @@ pub mod layer {
     /// What sits on the edges of the interface's panels, such as the clock
     /// and the panels' buttons.
     pub const HUD_TOP: i32 = 60;
+    /// The original interface's previewed resources, and over them what's
+    /// drawn in front of the rest of it.
+    pub const PREVIEW: i32 = 65;
+    pub const IN_FRONT: i32 = 70;
     /// What takes the clicks meant for the interface while a scripted
     /// scene plays.
     pub const FILM: i32 = 90;

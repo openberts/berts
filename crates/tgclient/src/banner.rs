@@ -181,7 +181,7 @@ fn spawn(
     // padding is measured against too.
     let across = |v: f32| Val::Percent(100.0 * v / SCREEN[0]);
     let down = |v: f32| Val::Percent(100.0 * v / SCREEN[1]);
-    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::HUD);
+    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::IN_FRONT);
     let mut panel_node = commands.spawn((
         Backdrop,
         Node {

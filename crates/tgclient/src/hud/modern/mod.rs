@@ -9,6 +9,7 @@ use super::{Hud, InMatch};
 pub mod actions;
 pub mod chat;
 pub mod clock;
+pub mod company_editor;
 pub mod displays;
 pub mod favourites;
 pub mod groups;
@@ -91,6 +92,16 @@ impl Plugin for ModernHudPlugin {
                     object_display::show_card_buttons,
                     object_display::give_way,
                     (crate::favourites::show, favourites::light),
+                    (
+                        (
+                            company_editor::frame,
+                            company_editor::fill,
+                            company_editor::say,
+                        )
+                            .chain(),
+                        company_editor::light,
+                    )
+                        .run_if(resource_exists::<crate::company_editor::Looks>),
                     resource_bar::show,
                     times::show,
                     politics::show,

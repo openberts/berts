@@ -158,9 +158,11 @@ impl Fields {
             .map(|(_, v)| v.as_str())
     }
 
-    /// A field read as a number.
+    /// A field read as a number, which can have an `f` after it.
     pub fn number<T: FromStr>(&self, key: &str) -> Option<T> {
-        self.value(key)?.parse().ok()
+        let number = self.value(key)?;
+        let number = number.strip_suffix(['f', 'F']).unwrap_or(number);
+        number.parse().ok()
     }
 
     /// A field naming an image, as an archive path.

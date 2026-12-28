@@ -383,6 +383,7 @@ mod tests {
             locked: Vec::new(),
             required: Vec::new(),
             kinds: Vec::new(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         };
@@ -416,6 +417,7 @@ mod tests {
             locked: vec![true, false, false],
             required: Vec::new(),
             kinds: ["front", "flank", "captain"].map(Id::from).to_vec(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         });
@@ -447,6 +449,7 @@ mod tests {
             locked,
             required: Vec::new(),
             kinds: Vec::new(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         };

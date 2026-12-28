@@ -202,28 +202,32 @@ impl World {
     ///
     /// [recruiting#pass-down-recruit]: ../../../docs/spec/recruiting.toml
     fn pass_down(&mut self, b: usize, r: usize) {
+        for property in self.passes_down(b) {
+            self.gain_own(crate::targets::Thing::Organization(r), property);
+        }
+    }
+
+    /// The properties the building at `b` holds and passes down to what it
+    /// recruits.
+    pub(crate) fn passes_down(&self, b: usize) -> Vec<tgdata::Id> {
         let table = &self.rules.passed_to_recruits;
         if table.is_empty() {
-            return;
+            return Vec::new();
         }
         let recruiter = crate::Target::Building(b);
         let building = &self.buildings[b];
-        let passed: Vec<tgdata::Id> = self
-            .bearing_ids(
-                table,
-                Vec::as_slice,
-                building.owner,
-                &building.template,
-                self.timed_on(recruiter),
-                &[recruiter.into()],
-                true,
-            )
-            .into_iter()
-            .filter_map(|(p, passes)| passes.map(|_| p.clone()))
-            .collect();
-        for property in passed {
-            self.gain_own(crate::targets::Thing::Organization(r), property);
-        }
+        self.bearing_ids(
+            table,
+            Vec::as_slice,
+            building.owner,
+            &building.template,
+            self.timed_on(recruiter),
+            &[recruiter.into()],
+            true,
+        )
+        .into_iter()
+        .filter_map(|(p, passes)| passes.map(|_| p.clone()))
+        .collect()
     }
 
     /// Puts `organization` on the map by the building at `centre`, which

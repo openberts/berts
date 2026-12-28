@@ -194,7 +194,7 @@ pub(crate) struct Tooltip {
 
 impl Tooltip {
     fn of(tip: &crate::actions::Tip) -> Tooltip {
-        let title = &tip.title;
+        let whole = |said: &crate::ui::Marked| format!("{}{}{}", said.before, said.key, said.after);
         let rows = tip.table.iter().map(|row| {
             let amounts: Vec<String> = (row.amounts.iter())
                 .map(|q| format!("{} {}", q.number(), q.resource))
@@ -206,12 +206,15 @@ impl Tooltip {
             )
         });
         Tooltip {
-            title: format!("{}{}{}", title.before, title.key, title.after),
+            title: match tip.title == crate::ui::Marked::default() {
+                true => tip.ahead.as_ref().map_or(String::new(), whole),
+                false => whole(&tip.title),
+            },
             help: tip.help.clone(),
             rows: rows.collect(),
             notes: tip.notes.clone(),
-            why: tip.why.clone(),
-            units: (tip.units.iter())
+            why: tip.why.clone().or_else(|| tip.needs.clone()),
+            units: (tip.groups.iter().flatten())
                 .map(|unit| {
                     let number = unit.number.iter().map(String::as_str);
                     let lacking = (!unit.offered).then_some("(not available)");

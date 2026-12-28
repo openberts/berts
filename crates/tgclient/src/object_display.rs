@@ -63,7 +63,7 @@ pub(crate) use names::{
 };
 pub(crate) use parts::{Holding, Parts, Shows, ShowsFrom};
 use portrait::PORTRAIT_DENSITY;
-pub(crate) use portrait::{PORTRAIT, PORTRAIT_BOX, PORTRAIT_IN};
+pub(crate) use portrait::{MatchSun, PORTRAIT, PORTRAIT_BOX, PORTRAIT_IN};
 pub use portrait::{Portrait, portray, show_portrait};
 pub(crate) use refresh::{Glance, marked, share};
 pub use refresh::{Refresh, arm, defend, fill_bars, state, tell};
@@ -697,6 +697,20 @@ impl Looks {
     /// What the game's strings have under `key`.
     pub(crate) fn said(&self, key: &str) -> String {
         self.strings.get(key).cloned().unwrap_or_default()
+    }
+
+    /// The game's word for `speed`, if it has one.
+    pub(crate) fn pace(&self, speed: f32) -> Option<&str> {
+        let mut paces = self.speeds.iter();
+        let (_, word) = paces.find(|(r, _)| (r[0]..r[1]).contains(&speed))?;
+        Some(word)
+    }
+
+    /// What the game calls a template, technology or property.
+    pub(crate) fn named(&self, id: &Id) -> Option<String> {
+        (self.names.get(id).cloned())
+            .or_else(|| self.properties.get(id).map(|l| l.name.clone()))
+            .filter(|n| !n.is_empty())
     }
 
     /// The game's name for an actor state, e.g. `mind_resting`.

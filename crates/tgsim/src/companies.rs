@@ -84,18 +84,6 @@ impl World {
         Ok(organization)
     }
 
-    /// The company of `template` that `units`, one for each slot of its
-    /// layout, design for the settlement at `settlement`, whether or not it
-    /// could recruit it now; none for what it never could.
-    pub fn design(
-        &self,
-        settlement: usize,
-        template: &Id,
-        units: &[Option<Id>],
-    ) -> Option<tgmap::Organization> {
-        self.designed(settlement, template, units, false).ok()
-    }
-
     /// A company of `template` made to the design `units`, one for each
     /// slot of its layout, refused unless it's complete and the settlement
     /// at `settlement` could have each unit in its slot
@@ -112,23 +100,20 @@ impl World {
     ) -> Result<tgmap::Organization, Refused> {
         let blueprint = (self.rules.blueprints.get(template)).ok_or(Refused::Unable)?;
         let mut units = units.to_vec();
+        // The hero's to come, whatever stands in for them.
+        let mut awaited = None;
         if led
             && let Some(p) = blueprint.primary()
             && let Some(captain @ None) = units.get_mut(p)
         {
             *captain = blueprint.units().get(p).cloned().flatten();
+            awaited = Some(p);
         }
-        let allowed = (self.settlements.get(settlement))
-            .and_then(|s| self.rules.settlement_units.get(&s.template))
-            .ok_or(Refused::Unable)?;
-        let fits = |unit: &Option<Id>, kind: &Id| {
-            unit.as_ref().is_none_or(|u| {
-                let has = |k: &tgdata::Kind| k.properties.contains(kind);
-                allowed.contains(u) && self.rules.kinds.get(u).is_some_and(has)
-            })
+        let fits = |(slot, (unit, kind)): (usize, (&Option<Id>, &Id))| {
+            let allowed = |u: &Id| self.fits(settlement, u, kind);
+            Some(slot) == awaited || unit.as_ref().is_none_or(allowed)
         };
-        if !blueprint.complete(&units)
-            || !(units.iter().zip(blueprint.kinds())).all(|(u, k)| fits(u, k))
+        if !blueprint.complete(&units) || !units.iter().zip(blueprint.kinds()).enumerate().all(fits)
         {
             return Err(Refused::Unable);
         }
@@ -307,7 +292,7 @@ pub(crate) mod tests {
     /// places locked to the template's pikemen, a pair of flanks, and a
     /// captain. Dragoons, for 5 each, can flank; knights need a structure
     /// this kind of settlement never has.
-    fn drawing_board() -> World {
+    pub(crate) fn drawing_board() -> World {
         let mut w = village();
         let template = Id::from("company_pikeman");
         let own = w.rules.raisable[&template].clone();
@@ -361,9 +346,11 @@ pub(crate) mod tests {
             locked: vec![true, false, false],
             required: vec![true, false, true],
             kinds: ["front", "flank", "captain"].map(Id::from).to_vec(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         };
+        (w.rules.starting_layouts).insert("settlement".into(), layout.clone());
         let units = design(["pikeman", "", "captain"]);
         let blueprint = tgmap::Blueprint::new(layout, units, own);
         w.rules.blueprints.insert(template, blueprint);
@@ -371,7 +358,7 @@ pub(crate) mod tests {
     }
 
     /// The unit in each slot, none where it's named nothing.
-    fn design(units: [&str; 3]) -> Vec<Option<Id>> {
+    pub(crate) fn design(units: [&str; 3]) -> Vec<Option<Id>> {
         let named = |u: &str| (!u.is_empty()).then(|| Id::from(u));
         units.map(named).to_vec()
     }

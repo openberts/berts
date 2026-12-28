@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::CommandId;
 
-use crate::intent::Intent;
+use crate::intent::{Intent, LeftOnly, NotLeft};
 use crate::ui::{Hint, Marked};
 use crate::{Local, Sim};
 
@@ -105,16 +105,12 @@ pub fn show_card_buttons(
     }
 }
 
-/// A [`CardButton`] a mouse button other than the left went down on,
-/// whose activation as it's let go gives no order.
-#[derive(Component)]
-pub struct NotLeft;
-
 /// Notes whether it was the left mouse button that went down on a
-/// [`CardButton`].
+/// [`CardButton`], or another that's [`LeftOnly`].
+#[allow(clippy::type_complexity)]
 pub fn hold_card_button(
     press: On<PointerPress>,
-    buttons: Query<(), With<CardButton>>,
+    buttons: Query<(), Or<(With<CardButton>, With<LeftOnly>)>>,
     mut commands: Commands,
 ) {
     if buttons.contains(press.entity) {
