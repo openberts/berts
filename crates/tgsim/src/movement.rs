@@ -798,7 +798,7 @@ impl World {
 
     /// What the organization at `r` hands down to its members' speed: its
     /// formation's effect, and its state's in a fight.
-    fn handed_effects(&self, r: usize) -> [Option<&tgdata::CombatEffect>; 2] {
+    pub(crate) fn handed_effects(&self, r: usize) -> [Option<&tgdata::CombatEffect>; 2] {
         let state = (self.fight_state(r)).and_then(|p| self.rules.combat_effects.get(&Id::from(p)));
         [self.formation_effect(r), state]
     }
