@@ -88,22 +88,6 @@ fn on_map([x, y]: [f32; 2], [fx, fy]: [f32; 2]) -> [f32; 2] {
     [x * fy + y * fx, -x * fx + y * fy]
 }
 
-/// The point an order is on, if it's one a group's regiments head for
-/// their places round, and whether it sets which way the group faces.
-fn order_point(world: &World, command: &Command) -> Option<([f32; 2], bool)> {
-    match *command {
-        Command::Move { to, .. } | Command::Guard { to, .. } | Command::Run { to, .. } => {
-            Some((to, true))
-        }
-        Command::Attack { to, .. } => Some((to, false)),
-        Command::MoveOnto { piece, .. } | Command::GuardPiece { piece, .. } => {
-            Some((world.middle(piece), true))
-        }
-        Command::Bombard { target, .. } => Some((shelled_point(world, target), false)),
-        _ => None,
-    }
-}
-
 /// Where what a bombard is on is.
 fn shelled_point(world: &World, target: Shelled) -> [f32; 2] {
     match target {
@@ -149,6 +133,14 @@ fn order_piece(command: &Command) -> Option<Piece> {
             target: Shelled::Thing(p),
             ..
         } => Some(p),
+        _ => None,
+    }
+}
+
+/// The flare `command` is on, by its id, if any.
+fn order_flare(command: &Command) -> Option<u32> {
+    match *command {
+        Command::MoveOntoFlare { flare, .. } | Command::GuardFlare { flare, .. } => Some(flare),
         _ => None,
     }
 }
@@ -235,15 +227,21 @@ impl World {
             return Some(order);
         }
         let organization = crate::commands::ordered(&order)?;
-        let moving = match crate::queue::marked(&order)?.at {
-            crate::Aimed::Place(to) => Command::Move {
+        let moving = match order_flare(&order) {
+            Some(flare) => Command::MoveOntoFlare {
                 organization,
-                to,
-                facing: None,
+                flare,
             },
-            crate::Aimed::Thing(piece) => Command::MoveOnto {
-                organization,
-                piece,
+            None => match crate::queue::marked(&order)?.at {
+                crate::Aimed::Place(to) => Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                },
+                crate::Aimed::Thing(piece) => Command::MoveOnto {
+                    organization,
+                    piece,
+                },
             },
         };
         self.check(player, &moving).is_ok().then_some(moving)
@@ -283,9 +281,7 @@ impl World {
         let centre = (self.group(id).at).unwrap_or_else(|| self.group_centre(&members));
         let facing = self.order_facing(given.as_slice(), centre);
         // Each goes at its own speed until the group first times them.
-        for &r in &members {
-            self.organizations[r].group_speed = None;
-        }
+        self.own_speeds(&members);
         let now = self.time;
         let g = self.group_mut(id);
         g.ordered = now;
@@ -306,7 +302,7 @@ impl World {
             if let Some(r) = r {
                 self.set_aim(id, r, aim);
             }
-            let given = self.aimed_order(id, &order, aim);
+            let given = self.aimed_order(&order, aim);
             let took = match tried {
                 true => self.try_order(player, given, true),
                 false => self.give_order(player, given, true),
@@ -402,18 +398,18 @@ impl World {
 
     /// Where the regiment `order` is to heads in place of the order's own
     /// point or thing, as one of the group `id`: its place round it, for
-    /// an order on a place other than a bombard, a move onto what it
-    /// can't attack, or a move standing in for an order it can't carry
-    /// out; for an attack, guard or bombard, only while it stands outside
-    /// the circle of the group's zone round its target.
+    /// an order on a place other than a bombard or a move onto what it
+    /// can't attack; for an attack, guard or bombard, only while it stands
+    /// outside the circle of the group's zone round its target.
     fn place_aim(&self, id: u32, order: &Command) -> Option<[f32; 2]> {
         let r = crate::commands::ordered(order)?;
-        let (point, always) = match *order {
+        let order = self.under_flare(order)?;
+        let (point, always) = match order {
             Command::Move { to, .. }
             | Command::Guard { to, .. }
             | Command::Run { to, .. }
             | Command::Attack { to, .. } => (to, true),
-            Command::MoveOnto { piece, .. } => (self.middle(piece), self.onto_place(id, r, order)),
+            Command::MoveOnto { piece, .. } => (self.middle(piece), !self.attacks(r, piece, None)),
             Command::GuardPiece { piece, .. } => (self.middle(piece), false),
             Command::Pursue { enemy, .. } => (self.middle(enemy), false),
             Command::Bombard { target, .. } => (shelled_point(self, target), false),
@@ -425,32 +421,63 @@ impl World {
             .flatten()
     }
 
-    /// Whether `order`, a move onto a thing by the regiment at `r` of the
-    /// group `id`, has it head for its place round the thing rather than
-    /// the thing itself: it stands in for an order the regiment can't
-    /// carry out, or the regiment can't attack the thing.
-    fn onto_place(&self, id: u32, r: usize, order: &Command) -> bool {
-        let Command::MoveOnto { piece, .. } = *order else {
-            return false;
+    /// `command`, or for one on a flare, the order it is on the thing or
+    /// place the flare's on, if that's still there to be seen.
+    pub(crate) fn under_flare(&self, command: &Command) -> Option<Command> {
+        let (Some(flare), Some(r)) = (order_flare(command), crate::commands::ordered(command))
+        else {
+            return Some(command.clone());
         };
-        let given = self.find_group(id).and_then(|g| g.given.as_ref());
-        let stand_in =
-            given.is_some_and(|g| std::mem::discriminant(g) != std::mem::discriminant(order));
-        stand_in || !self.attacks(r, piece, None)
+        let owner = self.organizations[r].owner;
+        self.on_flare(owner, r, flare, command).ok()
     }
 
-    /// `order` as the group `id` hands it to a regiment heading for `aim`
+    /// The point `command` is on, if it's on a place or a thing.
+    fn order_point(&self, command: &Command) -> Option<[f32; 2]> {
+        let on = crate::queue::marked(&self.under_flare(command)?)?;
+        Some(match on.at {
+            crate::Aimed::Place(to) => to,
+            crate::Aimed::Thing(piece) => self.middle(piece),
+        })
+    }
+
+    /// Whether the thing or flare the group `id`'s order is on is gone.
+    fn order_gone(&self, id: u32) -> bool {
+        (self.group(id).orders.iter()).any(|o| match order_flare(o) {
+            Some(flare) => self.flare(flare).is_none(),
+            None => order_piece(o).is_some_and(|p| self.left(p)),
+        })
+    }
+
+    /// Whether any of the group `id`'s regiments taking part can carry
+    /// out its order on a place or a thing, rather than a move standing in
+    /// for it. An order with no target always can be.
+    fn can_carry_out(&self, id: u32) -> bool {
+        let g = self.group(id);
+        let Some(given) = (g.given.as_ref()).filter(|o| self.order_point(o).is_some()) else {
+            return true;
+        };
+        (g.organizations.iter())
+            .filter(|&&r| self.organizations[r].taking_part)
+            .filter_map(|&r| given.to_organization(r))
+            .any(|o| self.check(g.owner, &o).is_ok())
+    }
+
+    /// `order` as a group hands it to a regiment heading for `aim`
     /// in place of its point or thing: an order on a place sent on to
     /// there, a move onto a thing it heads for its place round kept (it
     /// makes for its aim, as [`World::group_aim`] has it), anything else a
     /// move there.
-    fn aimed_order(&self, id: u32, order: &Command, aim: Option<[f32; 2]>) -> Command {
+    fn aimed_order(&self, order: &Command, aim: Option<[f32; 2]>) -> Command {
         let (Some(to), Some(organization)) = (aim, crate::commands::ordered(order)) else {
             return order.clone();
         };
-        match order {
-            Command::MoveOnto { .. } if self.onto_place(id, organization, order) => order.clone(),
-            _ => aimed(order, to).unwrap_or(Command::Move {
+        let under = self.under_flare(order);
+        match under.as_ref().unwrap_or(order) {
+            &Command::MoveOnto { piece, .. } if !self.attacks(organization, piece, None) => {
+                order.clone()
+            }
+            under => aimed(under, to).unwrap_or(Command::Move {
                 organization,
                 to,
                 facing: None,
@@ -548,22 +575,13 @@ impl World {
     /// Gives the group `id`'s order to its regiments again, each planning
     /// afresh for its place round the order's point, what they have
     /// queued kept, its places turned to the way it faces now. An order
-    /// to move onto or guard a thing that's gone is dropped instead.
+    /// on a thing that's gone is dropped instead.
     fn order_again(&mut self, id: u32) {
-        let g = self.group(id);
-        let gone = (g.orders.iter())
-            .filter(|o| {
-                matches!(
-                    o,
-                    Command::MoveOnto { .. } | Command::GuardPiece { .. } | Command::Bombard { .. }
-                )
-            })
-            .filter_map(order_piece)
-            .any(|p| self.left(p));
-        if gone {
+        if self.order_gone(id) {
             self.finish_order(id, None);
             return;
         }
+        let g = self.group(id);
         let centre = self.group_centre(&g.organizations);
         if let Some(f) = self.order_facing(g.given.as_slice(), centre) {
             self.group_mut(id).facing = f;
@@ -578,7 +596,7 @@ impl World {
 
     /// Which way a group at `centre` turns to face for `orders`: the way
     /// they were dragged out, or else towards their point, if they have
-    /// one it faces.
+    /// one.
     fn order_facing(&self, orders: &[Command], centre: [f32; 2]) -> Option<[f32; 2]> {
         let dragged = orders.iter().find_map(|o| match *o {
             Command::Move { facing, .. }
@@ -591,9 +609,8 @@ impl World {
             return dragged;
         }
         (orders.iter())
-            .find_map(|o| order_point(self, o))
-            .filter(|&(_, faces)| faces)
-            .and_then(|(at, _)| crate::heading(centre, at))
+            .find_map(|o| self.order_point(o))
+            .and_then(|at| crate::heading(centre, at))
     }
 
     /// Notes `aim` as where the regiment at `r` of the group `id` heads
@@ -607,7 +624,7 @@ impl World {
         aim: Option<[f32; 2]>,
     ) -> bool {
         self.set_aim(id, r, aim);
-        let given = self.aimed_order(id, order, aim);
+        let given = self.aimed_order(order, aim);
         self.hand(owner, r, given)
     }
 
@@ -621,8 +638,9 @@ impl World {
     }
 
     /// Ends the group `id`'s order: puts it at `point` (its centre with
-    /// none) and, unless the order was to stop or more are queued, sends
-    /// each regiment to its place round there.
+    /// none), its regiments back at their own speeds, and, unless the
+    /// order was to stop or more are queued, sends each to its place round
+    /// there.
     fn finish_order(&mut self, id: u32, point: Option<[f32; 2]>) {
         let g = self.group(id);
         let at = point.unwrap_or_else(|| self.group_centre(&g.organizations));
@@ -633,6 +651,7 @@ impl World {
         g.aims.fill(None);
         g.at = Some(at);
         let (owner, members, queued) = (g.owner, g.organizations.clone(), !g.queue.is_empty());
+        self.own_speeds(&members);
         if stopped || queued {
             return;
         }
@@ -659,14 +678,13 @@ impl World {
     }
 
     /// Whether the group `id`'s order is done: every regiment at rest or
-    /// reforming, or the thing it's on gone; and where it's then put, if
-    /// not at its centre.
+    /// reforming, or the thing it's on gone or none taking part able to
+    /// carry it out; and where it's then put, if not at its centre.
     fn order_done(&self, id: u32) -> Option<Option<[f32; 2]>> {
-        let g = self.group(id);
-        let piece = g.orders.iter().find_map(order_piece);
-        if piece.is_some_and(|p| self.left(p)) {
+        if self.order_gone(id) || !self.can_carry_out(id) {
             return Some(None);
         }
+        let g = self.group(id);
         let done = g.organizations.iter().all(|&r| {
             self.doing_nothing(r)
                 || matches!(
@@ -674,21 +692,13 @@ impl World {
                     crate::morale::Mind::Reforming { .. }
                 )
         });
-        let point = match piece {
-            Some(p) => self.middle(p),
-            None => g
-                .orders
-                .iter()
-                .find_map(|o| order_point(self, o))
-                .map_or_else(|| self.group_centre(&g.organizations), |(at, _)| at),
-        };
-        done.then_some(Some(point))
+        done.then(|| g.orders.iter().find_map(|o| self.order_point(o)))
     }
 
     /// Has the group `id`, when its regiments have just come to share a
-    /// formation they didn't before, under a move or guard order give that
-    /// order again, and under any other or none send them to their new
-    /// places round its centre; in a fight, nothing.
+    /// formation they didn't before, under an order on a place or a thing
+    /// give that order again, and under any other or none send them to
+    /// their new places round its centre; in a fight, nothing.
     fn reorder_on_sharing(&mut self, id: u32) {
         let g = self.group(id);
         let shared = self.shared_formation(&g.organizations).cloned();
@@ -699,16 +709,7 @@ impl World {
         }
         self.work_out_places(id);
         let g = self.group(id);
-        let moving = g.orders.iter().any(|o| {
-            matches!(
-                o,
-                Command::Move { .. }
-                    | Command::MoveOnto { .. }
-                    | Command::Guard { .. }
-                    | Command::GuardPiece { .. }
-            )
-        });
-        match moving {
+        match g.orders.iter().any(|o| self.order_point(o).is_some()) {
             true => self.order_again(id),
             false => {
                 let (owner, members) = (g.owner, g.organizations.clone());
@@ -718,11 +719,12 @@ impl World {
         }
     }
 
-    /// The formation all of `organizations` are in, if they're in one.
+    /// The formation all of `organizations` were last given, if it's the
+    /// same, whatever a fight or an attack has each in.
     fn shared_formation(&self, organizations: &[usize]) -> Option<&String> {
         let formation = |r: usize| {
             let o = &self.organizations[r];
-            (!o.broken()).then(|| o.formation_now().map(|f| &f.id))?
+            o.formations.get(o.formation).map(|f| &f.id)
         };
         let first = organizations.first().and_then(|&r| formation(r))?;
         (organizations.iter())
@@ -734,7 +736,7 @@ impl World {
     /// arrival by.
     fn heading_for(&self, player: u32, orders: &[Command]) -> Option<Piece> {
         orders.iter().find_map(|o| {
-            let piece = order_piece(o)?;
+            let piece = order_piece(&self.under_flare(o)?)?;
             let owner = self.piece_owner(piece);
             (self.sides.relation(player, owner) == crate::Relation::Enemy).then_some(piece)
         })
@@ -760,9 +762,8 @@ impl World {
     /// Takes the organization at `r` out of its group, which goes if
     /// that leaves it empty.
     pub(crate) fn leave_group(&mut self, r: usize) {
-        let organization = &mut self.organizations[r];
-        organization.group_speed = None;
-        let Some(id) = organization.group.take() else {
+        self.own_speeds(&[r]);
+        let Some(id) = self.organizations[r].group.take() else {
             return;
         };
         if let Some(g) = self.find_group_mut(id)
@@ -789,8 +790,7 @@ impl World {
     }
 
     /// Marks those of the group `id`'s regiments inside its zone, round
-    /// the average of their positions, as taking part in its timing, and
-    /// the rest as not.
+    /// its centre, as taking part in its timing, and the rest as not.
     fn mark_taking_part(&mut self, id: u32) {
         let Some(g) = self.find_group(id) else {
             return;
@@ -798,15 +798,49 @@ impl World {
         let centre = self.group_centre(&g.organizations);
         let reach = self.zone_radius(&g.organizations);
         let inside: Vec<(usize, bool)> = (g.organizations.iter())
-            .map(|&r| (r, within(self.centre(r), centre, reach)))
+            .map(|&r| (r, within(self.regiment_position(r), centre, reach)))
             .collect();
         for (r, inside) in inside {
             self.organizations[r].taking_part = inside;
         }
     }
 
-    fn group_centre(&self, organizations: &[usize]) -> [f32; 2] {
-        mean(organizations.iter().map(|&r| self.centre(r)))
+    /// Where `organizations`, a group's or a selection's, are centred: the
+    /// average of their positions, leaving out, the furthest first, any
+    /// further from it than the data's least group zone range
+    /// ([movement#spread-from-selection-centre]).
+    ///
+    /// [movement#spread-from-selection-centre]: ../../../docs/spec/movement.toml
+    pub fn group_centre(&self, organizations: &[usize]) -> [f32; 2] {
+        // Two this near as far are as far, so rounding doesn't choose.
+        const AS_FAR: f32 = 0.001;
+        let mut near: Vec<[f32; 2]> = (organizations.iter())
+            .map(|&r| self.regiment_position(r))
+            .collect();
+        loop {
+            let middle = mean(near.iter().copied());
+            let furthest = (near.iter().map(|&at| distance(at, middle)).enumerate())
+                .reduce(|a, b| if b.1 + AS_FAR >= a.1 { b } else { a });
+            match furthest {
+                Some((i, far)) if far > self.rules.group_zone_range_min => near.remove(i),
+                _ => return middle,
+            };
+        }
+    }
+
+    /// Has each of `organizations` go at its own speed, no longer timed
+    /// by its group.
+    fn own_speeds(&mut self, organizations: &[usize]) {
+        for &r in organizations {
+            let o = &mut self.organizations[r];
+            // A unit on its own takes a group's speed up at once, faster
+            // or slower ([movement#timed-speed-bounds]).
+            //
+            // [movement#timed-speed-bounds]: ../../../docs/spec/movement.toml
+            if o.group_speed.take().is_some() {
+                o.given_speed = f32::INFINITY;
+            }
+        }
     }
 
     /// Each tick, for each group: takes out what's doing something the
@@ -843,13 +877,12 @@ impl World {
             if !crate::falls_due(now, self.step(), self.group(id).ordered, BEAT) {
                 continue;
             }
+            let idle = self.group(id).orders.is_empty();
             self.reorder_on_sharing(id);
             if self.group_in_fight(id) {
                 self.mark_taking_part(id);
                 self.work_out_places(id);
-                for r in self.group(id).organizations.clone() {
-                    self.organizations[r].group_speed = None;
-                }
+                self.own_speeds(&self.group(id).organizations.clone());
                 let next = now + self.step();
                 let g = self.group_mut(id);
                 g.fight = Some(next);
@@ -857,12 +890,14 @@ impl World {
                 continue;
             }
             if self.group(id).orders.is_empty() {
+                // One it's only now done with, it takes the next after at
+                // its next look.
+                if idle {
+                    self.take_group_queued(id);
+                }
                 continue;
             }
-            let gone = (self.group(id).orders.iter())
-                .find_map(order_piece)
-                .is_some_and(|p| self.left(p));
-            let sent = match gone {
+            let sent = match self.order_gone(id) {
                 true => Vec::new(),
                 false => self.reaim(id),
             };
@@ -948,7 +983,7 @@ impl World {
             let g = o.group.and_then(|id| self.find_group(id))?;
             (g.orders.iter())
                 .filter(|c| crate::commands::ordered(c) == Some(r))
-                .find_map(|c| queued_target(c).and_then(enemy))
+                .find_map(|c| queued_target(&self.under_flare(c)?).and_then(enemy))
         };
         let queued = || {
             (!o.engaged.is_empty())
@@ -988,14 +1023,14 @@ impl World {
             })
             .collect();
         let longest = times.iter().map(|&(_, _, t)| t).fold(0.0, f32::max);
-        for r in g.organizations.clone() {
-            self.organizations[r].group_speed = None;
-        }
+        self.own_speeds(&g.organizations.clone());
         if longest <= 0.0 {
             return;
         }
         for (r, speed, time) in times {
-            self.organizations[r].group_speed = Some(speed * time / longest);
+            let o = &mut self.organizations[r];
+            o.group_speed = Some(speed * time / longest);
+            o.given_speed = f32::INFINITY;
         }
     }
 
@@ -1014,7 +1049,7 @@ impl World {
         let centre = self.group_centre(organizations);
         let least = self.rules.group_zone_range_min;
         let standing = |r: usize| {
-            let at = tgmap::to_local(centre, facing, self.centre(r));
+            let at = tgmap::to_local(centre, facing, self.regiment_position(r));
             match self.organizations[r].taking_part {
                 true => at,
                 false => crate::normalised(at).map_or(at, |[x, y]| [x * least, y * least]),
@@ -1074,6 +1109,10 @@ mod tests {
         }
         w.units[0].speed_max = 2.0;
         w.units[1].speed_max = 2.0;
+        for (r, u) in [(0, 0), (second, 1)] {
+            let at = w.units[u].position;
+            put_organization(&mut w, r, at);
+        }
         w
     }
 
@@ -1491,18 +1530,14 @@ mod tests {
     fn a_fresh_group_faces_as_the_last_made_for_its_selection_group() {
         let mut w = in_line();
         w.apply(7, moves([[10.0, 50.0], [10.0, 50.0]])).unwrap();
-        let attack = |selection| Command::Group {
+        let stop = |selection| Command::Group {
             orders: (0..2)
-                .map(|organization| Command::Attack {
-                    organization,
-                    to: [50.0, 10.0],
-                    facing: None,
-                })
+                .map(|organization| Command::Stop { organization })
                 .collect(),
             selection,
         };
-        // An attack leaves the way it faces as the group it replaces had it.
-        w.apply(7, attack(None)).unwrap();
+        // A stop leaves the way it faces as the group it replaces had it.
+        w.apply(7, stop(None)).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(
             near(w.group(id).facing, [0.0, 1.0]),
@@ -1511,7 +1546,7 @@ mod tests {
         );
         // A saved group's last is none, so it starts facing as any fresh
         // group.
-        w.apply(7, attack(Some(3))).unwrap();
+        w.apply(7, stop(Some(3))).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(near(w.group(id).facing, [0.0, -1.0]));
         // Once the stand-in's last group is gone, so is its facing.
@@ -1519,7 +1554,7 @@ mod tests {
         for r in [0, 1] {
             w.leave_group(r);
         }
-        w.apply(7, attack(None)).unwrap();
+        w.apply(7, stop(None)).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(near(w.group(id).facing, [0.0, -1.0]));
     }
@@ -1862,5 +1897,209 @@ mod tests {
         w.organizations[1].taking_part = false;
         w.time_group(id, &[]);
         assert!(w.organizations[1].group_speed.is_some());
+    }
+
+    #[test]
+    fn a_group_faces_whatever_place_or_thing_its_order_is_on() {
+        // `movement#group-facing`
+        let mut w = before(2, vec![rifle(10.0, 1.0), mortar(100.0)]);
+        let east = crate::Shelled::Place([55.0, 10.0]);
+        let orders = [
+            (both(|r| pursue(r, 2)), [0.0, 1.0]),
+            (
+                both(|organization| Command::Attack {
+                    organization,
+                    to: [55.0, 10.0],
+                    facing: None,
+                }),
+                [1.0, 0.0],
+            ),
+            (both(|r| pursue(r, 2)), [0.0, 1.0]),
+            (
+                both(|organization| Command::Bombard {
+                    organization,
+                    target: east,
+                }),
+                [1.0, 0.0],
+            ),
+        ];
+        for (order, facing) in orders {
+            w.apply(1, order.clone()).unwrap();
+            let id = w.organizations[0].group.unwrap();
+            assert!(near(w.group(id).facing, facing), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_groups_centre_leaves_out_regiments_far_off() {
+        // `movement#spread-from-selection-centre`
+        let mut w = before(1, Vec::new());
+        assert_eq!(w.group_centre(&[0, 1]), [30.0, 10.0]);
+        put_organization(&mut w, 2, [30.0, 58.0]);
+        assert_eq!(w.group_centre(&[0, 1, 2]), [30.0, 10.0]);
+        // Of two as far, the later goes.
+        assert_eq!(w.group_centre(&[0, 2]), [20.0, 10.0]);
+        assert_eq!(w.group_centre(&[2, 0]), [30.0, 58.0]);
+        // So the near two take part and the far one doesn't.
+        let moves = (0..3).map(|organization| Command::Move {
+            organization,
+            to: [30.0, 30.0],
+            facing: None,
+        });
+        w.apply(1, group(moves.collect())).unwrap();
+        let taking_part = [0, 1, 2].map(|r| w.organizations[r].taking_part);
+        assert_eq!(taking_part, [true, true, false]);
+    }
+
+    #[test]
+    fn regiments_all_in_a_fights_formation_dont_share_one() {
+        // `movement#group-resends-order`
+        let mut w = grouped_with_enemies();
+        w.organizations[1].formation = 1;
+        for r in [0, 1] {
+            w.organizations[r].combat = Some(1);
+            engage(&mut w, r, vec![crate::Piece::Organization(2)]);
+        }
+        assert_eq!(w.organizations[0].current_formation(), 1);
+        assert_eq!(w.shared_formation(&[0, 1]), None);
+        w.organizations[0].formation = 1;
+        assert!(w.shared_formation(&[0, 1]).is_some());
+    }
+
+    #[test]
+    fn an_attack_is_given_again_when_its_group_comes_to_share_a_formation() {
+        let mut w = grouped();
+        w.organizations[1].formation = 1;
+        let attack = |organization| Command::Attack {
+            organization,
+            to: [10.0, 50.0],
+            facing: None,
+        };
+        w.apply(7, both(attack)).unwrap();
+        let formation = Command::Formation {
+            organization: 1,
+            formation: 0,
+        };
+        w.apply(7, formation).unwrap();
+        run(&mut w, 1.5);
+        assert_eq!(w.groups[0].orders.len(), 2);
+        for r in [0, 1] {
+            assert_eq!(w.organizations[r].order, crate::Order::Attack);
+        }
+    }
+
+    #[test]
+    fn a_stand_in_move_onto_an_enemy_heads_for_its_place_until_near() {
+        // `movement#group-stand-in-move`
+        let mut w = before(2, vec![rifle(10.0, 1.0)]);
+        w.units[0].fighter = Some(soldier(vec![mortar(100.0)]));
+        let shell = |organization| Command::Bombard {
+            organization,
+            target: crate::Shelled::Thing(crate::Piece::Organization(2)),
+        };
+        assert!(w.check(1, &shell(0)).is_ok() && w.check(1, &shell(1)).is_err());
+        w.apply(1, both(shell)).unwrap();
+        assert!(near(w.destination(1), [40.0, 40.0]));
+        assert_eq!(w.organizations[1].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn a_group_whose_target_goes_heads_for_its_places_at_its_own_speeds() {
+        // `movement#group-order-done`
+        let mut w = before(2, vec![rifle(10.0, 1.0)]);
+        w.apply(1, both(|r| pursue(r, 2))).unwrap();
+        run(&mut w, 1.2);
+        // One held back for the other.
+        w.organizations[0].group_speed = Some(0.0);
+        assert!(w.waiting_for_group(0));
+        w.units[2].died = Some(w.time);
+        run(&mut w, 1.0);
+        assert!(w.groups[0].orders.is_empty());
+        assert!(
+            [0, 1]
+                .iter()
+                .all(|&r| w.organizations[r].group_speed.is_none())
+        );
+    }
+
+    #[test]
+    fn a_group_drops_an_order_none_taking_part_can_carry_out() {
+        // `movement#group-order-done`
+        let mut w = before(2, vec![rifle(10.0, 1.0)]);
+        w.units[0].fighter = Some(soldier(vec![mortar(5.0)]));
+        let shell = |organization| Command::Bombard {
+            organization,
+            target: crate::Shelled::Place([30.0, 55.0]),
+        };
+        w.apply(1, both(shell)).unwrap();
+        run(&mut w, 1.5);
+        assert_eq!(w.groups[0].orders.len(), 2);
+        w.organizations[0].taking_part = false;
+        run(&mut w, 1.0);
+        assert!(w.groups[0].orders.is_empty());
+    }
+
+    #[test]
+    fn a_group_sent_to_a_flare_heads_for_its_places_round_it() {
+        // `movement#group-place-aim`
+        let mut w = before(1, Vec::new());
+        w.flares.push(crate::Flare {
+            id: 5,
+            owner: 1,
+            template: "flare".into(),
+            on: None,
+            over: None,
+            at: [30.0, 40.0],
+            ends: 1000.0,
+            to: None,
+            scripted: false,
+        });
+        let guard = |organization| Command::GuardFlare {
+            organization,
+            flare: 5,
+        };
+        w.apply(1, both(guard)).unwrap();
+        assert!(near(w.groups[0].facing, [0.0, 1.0]));
+        assert!(near(w.destination(0), [20.0, 40.0]));
+        assert!(near(w.destination(1), [40.0, 40.0]));
+        assert_eq!(w.heading(0), Some(crate::Aimed::Place([30.0, 40.0])));
+        // It's a thing, so with it gone so is the order.
+        w.flares.clear();
+        run(&mut w, 1.5);
+        assert!(w.groups[0].orders.is_empty());
+    }
+
+    #[test]
+    fn a_unit_on_its_own_speeds_up_again_as_its_group_times_it() {
+        // `movement#timed-speed-bounds`
+        let mut w = grouped();
+        w.organizations[1].template = w.units[1].template.clone();
+        order(&mut w, 7, moves([[10.0, 50.0], [10.0, 50.0]]));
+        let speed = |w: &mut crate::World, handed| {
+            w.organizations[1].group_speed = handed;
+            let y = w.units[1].position[1];
+            run(w, 0.25);
+            w.units[1].position[1] - y
+        };
+        run(&mut w, 0.1);
+        let slow = speed(&mut w, Some(1.0));
+        w.own_speeds(&[1]);
+        let fast = speed(&mut w, None);
+        assert!(fast > 1.8 * slow, "{slow} {fast}");
+    }
+
+    #[test]
+    fn a_group_takes_up_its_next_order_a_look_after_its_last_is_done() {
+        // `movement#group-order-done`
+        let mut w = in_line();
+        w.apply(7, moves([[10.0, 30.0], [10.0, 30.0]])).unwrap();
+        let queued = Command::Queued {
+            command: Box::new(moves([[40.0, 30.0], [40.0, 30.0]])),
+        };
+        w.apply(7, queued).unwrap();
+        run_until(&mut w, 60.0, |w| w.groups[0].orders.is_empty());
+        let done = w.time;
+        run_until(&mut w, 5.0, |w| !w.groups[0].orders.is_empty());
+        assert!((w.time - done - 1.0).abs() < 0.01, "{}", w.time - done);
     }
 }

@@ -998,7 +998,10 @@ fn plays(app: &mut App) {
         .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(
             FixedUpdate,
-            step.in_set(Ticks).run_if(in_state(Screen::Match)),
+            (step, control_groups::keep)
+                .chain()
+                .in_set(Ticks)
+                .run_if(in_state(Screen::Match)),
         )
         .add_systems(
             Update,

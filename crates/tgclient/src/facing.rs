@@ -24,6 +24,8 @@ pub struct Drag {
     pub aim: Aim,
     /// The organizations given it.
     pub given: Vec<usize>,
+    /// Those they keep their places among: them and the rest selected.
+    pub selected: Vec<usize>,
 }
 
 /// Whether `aim` on a place takes a facing dragged out.
@@ -94,7 +96,7 @@ pub(crate) fn let_go(
         &sim.0,
         &mut orders,
         player,
-        &drag.given,
+        (&drag.given, &drag.selected),
         (drag.at, facing),
         (drag.aim, looks.together(drag.aim)),
         loaded.map.ground.size(),

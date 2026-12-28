@@ -220,6 +220,7 @@ pub fn aim(
         log: log.as_deref(),
         menus: &menus,
         looks: &looks,
+        selected: selection.organizations(),
         ground: &loaded.map.ground,
         size: loaded.map.ground.size(),
     };
@@ -318,12 +319,14 @@ pub fn aim(
                     button: MouseButton::Left,
                     at,
                     aim,
+                    selected: given.clone(),
                     given,
                 });
                 return;
             }
             giving.orders.queue(crate::commanding::queuing(&keys));
             groups.gather(giving.orders, player, &given);
+            giving.selected = &given;
             giving.order(aim, &given, focus, point)
         }
         _ => {
@@ -428,6 +431,7 @@ pub fn right_click(
             at: point,
             aim,
             given,
+            selected: selected.to_vec(),
         });
         return;
     }
@@ -442,6 +446,7 @@ pub fn right_click(
         log: log.as_deref(),
         menus: &menus,
         looks: &looks,
+        selected: selection.organizations(),
         ground: &loaded.map.ground,
         size: loaded.map.ground.size(),
     };
@@ -574,6 +579,8 @@ struct Giving<'a, 'w> {
     log: Option<&'a crate::messages::MessageLog>,
     menus: &'a Looks,
     looks: &'a crate::waypoints::Looks,
+    /// Those that what's given on a place keeps the places among.
+    selected: &'a [usize],
     ground: &'a tgmap::Ground,
     /// How far across the map is.
     size: f32,
@@ -620,7 +627,7 @@ impl Giving<'_, '_> {
             self.sim,
             self.orders,
             self.player,
-            given,
+            (given, self.selected),
             (point, None),
             together,
             self.size,
@@ -649,7 +656,7 @@ impl Giving<'_, '_> {
             return Aimed::KeepAiming;
         }
         let template = organization.template.clone();
-        let places = crate::commanding::spread(self.sim, selected, point, self.size);
+        let places = crate::commanding::spread(self.sim, (selected, selected), point, self.size);
         let mut refused = None;
         for (&r, to) in selected.iter().zip(places) {
             if self.sim.recruiting_unit(r).is_none() {
@@ -756,7 +763,8 @@ impl Giving<'_, '_> {
     }
 
     /// Runs those of `given` that can run now to `point`, or, aimed at a
-    /// thing, moves them onto it as a right click would.
+    /// thing, moves them onto it as a right click would; as a group, the
+    /// rest go too (`docs/spec/movement.toml#group-order-refused`).
     fn run(&mut self, given: &[usize], focus: crate::Focus, point: [f32; 2]) -> Aimed {
         let (sim, player) = (self.sim, self.player);
         let run = |r| tgsim::Command::Run {
@@ -767,11 +775,15 @@ impl Giving<'_, '_> {
         let running: Vec<usize> = (given.iter().copied())
             .filter(|&r| sim.check(player, &run(r)).is_ok())
             .collect();
-        let (rest, point) =
-            crate::commanding::onto(sim, self.orders, player, &running, focus, point);
-        if !running.is_empty() {
-            self.acknowledge(&running);
+        if running.is_empty() {
+            return Aimed::Done;
         }
+        let going = match self.orders.gathering() {
+            true => given,
+            false => &running,
+        };
+        let (rest, point) = crate::commanding::onto(sim, self.orders, player, going, focus, point);
+        self.acknowledge(&running);
         self.send(&rest, point, Aim::Run);
         Aimed::Done
     }
