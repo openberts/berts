@@ -1,6 +1,6 @@
 subject = "Combat"
 summary = '''How units deal damage, pick targets and die, and how regiments get drawn into fights and follow attack orders.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules, except Death and Leaving the map, checked in both.'''
+games = '''traced in AA and checked in Kohan II, both its code and its data. The rules hold in both but where one says otherwise. A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs. Not checked in Kohan II: the course of its sieges (Open questions).'''
 
 [[topic]]
 title = "Damage"
@@ -36,12 +36,12 @@ text = '''Additive damage (as opposed to main damage) is `amount * resistance`, 
 [[topic.rule]]
 id = "check-damage-resistance"
 tags = ["code", "data"]
-text = '''A unit's `check_damage_resistance` (in its `[PerformerComponent]`, false by default) doesn't change damage, dealt or taken. It only changes how that unit rates its own abilities against a target: when it's set, an ability that deals main damage has its score multiplied by the target's resistance multiplier for that ability's damage type ([Choosing an ability](#choosing-an-ability)), so the unit prefers abilities and targets the target resists less. AA sets it on its tanks, tank destroyers and anti-tank infantry, among others (the Goliath, the banzai infantry).'''
+text = '''A unit's `check_damage_resistance` (in its `[PerformerComponent]`, false by default) doesn't change damage, dealt or taken. It only changes how that unit rates its own abilities against a target: when it's set, an ability that deals main damage has its score multiplied by the target's resistance multiplier for that ability's damage type ([Choosing an ability](#choosing-an-ability)), so the unit prefers abilities and targets the target resists less. AA sets it on its tanks, tank destroyers and anti-tank infantry, among others (the Goliath, the banzai infantry). Nothing in Kohan II sets it, so its units take no account of resistance when they choose.'''
 
 [[topic.rule]]
 id = "building-damage"
 tags = ["code"]
-text = '''Buildings work the same way as units here. The `AV`, `AV_MELEE`, `AV_RANGED`, `DV`, resistance and `HEALTH` modifiers of whatever properties a building holds count as they do for a unit, however it came by them (its own list, a technology, a timed property from an ability). The attack modifiers raise every weapon it fires, those of its `[DefenderComponent]` included, and a change to them takes effect on its next shot.'''
+text = '''Buildings work the same way as units here. The `AV`, `AV_MELEE`, `AV_RANGED`, `DV`, resistance and `HEALTH` modifiers of whatever properties a building holds count as they do for a unit, however it came by them (its own list, a technology, a timed property from an ability). The attack modifiers raise every weapon it fires, those of its `[DefenderComponent]` included, and a change to them takes effect on its next shot. No Kohan II building has a weapon of its own: what defends one is its militia ([settlements](settlements.toml#militia)).'''
 
 [[topic.rule]]
 id = "kinds-of-use"
@@ -76,7 +76,7 @@ A regiment's efficiency eases towards a target set by the properties the regimen
 - Each `MultiplyModifier` on `ATTACK_EFFICIENCY_ACTUAL` or `ATTACK_EFFICIENCY_DESIRED` gives 1 + its `amount`. These two don't add up the way other multipliers do: among the regiment's modifiers on one of them, the largest value is the one that counts.
 - If the regiment holds any `ATTACK_EFFICIENCY_ACTUAL` modifier, that value is the target, whatever `ATTACK_EFFICIENCY_DESIRED` says. Otherwise the `ATTACK_EFFICIENCY_DESIRED` value is. With neither, the target is 1.
 - A value between 0 and `ModifierAttributeClampMultiply` (0.05) is raised to 0.05, so the target is never below 0.05.
-- The formation the regiment is in at the moment gives the desired value: in AA's data the Assault formation (`regiment_aggressive`, also the layouts' combat formation) has none, so 1; Aggressive (`regiment_defensive`) 0.75; Column 0.5; and no formation (the layout's Broken Formation property, while routing) 0.5.
+- The formation the regiment is in at the moment gives the desired value: in AA's data the Assault formation (`regiment_aggressive`, also the layouts' combat formation) has none, so 1; Aggressive (`regiment_defensive`) 0.75; Column 0.5; and no formation (the layout's Broken Formation property, while routing) 0.5. In Kohan II's, Combat (`company_combat`) has none, so 1; Skirmish (`company_skirmish`) 0.75; Column 0.5; no formation 0.5; and the Disorganized formation, the only one monsters and summoned companies have, none, so 1.
 - The actual value comes from what the regiment is doing: the data gives an `ATTACK_EFFICIENCY_ACTUAL` modifier to the properties of three states, `actor_state_reforming`, `actor_state_resting` and `actor_state_chasing`, each with `amount = 0`. That's a value of 1, not 0: while the regiment holds one of them its target is full strength, and its formation's penalty doesn't apply.
   - Reforming: after a rout ([morale](morale.toml#reforming)) or a fight ([when-regiment-engages](#when-regiment-engages)).
   - Resting: what a regiment shows whenever it has nothing else to do, standing idle with no order. Also while it keeps company with a thing it was moved onto (below).
@@ -86,22 +86,22 @@ A regiment's efficiency eases towards a target set by the properties the regimen
     - Onto a thing that never moves (a building), the move ends at the first look that finds the building within that reach: the regiment stops short of the spot clicked and stands idle, Resting the ordinary way. A building too big to come within reach of ends the move as a failed one instead ([movement](movement.toml#building-out-of-reach)).
     - A regiment in a group with Group Behavior on, timing its arrival, shows as moving instead.
   - Chasing: when the target of its attack order slips out of its control zone during the fight ([Chasing](#chasing)).
-- So in play the formation's penalty applies mainly while the regiment moves under an order: one standing idle in Column is back at full strength 50 seconds after it stops, and a chase holds full strength even though the regiment has no formation. A fight is in the combat formation (Assault), so 1 too. A routing regiment holds no actual-value state, so its Broken Formation's 0.5 counts; an Exhausted one is resting, so it's at full strength.
+- So in play the formation's penalty applies mainly while the regiment moves under an order: one standing idle in Column is back at full strength 50 seconds after it stops, and a chase holds full strength even though the regiment has no formation. A fight is in the combat formation (Assault, or Kohan II's Combat), so 1 too. A routing regiment holds no actual-value state, so its Broken Formation's 0.5 counts; an Exhausted one is resting, so it's at full strength.
 '''
 
 [[topic.rule]]
 id = "efficiency-easing-rate"
 tags = ["code", "data"]
 text = '''
-The current value moves towards the target by `AttackEfficiencyPointsPerSecondClimbing` (0.01) per second when below it and `AttackEfficiencyPointsPerSecondFalling` (0.02) per second when above it, stopping on reaching it. It steps on the regiment's once-a-second beat, a second's worth at a time, so it changes once a second. No delay: it starts moving on the next beat after the target changes.
-- So the moves are slow: from Column (0.5) to full takes 50 seconds, from full down to Aggressive (0.75) 12.5 seconds.
+The current value moves towards the target by `AttackEfficiencyPointsPerSecondClimbing` (0.01) per second when below it and `AttackEfficiencyPointsPerSecondFalling` (0.02 in AA, 0.03 in Kohan II) per second when above it, stopping on reaching it. It steps on the regiment's once-a-second beat, a second's worth at a time, so it changes once a second. No delay: it starts moving on the next beat after the target changes.
+- So the moves are slow: from Column (0.5) to full takes 50 seconds, from full down to Aggressive (0.75) 12.5 seconds, or to Kohan II's Skirmish (0.75) 8.3.
 - A regiment without a leader ([movement](movement.toml#arriving)) doesn't move its efficiency. That only happens once it has no members left, so in play it always eases.
 '''
 
 [[topic.rule]]
 id = "new-regiment-efficiency"
 tags = ["code"]
-text = '''A new regiment starts at 1 with a target of 1, then eases towards whatever its first formation sets: one that starts in its layout's `default_formation_ids` (Aggressive for every AA layout) falls from 1 to 0.75 over its first 12.5 seconds. A regiment loaded from a map or saved game starts at the stored value and target ([saved state](saved-state.toml)).'''
+text = '''A new regiment starts at 1 with a target of 1, then eases towards whatever its first formation sets: one that starts in its layout's `default_formation_ids` (Aggressive for every AA layout) falls from 1 to 0.75 over its first 12.5 seconds. Kohan II's layouts name no default, so a company starts in the first formation its layout lists: Combat for every company a player recruits, which keeps it at 1. A regiment loaded from a map or saved game starts at the stored value and target ([saved state](saved-state.toml)).'''
 
 [[topic.rule]]
 id = "lone-thing-efficiency"
@@ -129,7 +129,7 @@ text = '''An area attack hits every valid target within `area` of the impact poi
 [[topic.rule]]
 id = "impact-point"
 tags = ["code", "data"]
-text = '''The impact point is where the attack lands on its target: the target's centre, or for an attack with a projectile the point the projectile lands on ([Projectiles](#projectiles)). The ability's `[Flags]` can set `center_on_source = true` instead (the banzai charges `banzai2` and the paratroopers' `banzai_charge2`, the Goliath's `doodlebug_charge`, the beach mine pole's `mine_attack2`, the minefield's `mine_attack_enemy`): then the area is centred on the user where it stands as it uses the ability, whatever it was aimed at. The target it was aimed at is hit only if it's within `area` of the user. The flag does this only for an ability with an `area` (or a `volley_area`, or `target_location`); on any other it changes nothing.'''
+text = '''The impact point is where the attack lands on its target: the target's centre, or for an attack with a projectile the point the projectile lands on ([Projectiles](#projectiles)). The ability's `[Flags]` can set `center_on_source = true` instead (the banzai charges `banzai2` and the paratroopers' `banzai_charge2`, the Goliath's `doodlebug_charge`, the beach mine pole's `mine_attack2`, the minefield's `mine_attack_enemy`): then the area is centred on the user where it stands as it uses the ability, whatever it was aimed at. The target it was aimed at is hit only if it's within `area` of the user. The flag does this only for an ability with an `area` (or a `volley_area`, or `target_location`); on any other it changes nothing. No Kohan II ability sets it.'''
 
 [[topic.rule]]
 id = "area-includes-user"
@@ -148,7 +148,7 @@ Distance is measured to the target's edge: the distance from the impact point to
 [[topic.rule]]
 id = "max-targets"
 tags = ["code", "data"]
-text = '''`max_targets` is the ability definition's own field. The stock template sets it to 0, which means no limit: everything within `area` is hit. Shipped values run from 4 (machine guns) through 8 (mortars) and 20 (aircraft bombs) up to 36 (some special operations); tank guns, artillery bunkers, mines and the atomic bomb, among others, leave it at 0.'''
+text = '''`max_targets` is the ability definition's own field. The stock template sets it to 0, which means no limit: everything within `area` is hit. Shipped values run from 4 (machine guns) through 8 (mortars) and 20 (aircraft bombs) up to 36 (some special operations); tank guns, artillery bunkers, mines and the atomic bomb, among others, leave it at 0. Kohan II's run from 4 to 16 (catapults 12), and its spells on the caster's own company leave it at 0.'''
 
 [[topic.rule]]
 id = "max-targets-nearest"
@@ -190,7 +190,7 @@ text = '''With an `area` as well, each strike of a volley is an area attack of i
 [[topic.rule]]
 id = "volley-example"
 tags = ["code", "data"]
-text = '''Kohan II's `fireball` and `fireball2` (`Spells/fireball.tgi`) have an area of 2 and no volley: one fireball, which on landing hits up to 6 enemies within 2 of its target, with falloff. `fireball3` has `volley_area` 3, `max_targets` 8 and no area: up to 8 enemies within 3 of the one it's cast at each get a fireball of their own, 75 `fire` damage and the burning, at full strength, and nothing round them is hit. Its `impulse_area` of 3 does nothing, as there's no area for it.'''
+text = '''Kohan II's `fireball` and `fireball2` (`Spells/fireball.tgi`) have an area of 2 and no volley: one fireball, which on landing hits up to 6 enemies within 2 of its target, with falloff. `fireball3` has `volley_area` 3, `max_targets` 8 and no area: up to 8 enemies within 3 of the one it's cast at each get a fireball of their own, 75 `fire` damage and the burning, at full strength, and nothing round them is hit. Its `impulse_area` of 3 does nothing, as there's no area for it. Two more of its spells are volleys: `scourge` strikes every enemy within 5 of its target (no `max_targets`), and `life_leech` up to 8 within 2.'''
 
 [[topic]]
 title = "Projectiles"
@@ -225,7 +225,7 @@ The flight time is fixed when the projectile is launched:
 id = "projectile-aim-point"
 tags = ["code"]
 text = '''
-The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from (for a `RECT` or `SQUARE` shape, take the point the target's soft radius out from its centre toward where the projectile set off, then the nearest point of the rectangle to that, as turned: neither the outline point nearest the shooter nor where the line to the centre crosses the outline, though near them), `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed.
+The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from (for a `RECT` or `SQUARE` shape, take the point the target's soft radius out from its centre toward where the projectile set off, then the nearest point of the rectangle to that, as turned: neither the outline point nearest the shooter nor where the line to the centre crosses the outline, though near them), `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed. So do most of Kohan II's, whose height is also 2 for nearly everything (Abaddon's is 6); its spiderlings (0.4 to 0.5) and its urchins and calves vary.
 - A projectile follows its target. Every tick while the target is still on the map, the aim point is worked out afresh from where the target is then (for a target in the air, simply its position), and moved on by the target's velocity times the flight time left; the projectile is placed on the straight line from where it set off to that point, as far along as the time gone allows. So it lands on the target wherever the target has gone: a shot can't miss. Once the target is off the map, the aim point stays where it last was.
 - At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`. The flight time is measured to that raised point, not led ([projectile-flight-time](#projectile-flight-time)); only then is the point moved on by the target's velocity times that flight time, and the flight time is kept as it is, not measured again. The first tick replaces the point.
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
@@ -237,7 +237,7 @@ tags = ["code", "data"]
 text = '''
 A projectile in flight is drawn as its own model (its `[View]` `resource_prefix`: `Bomb/Bomb` for the bombers' bombs), on a path of its own over the same flight time. The rules above only time the hit; what's seen is this:
 - It starts where the projectile was launched from, except that in the tick it's launched, if the firing `[Ability]` names a `spawn_bone_ids` node that the attacker's model has, it starts at that node. Stock bombs name `cannon_ae_01`, which no bomber model has, so a bomb leaves from the plane itself, at its flying height.
-- It ends at the aim point as that stands from moment to moment, moved by an offset drawn once per projectile from random numbers of the display's own, not the match's: for `BOMB` across the ground, x and y each evenly within ± `projectile_spread`; for `ANTIGRAV` and `LOB` up or down within ± `projectile_spread`. The stock bomb's spread is 4, so a bomb is seen to come down anywhere in an 8 × 8 square round the point it hits.
+- It ends at the aim point as that stands from moment to moment, moved by an offset drawn once per projectile from random numbers of the display's own, not the match's: for `BOMB` across the ground, x and y each evenly within ± `projectile_spread`; for `ANTIGRAV` and `LOB` up or down within ± `projectile_spread`. Kohan II's projectiles are all `LOB` or `ANTIGRAV` with no spread, so each is seen to land on its aim point. AA's stock bomb has a spread of 4, so a bomb is seen to come down anywhere in an 8 × 8 square round the point it hits.
 - `ANTIGRAV`: a straight line at even speed.
 - `LOB`: even speed across the ground, and up and down as a thing thrown under `Gravity` (`SVars.tgi`, −49.05), so it rises and falls in an arc that meets the end as the flight time runs out.
 - `BOMB`: even speed across the ground, which for a bomb is the bomber's speed as it dropped it ([projectile-flight-time](#projectile-flight-time)), so the bomb keeps pace beneath the plane; and down from rest, falling faster and faster at a steady rate (twice the drop ÷ the flight time squared) so that it reaches the end's height as the flight time runs out. So a bomb leaves the plane level and curves away below it, steepening until it lands.
@@ -350,14 +350,14 @@ tags = ["code", "data"]
 text = '''
 From what it is:
 - `actor` always.
-- `organization` if it's a regiment itself, not one of its members. Regiments are matched like any other thing: special operations' areas reach them as well as their members (hence the `-ORGANIZATION` in nearly every operation's `targets`, and the Resupply operations' `+ORGANIZATION`, [special operations](special-ops.toml#what-an-operation-reaches)). A regiment has no health, so it's never `body` or `capturable`, and damage does nothing to it. Weapons can't be used on one ([ability-default-targets](#ability-default-targets)): targets are picked among units and buildings ([Picking targets](#picking-targets)).
+- `organization` if it's a regiment itself, not one of its members. Regiments are matched like any other thing: special operations' areas reach them as well as their members (hence the `-ORGANIZATION` in nearly every operation's `targets`, and the Resupply operations' `+ORGANIZATION`, [special operations](special-ops.toml#what-an-operation-reaches)). A regiment has no health, so it's never `body` or `capturable`, and damage does nothing to it. Weapons can't be used on one ([ability-default-targets](#ability-default-targets)): enemies are picked among units and buildings ([Picking targets](#picking-targets)).
 - `body` if it's a thing that has health (a `[BodyComponent]`), whatever its health stands at: a building disabled at 0 still is, so an engineer's repair reaches it.
 - `capturable` if it has health and could be captured by damage now ([buildings](buildings.toml#capture-by-damage)): its `captureable` is true, it isn't under construction, no property of its has made it not capturable, and it isn't a city centre or a member of a city that still stands. A building that is part of a settlement is capturable when the settlement's own building is. Units count the same way, and their `captureable` is false unless their data says otherwise.
-- `under_construction` from when a building is placed to be built until its construction finishes. Nothing else sets it: a finished building being repaired isn't, and AA has no upgrading of buildings.
-- `invulnerable` when its template's `[Flags]` have `invulnerable = true`. It defaults to true for plain things (`template_thing.tgi`: markers, flares, resources) and false for actors (`template_actor.tgi`); the actors that set it are scenery (`template_doodad_aa.tgi`), ambient animals (`AAAmbientUnit`), the mine poles and minefields, some campaign buildings (airfields, oil tanks, the oil refinery, the ammo bunker), the Secret Agent and the Code Breaker's building. No ability reaches such a thing unless it asks to ([ability-default-targets](#ability-default-targets)). What isn't an ability's doing still counts: damage a property does its holder every second (the Secret Agent's), and a trigger that destroys it ([triggers](triggers.toml#object-destroyed)).
+- `under_construction` from when a building is placed to be built until its construction finishes. Nothing else sets it: a finished building being repaired isn't, nor, in Kohan II, is one being upgraded.
+- `invulnerable` when its template's `[Flags]` have `invulnerable = true`. It defaults to true for plain things (`template_thing.tgi`: markers, flares, resources) and false for actors (`template_actor.tgi`); the actors that set it are scenery (`template_doodad_aa.tgi`), ambient animals (`AAAmbientUnit`), the mine poles and minefields, some campaign buildings (airfields, oil tanks, the oil refinery, the ammo bunker), the Secret Agent and the Code Breaker's building. In Kohan II no unit or building sets it, only markers, placeholders and flares. No ability reaches such a thing unless it asks to ([ability-default-targets](#ability-default-targets)). What isn't an ability's doing still counts: damage a property does its holder every second (the Secret Agent's), and a trigger that destroys it ([triggers](triggers.toml#object-destroyed)).
 - `constructable` if its template has a `[ConstructionComponent]`: every building (`template_building.tgi` has one) and the big ships (`AAUnitSeaMajor`). The engineers' repair abilities use it (`AARepairAllAction`, `AARepairAction`, `AAConstructAction` in `template_abilitydefinition_aa.tgi`).
 - `cannot_build` if the user can't build things of its kind: the thing's template isn't among the user's `[BuildActor]` entries (a user with no `[BuilderComponent]` has none). So `AAConstructAction` (`+constructable -cannot_build +under_construction +friend`) lets an engineer help build only the kinds of bunker it can build itself, while repairing (`AARepairAction`) works on any friendly finished building.
-- `upgrading` is never set, so `+upgrading` matches nothing.
+- `upgrading` is never set, not even on a Kohan II building being upgraded. So `+upgrading` matches nothing, and the `-upgrading` in Kohan II's repairing and building abilities leaves nothing out.
 '''
 
 [[topic.rule]]
@@ -432,7 +432,7 @@ text = '''While its regiment is engaged (Engagement, below), each unit picks a t
 [[topic.rule]]
 id = "target-candidates"
 tags = ["code", "data"]
-text = '''Candidates: targetable enemies near the regiment's position ([movement](movement.toml#regiment-position): where the regiment's own position is now, not where it's headed), within its `operational_range` (34 for ground regiments), whatever the regiment's engagement lists. The circle is around the regiment, not the unit, so a unit at the edge of the formation looks no further than one at the centre. A thing counts when its soft shape's bounding circle ([objects](objects.toml)) reaches into that circle. While the regiment isn't moving, the things in the circle are listed once and the list is rebuilt only when it's `UAICachedORActorListTimeout` (1 second) old, so a thing that has just come in can wait up to a second to be considered; while the regiment moves, the circle is searched afresh each time. '''
+text = '''Candidates: targetable enemies near the regiment's position ([movement](movement.toml#regiment-position): where the regiment's own position is now, not where it's headed), within its `operational_range` (34 for AA's ground regiments, 28 for Kohan II's companies), whatever the regiment's engagement lists. The circle is around the regiment, not the unit, so a unit at the edge of the formation looks no further than one at the centre. A thing counts when its soft shape's bounding circle ([objects](objects.toml)) reaches into that circle. While the regiment isn't moving, the things in the circle are listed once and the list is rebuilt only when it's `UAICachedORActorListTimeout` (1 second) old, so a thing that has just come in can wait up to a second to be considered; while the regiment moves, the circle is searched afresh each time. '''
 
 [[topic.rule]]
 id = "lone-unit-targets"
@@ -451,6 +451,19 @@ quirk = '''Naming a whole regiment looks meant to work, since the order is accep
 id = "usable-candidates"
 tags = ["code"]
 text = '''A unit only considers things it has an ability for: one whose `targets` match the thing (Target filters), with the thing outside its `min_range` and, for a weapon on a turret, within the turret's arc. Range doesn't come into it here.'''
+
+[[topic.rule]]
+id = "friends-as-targets"
+tags = ["code", "data"]
+text = '''
+A unit with an ability meant for friends weighs friends beside enemies, in the same pick:
+- Its candidates also take in every targetable friend in the circle, its side's and its allies', whether in its own regiment or not: units, buildings, whole regiments and the unit itself. A friend doesn't have to have anything to do with the fight. Which of them an ability can be used on is up to its `targets`, as for an enemy: most of Kohan II's friendly spells ask for `+SAME_ORGANIZATION +FRIEND`, the caster's own company, itself included; `inspiration` for the company as a whole (`+ORGANIZATION`), and `charge`, `frenzy` and `volley` for the caster (`+SELF`).
+- [Tiers](#target-tiers) don't count between a friend and anything else: the higher score wins, then the nearer centre. So a caster turns to a friend whenever its best ability there scores above its best against the enemies.
+- It never keeps to a friend: at its next decision it picks afresh.
+- While every unit of the regiment is attacking an enemy, an ability whose `targets` require `friend` that would only [wait](#ability-rating) is passed over altogether, so a healer whose spell is recharging fights on instead of standing by its patient.
+- All this happens only while the regiment is engaged: a caster standing idle heals and enchants no one.
+- In AA only the engineers' repairing and building can be used on a friend. They score 0, below any weapon, so an engineer turns to them in a fight only when none of its weapons has anything to do.
+'''
 
 [[topic.rule]]
 id = "unreachable-targets"
@@ -505,7 +518,7 @@ Candidates are ranked by tier, then score, then nearest centre:
 | 2 | unarmed enemies that can be captured or destroyed, or have no body |
 | 1 | anything else |
 
-- Tier 6 only exists while `KillTargetIsHighestPriority` (an SVar, true in AA) is set; without it the attack target falls to tier 5 if armed and tier 4 if not. So in AA tier 4 never comes up.
+- Tier 6 only exists while `KillTargetIsHighestPriority` (an SVar, true in AA) is set; without it the attack target falls to tier 5 if armed and tier 4 if not. So in AA tier 4 never comes up, and in Kohan II, which leaves it unset, tier 6 never does: a company told to attack one enemy ranks it with every other armed, aggressive enemy near it.
 - An enemy is aggressive when its regiment is, at the moment the unit picks ([formation-aggressiveness](#formation-aggressiveness)). So a regiment walking somewhere in column is tier 3, the same regiment walking in an aggressive formation is tier 5, one running (retreating) is tier 3 in any formation, and one that was standing idle and is now firing back is engaged, so tier 5. An armed unit in no regiment counts as aggressive. A building never does, whether it stands alone or is one of a regiment's members: an armed building is tier 3 unless it's the attack target.
 - Whether an enemy is armed doesn't depend on what its weapons do. It's armed when it has an available ability of its own ([available-abilities](#available-abilities)), whatever its effects, or any `[DefenderComponent]` weapon, whatever its `targets`. So AA's `search_light`, whose one weapon is a defender ability aimed at `+air` that does no damage, is armed, here and when a defending building ranks it ([weapon-target-pick](#weapon-target-pick)).
 - Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it ([engageable-enemies](#engageable-enemies)); a higher-tier candidate takes their attention first.
@@ -597,7 +610,7 @@ intro = '''A unit fights with the abilities in its `[PerformerComponent]`: each 
 id = "available-abilities"
 tags = ["code", "data"]
 text = '''
-What can be used in a fight: every ability in the block that is available. Nothing about the ability's kind decides it: `ability_type` (`attack`, `repair` or `null`) plays no part, and neither does whether it has damage effects. Only the rating does: an engineer's repair abilities (`targets = +constructable +friend ...`) rate "can't" against any enemy, so they never come up in a fight, while `banzai2`, the Goliath's `doodlebug_charge` and the like (`ability_type = null`) are used like any attack.
+What can be used in a fight: every ability in the block that is available. Nothing about the ability's kind decides it: `ability_type` (`attack`, `repair` or `null`) plays no part, and neither does whether it has damage effects. Only the rating does: an engineer's repair abilities (`targets = +constructable +friend ...`) rate "can't" against any enemy, so only a friend can bring them up in a fight ([friends-as-targets](#friends-as-targets)), while `banzai2`, the Goliath's `doodlebug_charge` and the like (`ability_type = null`) are used like any attack.
 - `ability_type` matters only to properties that add effects to every ability of a type (`AbilityEffectModifier` with `ability_type = attack`, [special operations](special-ops.toml#what-the-modifiers-do)): a `null` ability gets none of those.
 - An ability is available unless its `[Ability]` block sets `required_properties` the unit doesn't all hold (the American bomber's napalm attack needs `tech_napalm`), or `required_experience_min`/`_max` that the regiment's level is outside (-1, the default, is no limit). Availability is looked at again whenever the unit's properties or level change. An unavailable ability is passed over altogether.
 - Every ability starts out available, and the experience limits are first applied when the thing is given a level: as it joins a regiment, and whenever its regiment's experience changes. A thing outside any regiment (every building, a lone unit) is never given one, so its abilities stay available whatever their experience limits: a building told to use an ability with `required_experience_min` 1 isn't refused for that.
@@ -637,13 +650,26 @@ Scoring. Each `[Ability]` block carries `priority` and a weight and bonus for ea
   | `AAGunLocal` | 1 | 1 / 1 / 0 | 3 / 50 / 50 |
   | `AAGrenadeLocal` | 1 | 1 / 1 / 0 | 75 / 75 / 1 |
 
-  A unit's own block can override any of them, as `banzai2` sets `move_bonus` and `use_bonus` 110.
+  Kohan II's (`template_actorability_k2.tgi`):
+
+  | Template | `priority` | move / use / wait weight | move / use / wait bonus | `reload_time` |
+  |---|---|---|---|---|
+  | `K2MeleeLocal`, `K2SiegeLocal` | 1 | 1 / 1 / 0 | 3 / 100 / 100 | 0 |
+  | `K2RangedLocal` | 20 | 1 / 1 / 0 | 0 / 1 / 4 | 0 |
+  | `K2SpellInstantLocal` | 40 | 1 / 1 / 0 | 0 / 1 / 5 | 2 |
+  | `K2SpellEnchantmentLocal` | 60 | 1 / 1 / 0 | 0 / 1 / 3 | 2 |
+  | `K2SpellSummonLocal` | 80 | 1 / 1 / 0 | 0 / 1 / 3 | 2 |
+  | `K2BombardLocal` | 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 |
+
+  So a Kohan II unit with an enemy within reach of its melee weapon goes on hitting it, recharging or not, before it shoots or casts. With none that near, a ready summon comes first, then an enchantment, an instant spell and a shot. With none ready, closing in to fight hand to hand scores 4: so a unit with a bow or an instant spell (4 and 5 to wait) stands and waits for it, while one with only enchantments and summons (3) goes in, unless its `[PerformerComponent]` adds the `wait_bonus` of 2 that many casters have.
+
+  A unit's own block can override any of them, as AA's `banzai2` sets `move_bonus` and `use_bonus` 110.
 '''
 
 [[topic.rule]]
 id = "heal-scoring"
 tags = ["code", "data"]
-text = '''An ability flagged `heal` scores by how much its heal would do: its use and move-into-range scores are multiplied by the share of its heal effect's `amount` that would land (the target's missing health, up to `amount`, ÷ `amount`), and then every score of it, waiting's included, gains `AbilityScoreHealBonus` (0.9) × the target's missing health as a share of its maximum, before the resistance multiplier and the attacker bonus. So a healer prefers the most wounded. No AA ability sets `heal`; Kohan II's `K2HealSpell` does.'''
+text = '''An ability flagged `heal` scores by how much its heal would do: its use and move-into-range scores are multiplied by the share of its heal effect's `amount` that would land (the target's missing health, up to `amount`, ÷ `amount`), and then every score of it, waiting's included, gains `AbilityScoreHealBonus` (0.9) × the target's missing health as a share of its maximum, before the resistance multiplier and the attacker bonus. So a healer prefers the most wounded. No AA ability sets `heal`; Kohan II's `K2HealSpell` does. A heal that's ready still waits while its waiting score is the higher: with `K2SpellInstantLocal`'s figures (41 to use, 5 to wait), until at least 5/41 of its `amount` would land, or 7/41 for a caster whose `wait_bonus` is 2.'''
 
 [[topic.rule]]
 id = "ability-ties"
@@ -684,7 +710,7 @@ text = '''A unit uses one ability at a time. Once it has started one it decides 
 id = "primary-minimum-health"
 tags = ["code", "data"]
 text = '''
-An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` can keep a regiment's primary unit (the member in its layout's `PrimarySlot`, [movement](movement.toml#regiment-leader)) out of the fight while it's in danger. Both are 0 in all AA data, which turns this off.
+An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` can keep a regiment's primary unit (the member in its layout's `PrimarySlot`, [movement](movement.toml#regiment-leader)) out of the fight while it's in danger. Both are 0 in all AA data, which turns this off. Kohan II sets `primary_minimum_health` on its heroes and captains: 1 for its spell-casting heroes (so any wound counts), 0.2 to 0.5 for most others, 0.3 for the ordinary captain; about half the fighting heroes also have a `primary_time_to_death` of 3.
 - It's tested each time the unit rates its abilities against a target ([Choosing an ability](#choosing-an-ability)), but only while all of these hold: it's its regiment's primary unit; the regiment has more than one unit; it's not in its place in the formation (more than 0.5 from it); and an enemy regiment is engaging it, having it among the targets of its engagement ([Engagement](#engagement)).
 - It holds back when either is true: its health as a share of its maximum (0 to 1) is below `primary_minimum_health`, or its time to death in seconds is below `primary_time_to_death`.
 - Its time to death is its health divided by the rate it's losing health: the damage it took from enemies over the last `ROEPrimaryDamageHistoryLength` (3, `SVars.tgi`) seconds, divided by that length. Only damage taken while it was the primary unit counts, and none from its own side. With no such damage the time has no end, so only the health share can hold it back.
@@ -752,7 +778,7 @@ title = "Defending buildings"
 [[topic.rule]]
 id = "defender-component"
 tags = ["code", "data"]
-text = '''Things whose template has a `[DefenderComponent]` fire on their own: Corps and Division HQs, bunkers, every side's battleship (a unit, whose anti-aircraft guns, `+enemy, +air`, are defender weapons) and a few map-specific things (beach mines, the minefield and beach bunkers, search lights, a ship). Those weapons don't use the unit rules above for choosing targets.'''
+text = '''Things whose template has a `[DefenderComponent]` fire on their own: Corps and Division HQs, bunkers, every side's battleship (a unit, whose anti-aircraft guns, `+enemy, +air`, are defender weapons) and a few map-specific things (beach mines, the minefield and beach bunkers, search lights, a ship). Those weapons don't use the unit rules above for choosing targets. Nothing in Kohan II has one, so the rest of these rules, down to [turrets](#turrets), come up only in AA.'''
 
 [[topic.rule]]
 id = "defender-on-a-unit"
@@ -850,7 +876,7 @@ under = "Defending buildings"
 [[topic.rule]]
 id = "turret-block"
 tags = ["code", "data"]
-text = '''A turret is a `[Turret]` block in the thing's `[PerformerComponent]`; a weapon (`Ability`) uses the one its `turret_ids` names, and names at most one.'''
+text = '''A turret is a `[Turret]` block in the thing's `[PerformerComponent]`; a weapon (`Ability`) uses the one its `turret_ids` names, and names at most one. Kohan II's only turrets are the catapult's and the Maelstrom's: 75° a second, a full sweep.'''
 
 [[topic.rule]]
 id = "turret-defaults"
@@ -998,7 +1024,7 @@ text = '''A plane told to use an ability also stops dead where it is, in the air
 
 [[topic]]
 title = "Things in the air"
-intro = '''What can hit aircraft in flight, the delivery transport among them, and men coming down under parachutes, and what they do about it. How they die once killed is under [Dying in the air](#dying-in-the-air).'''
+intro = '''AA only: nothing in Kohan II flies or comes down by parachute. What can hit aircraft in flight, the delivery transport among them, and men coming down under parachutes, and what they do about it. How they die once killed is under [Dying in the air](#dying-in-the-air).'''
 
 [[topic]]
 title = "What counts as air"
@@ -1218,6 +1244,7 @@ text = '''How fast: a thing dies in the part of the tick its health reached 0, a
 [[topic]]
 title = "Dying in the air"
 under = "Death"
+intro = '''AA only.'''
 
 [[topic.rule]]
 id = "shot-down-aircraft"
@@ -1392,8 +1419,8 @@ id = "engagement-triggers"
 tags = ["code", "data"]
 text = '''
 What starts one:
-- being hit by an enemy within its `operational_range` (34 for all ground regiments), if the regiment is aggressive, or is neither on the move nor unpacking. So one that isn't aggressive answers fire while it stands (idle in Column, or building or repairing on the spot), but walks on under fire, whatever it's walking for: a move, a guard order, exploring, going to build or repair, Run or a rout. Only an attack's hit counts, not a bombardment's, a reaction's or a trigger's ([kinds-of-use](#kinds-of-use));
-- an enemy coming within its `control_range` (18), if the regiment is aggressive or that enemy is its attack target. The attack target counts whatever the regiment's formation, so on an attack order's approach, a move onto an enemy in column included, the target is engaged as soon as it comes into the control zone, before the regiment is within the order's own closing distance ([attack-thing](#attack-thing)), which engages it only if it hasn't come in by then (it was already inside the zone when the order was given and hasn't moved onto another tile since, say). An enemy counts as the attack target when the order names it, or names the regiment it's with; an order naming one unit of a regiment doesn't make that unit's coming near count (only an aggressive regiment engages it then, as any enemy);
+- being hit by an enemy within its `operational_range` (34 for all AA's ground regiments, 28 for Kohan II's companies), if the regiment is aggressive, or is neither on the move nor unpacking. So one that isn't aggressive answers fire while it stands (idle in Column, or building or repairing on the spot), but walks on under fire, whatever it's walking for: a move, a guard order, exploring, going to build or repair, Run or a rout. Only an attack's hit counts, not a bombardment's, a reaction's or a trigger's ([kinds-of-use](#kinds-of-use));
+- an enemy coming within its `control_range` (18 in AA, 14 in Kohan II), if the regiment is aggressive or that enemy is its attack target. The attack target counts whatever the regiment's formation, so on an attack order's approach, a move onto an enemy in column included, the target is engaged as soon as it comes into the control zone, before the regiment is within the order's own closing distance ([attack-thing](#attack-thing)), which engages it only if it hasn't come in by then (it was already inside the zone when the order was given and hasn't moved onto another tile since, say). An enemy counts as the attack target when the order names it, or names the regiment it's with; an order naming one unit of a regiment doesn't make that unit's coming near count (only an aggressive regiment engages it then, as any enemy);
 - a moving unit running into an enemy it can attack ([running-into](#running-into)), if aggressive.
 '''
 
@@ -1402,7 +1429,7 @@ id = "engageable-enemies"
 tags = ["code"]
 text = '''
 What can be engaged: an enemy that is alive and that at least one of the regiment's units has an ability for, in the sense Picking targets (above) gives: `targets` matching, not inside `min_range`, within a turret's arc. Unarmed things are engaged like any other. An enemy that none of its units can attack (anything `invulnerable`, [ability-default-targets](#ability-default-targets)) starts nothing, even when it comes within `control_range` of an aggressive regiment.
-- A city centre is never engaged, nor is a building that belongs to a city whose centre stands ([buildings](buildings.toml)), not even on an attack order naming it: the order is taken and the regiment closes in, but its units never fire on it. It can still be hurt by blasts meant for others, by bombardments, and by what isn't in a regiment (aircraft sent to attack it).
+- AA only: a city centre is never engaged, nor is a building that belongs to a city whose centre stands ([buildings](buildings.toml)), not even on an attack order naming it: the order is taken and the regiment closes in, but its units never fire on it. It can still be hurt by blasts meant for others, by bombardments, and by what isn't in a regiment (aircraft sent to attack it).
 - An unarmed thing with health that can be neither captured nor destroyed is engaged only when an attack order names it.
 - So a regiment never stands engaged with something none of its units can attack: the regiment hands it to its units (Picking targets), and those with an ability for it attack it.
 '''
@@ -1441,7 +1468,7 @@ text = '''Targets drop out when dead, no longer enemies or beyond `operational_r
 [[topic.rule]]
 id = "run-ends-engagement"
 tags = ["code", "data"]
-text = '''Run (retreat) ends every engagement and starts none until the regiment arrives: it isn't aggressive, whatever its formation, and being on the move it doesn't answer fire. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in AA ([morale](morale.toml)).'''
+text = '''Run (retreat) ends every engagement and starts none until the regiment arrives: it isn't aggressive, whatever its formation, and being on the move it doesn't answer fire. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in both games ([morale](morale.toml)).'''
 
 [[topic.rule]]
 id = "move-out-of-fight"
@@ -1480,7 +1507,7 @@ text = '''Engaged, on a unit: while the unit itself is attacking a target of its
 [[topic.rule]]
 id = "under-siege"
 tags = ["code"]
-text = '''Under siege, on a unit: while an enemy has damaged it within the last `UnderSiegeRecentlyDamagedSeconds` (7 in AA), by the same damage rule as for buildings ([buildings](buildings.toml), Under siege). A unit checks once a second, so the state ends 7 to 8 seconds after its last enemy hit, or at once when it dies. A regiment as a whole is never under siege; only its units are.'''
+text = '''Under siege, on a unit: while an enemy has damaged it within the last `UnderSiegeRecentlyDamagedSeconds` (7), by the same damage rule as for buildings ([buildings](buildings.toml), Under siege). A unit checks once a second, so the state ends 7 to 8 seconds after its last enemy hit, or at once when it dies. A regiment as a whole is never under siege; only its units are.'''
 
 [[topic.rule]]
 id = "sight-not-engagement"
@@ -1490,12 +1517,12 @@ text = '''Neither state comes from seeing an enemy: a regiment that has merely s
 [[topic.rule]]
 id = "targeted-state"
 tags = ["code", "data"]
-text = '''Targeted (state `targeted`), on the regiment as a whole: while another regiment is engaging it and it isn't engaged itself. It's checked once a second and whenever the regiment's activity changes, and ends at the next check after the last enemy stops. In AA it slows the regiment ([movement](movement.toml#a-units-top-speed)). Kohan II keeps a company's targeted state for `TargetedStateTimer` seconds (1 in `SVars_k2.tgi`) after the last enemy stops; AA has no such setting or delay. What the state changes for a Kohan II company isn't traced.'''
+text = '''Targeted (state `targeted`), on the regiment as a whole: while another regiment is engaging it and it isn't engaged itself. It's checked once a second and whenever the regiment's activity changes, and ends at the next check after the last enemy stops. It slows the regiment, by a tenth in AA and a quarter in Kohan II ([movement](movement.toml#a-units-top-speed)), and changes nothing else. Kohan II keeps it for `TargetedStateTimer` seconds (1 in `SVars_k2.tgi`) after the last enemy stops, unless the company becomes engaged itself; AA has no such setting or delay.'''
 
 [[topic.rule]]
 id = "infantry-kneel-prone"
 tags = ["code", "data"]
-text = '''Infantry kneel or go prone while they are both engaged and under siege (either alone isn't enough), which slows them: when and how, [stances](stances.toml).'''
+text = '''AA only: infantry kneel or go prone while they are both engaged and under siege (either alone isn't enough), which slows them: when and how, [stances](stances.toml).'''
 
 [[topic]]
 title = "Attack orders"
@@ -1503,12 +1530,12 @@ title = "Attack orders"
 [[topic.rule]]
 id = "attack-thing"
 tags = ["code"]
-text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [activity-on-the-way](#activity-on-the-way)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its position (the regiment's own, [movement](movement.toml#regiment-position); not the average of its members') is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
+text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [activity-on-the-way](#activity-on-the-way)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its position (the regiment's own, [movement](movement.toml#regiment-position); not the average of its members') is within `CAITargetInRangeZOCMultiplier` (0.6 in AA, 1 in Kohan II) times `control_range` of the target's centre (10.8 for AA's ground regiments, 14 for Kohan II's companies; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
 
 [[topic.rule]]
 id = "move-onto-enemy"
 tags = ["code", "data"]
-text = '''A move order onto an enemy it can attack becomes an attack order, though its approach keeps the formation and aggressiveness of a plain move ([activity-on-the-way](#activity-on-the-way)). (A regiment that bombards instead of attacking makes it a bombard order, [Bombard orders](#bombard-orders); AA has none.)'''
+text = '''A move order onto an enemy it can attack becomes an attack order, though its approach keeps the formation and aggressiveness of a plain move ([activity-on-the-way](#activity-on-the-way)). (A regiment that bombards instead of attacking makes it a bombard order, [locked-bombard-slot](#locked-bombard-slot); AA has none.)'''
 
 [[topic.rule]]
 id = "attack-thing-it-cannot-hit"
@@ -1595,7 +1622,7 @@ id = "chase-end"
 tags = ["code"]
 text = '''
 When it ends: at its once-a-second check, when the target is dead, no longer an enemy, no longer within `operational_range`, no longer on the move (moving, retreating or routing, as for its start), or has come back inside the regiment's control zone. Then:
-- the attack order simply carries on: the regiment takes up the formation its attack order moves in, aggressive, and keeps heading for the target, engaging it when it's within the order's reach (0.6 × `control_range`, above). So an enemy that outruns `operational_range` is still followed: the attack order has no give-up distance, only the chase does;
+- the attack order simply carries on: the regiment takes up the formation its attack order moves in, aggressive, and keeps heading for the target, engaging it when it's within the order's reach ([attack-thing](#attack-thing)). So an enemy that outruns `operational_range` is still followed: the attack order has no give-up distance, only the chase does;
 - if the target died or stopped being an enemy, the attack order ends and the regiment stands where it is, like any finished attack (or takes its next queued order);
 - it never goes back to where the fight began.
 '''
@@ -1621,7 +1648,7 @@ under = "Bombard orders"
 [[topic.rule]]
 id = "unit-can-bombard"
 tags = ["code", "data"]
-text = '''A unit can when one of its abilities that it can use now (its `required_properties` and experience range allow it) is flagged `bombard`: mortars, self-propelled and halftrack artillery, rocket trucks and battleships in AA. A unit whose only abilities are bombarding ones has no Attack.'''
+text = '''A unit can when one of its abilities that it can use now (its `required_properties` and experience range allow it) is flagged `bombard`: mortars, self-propelled and halftrack artillery, rocket trucks and battleships in AA; in Kohan II only the archers of a building's militia (their bombarding shot, `K2BombardLocal`, requires `militia`), not catapults or other archers. A unit whose only abilities are bombarding ones has no Attack.'''
 
 [[topic.rule]]
 id = "regiment-can-bombard"
@@ -1631,7 +1658,7 @@ text = '''A regiment has Bombard when any of its units can bombard.'''
 [[topic.rule]]
 id = "locked-bombard-slot"
 tags = ["code", "data"]
-text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. No shipped AA regiment has one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons. An attack on the ground turned into a bombard order this way loses any facing dragged out: the regiment never turns to it.'''
+text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. Kohan II's archer militia are such regiments, so they shell what they're sent against and never attack it hand to hand first. So are its archer companies, bowmen say, but none of their units can bombard, so their Attack stays Attack. No shipped AA regiment is one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons. An attack on the ground turned into a bombard order this way loses any facing dragged out: the regiment never turns to it.'''
 
 [[topic.rule]]
 id = "locked-bombard-slot-refused"
@@ -1771,7 +1798,7 @@ under = "Guard orders"
 [[topic.rule]]
 id = "guard-offered"
 tags = ["code"]
-text = '''A regiment is offered Guard exactly when it's offered Move: at least one of its members can move (isn't a fixed thing), and the regiment isn't unpacked, unpacking or packing. A regiment that's routing or Exhausted is offered neither ([morale](morale.toml#the-players-orders)).'''
+text = '''A regiment is offered Guard exactly when it's offered Move: at least one of its members can move (isn't a fixed thing), and the regiment isn't unpacked, unpacking or packing. A regiment that's Exhausted, or in AA routing, is offered neither ([morale](morale.toml#the-players-orders)).'''
 
 [[topic.rule]]
 id = "all-movers-guard"
@@ -1819,7 +1846,7 @@ under = "Guard orders"
 [[topic.rule]]
 id = "guard-thing-post"
 tags = ["code"]
-text = '''The post is a point beside the thing: from the thing's centre, the thing's `soft_radius` (`[Size]`, not scaled; 1 for a regiment, from the organization template) plus half the regiment's own `control_range` (9 for a ground regiment's 18), out along the line from the thing toward the regiment (so each guard stops on the side it came from, and several ring the thing). Resting there, the regiment faces along that line, away from the thing.'''
+text = '''The post is a point beside the thing: from the thing's centre, the thing's `soft_radius` (`[Size]`, not scaled; 1 for a regiment, from the organization template) plus half the regiment's own `control_range` (9 for an AA ground regiment's 18, 7 for a Kohan II company's 14), out along the line from the thing toward the regiment (so each guard stops on the side it came from, and several ring the thing). Resting there, the regiment faces along that line, away from the thing.'''
 
 [[topic.rule]]
 id = "guard-post-follows"
@@ -1833,7 +1860,7 @@ text = '''
 Whom it fights, looked at each time it thinks:
 - the regiments that are engaging the guarded thing right now;
 - if there are none, whatever the guarded thing is itself engaged with (its first target);
-- for a guarded thing that sends out its own defenders (the airfields and aircraft carriers), the intruders that thing has noticed, in place of both of the above: the regiments engaging it don't count unless they're among its intruders.
+- for a guarded thing that sends out its own defenders (AA's airfields and aircraft carriers, Kohan II's buildings with [militia](settlements.toml#militia)), the intruders that thing has noticed, in place of both of the above: the regiments engaging it don't count unless they're among its intruders.
 '''
 
 [[topic.rule]]
@@ -1863,7 +1890,7 @@ text = '''Merely coming near the guarded thing isn't enough: an enemy that hasn'
 [[topic.rule]]
 id = "guard-range-unused"
 tags = ["code", "data"]
-text = '''The data's `guard_range` and `guard_operational_range` play no part in this order. They belong to things that send out defenders, and only the airfields and aircraft carriers set them (30 and 48).'''
+text = '''The data's `guard_range` and `guard_operational_range` play no part in this order. They belong to things that send out defenders, which in AA are the airfields and aircraft carriers (30 and 48) and in Kohan II the buildings that keep militia ([settlements](settlements.toml#militia-guard-range)).'''
 
 [[topic.rule]]
 id = "guard-owner-change"
@@ -1881,7 +1908,7 @@ text = '''
 A guard shows as Guarding (state `mind_guarding`, "Guarding") only while it rests at its post. On the way there or back it shows as moving, and while going for an intruder as attacking or bombarding. Resting at the post differs from an idle regiment's resting (`mind_resting`) so:
 - it stands in its combat formation, not the formation the player chose;
 - it's aggressive whatever its formation, so enemies coming within its `control_range` start an engagement even if the player's formation is column;
-- its `control_range` is a quarter larger (property `actor_state_guarding`: 22.5 for 18), so it notices them from further off; the property's icon ("Guarding") shows among the regiment's properties;
+- its `control_range` is a quarter larger (property `actor_state_guarding`: 22.5 for AA's 18, 17.5 for Kohan II's 14), so it notices them from further off; the property's icon ("Guarding") shows among the regiment's properties;
 - it doesn't have resting's `actor_state_resting` property;
 - like resting it's `entrenchable` (a regiment resting or guarding long enough entrenches, [stances](stances.toml#regiments-and-entrenchment)), resupplies and regains morale ([supply](supply.toml)).
 '''
@@ -1949,7 +1976,7 @@ Each of a thing's abilities has a value, using the thing's current damage, range
 - offense factor = mean offense + (offense − mean offense) × `CombatValueOffenseWeight` (0.5).
 - lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise. Nothing floors the attack here (`CombatDamageMinimum` is the offense's floor only). With the mean attack equal to the thing's defense the ratio is infinite, and so are the defense factor, the ability's value and the thing's. Below it the ratio is negative and the defense factor falls below 1 − weight: still positive, so a small value, while the ratio is above 1 − 1 ÷ weight (−1 at weight 0.5, −3 at 0.25), and negative beyond that, which leaves the ability worth less than 0, so it doesn't count towards the thing's value ([thing-value](#thing-value)). The ratio is most negative when the defense is only just above the mean attack. AA's data never gets there: its highest defense in play is 15, under its mean attack.
 - movement factor = 1 + (top speed ÷ mean speed − 1) × `CombatValueMovementWeight` (0.2), or `CombatValueMovementDefault` (1) if that comes out at or below 0. A thing that can't move gets 0.8.
-- value = defense factor × offense factor × movement factor, plus the `performer_cv_bias` of its properties and its own `cv_bias` (0 throughout AA's data). The constants are in `Game/SVars.tgi`.
+- value = defense factor × offense factor × movement factor, plus the `performer_cv_bias` of its properties and its own `cv_bias`: 0 throughout AA's data, but in Kohan II 2 or 5 on its casters, 15 on giant spiders and scorpions, 40 on ice and stone elementals and 60 on constructs. The constants are in `Game/SVars.tgi`.
 '''
 
 [[topic.rule]]
@@ -2060,11 +2087,6 @@ asked = 2026-11-11
 q = '''Guard: exactly when does a guard shell an intruder rather than attack it: any regiment with artillery, or only when the intruder can be shelled from where it stands?'''
 by = "analysis"
 asked = 2026-11-11
-
-[[open]]
-q = '''What Kohan II's targeted state changes for a company while it lasts.'''
-by = "analysis"
-asked = 2026-11-15
 
 [[open]]
 q = '''What a plane that crashes into water looks like: does any splash show, and is the wreck visible under the surface for its last second?'''

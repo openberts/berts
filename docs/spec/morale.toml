@@ -1,6 +1,6 @@
 subject = "Morale"
-summary = '''A regiment's morale, how it rises and falls, routing when it breaks, and the regiment's own experience and the levels it earns. Morale and experience belong to the regiment, not its units. The constants are in `Game/SVars.tgi`, with AA's own values in `Game/SVars_AA.tgi` overriding several of them; the values below are AA's.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+summary = '''A regiment's morale, how it rises and falls, routing when it breaks, and the regiment's own experience and the levels it earns. Morale and experience belong to the regiment, not its units. The constants are in `Game/SVars.tgi`, with each game's own values in `Game/SVars_AA.tgi` or `Game/SVars_k2.tgi` overriding several of them; a value given once is the same in both games.'''
+games = '''both games, code and data. A rule or value that names no game holds in both.'''
 
 [[topic]]
 title = "Maximum and breakpoint"
@@ -18,12 +18,12 @@ text = '''A bonus held by the regiment and its units alike, as a level is, count
 [[topic.rule]]
 id = "stock-morale-value"
 tags = ["data"]
-text = '''Stock `morale_value`: 5 for infantry (`AAUnit`), 14 for vehicles, 18 for self-propelled guns, 20 for tanks, with overrides on many units (most of them 10).'''
+text = '''Stock `morale_value` in AA: 5 for infantry (`AAUnit`), 14 for vehicles, 18 for self-propelled guns, 20 for tanks, with overrides on many units (most of them 10). In Kohan II: 5 by default (`K2Unit`) and 15 for heroes, but nearly every unit sets its own, 6 to 25 for ordinary troops (Bowman 9, Swordsman 11), 55 for siege engines and 50 to 60 for most giants.'''
 
 [[topic.rule]]
 id = "maximum-recomputed"
 tags = ["code"]
-text = '''The maximum is worked out when the regiment is formed or loaded, when it changes hands, and when it packs or unpacks; its morale keeps the same share of the maximum when it changes. A recruited regiment starts at full morale, and one comes back to full when packing or unpacking replaces its leader.'''
+text = '''The maximum is worked out when the regiment is formed or loaded, when it changes hands, when it packs or unpacks, and in Kohan II when a hero is attached or detached; its morale keeps the same share of the maximum when it changes. A recruited regiment starts at full morale, and one comes back to full when packing or unpacking replaces its leader.'''
 
 [[topic.rule]]
 id = "maximum-otherwise-fixed"
@@ -38,7 +38,7 @@ text = '''A regiment placed on a map (or loaded from a save) starts with the mor
 [[topic.rule]]
 id = "morale-breakpoint"
 tags = ["code", "data"]
-text = '''The breakpoint is the regiment's `morale_breakpoint`, a number of morale points rather than a share, plus any `MORALE_BREAKPOINT` bonuses: 20 for infantry and vehicle regiments, 15 for armour (`Templates/template_organization_aa.tgi`).'''
+text = '''The breakpoint is the regiment's `morale_breakpoint`, a number of morale points rather than a share, plus any `MORALE_BREAKPOINT` bonuses: 20 for infantry and vehicle regiments, 15 for armour (`Templates/template_organization_aa.tgi`). In Kohan II: 20 for most companies, 15 for Drauga and Shadow ones, 5 for summoned companies and other `K2MonsterCompany` ones, 1 for herds of animals.'''
 
 [[topic.rule]]
 id = "morale-bounds"
@@ -51,22 +51,22 @@ title = "Losing morale"
 [[topic.rule]]
 id = "engagement-loss"
 tags = ["code", "data"]
-text = '''Fighting: each second that at least one enemy regiment is engaging it (and was the second before), a regiment loses `MoraleEngagementLoss` (0.5) × (1 + (`MoraleEngagementLossFactorMax` (3) − 1) × the share of its slots now empty, a slot counting as empty from the moment its member dies), divided by (1 + its `MORALE_LOSS_RATE` bonuses). So a full regiment loses 0.5 a second and one down to its leader nearly 1.5. It's the regiment's own `MORALE_LOSS_RATE` that counts, not its members'. An entrenched regiment holds +0.5 for each of the two entrenchment properties it has: one of infantry or of vehicles alone loses a third slower, one with both kinds of member loses half as fast ([stances](stances.toml#what-it-gives)).'''
+text = '''Fighting: each second that at least one enemy regiment is engaging it (and was the second before), a regiment loses `MoraleEngagementLoss` (0.5 in AA, 0.7 in Kohan II) × (1 + (`MoraleEngagementLossFactorMax` (3 in AA, 1.25 in Kohan II) − 1) × the share of its slots now empty, a slot counting as empty from the moment its member dies), divided by (1 + its `MORALE_LOSS_RATE` bonuses). So in AA a full regiment loses 0.5 a second and one down to its leader nearly 1.5; in Kohan II a company loses from 0.7 to under 0.875, however many it has lost. It's the regiment's own `MORALE_LOSS_RATE` that counts, not its members'. In AA an entrenched regiment holds +0.5 for each of the two entrenchment properties it has: one of infantry or of vehicles alone loses a third slower, one with both kinds of member loses half as fast ([stances](stances.toml#what-it-gives)). In Kohan II an entrenched company holds +0.33, and so does one under an Inspiration spell, which is cast on companies rather than their units.'''
 
 [[topic.rule]]
 id = "death-loss"
 tags = ["code", "data"]
-text = '''A unit dying: its regiment loses the unit's `morale_value` × `MoraleDeathFactor` (0.25): 1.25 for an infantryman, 5 for a tank.'''
+text = '''A unit dying: its regiment loses the unit's `morale_value` × `MoraleDeathFactor` (0.25 in AA, 0.65 in Kohan II): 1.25 for AA's infantryman, 5 for its tank, 7.15 for Kohan II's Swordsman.'''
 
 [[topic.rule]]
 id = "retreat-penalty"
 tags = ["code", "data"]
-text = '''Running while engaged: `MoraleRetreatPenalty`, 0 in AA (5 in `SVars.tgi`).'''
+text = '''Running while engaged: `MoraleRetreatPenalty`, 0 in both games (5 in `SVars.tgi`, which both override).'''
 
 [[topic.rule]]
 id = "morale-loss-effect"
 tags = ["code", "data"]
-text = '''Weapons and operations with a `MoraleLossEffect`: its `amount` from the regiment of every unit hit, once per unit, so an area hit on several men of one regiment counts several times. An area attack's falloff scales it, as it does main damage ([combat](combat.toml#area-attacks)). Stock amounts: mortars and halftrack artillery 0.75 (Japanese mortars 1), self-propelled guns 1, artillery bunkers 1.25, flamethrowers 1 (the British flame tank 0.5), battleships 1.5, bombers 0.5 (one American bomb 2), rocket trucks 0.25, the decoy tanks of Maskirovka and Panzer Hohle 0.25; Demoralization 3 and Propaganda War 4 ([special operations](special-ops.toml#enchantments)).'''
+text = '''Weapons and operations with a `MoraleLossEffect`: its `amount` from the regiment of every unit hit, once per unit, so an area hit on several men of one regiment counts several times. An area attack's falloff scales it, as it does main damage ([combat](combat.toml#area-attacks)). Stock amounts in AA: mortars and halftrack artillery 0.75 (Japanese mortars 1), self-propelled guns 1, artillery bunkers 1.25, flamethrowers 1 (the British flame tank 0.5), battleships 1.5, bombers 0.5 (one American bomb 2), rocket trucks 0.25, the decoy tanks of Maskirovka and Panzer Hohle 0.25; Demoralization 3 and Propaganda War 4 ([special operations](special-ops.toml#enchantments)). In Kohan II only spells take morale: Lightning 2, 3 and then 0.5 over an area at its third level, the Djinn's lightning 0.25, the Storm Drake's 0.5, Cloud of Fear 0.25, and the `morale_drain` spells 0.1 to 0.3.'''
 
 [[topic.rule]]
 id = "trigger-morale-loss"
@@ -76,7 +76,12 @@ text = '''The trigger effect `actor_modify_morale` with a negative amount, taken
 [[topic.rule]]
 id = "loss-exemptions"
 tags = ["code", "data"]
-text = '''No morale is lost at all while a regiment is unpacked. A `BERSERK` regiment loses none from fighting, running or weapons, though it still does from deaths and triggers; the only shipped property with it (`tech_unbreakable`) is never granted.'''
+text = '''No morale is lost at all while a regiment is unpacked. A `BERSERK` regiment loses none from fighting, running or weapons, though it still does from deaths and triggers; AA's only property with it (`tech_unbreakable`) is never granted. In Kohan II it matters: the company's own properties give it to every Undead company a player recruits (`undead_supply`), to the Berserker and Juggernaut companies (`berserk`) and to summoned companies (`summoned`), so those break only through their dead.'''
+
+[[topic.rule]]
+id = "home-companies-steady"
+tags = ["code", "data"]
+text = '''Kohan II only: a company that belongs to a building (a settlement's or fort's militia, a lair's guards) loses no morale at all, not even for its dead, and never routs or becomes Exhausted, for as long as that building is its home. Once it has no home, because the building is gone or the company has gone [rampaging](rampaging.toml), it loses morale and routs like any other. No AA regiment belongs to a building in this way.'''
 
 [[topic]]
 title = "Gaining morale"
@@ -84,22 +89,22 @@ title = "Gaining morale"
 [[topic.rule]]
 id = "replenish"
 tags = ["code", "data"]
-text = '''While its activity has `morale_replenish` ([combat](combat.toml#activity-settings); in the data resting, which an Exhausted regiment left alone is doing, guarding and reforming), a regiment regains morale as [supply](supply.toml#what-supply-gives) describes: `MoraleReplenish` (2) a second, plus `MoraleSupplyBonus` (1) in supply, times (1 + its `MORALE_RECOVERY_RATE` bonuses). No other activity regains it over time, so a regiment doesn't while moving, running, routing or fighting, Exhausted or not.'''
+text = '''While its activity has `morale_replenish` ([combat](combat.toml#activity-settings); in the data resting, which an Exhausted regiment left alone is doing, guarding and reforming), a regiment regains morale as [supply](supply.toml#what-supply-gives) describes: `MoraleReplenish` (2 in AA, 1.75 in Kohan II) a second, plus `MoraleSupplyBonus` (1 in AA, 0 in Kohan II) in supply, times (1 + its `MORALE_RECOVERY_RATE` bonuses). No other activity regains it over time, so a regiment doesn't while moving, running, routing or fighting, Exhausted or not.'''
 
 [[topic.rule]]
 id = "slayer-gain"
 tags = ["code", "data"]
-text = '''A kill: when one of its units kills an enemy unit (unit against unit, not a building), the killer's regiment gains `MoraleSlayerBase` (0.5) × ((the victim's combat value ÷ the killer's) + 1) ÷ 2, the factor kept within `MoraleSlayerFactorMin` (0.5) and `MoraleSlayerFactorMax` (3), comparing the two units' values at full health ([combat](combat.toml#combat-value)). Nothing if the killer's value is 0. The killer is the one credited with the kill for experience too ([special operations](special-ops.toml#earning-experience)), so a kill with no recent enemy hit, or one made by a strike, gains no one morale.'''
+text = '''A kill: when one of its units kills an enemy unit (unit against unit, not a building), the killer's regiment gains `MoraleSlayerBase` (0.5 in AA, 1 in Kohan II) × ((the victim's combat value ÷ the killer's) + 1) ÷ 2, the factor kept within `MoraleSlayerFactorMin` (0.5) and `MoraleSlayerFactorMax` (3 in AA, 1.5 in Kohan II), comparing the two units' values at full health ([combat](combat.toml#combat-value)). Nothing if the killer's value is 0. The killer is the one credited with the kill for experience too ([special operations](special-ops.toml#earning-experience)), so a kill with no recent enemy hit, or one made by a strike, gains no one morale.'''
 
 [[topic.rule]]
 id = "breaker-gain"
 tags = ["code", "data"]
-text = '''Breaking an enemy: when a regiment routs, each regiment engaging it gains `MoraleBreakerBase` (3) × (the routing regiment's maximum morale ÷ its own), the factor kept within `MoraleBreakerFactorMin` (0.5) and `MoraleBreakerFactorMax` (2). Running gains them nothing.'''
+text = '''Breaking an enemy: when a regiment routs, each regiment engaging it gains `MoraleBreakerBase` (3 in AA, 2 in Kohan II) × (the routing regiment's maximum morale ÷ its own), the factor kept within `MoraleBreakerFactorMin` (0.5) and `MoraleBreakerFactorMax` (2 in AA, 1.5 in Kohan II). Running gains them nothing.'''
 
 [[topic.rule]]
 id = "morale-gain-effect"
 tags = ["code", "data"]
-text = '''`MoraleGainEffect`: its `amount` to the regiment of every unit it reaches (Courage and Purge, 1 each).'''
+text = '''`MoraleGainEffect`: its `amount` to the regiment of every unit it reaches (AA's Courage and Purge, 1 each; Kohan II's Recovery 2, 3 and 5 by level, Valor 10, 15 and 20, Revive 0.25, 0.5 and 0.75).'''
 
 [[topic.rule]]
 id = "trigger-morale-gain"
@@ -127,12 +132,12 @@ text = '''A regiment still at or below its breakpoint (but above 0) routs again 
 [[topic.rule]]
 id = "zero-morale-exhausted"
 tags = ["code", "data"]
-text = '''At 0 morale a regiment shows the Exhausted property (control range −25%) and takes none of the orders listed under [The player's orders](#the-players-orders).'''
+text = '''At 0 morale a regiment shows the Exhausted property (control range −25%, and in Kohan II AV −2 too) and takes none of the orders listed under [The player's orders](#the-players-orders).'''
 
 [[topic.rule]]
 id = "no-combat-effect"
 tags = ["code"]
-text = '''Morale has no other effect: it doesn't change damage, accuracy or speed.'''
+text = '''Morale has no other effect (Kohan II's Exhausted AV −2 aside): it doesn't change damage, accuracy or speed.'''
 
 [[topic]]
 title = "Routing"
@@ -145,7 +150,7 @@ When a regiment routs:
 - its owner is told `company_routed` ("%s has routed from battle");
 - every regiment engaging it gains morale (above) and experience ([special operations](special-ops.toml#earning-experience));
 - it drops all its targets, breaks formation and won't start a fight while routing (see [combat](combat.toml)). It carries the `routing` property, which target filters can name;
-- it takes none of the orders listed under [The player's orders](#the-players-orders) until the rout ends.
+- in AA it takes none of the orders listed under [The player's orders](#the-players-orders) until the rout ends; in Kohan II it takes them but holds them until then ([orders-held-while-routing](#orders-held-while-routing)).
 '''
 
 [[topic.rule]]
@@ -160,7 +165,7 @@ score = `RoutBaseValue` (0)
 + `RoutBonusSupplyInRange` (50) for each friendly provider whose supply reaches the point − the distance to the nearest friendly provider, at most `RoutFactorSupplyDistCap` (2000), × `RoutFactorSupplyDist` (1)
 + a random 0 to `RoutFuzziness` (20).
 
-An enemy's guard zone is the circle of `guard_range` around each living enemy thing with a `[DenizenComponent]` (the things that send out units of their own). Most take the template's default of 10 (HQs, Corps, water transports); AA's airfields and carriers set 30, Kohan II's centres 38. The two zone penalties add up for a point in both.
+An enemy's guard zone is the circle of `guard_range` around each living enemy thing with a `[DenizenComponent]` (the things that send out units of their own). Most take the template's default of 10 (HQs, Corps, water transports); AA's airfields and carriers set 30, Kohan II's settlement centres 38, its forts 24, its outposts 22 (the human one 24) and its lairs mostly 18. The two zone penalties add up for a point in both.
 
 So it runs away from its attackers and towards supply. With no point it can reach, it waits 2 seconds and tries again.
 '''
@@ -178,7 +183,7 @@ text = '''It runs as one body led by its leader, the way any regiment moves ([mo
 [[topic.rule]]
 id = "broken-formation"
 tags = ["code", "data"]
-text = '''While it has no formation the regiment and its units hold the layout's Broken Formation property: `speed_max` ×1.25 and desired attack efficiency 0.5 ([combat](combat.toml#attack-efficiency)) (`BrokenProperty` in `Templates/template_organization_layout_aa.tgi`, which every AA layout uses). So a routing regiment runs a quarter faster than it marches.'''
+text = '''While it has no formation the regiment and its units hold the layout's Broken Formation property: `speed_max` ×1.25 and desired attack efficiency 0.5 ([combat](combat.toml#attack-efficiency)) (`BrokenProperty` in `Templates/template_organization_layout_aa.tgi`, which every AA layout uses; Kohan II's is the same). So a routing regiment runs a quarter faster than it marches.'''
 
 [[topic.rule]]
 id = "routing-never-fights"
@@ -194,9 +199,9 @@ text = '''It goes on losing morale while enemies still count it as engaged.'''
 id = "rout-end"
 tags = ["code", "data"]
 text = '''
-The rout ends after `RoutingTime` (10 seconds) or on reaching the point, whichever comes first:
+The rout ends after `RoutingTime` (10 seconds in AA, 12 in Kohan II) or on reaching the point, whichever comes first:
 - with morale at 0, the regiment is Exhausted (below);
-- otherwise, at the time limit it simply stops routing: it stands where it stopped, idle, and takes orders again. With morale still at or below its breakpoint it routs again as soon as it's in a fight;
+- otherwise, at the time limit it simply stops routing: it stands where it stopped, idle, and takes orders again (in Kohan II, first any it was given while routing). With morale still at or below its breakpoint it routs again as soon as it's in a fight;
 - otherwise, on reaching the point it reforms (below). Nothing resets morale; it comes back only at the rates above.
 '''
 
@@ -211,7 +216,7 @@ text = '''A reforming regiment takes up its formation where it stopped and regai
 [[topic.rule]]
 id = "reform-end"
 tags = ["code"]
-text = '''The reform ends once the regiment has stopped moving, its leader is gone, or after `ReformTime` (10 seconds), whichever comes first. It then goes on with the order a fight interrupted, if that's what it reformed after, or else takes the next in its queue ([commands](commands.toml#queue-taken-when-idle)); with neither, it is idle.'''
+text = '''The reform ends once the regiment has stopped moving, its leader is gone, or after `ReformTime` (10 seconds in AA, 8 in Kohan II), whichever comes first. It then goes on with the order a fight interrupted, if that's what it reformed after, or else takes the next in its queue ([commands](commands.toml#queue-taken-when-idle)); with neither, it is idle.'''
 
 [[topic.rule]]
 id = "reforming-orders"
@@ -247,12 +252,17 @@ title = "The player's orders"
 [[topic.rule]]
 id = "withdrawn-orders"
 tags = ["code"]
-text = '''While routing or Exhausted (or at 0 morale) a regiment loses these orders: attack, bombard, guard, repair, construct, move, stop, Run, Rout, explore, disband, unpack and pack. An order it hasn't got is refused whoever gives it: the player, a trigger or the computer player.'''
+text = '''While Exhausted or at 0 morale, and in AA while routing too, a regiment loses these orders: attack, bombard, guard, repair, construct, move, stop, Run, Rout, explore, disband, unpack and pack. An order it hasn't got is refused whoever gives it: the player, a trigger or the computer player.'''
+
+[[topic.rule]]
+id = "orders-held-while-routing"
+tags = ["code"]
+text = '''Kohan II only: a routing company, whatever its morale, keeps the orders it would have when not in a fight, except Rout and Disband. None of them turns it from its rout. An unqueued order replaces whatever it was given before it, a queued one joins the queue, and it takes them up once the rout is over and it is next idle ([commands](commands.toml#queue-taken-when-idle)). An order that can't be queued ([commands](commands.toml#queue-append)), such as Stop, is dropped. The rout itself still throws away the queue the company had when it broke.'''
 
 [[topic.rule]]
 id = "kept-orders"
 tags = ["code"]
-text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (an Exhausted regiment takes it up as a resting one does, [movement](movement.toml#formation-change-look); a routing one once it has a formation again), and in Kohan II attaching or detaching a hero.'''
+text = '''Its other orders stay offered on their usual terms: attaching to or detaching from an HQ, choosing a formation (an Exhausted regiment takes it up as a resting one does, [movement](movement.toml#formation-change-look); a routing one once it has a formation again, in both games), and in Kohan II attaching or detaching a hero.'''
 
 [[topic.rule]]
 id = "rout-order"
@@ -270,7 +280,7 @@ title = "A regiment's experience"
 [[topic.rule]]
 id = "experience-component"
 tags = ["code", "data"]
-text = '''Every AA regiment has an `[ExperienceComponent]`; units don't have their own. How a regiment earns experience is in [special operations](special-ops.toml#earning-experience), which hands the same amount to its side.'''
+text = '''Every AA regiment has an `[ExperienceComponent]`, and so has every Kohan II company a player can recruit (`K2Company`), but not militia, lair guards, summoned companies or animals. Units don't have their own, Kohan II's heroes apart ([hero-experience](#hero-experience)). How a regiment earns experience is in [special operations](special-ops.toml#earning-experience), which hands the same amount to its side.'''
 
 [[topic.rule]]
 id = "starting-experience"
@@ -285,7 +295,7 @@ text = '''The trigger effect `actor_gains_experience` gives a regiment experienc
 [[topic.rule]]
 id = "hero-experience"
 tags = ["code", "data"]
-text = '''Kohan II: a company's hero has experience of its own, and whenever the company gains experience the hero gains the same amount, reaching its own levels. A ceiling set on the hero by a trigger caps the hero's, not the company's.'''
+text = '''Kohan II: a company's hero has experience of its own, and whenever the company gains experience the hero gains the same amount, reaching its own levels, which are the hero's alone; and the company's level property goes to every other unit in it but not to the hero. A ceiling set on the hero by a trigger caps the hero's, not the company's.'''
 
 [[topic.rule]]
 id = "no-experience-ceiling"
@@ -301,7 +311,7 @@ text = '''It stays with the regiment through packing and unpacking (the truck or
 id = "level-properties"
 tags = ["code", "data"]
 text = '''
-Levels, each with a property for the regiment that every unit in it also holds, replacements included. A new level's property replaces the last one's rather than adding to it.
+Levels, each with a property for the regiment that every unit in it also holds, replacements included. A new level's property replaces the last one's rather than adding to it. The levels in AA:
 
 | Component | Regular | Veteran | Elite |
 |---|---|---|---|
@@ -311,6 +321,20 @@ Levels, each with a property for the regiment that every unit in it also holds, 
 | `AAArmorExperienceComponent` (armour, tank artillery) | 150: AV +10, DV +1, health ×1.05, morale +1, recovery +5% | 350: AV +20, DV +2, health ×1.10, morale +2, recovery +10% | 600: AV +40, DV +3, health ×1.20, morale +4, recovery +15% |
 
 The figure before each level's bonuses is the experience it needs. AV adds to each attack's main damage, once per attack ([combat](combat.toml#damage)), and DV to defense; health multiplies maximum health, morale adds to maximum morale (see [Maximum and breakpoint](#maximum-and-breakpoint) for when), and recovery is `MORALE_RECOVERY_RATE`. The level names are Recruit, Regular, Veteran and Elite (`template_component_aa_ExperienceLevel_Property_name` and `_2` to `_4`), with icons `IconPropertyExperience2.png` to `4`; Recruit has none.
+'''
+
+[[topic.rule]]
+id = "company-level-properties"
+tags = ["data"]
+text = '''
+Kohan II's levels, for a company (`K2OrganizationExperienceComponent`) and for a hero (`K2Hero`), who has a fifth:
+
+| | Second | Third | Fourth | Fifth |
+|---|---|---|---|---|
+| Company | 175: AV +2, DV +1, health ×1.05, morale +0.5 | 350: AV +4, DV +2, health ×1.10, morale +1 | 700: AV +8, DV +4, health ×1.20, morale +2 | |
+| Hero | 175: AV +5, DV +1, health ×1.25, morale +1 | 350: AV +10, DV +2, health ×1.50, morale +2 | 700: AV +20, DV +3, health ×1.75, morale +3 | 1000: AV +25, DV +4, health ×2, morale +4 |
+
+None changes how fast morale is regained. The first level, at 0, gives nothing; a hero's has an icon (`IconPropertyExperience1.png`), a company's hasn't, and a hero's fifth reuses the fourth's.
 '''
 
 [[topic.rule]]
@@ -342,17 +366,8 @@ Where the player sees it:
 - the level's property among the regiment's property icons (Regular to Elite; Recruit has no icon), though not in the tooltip's "Properties" row ([object display](object-display.toml#properties-row));
 - the banner's rank decal (`AAExperienceBannerDecal`): the level's place in the list picks the decal, Recruit `BannerRankBase`, Regular `BannerRank1`, Veteran `BannerRank2`, Elite `BannerRank3` (a level past the last decal would keep the last). Only that one texture shows: `BannerRankBase` isn't laid under the others. It changes as soon as the level does. `BannerRankBase.png` is fully transparent, so a Recruit regiment shows no rank; Regular has one gold chevron, Veteran two, Elite three and an emblem. Each decal is a full-size overlay on the banner's decal plane, so where it shows is in the picture: the chevrons sit at the banner's right edge, centred top to bottom, beyond the frame. A thing with no experience shows none. That it's drawn above the Engaged decals and under the HQ badge, in the order `AABanner` lists them, is a guess;
 - the message when a level is gained. Nothing else shows it.
+- Kohan II's banner has the rank decal too (`K2ExperienceBannerDecal`), with `ExperienceBase`, `ExperienceBronze`, `ExperienceSilver` and `ExperienceGold` for the four levels.
 '''
-
-[[open]]
-q = '''Does a weapon's morale loss fall off with distance as its damage does?'''
-by = "analysis"
-asked = 2026-11-15
-
-[[open]]
-q = '''Some regiments tied to a building (the one a building produces, a garrison) lose no morale at all. Which ones, in play?'''
-by = "analysis"
-asked = 2026-11-15
 
 [[open]]
 q = '''How long does a reform last in play: does a regiment that arrives at its rout point stop at once and end its reform within a moment, or does settling into formation take most of `ReformTime`? Watch in the game.'''
