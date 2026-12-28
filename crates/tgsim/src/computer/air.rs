@@ -191,15 +191,19 @@ pub(super) fn kind_speed(world: &World, base: Target, berth: usize) -> f32 {
     if speed.is_finite() { speed } else { 0.0 }
 }
 
-/// A plane's speed, sight radius and combat value: its own while it
-/// flies, else its kind's.
+/// A plane's speed, sight radius and combat value: its own as they are now
+/// while it flies, else its kind's.
 pub(super) fn plane_scout(world: &World, base: Target, berth: usize) -> [f32; 3] {
     let template = &world.airbase(base).hangar[berth].template;
-    let sight = world.rules.sights.get(template).map_or(0.0, |s| s.range);
     match flying(world, base, berth) {
-        Some(u) => [world.units[u].speed_max, sight, world.unit_value(u)],
+        Some(u) => [
+            world.unit_speed(u),
+            world.unit_sight(u),
+            world.unit_value(u),
+        ],
         None => {
             let speed = kind_speed(world, base, berth);
+            let sight = world.rules.sights.get(template).map_or(0.0, |s| s.range);
             [speed, sight, world.template_value(template)]
         }
     }

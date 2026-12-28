@@ -91,6 +91,8 @@ pub struct CombatEffect {
     pub bombard_range: f32,
     /// `SPEED_MAX`: added to the 1 top speed is multiplied by.
     pub speed: f32,
+    /// `DETECTION_RANGE`: added to how far its holder sees.
+    pub sight: f32,
     /// `ABILITY_HEAL`: added to the health each use of a repair adds.
     pub heal: f32,
     pub efficiency: Efficiency,
@@ -126,6 +128,7 @@ impl CombatEffect {
             projectile_range,
             bombard_range,
             speed,
+            sight,
             heal,
             efficiency,
             resists,
@@ -144,6 +147,7 @@ impl CombatEffect {
         self.projectile_range += projectile_range;
         self.bombard_range += bombard_range;
         self.speed += speed;
+        self.sight += sight;
         self.heal += heal;
         self.efficiency = self.efficiency.with(*efficiency);
         self.resists.extend_from_slice(resists);
@@ -213,6 +217,7 @@ pub(crate) fn combat_effect(p: &defs::Property) -> Option<CombatEffect> {
             _ if add && is(&m.attribute, "AV_MELEE") => out.melee += amount,
             _ if add && is(&m.attribute, "AV_RANGED") => out.ranged += amount,
             _ if add && is(&m.attribute, "DV") => out.defense += amount,
+            _ if add && is(&m.attribute, "DETECTION_RANGE") => out.sight += amount,
             _ if add && is(&m.attribute, "ABILITY_HEAL") => out.heal += amount,
             _ if add && is(&m.attribute, "PROJECTILE_ABILITY_RANGE") => {
                 out.projectile_range += amount;
@@ -400,6 +405,15 @@ mod tests {
             desired: None,
         };
         assert_eq!(effect.efficiency.with(actual).value(), Some(1.0));
+    }
+
+    #[test]
+    fn a_property_says_how_much_further_its_holder_sees() {
+        let p: defs::Property = crate::tests::read(
+            "[Property]\n{\n\t[Modifier]\n\t{\n\t\ttype = ADD\n\t\tattribute = DETECTION_RANGE\n\t\tamount = 12\n\t}\n}\n",
+            "Property",
+        );
+        assert_eq!(combat_effect(&p).map(|e| e.sight), Some(12.0));
     }
 
     #[test]

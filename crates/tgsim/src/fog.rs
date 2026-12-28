@@ -314,6 +314,42 @@ impl World {
         self.rules.sights.get(template)
     }
 
+    /// How far the organization at `r` sees now, as the properties it holds
+    /// leave its template's range: 0 for one that doesn't see
+    /// ([fog#detection-range-modifiers]).
+    ///
+    /// [fog#detection-range-modifiers]: ../../../docs/spec/fog.toml
+    pub(crate) fn organization_sight(&self, r: usize) -> f32 {
+        let organization = &self.organizations[r];
+        if self.lone(r) {
+            return self.unit_sight(organization.units[0]);
+        }
+        let template = &organization.template;
+        let Some(sight) = self.sight_of(template) else {
+            return 0.0;
+        };
+        let entrenched = organization.entrenched.iter().flatten();
+        let own = self.held_effect(
+            organization.owner,
+            template,
+            &organization.properties,
+            &[crate::targets::Thing::Organization(r)],
+            self.level_property(r).into_iter().chain(entrenched),
+        );
+        // What it hands down to its members it holds itself.
+        let handed: f32 = (self.handed_effects(r).into_iter().flatten())
+            .filter(|e| self.qualifies(template, &e.requires))
+            .map(|e| e.sight)
+            .sum();
+        sight.range + own.sight + handed
+    }
+
+    /// How far the unit at `u` sees on its own now, as
+    /// [`World::organization_sight`] has it.
+    pub(crate) fn unit_sight(&self, u: usize) -> f32 {
+        (self.sight_of(&self.units[u].template)).map_or(0.0, |s| s.range + self.boost(u).sight)
+    }
+
     /// Whether the unit at `u` has left the zone of control of its
     /// organization, at `r` and led `from`, and so sees, and is seen, on its
     /// own. Without a zone there's nothing to stray from.
@@ -535,6 +571,26 @@ mod tests {
         assert_eq!(padded(65.0), 65.0);
         assert_eq!(padded(18.4), 18.5);
         assert_eq!(padded(18.6), 18.6);
+    }
+
+    // fog#detection-range-modifiers
+    #[test]
+    fn properties_and_technologies_change_how_far_things_see() {
+        let mut w = pair(tgdata::FogSetting::Full);
+        assert_eq!(w.organization_sight(0), 6.0);
+        let sharper = |sight| tgdata::CombatEffect {
+            sight,
+            ..Default::default()
+        };
+        w.rules.kinds.insert("squad".into(), kind(&["recon"]));
+        w.rules.combat_effects.insert("recon".into(), sharper(12.0));
+        assert_eq!(w.organization_sight(0), 18.0);
+        w.rules.combat_effects.insert("tech".into(), sharper(5.0));
+        w.grant(1, "tech".into());
+        assert_eq!(w.organization_sight(0), 23.0);
+        // What doesn't see has nothing to widen.
+        w.rules.sights.clear();
+        assert_eq!(w.organization_sight(0), 0.0);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use tgdata::AirJob;
 
 use super::fighting::Told;
-use super::picture::{Picture, combat_value};
+use super::picture::{self, Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
 use super::{air, economy, fighting, giving, liking, route};
 use crate::{Command, Order, Piece, Shelled, World};
@@ -1770,26 +1770,28 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
 }
 
 /// How unit `m` fits explore `goal`, which has no place yet, so travel
-/// doesn't count ([computer-players#explorer-choice]): an organization
-/// that explores, or for an air recon goal a plane its recon group flies
-/// ([computer-players#air-recon-explorers]). A plane that's out stays with
-/// the goal it's on.
+/// doesn't count ([computer-players#explorer-choice]): any organization
+/// that isn't standing as a building, a lone unit too, though that refuses
+/// the order ([commands#lone-unit-commands]); or for an air recon goal a
+/// plane its recon group flies ([computer-players#air-recon-explorers]). A
+/// plane that's out stays with the goal it's on.
 ///
 /// [computer-players#explorer-choice]: ../../../../docs/spec/computer-players.toml
 /// [computer-players#air-recon-explorers]: ../../../../docs/spec/computer-players.toml
+/// [commands#lone-unit-commands]: ../../../../docs/spec/commands.toml
 fn explore_fit(planner: &Planner, picture: &Picture, goal: &Goal, by_air: bool, m: Member) -> Fit {
     let world = picture.world;
     let kept = planner.served(m) == Some(&goal.key);
     let (serves, scout, preference) = match (m, by_air) {
-        (Member::Organization(r), false) => {
-            let o = &world.organizations[r];
-            let sight = world.rules.sights.get(&o.template).map_or(0.0, |s| s.range);
-            (
-                world.explores(r) && o.unpacks.is_none(),
-                [o.speed, sight, world.full_value(r)],
-                liking::preference(planner.ego(), world, goal.key.kind(), r),
-            )
-        }
+        (Member::Organization(r), false) => (
+            !picture::fixed(world, r),
+            [
+                world.unhurried_speed(r),
+                world.organization_sight(r),
+                world.full_value(r),
+            ],
+            liking::preference(planner.ego(), world, goal.key.kind(), r),
+        ),
         (Member::Plane { base, berth }, true) => (
             air::flies(world, base, berth, AirJob::Recon)
                 && (kept || !air::plane_out(world, base, berth)),
