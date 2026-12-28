@@ -240,8 +240,8 @@ tags = ["code", "data"]
 text = '''
 What Kohan II's buildings show, from their race's templates (`template_building_<race>_k2.tgi`):
 - **Being built**: the race's scaffold (`<race>_construction_building`, or `_structure` on the smaller ones) while in `construction`, with the model [sunk](construction.toml) and shaking as it rises (`normal_construction_raise_vfx`, the undead's own for theirs), and smoke while someone is working on it (`active_construction`). On leaving `construction` the scaffold gives way to a short `<race>_deconstruction_*`. An upgrade shows the scaffold and its removal again, without the sinking.
-- The Shadow have no scaffold: their sites are drawn at 0.55 opacity (`shadow_fade`) with a slow blue-grey pulse (`shadow_pulse`: 0.75 of the way to its colour, 3 seconds a full rise, 1.5 a full fall).
-- **Finished**: the ground picture of its race and size, and its owner's flags ([kohan-ii-nation-banner](#kohan-ii-nation-banner)).
+- The Shadow have no scaffold: their sites are drawn at 0.55 opacity (`shadow_fade`) with a slow blue-grey pulse (`shadow_pulse`: 0.75 of the way to its colour, 3 seconds a full rise, 1.5 a full fall), and a model of their own (`shadow_construction_building`, `_structure`, `_wall` or `_tower`) while someone is working on them.
+- **Finished**: the ground picture of its race and size, and on some its owner's flag ([kohan-ii-nation-banner](#kohan-ii-nation-banner)).
 - **Damaged**: `rising_fire` at `damage_point_01`, `_02` and `_03` at 80, 50 and 25% health, each put out as repair takes it back over ([health-effects-last](#health-effects-last)).
 - **Under siege**: a red pulse, one second up and one down.
 - **Destroyed**: `building_destruction`, and as it dies a ruin's ground picture (`<race>_*_corpse_decal`) that fades in over a second, stays as long as the ruin and fades over 6. The Shadow have none.
@@ -250,7 +250,7 @@ What Kohan II's buildings show, from their race's templates (`template_building_
 [[topic.rule]]
 id = "kohan-ii-nation-banner"
 tags = ["code", "data"]
-text = '''A finished building of Kohan II flies `nation_banner_vfx` at `banner_attach_1`, and a settlement centre a second at `banner_attach_2`; mines and technology lairs have one too. The flag's model is that of the owner's nation (`[NationBanner]` `model_name` in `Nations/*.tgi`), not of the building's race, and the owner's faction symbol takes the place of the texture named by `placeholder_faction_texture_name`. Both change when the owner does.'''
+text = '''In Kohan II a finished settlement centre flies `nation_banner_vfx` at `banner_attach_1` and `banner_attach_2`; a fort, an outpost, a mine and a technology lair fly one, at `banner_attach_1`. A settlement's other structures, its walls and its gates have none. The flag's model is that of the owner's nation (`[NationBanner]` `model_name` in `Nations/*.tgi`), not of the building's race, and the owner's faction symbol takes the place of the texture named by `placeholder_faction_texture_name`. Both change when the owner does.'''
 
 [[topic.rule]]
 id = "kohan-ii-lightning"
@@ -342,7 +342,7 @@ text = '''
 - `SELF` / `TARGET_THING`: the thing raising the event or its target. With a `location` (a named point in the model, such as `gun_ae_01`, `cannon_ae_01`, `exhaust_point_01`, `explosion_point_death01` or a bone such as `spine`), at that point; without, at the thing's origin.
 - `SOURCE_GROUND` / `TARGET_GROUND`: the ground under the thing or its target.
 - `TARGET_HIT_POSITION`: a point on the target's outside, on the side facing the attacker (below).
-- `SOURCE_ABILITY_POSITION`: the attacker's firing point, where its projectiles start (below). No stock command uses it.
+- `SOURCE_ABILITY_POSITION`: the attacker's firing point, where its projectiles start (below). No AA command uses it. In Kohan II the arrows of the ranger, the pathfinder and Melchior do, for their burst as they land; the source there is the arrow, so it's at the arrow.
 - `MAP_CENTER`: the middle of the map, on the ground.
 - When an ability's target is a spot on the ground (a bombardment of a place, a shot at the ground), there's no target thing: `TARGET_GROUND` effects play at the spot, while `TARGET_THING` and `TARGET_HIT_POSITION` ones aren't made at all. A regiment given an operation as a whole (the Resupply operations, [special operations](special-ops.toml#individual-targets)) is a target thing with no model: `TARGET_THING` and `TARGET_GROUND` effects play on the ground at the regiment's position, and `TARGET_HIT_POSITION` ones aren't made.
 '''
@@ -400,7 +400,7 @@ text = '''A model effect is stood up from that heading alone: it is turned (and 
 [[topic.rule]]
 id = "gyroscope"
 tags = ["code", "game"]
-text = '''An attached model effect with `gyroscope = true` (the default) follows its point's position only. Its orientation is fixed in the world at what the heading gave it when it was created: it doesn't turn with the thing or with the bone afterwards, however they move. With `gyroscope = false` (stock: the status bars) it hangs straight off the point and takes the point's whole orientation, turning and tilting with it. The USSR Corps HQ's lamp on `(2v2)Berlin` at night points its beam along its point's −y as this says ([lighting](lighting.toml#where-the-night-lights-show)).'''
+text = '''An attached model effect with `gyroscope = true` (the default) follows its point's position only. Its orientation is fixed in the world at what the heading gave it when it was created: it doesn't turn with the thing or with the bone afterwards, however they move. With `gyroscope = false` (AA's status bars; in Kohan II the loops on the `fireball` and `dreadfire_blast` projectiles, the bow, arrow and blade effects of the ranger, the pathfinder and Melchior, and the fire dragon's `fire_dragon_effect`) it hangs straight off the point and takes the point's whole orientation, turning and tilting with it. The USSR Corps HQ's lamp on `(2v2)Berlin` at night points its beam along its point's −y as this says ([lighting](lighting.toml#where-the-night-lights-show)).'''
 
 [[topic.rule]]
 id = "detached-location"
