@@ -33,14 +33,15 @@ pub(crate) use looks::{Looks, Quantity, setup};
 pub(crate) use press::{act, widget};
 #[cfg(test)]
 pub(crate) use tips::Row;
-pub(crate) use tips::whys;
 pub(crate) use tips::{Said, Tip, fill, hover, tell};
+pub(crate) use tips::{favourite_whys, whys};
 
 use bevy::prelude::*;
 use tgdata::CommandId;
 use tgsim::{Lacking, Researchable};
 
 use crate::control_groups::ControlGroups;
+use crate::favourites::{self, Favourite};
 use crate::{Local, Selection, Sim};
 
 pub const COLUMNS: usize = 4;
@@ -375,6 +376,11 @@ pub enum Entry {
     CancelSite,
     /// Takes away the player's selected flare.
     CancelFlare,
+    /// Opens the company editor.
+    CustomCompany,
+    /// Puts the settlement type's favourite designs back as they were
+    /// given, once the player's sure.
+    ResetFavourites,
     /// Opens the ally page.
     TeamCommands,
     /// Opens the team commands for all allies.
@@ -409,6 +415,35 @@ pub struct Shown {
     /// each research it lists stands.
     lacks: Vec<Lacking>,
     researches: Vec<Researchable>,
+    /// What's in each slot of the favourites bar, while it's up.
+    pub(crate) favourites: Option<Vec<Option<Favourite>>>,
+}
+
+impl Shown {
+    /// The design in the favourites bar's `slot`.
+    pub(crate) fn favourite(&self, slot: usize) -> Option<&Favourite> {
+        self.favourites.as_ref()?.get(slot)?.as_ref()
+    }
+
+    /// Fills the favourites bar, where `page` has one.
+    fn favour(&mut self, page: Page, building: Option<usize>, from: &Designs, looks: &Looks) {
+        let (Page::Menu(Menu::Deploy), Some(building), Some(player), Some(favourites)) =
+            (page, building, from.local.0, &from.looks)
+        else {
+            return;
+        };
+        let (sim, kept) = (&from.sim.0, &from.kept);
+        self.favourites = favourites::bar(sim, favourites, &looks.names, kept, building, player);
+    }
+}
+
+/// What the favourites bar is filled from.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Designs<'w> {
+    sim: Res<'w, Sim>,
+    local: Res<'w, Local>,
+    looks: Option<Res<'w, favourites::Looks>>,
+    kept: Res<'w, favourites::Favourites>,
 }
 
 /// How a slot's button shows, whichever interface draws it.
@@ -555,6 +590,7 @@ pub fn name_slots(
 
 /// Fills the grid's slots for the page and the selection, for its keys
 /// and whichever interface draws it.
+#[allow(clippy::too_many_arguments)]
 pub fn fill_slots(
     page: Res<Page>,
     selection: Res<Selection>,
@@ -562,6 +598,7 @@ pub fn fill_slots(
     looks: Res<Looks>,
     (local, mut last_people): (Res<Local>, bevy::ecs::system::Local<Vec<u32>>),
     (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
+    designs: Designs,
     mut shown: ResMut<Shown>,
 ) {
     // The orders change every frame the sim's played, so who's playing is
@@ -573,6 +610,7 @@ pub fn fill_slots(
         || looks.is_changed()
         || local.is_changed()
         || groups.is_changed()
+        || designs.kept.is_changed()
         || *last_people != people;
     if !moved {
         return;
@@ -593,6 +631,9 @@ pub fn fill_slots(
         false => Shown::default(),
     };
     let mut now = now;
+    if now.commanded && crate::selection::commanded(&sim.0, local.0, &selection) {
+        now.favour(*page, selection.building(), &designs, &looks);
+    }
     // The player's own flare has Cancel, its only command, as well.
     let own = (selection.flare().and_then(|id| sim.0.flare(id)))
         .is_some_and(|f| Some(f.owner) == local.0);
@@ -684,6 +725,7 @@ fn opens(entry: Entry) -> Entry {
 }
 
 /// [`offered_to`], as a system.
+#[allow(clippy::too_many_arguments)]
 fn offers(
     In(selection): In<Selection>,
     sim: Res<Sim>,
@@ -692,6 +734,7 @@ fn offers(
     (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
     bindings: Res<crate::keys::Bindings>,
     log: Option<Res<crate::messages::MessageLog>>,
+    designs: Designs,
 ) -> Vec<Offered> {
     let people = crate::chat::people(&orders, local.0);
     let (selected, building) = (selection.organizations(), selection.building());
@@ -705,6 +748,7 @@ fn offers(
         at += 1;
         let mut shown = contents(page, &sim.0, &looks, &selection, local.0, behavior, &people);
         call_slots(&mut shown, page, &sim.0, &looks, &selection, local.0);
+        shown.favour(page, building, &designs, &looks);
         let on = (page, selected, building, recruiter);
         let refusal = Refusal::default();
         let whys = tips::whys_of(
@@ -735,6 +779,14 @@ fn offers(
                     delivered,
                 }),
             }
+        }
+        for (i, favourite) in shown.favourites.iter().flatten().enumerate() {
+            out.extend(favourite.as_ref().map(|f| Offered {
+                entry: Entry::Recruit(i),
+                name: f.called.clone(),
+                why: tips::favourite_why(f, &looks),
+                delivered: false,
+            }));
         }
     }
     out

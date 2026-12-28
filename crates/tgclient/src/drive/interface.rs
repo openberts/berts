@@ -64,7 +64,11 @@ pub(crate) struct Ui {
 pub(crate) fn ui(world: &mut World) -> Ui {
     let (buttons, unnamed) = super::input::buttons(world);
     let whys = crate::actions::whys(world);
+    let favourites = crate::actions::favourite_whys(world);
     let why = |b: &super::input::Seen| {
+        if let Some(f) = world.get::<crate::favourites::FavouriteButton>(b.entity) {
+            return favourites.get(f.0)?.clone();
+        }
         let slot = world.get::<crate::actions::Slot>(b.entity)?;
         whys[slot.0].clone()
     };

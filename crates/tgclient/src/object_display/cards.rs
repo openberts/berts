@@ -1,11 +1,75 @@
 //! How organizations' units stand on cards: which leads, which go
 //! together, and where each goes.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
-use tgdata::Id;
+use tgdata::{Id, Layout};
 use tgsim::World;
 
 use super::Looks;
+
+/// What an organization is made up of while it's whole, by the unit
+/// template in each of its layout's slots.
+#[derive(Debug, Clone)]
+pub(crate) struct MakeUp {
+    layout: Arc<Layout>,
+    slots: Vec<Option<Id>>,
+    /// The template in its primary slot, if it has one with any.
+    pub(crate) primary: Option<Id>,
+    /// The unit template that stands for it, as a control group's picture:
+    /// see [`standing_for`].
+    pub(crate) standing_for: Option<Id>,
+    /// Each member's slot property, e.g. `front`, in member order.
+    kinds: Vec<Id>,
+    /// Which member, in member order, holds the primary position.
+    primary_member: Option<usize>,
+    /// Every position of its layout, in order, with the unit template it
+    /// has there, and which is the primary one.
+    positions: Vec<Option<Id>>,
+    primary_position: Option<usize>,
+}
+
+impl MakeUp {
+    pub(crate) fn of(layout: &Arc<Layout>, slots: &[Option<Id>]) -> MakeUp {
+        let filled = |i: usize| slots.get(i).cloned().flatten();
+        let start = layout.formations.get(layout.default);
+        let mut kinds = Vec::new();
+        let mut positions = Vec::new();
+        let mut primary_position = None;
+        for (i, places) in start.iter().flat_map(|f| f.slots.iter().enumerate()) {
+            if filled(i).is_some() {
+                let kind = layout.kinds.get(i).cloned().unwrap_or_else(|| Id::from(""));
+                kinds.extend(std::iter::repeat_n(kind, places.len()));
+            }
+            positions.extend(std::iter::repeat_n(filled(i), places.len()));
+            if layout.primary == Some(i) {
+                primary_position = positions.len().checked_sub(1);
+            }
+        }
+        MakeUp {
+            layout: layout.clone(),
+            slots: slots.to_vec(),
+            primary: layout.primary.and_then(filled),
+            standing_for: standing_for(layout, slots),
+            kinds,
+            primary_member: start.and_then(|_| primary_member_of(layout, slots)),
+            positions,
+            primary_position,
+        }
+    }
+
+    /// Whether `design` has a place for each of its layout's slots, and
+    /// isn't what it's made up of already.
+    pub(crate) fn fits(&self, design: &[Option<Id>]) -> bool {
+        design.len() == self.layout.kinds.len() && design != self.slots
+    }
+
+    /// That of one of the same layout with `design`'s units in its slots.
+    pub(crate) fn designed(&self, design: &[Option<Id>]) -> MakeUp {
+        MakeUp::of(&self.layout, design)
+    }
+}
 
 /// The group display's cards' organizations, left to right: each that
 /// joins the selection goes first, pushing the rest along.
@@ -29,13 +93,15 @@ pub(crate) fn captain(sim: &World, looks: &Looks, r: usize) -> usize {
 /// has one and he can be found.
 fn in_primary(sim: &World, looks: &Looks, r: usize) -> Option<usize> {
     let organization = &sim.organizations[r];
-    let primary = looks.primaries.get(&organization.template);
-    let place = primary_member(looks, organization);
+    let make_up = looks.make_up(organization)?;
+    // Only where its members can be told apart by position.
+    let whole = make_up.kinds.len() == organization.units.len();
+    let place = make_up.primary_member.filter(|_| whole);
     let template = |u: usize| &sim.units[u].template;
     primary_unit(
         &organization.units,
         place,
-        primary.and_then(Option::as_ref),
+        make_up.primary.as_ref(),
         template,
     )
 }
@@ -63,8 +129,8 @@ fn primary_unit<'a>(
 pub(crate) fn card_groups(sim: &World, looks: &Looks, r: usize) -> Vec<Vec<usize>> {
     let organization = &sim.organizations[r];
     let units = &organization.units[..organization.units.len().min(MOST_SMALL_BARS)];
-    let kinds = looks.kinds.get(&organization.template);
-    let kinds = kinds.map(|k| &k[..k.len().min(MOST_SMALL_BARS)]);
+    let make_up = looks.make_up(organization);
+    let kinds = (make_up.as_ref()).map(|m| &m.kinds[..m.kinds.len().min(MOST_SMALL_BARS)]);
     grouped(units, kinds, in_primary(sim, looks, r))
 }
 
@@ -129,62 +195,28 @@ pub(crate) fn card_places(
     places
 }
 
-/// The unit template that stands for an organization made as `component`
-/// says: that of its first locked slot with one, else its primary slot's,
-/// else its first slot's with one.
-pub(super) fn standing_for(
-    layout: &tgdata::Layout,
-    component: &tgdata::OrganizationComponent,
-) -> Option<Id> {
-    let filled = |i: usize| component.slots.get(i).cloned().flatten();
-    let locked = (0..component.slots.len()).filter(|&i| layout.locked.get(i) == Some(&true));
+/// The unit template that stands for an organization with `slots`' units
+/// in its layout's: that of its first locked slot with one, else its
+/// primary slot's, else its first slot's with one.
+fn standing_for(layout: &Layout, slots: &[Option<Id>]) -> Option<Id> {
+    let filled = |i: usize| slots.get(i).cloned().flatten();
+    let locked = (0..slots.len()).filter(|&i| layout.locked.get(i) == Some(&true));
     (locked.filter_map(filled).next())
         .or_else(|| layout.primary.and_then(filled))
-        .or_else(|| component.slots.iter().flatten().next().cloned())
+        .or_else(|| slots.iter().flatten().next().cloned())
 }
 
-/// Which member, in member order, of a whole organization made as
-/// `component` says holds `layout`'s primary position: the last of its
-/// primary slot's, after those of the filled slots before it.
-pub(super) fn primary_member_of(
-    layout: &tgdata::Layout,
-    component: &tgdata::OrganizationComponent,
-) -> Option<usize> {
+/// Which member, in member order, of a whole organization with `slots`'
+/// units holds `layout`'s primary position: the last of its primary
+/// slot's, after those of the filled slots before it.
+fn primary_member_of(layout: &Layout, slots: &[Option<Id>]) -> Option<usize> {
     let (primary, start) = (layout.primary?, layout.formations.get(layout.default)?);
-    component.slots.get(primary)?.as_ref()?;
+    slots.get(primary)?.as_ref()?;
     let count = |i: usize| start.slots.get(i).map_or(1, Vec::len);
-    let through = (component.slots.iter().enumerate().take(primary + 1))
+    let through = (slots.iter().enumerate().take(primary + 1))
         .filter(|(_, e)| e.is_some())
         .map(|(i, _)| count(i));
     through.sum::<usize>().checked_sub(1)
-}
-
-/// Every position of `layout`, in order, with the unit template
-/// `component` names for it, and which is the primary one: the last of
-/// the primary slot's.
-pub(super) fn positions_of(
-    layout: &tgdata::Layout,
-    component: &tgdata::OrganizationComponent,
-) -> Option<(Vec<Option<Id>>, Option<usize>)> {
-    let start = layout.formations.get(layout.default)?;
-    let mut positions = Vec::new();
-    let mut primary = None;
-    for (i, slot) in start.slots.iter().enumerate() {
-        let template = component.slots.get(i).cloned().flatten();
-        positions.extend(std::iter::repeat_n(template, slot.len()));
-        if layout.primary == Some(i) {
-            primary = positions.len().checked_sub(1);
-        }
-    }
-    Some((positions, primary))
-}
-
-/// Which of `organization`'s members holds its primary position, where
-/// its members can be told apart by position.
-fn primary_member(looks: &Looks, organization: &tgsim::Organization) -> Option<usize> {
-    let kinds = looks.kinds.get(&organization.template)?;
-    let p = *looks.primary_members.get(&organization.template)?;
-    (kinds.len() == organization.units.len()).then_some(p)
 }
 
 /// The small bars on the organization at `r`'s card in the group display,
@@ -194,7 +226,10 @@ fn primary_member(looks: &Looks, organization: &tgsim::Organization) -> Option<u
 pub(crate) fn small_bars(sim: &World, looks: &Looks, r: usize) -> Vec<Option<usize>> {
     let organization = &sim.organizations[r];
     let wide = in_primary(sim, looks, r);
-    let Some((positions, primary)) = looks.positions.get(&organization.template) else {
+    let Some(make_up) = looks
+        .make_up(organization)
+        .filter(|m| !m.positions.is_empty())
+    else {
         // Without its layout, a bar for each of its units but the one in
         // its primary position.
         let units = organization.units.iter().copied().take(MOST_SMALL_BARS);
@@ -202,14 +237,15 @@ pub(crate) fn small_bars(sim: &World, looks: &Looks, r: usize) -> Vec<Option<usi
     };
     // The one in the primary position has the wide bar, whatever his
     // template.
+    let (positions, primary) = (&make_up.positions, make_up.primary_position);
     let mut open = positions.clone();
-    if let Some(p) = *primary {
+    if let Some(p) = primary {
         open[p] = None;
     }
     let units = (organization.units.iter())
         .filter(|&&u| primary.is_none() || Some(u) != wide)
         .map(|&u| (u, &sim.units[u].template));
-    small(positions, &standing(&open, units), *primary)
+    small(positions, &standing(&open, units), primary)
 }
 
 /// Which of `units`, each with its template, stands in each of
@@ -350,10 +386,7 @@ mod tests {
             broken: Default::default(),
             broken_types: Vec::new(),
         };
-        let component = |slots: [Option<&str>; 3]| tgdata::OrganizationComponent {
-            layout: Id::from("squad"),
-            slots: slots.map(|s| s.map(Id::from)).to_vec(),
-        };
+        let component = |slots: [Option<&str>; 3]| slots.map(|s| s.map(Id::from));
         let whole = component([Some("rifle"), Some("rifle"), Some("captain")]);
         assert_eq!(primary_member_of(&layout, &whole), Some(5));
         // An empty slot before it has no members.
@@ -361,6 +394,46 @@ mod tests {
         assert_eq!(primary_member_of(&layout, &short), Some(4));
         let leaderless = component([Some("rifle"), Some("rifle"), None]);
         assert_eq!(primary_member_of(&layout, &leaderless), None);
+    }
+
+    #[test]
+    fn a_company_is_made_up_as_its_own_design_has_it() {
+        let positions = |n: usize| vec![[0.0, 0.0]; n];
+        let layout = Arc::new(Layout {
+            formations: vec![tgdata::Formation {
+                id: Id::from("line"),
+                slots: vec![positions(2), positions(2), positions(1)],
+                aggressive: false,
+                organized: true,
+                herding: false,
+                effect: Default::default(),
+                types: Vec::new(),
+            }],
+            default: 0,
+            combat: None,
+            retreat: None,
+            primary: Some(2),
+            locked: vec![true, false, false],
+            required: Vec::new(),
+            kinds: ["front", "flank", "captain"].map(Id::from).to_vec(),
+            broken: Default::default(),
+            broken_types: Vec::new(),
+        });
+        let slots = |s: [&str; 3]| s.map(|s| (!s.is_empty()).then(|| Id::from(s)));
+        let own = MakeUp::of(&layout, &slots(["pikeman", "", "captain"]));
+        assert_eq!((own.kinds.len(), own.primary_member), (3, Some(2)));
+        assert!(!own.fits(&slots(["pikeman", "", "captain"])));
+        let design = slots(["pikeman", "dragoon", "banneret"]);
+        assert!(own.fits(&design) && !own.fits(&design[..2]));
+        let made = own.designed(&design);
+        let kinds: Vec<&str> = made.kinds.iter().map(Id::as_str).collect();
+        assert_eq!(kinds, ["front", "front", "flank", "flank", "captain"]);
+        assert_eq!(
+            (made.primary_member, made.primary_position),
+            (Some(4), Some(4))
+        );
+        assert_eq!(made.primary, Some(Id::from("banneret")));
+        assert_eq!(made.positions[2], Some(Id::from("dragoon")));
     }
 
     #[test]
@@ -377,10 +450,7 @@ mod tests {
             broken: Default::default(),
             broken_types: Vec::new(),
         };
-        let component = |slots: [Option<&str>; 3]| tgdata::OrganizationComponent {
-            layout: Id::from("squad"),
-            slots: slots.map(|s| s.map(Id::from)).to_vec(),
-        };
+        let component = |slots: [Option<&str>; 3]| slots.map(|s| s.map(Id::from));
         let whole = component([Some("rifle"), Some("mortar"), Some("captain")]);
         let locked = layout(vec![false, true, true]);
         assert_eq!(standing_for(&locked, &whole), Some(Id::from("mortar")));

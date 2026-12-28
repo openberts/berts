@@ -84,6 +84,48 @@ impl GameData {
             .collect()
     }
 
+    /// The company templates each settlement template's favourites start
+    /// as, by the settlement's id, those with a unit that builds first
+    /// ([recruiting#default-layouts]).
+    ///
+    /// [recruiting#default-layouts]: ../../../docs/spec/recruiting.toml
+    pub fn default_favourites(&self) -> HashMap<Id, Vec<Id>> {
+        let definitions = self.definitions();
+        let things = definitions.by_id(&self.translations());
+        let layouts = self.layouts();
+        let requires = self.requirements();
+        let units: HashMap<Id, Vec<Id>> = (definitions.things.iter())
+            .filter_map(|t| Some((t.id.clone(), company(&t.thing, &layouts, &things)?)))
+            .collect();
+        let builds = |u: &Id| things.get(u).is_some_and(|t| t.builder_component.is_some());
+        let most = self.favourite_slots();
+        (self.settlement_recruits().into_iter())
+            .map(|(settlement, list)| (settlement, defaults(list, &units, &requires, builds, most)))
+            .collect()
+    }
+
+    /// How many favourite designs a player keeps for each kind of
+    /// settlement.
+    pub fn favourite_slots(&self) -> usize {
+        self.avar(|v| v.favorites_max).unwrap_or(20)
+    }
+
+    /// How many rows a player's favourite designs are shown in.
+    pub fn favourite_rows(&self) -> usize {
+        self.avar(|v| v.favorites_rows).unwrap_or(2).max(1)
+    }
+
+    /// The archive path of the picture of each property that says what part
+    /// a unit plays, by the property's id ([recruiting#favourite-icon]).
+    ///
+    /// [recruiting#favourite-icon]: ../../../docs/spec/recruiting.toml
+    pub fn role_glyphs(&self) -> HashMap<Id, String> {
+        self.property_effects(|p| {
+            let glyph = p.role_glyph.as_deref().filter(|_| p.is_role_property)?;
+            crate::ui_path(glyph)
+        })
+    }
+
     /// The company templates that can be recruited, whichever settlements
     /// could have their units.
     pub fn company_templates(&self) -> HashSet<Id> {
@@ -95,6 +137,28 @@ impl GameData {
             .map(|t| t.id.clone())
             .collect()
     }
+}
+
+/// The first `most` of `list`'s companies, whose units `units` has, with
+/// every unit needing a structure and no property, those with a unit that
+/// `builds` first.
+fn defaults(
+    list: Vec<Id>,
+    units: &HashMap<Id, Vec<Id>>,
+    requires: &HashMap<Id, Requires>,
+    builds: impl Fn(&Id) -> bool,
+    most: usize,
+) -> Vec<Id> {
+    let of = |c: &Id| units.get(c).map_or(&[][..], Vec::as_slice);
+    let plain = |u: &Id| {
+        (requires.get(u)).is_some_and(|r| !r.structures.is_empty() && r.properties.is_empty())
+    };
+    let (mut out, rest): (Vec<Id>, Vec<Id>) = (list.into_iter())
+        .filter(|c| of(c).iter().all(plain))
+        .partition(|c| of(c).iter().any(&builds));
+    out.extend(rest);
+    out.truncate(most);
+    out
 }
 
 /// Whether `thing` is an element that can be recruited, as units are unless
@@ -200,6 +264,37 @@ mod tests {
         assert_eq!(company_of(&with("captained", "\trecruitable = no\n")), None);
         let yes = with("leaderless", "\trecruitable = YES\n");
         assert_eq!(company_of(&yes), Some(vec![id]));
+    }
+
+    #[test]
+    fn default_favourites_need_structures_alone_and_put_builders_first() {
+        let ids = |ids: &[&str]| ids.iter().map(|&i| Id::from(i)).collect::<Vec<_>>();
+        let units = HashMap::from([
+            (Id::from("bowmen"), ids(&["bowman", "captain"])),
+            (Id::from("knights"), ids(&["knight", "captain"])),
+            (Id::from("engineers"), ids(&["bowman", "engineer"])),
+            (Id::from("pikemen"), ids(&["pikeman"])),
+            (Id::from("heroes"), ids(&["bowman", "hero"])),
+        ]);
+        let needs = |structures: &[&str], properties: &[&str]| Requires {
+            structures: structures.iter().map(|s| ids(&[s])).collect(),
+            properties: ids(properties),
+            hide: true,
+        };
+        // Needing a property rules a company out, and so does a unit that
+        // needs nothing at all.
+        let requires = HashMap::from([
+            (Id::from("bowman"), needs(&["woodmill"], &[])),
+            (Id::from("knight"), needs(&["stable"], &["chivalry"])),
+            (Id::from("captain"), needs(&["village"], &[])),
+            (Id::from("engineer"), needs(&["village"], &[])),
+            (Id::from("pikeman"), needs(&["blacksmith"], &[])),
+        ]);
+        let list = ids(&["heroes", "bowmen", "knights", "engineers", "pikemen"]);
+        let builds = |u: &Id| u.as_str() == "engineer";
+        let of = |most| defaults(list.clone(), &units, &requires, builds, most);
+        assert_eq!(of(20), ids(&["engineers", "bowmen", "pikemen"]));
+        assert_eq!(of(2), ids(&["engineers", "bowmen"]));
     }
 
     #[test]

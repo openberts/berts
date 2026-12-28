@@ -10,6 +10,7 @@ pub mod actions;
 pub mod chat;
 pub mod clock;
 pub mod displays;
+pub mod favourites;
 pub mod groups;
 pub mod idle;
 pub mod messages;
@@ -47,6 +48,7 @@ impl Plugin for ModernHudPlugin {
             (
                 actions::spawn,
                 object_display::spawn,
+                favourites::spawn,
                 resource_bar::spawn,
                 idle::spawn,
                 // The panel's tooltips share the strip's box.
@@ -87,6 +89,8 @@ impl Plugin for ModernHudPlugin {
                     actions::show,
                     object_display::show_formations,
                     object_display::show_card_buttons,
+                    object_display::give_way,
+                    (crate::favourites::show, favourites::light),
                     resource_bar::show,
                     times::show,
                     politics::show,

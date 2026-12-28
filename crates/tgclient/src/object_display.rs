@@ -39,6 +39,7 @@ mod portrait;
 mod refresh;
 mod tips;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -51,8 +52,8 @@ use tgsim::{Pause, Target, World};
 use crate::ui::{self, Hint, visible};
 use crate::{Loaded, Local, Orders, Screen, Selection, Sim, banners};
 
+pub(crate) use cards::MakeUp;
 pub(crate) use cards::{captain, card_groups, card_places, lone, newest_first, small_bars};
-use cards::{positions_of, primary_member_of, standing_for};
 pub use choosing::choose;
 use choosing::formation_property;
 pub(crate) use ledger::economy_line;
@@ -617,22 +618,9 @@ pub struct Looks {
     /// Each technology's research button icon, by id, for what's being
     /// researched.
     pub(crate) technologies: HashMap<Id, String>,
-    /// The template in each organization's primary slot, by the
-    /// organization's; none for one with no such slot.
-    pub(crate) primaries: HashMap<Id, Option<Id>>,
-    /// The unit template that stands for each organization's, as a control
-    /// group's picture: see [`standing_for`].
-    pub(crate) standing_for: HashMap<Id, Id>,
-    /// Each member's slot property, e.g. `front`, in member order, for
-    /// an organization of each template that's whole.
-    pub(crate) kinds: HashMap<Id, Vec<Id>>,
-    /// Which member, in member order, holds the primary position of an
-    /// organization of each template that's whole, for those with one.
-    pub(crate) primary_members: HashMap<Id, usize>,
-    /// Every position of each organization template's layout, in order,
-    /// with the unit template its own template names for it, and which
-    /// is the primary one, for those with one.
-    pub(crate) positions: HashMap<Id, (Vec<Option<Id>>, Option<usize>)>,
+    /// What an organization of each template is made up of, as its template
+    /// has it, for those with a layout: see [`Looks::make_up`].
+    pub(crate) make_ups: HashMap<Id, MakeUp>,
     /// The names of experience levels, by their properties' ids.
     pub(crate) levels: HashMap<Id, String>,
     /// The game's words for speeds, each with the speeds it's for.
@@ -656,6 +644,16 @@ pub struct Looks {
 pub(crate) type PropertyTip = (Id, String, String, Color);
 
 impl Looks {
+    /// What `organization` is made up of while it's whole: to its own design
+    /// where it has one, else as its template has it.
+    pub(crate) fn make_up(&self, organization: &tgsim::Organization) -> Option<Cow<'_, MakeUp>> {
+        let own = self.make_ups.get(&organization.template)?;
+        Some(match &organization.design {
+            Some(design) if own.fits(design) => Cow::Owned(own.designed(design)),
+            _ => Cow::Borrowed(own),
+        })
+    }
+
     /// The icon, tooltip and tint of each of `properties` that has a
     /// look, as many as the display has places for, and a tooltip listing
     /// the rest if there are more.
@@ -724,28 +722,10 @@ pub fn setup(
     let game = &loaded.game;
     let layouts = game.layouts();
     let components = game.organization_components();
-    let primaries = components.iter().map(|(id, o)| {
-        let slot = layouts.get(&o.layout).and_then(|l| l.primary);
-        (id.clone(), slot.and_then(|s| o.slots.get(s)?.clone()))
+    let make_ups = (components.into_iter()).filter_map(|(id, o)| {
+        let layout = Arc::new(layouts.get(&o.layout)?.clone());
+        Some((id, MakeUp::of(&layout, &o.slots)))
     });
-    let standing_for = components.iter().filter_map(|(id, o)| {
-        let layout = layouts.get(&o.layout)?;
-        Some((id.clone(), standing_for(layout, o)?))
-    });
-    let kinds = components.iter().filter_map(|(id, o)| {
-        let layout = layouts.get(&o.layout)?;
-        let start = layout.formations.get(layout.default)?;
-        let filled = o.slots.iter().enumerate().filter(|(_, e)| e.is_some());
-        let kinds = filled.flat_map(|(i, _)| {
-            let kind = layout.kinds.get(i).cloned().unwrap_or_else(|| Id::from(""));
-            std::iter::repeat_n(kind, start.slots.get(i).map_or(1, Vec::len))
-        });
-        Some((id.clone(), kinds.collect()))
-    });
-    let primary_members = (components.iter())
-        .filter_map(|(id, o)| Some((id.clone(), primary_member_of(layouts.get(&o.layout)?, o)?)));
-    let positions = (components.iter())
-        .filter_map(|(id, o)| Some((id.clone(), positions_of(layouts.get(&o.layout)?, o)?)));
     let (technologies, listings) = (game.technologies(), game.listings());
     let names = (technologies
         .iter()
@@ -770,11 +750,7 @@ pub fn setup(
     }
     let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, Color::srgb_from_array);
     commands.insert_resource(Looks {
-        primaries: primaries.collect(),
-        standing_for: standing_for.collect(),
-        kinds: kinds.collect(),
-        primary_members: primary_members.collect(),
-        positions: positions.collect(),
+        make_ups: make_ups.collect(),
         levels: game.level_names(),
         speeds: game.speed_words(),
         modifiers: {

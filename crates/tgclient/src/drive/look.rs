@@ -187,6 +187,9 @@ pub(crate) struct Tooltip {
     pub(crate) notes: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) why: Option<String>,
+    /// What a company's made up of, saying which it can't be yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) units: Vec<String>,
 }
 
 impl Tooltip {
@@ -208,6 +211,14 @@ impl Tooltip {
             rows: rows.collect(),
             notes: tip.notes.clone(),
             why: tip.why.clone(),
+            units: (tip.units.iter())
+                .map(|unit| {
+                    let number = unit.number.iter().map(String::as_str);
+                    let lacking = (!unit.offered).then_some("(not available)");
+                    let words = std::iter::once(unit.name.as_str()).chain(number);
+                    words.chain(lacking).collect::<Vec<_>>().join(" ")
+                })
+                .collect(),
         }
     }
 
@@ -224,6 +235,7 @@ impl Tooltip {
             rows: Vec::new(),
             notes: lines,
             why: None,
+            units: Vec::new(),
         })
     }
 }
@@ -897,6 +909,7 @@ mod tests {
         world.insert_resource(crate::actions::Looks::bare());
         world.init_resource::<crate::control_groups::ControlGroups>();
         world.init_resource::<crate::keys::Bindings>();
+        world.init_resource::<crate::favourites::Favourites>();
         world.init_resource::<Orders>();
         let construct = "construct".to_string();
         let offers = ordered_to(&mut world);

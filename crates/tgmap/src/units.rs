@@ -369,7 +369,8 @@ pub struct Organization {
     /// group. None for a unit on its own.
     pub foremost: Option<Id>,
     /// The unit in each of its layout's slots, where it was made to a
-    /// [`Blueprint`]'s design rather than as its template has it.
+    /// [`Blueprint`]'s design or read from a map's record of it, rather
+    /// than raised as its template has it.
     pub design: Option<Vec<Option<Id>>>,
     /// Whether it's marked as one no player commands
     /// ([saved-games#load-uncommanded]).
@@ -463,6 +464,17 @@ impl Blueprint {
     /// The slot of the member that leads it.
     pub fn primary(&self) -> Option<usize> {
         self.layout.primary
+    }
+
+    /// How many members each slot of the layout holds once it's filled.
+    pub fn numbers(&self) -> Vec<usize> {
+        let start = &self.layout.formations[self.layout.default];
+        start.slots.iter().map(Vec::len).collect()
+    }
+
+    /// The first locked slot, whose unit a design is known by.
+    pub fn front(&self) -> Option<usize> {
+        self.layout.locked.iter().position(|&l| l)
     }
 
     /// Whether `units`, one for each slot, are a complete design: locked
@@ -754,6 +766,15 @@ pub(crate) fn organizations(
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
             organization.foremost = layout.and_then(|l| foremost(l, &stored.slots));
+            // Its record says what's in its slots, whatever its template has.
+            organization.design =
+                layout
+                    .filter(|l| l.kinds.len() == stored.slots.len())
+                    .map(|_| {
+                        (stored.slots.iter())
+                            .map(|s| (!s.is_empty()).then(|| Id::from(s.as_str())))
+                            .collect()
+                    });
             Some(organization)
         })
         .collect()

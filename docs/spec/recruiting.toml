@@ -60,7 +60,7 @@ text = '''A side also holds an allowance for each unit type, and an entry is hid
 [[topic.rule]]
 id = "hero-allowance"
 tags = ["code"]
-text = '''Kohan II's heroes are the other kind: each hero in the side's pool is an allowance of one, so a design naming a hero is offered only while that hero is available ([companies](companies.toml)).'''
+text = '''Kohan II's heroes are the other kind: each hero in the side's pool is an allowance of one, so a design with a hero in any position is offered only while that hero is available ([companies](companies.toml)). That goes for a template's own make-up too: `company_abaddon` can't be recruited by any route while the side doesn't have Abaddon available.'''
 
 [[topic.rule]]
 id = "aa-allowance-restrictions-only"
@@ -88,7 +88,19 @@ text = '''A company is recruited from a design: a company template plus a unit f
 [[topic.rule]]
 id = "recruit-menu"
 tags = ["code", "data"]
-text = '''The Recruit menu offers saved designs as favourites, Custom Company (the company editor), Load Last Company, Save to Favorites and Reset Favorites ("Resets this nation's favorites to the default layouts"). Favourites are kept per player and per settlement type (each nation's settlement definition, e.g. `human_settlement`), outside the game's data.'''
+text = '''Recruit opens the Recruit menu. The command grid then has three buttons, never greyed or left out, each at its `index` in `action_buttons.tgi`: Custom Company (the company editor) first, Reset Favorites fourth and Cancel twelfth. The favourites bar (`FavoritesDisplay`) comes up in the control panel in place of the object display, and is on screen only while the menu is open.'''
+quirk = '''`action_buttons.tgi` also defines Load Last Company (`LastCreated`, index 1) and Save to Favorites (`SaveToFavoriteActivate`, index 2), with names and tooltips, but the game never puts them on the grid and no shipped hotkey is mapped to them. They were evidently meant to fill the second and third slots.'''
+
+[[topic.rule]]
+id = "recruit-menu-closes"
+tags = ["code"]
+text = '''
+The menu closes, bringing back the object display and the settlement's own commands, on any of:
+- Cancel;
+- a company ordered from a favourite, or from the editor;
+- the editor being closed;
+- the selection changing, or the settlement ceasing to exist.
+'''
 
 [[topic.rule]]
 id = "editor-candidates"
@@ -113,19 +125,20 @@ tags = ["code", "data"]
 text = '''The front line picks the template. Choosing a front-line unit the current template can't take switches the design to the first company template, in data order, that the side may have and whose locked position holds that unit, keeping the units already placed wherever the new layout takes them. Flank, support and captain are free choices. With nothing chosen yet, the editor starts from the settlement's `default_layout_ids` (`company_standard`).'''
 
 [[topic.rule]]
-id = "design-hero-captain"
-tags = []
-text = '''A design can name a hero for its captain ([companies](companies.toml#heroes)).'''
-
-[[topic.rule]]
 id = "design-complete"
 tags = ["code"]
-text = '''The design can be recruited when it's complete (locked positions as the template has them, every required position filled) and every unit in it is offered. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)).'''
+text = '''The editor's Recruit button is enabled when the design is complete (locked positions as the template has them, every required position filled), every unit in it is offered and the settlement isn't under siege. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)).'''
 
 [[topic.rule]]
 id = "design-tooltip"
-tags = ["code"]
-text = '''A design's tooltip (on a favourite, and on the editor's Recruit button) lists what it still requires ("Requires"), its cost ("Cost") and its upkeep ("Upkeep"): cost and upkeep are the template's own plus every position's unit, as the company will pay them (below).'''
+tags = ["code", "data"]
+text = '''
+A design's tooltip (on a favourite, and on the editor's Recruit button) reads, from the top:
+- on a favourite while the company editor is open, a line with the key that saves to that slot: "%s Save to Favorite" (`hotkey_save_to_slot`), the key in brackets and yellow;
+- the title, "%s Company" (`ui_tooltip_organization_title`) with the name of the front-line unit, in the `ToolTipName` font; the rest is in the default one. A favourite's title has the key that recruits it in front, as [key-in-brackets](commands.toml#key-in-brackets) does: "(1)Bowman Company";
+- after a blank line, "Cost" and "Upkeep" when the design is offered, the template's own plus every position's unit's, as the company will pay them (below). When it isn't, "Requires" and what's missing instead, left out when there's nothing to name, as for a hero who isn't available;
+- after another blank line, a line for each filled position in the layout's order: the unit's name, with "x" and the number (`ui_tooltip_elements_number`) when the position holds more than one. The number isn't written straight after the name but in a column of its own ("Bowman", a gap, then "x4"): it starts `UITabWidth` (`AVars_Locale.tgi`, 100) layout units from the text's left edge, or one space after the name when the name reaches past that. A unit that isn't offered has its line in the colour of the "Requires" heading.
+'''
 
 [[topic]]
 title = "Favourites"
@@ -134,17 +147,61 @@ under = "Company designs (Kohan II)"
 [[topic.rule]]
 id = "favourite-slots"
 tags = ["code", "data"]
-text = '''There are 20 favourite slots (`FavoritesMax`, an `AVars` setting no shipped file sets, default 20), shown in 2 rows (`FavoritesRows`, default 2).'''
+text = '''There are 20 favourite slots (`FavoritesMax`, an `AVars` setting no shipped file sets, default 20) in 2 rows (`FavoritesRows`, default 2), filling the top row from the left and then the next. The bar is divided into equal cells, `FavoritesMax` / `FavoritesRows` to a row, and each button is centred in its cell. With the shipped bar (433 × 167) and buttons (37 × 72) a cell is 43.3 × 83.5, which leaves 6.3 between buttons across, 11.5 down, and half that at the edges.'''
+
+[[topic.rule]]
+id = "favourites-kept"
+tags = ["code"]
+text = '''Favourites are kept per player and per settlement type (each nation's settlement definition, e.g. `human_settlement`), outside the game's data and from one match to the next. They're written as soon as one changes. A saved design whose template is unknown, or with any unit that's unknown or that its position can't take, comes back as an empty slot.'''
+
+[[topic.rule]]
+id = "favourite-emptied-position"
+tags = ["code"]
+text = '''A position the player left empty in a saved design comes back, the next time the game is started, with the unit the template itself has there, if it has one.'''
+quirk = '''Only the filled positions are saved, so the game can't tell an emptied one from one never changed. The design was evidently meant to come back as it was saved.'''
 
 [[topic.rule]]
 id = "favourite-icon"
 tags = ["code", "data"]
-text = '''A favourite's button shows the icon (`[View] icon`) of the unit in the design's first locked position (the front line, which fixes the template; company templates have no icon of their own, only the `banner_icon` their banner uses). Below it, four small icons for the design's flank, flank, support and support positions (`role_property` in `UI/Game/favorites_display.tgi`): each shows the `role_glyph` of that position's unit's role property (a property with `is_role_property`, in `Properties/properties_role.tgi`, e.g. `bow.png` for `role_archer`), or `UI/game/Favorites/Empty.png` when it's empty. The captain gets none.'''
+text = '''
+A favourite's button shows the icon (`[View] icon`) of the unit in the design's first locked position, with the player's colour in the patches where the picture's alpha is low. That's the front line, which fixes the template; company templates have no icon of their own, only the `banner_icon` their banner uses.
+- Those patches are places such as the shield and helmet in `BowmanIcon.tga`. Each pixel is picture × alpha + player's colour × (1 − alpha). Where the alpha is full the picture is as drawn, so an icon with no such patches, such as `CatapultIcon.tga`, shows none of the colour.
+- The icon is always solid: the button's frame never shows through the patches.
+- Below the icon are four small ones in two rows (`lines`), one in each corner of the button's `RolePanel`: the two flanks above and the two supports below (`role_property`).
+- Each shows the `role_glyph` of the role property of the unit there (a property with `is_role_property`, in `Properties/properties_role.tgi`, e.g. `bow.png` for `role_archer`), or `UI/game/Favorites/Empty.png` when the position is empty. A layout's one flank position fills both flank icons.
+- The captain and locked positions get none.
+- The small icons never take the player's colour.
+'''
+
+[[topic.rule]]
+id = "favourite-empty"
+tags = ["code"]
+text = '''An empty slot's button keeps its frame, with no unit icon and four `Empty.png`s below. It has no tooltip and clicking it does nothing, except while the company editor is open: its tooltip is then the line for saving to it alone, and a click works as in [favourite-click](#favourite-click).'''
 
 [[topic.rule]]
 id = "favourite-disabled"
-tags = ["code", "guess"]
-text = '''A favourite that isn't offered at this settlement is shown disabled.'''
+tags = ["code"]
+text = '''A favourite is offered at a settlement when every unit in it is; whether a required position is empty isn't looked at. One that isn't offered has its icon and role icons greyed, as a [greyed command's icon](commands.toml#greyed-icon-colour) is. The unit's icon takes the player's colour first and is greyed after, so the patches turn plain grey like the rest, and the player's colour only decides how light they are. It's never hidden, its button still lights up under the mouse and shows its tooltip, and clicking it does nothing, with no message. Whether each is offered is checked again every second.'''
+
+[[topic.rule]]
+id = "favourite-click"
+tags = ["code", "data"]
+text = '''
+Clicking an offered favourite, or pressing its key (1 to 9 then 0 for the first ten slots, the same with Shift for the rest), recruits it at once and closes the Recruit menu.
+- The menu closes even when the order is then refused, for the unit limit ([kohan-ii-no-queue](#kohan-ii-no-queue)) or for gold ([recruit-cost](#recruit-cost)). When both fall short, only the limit's message is given.
+- If the settlement has come under siege since the menu opened, the click does nothing, with no message, and the menu stays open.
+- While the company editor is open, a click loads the favourite into the editor instead, offered or not. An empty slot puts the editor back to the design it starts from for Custom Company.
+'''
+
+[[topic.rule]]
+id = "favourite-right-click"
+tags = ["code"]
+text = '''Right-clicking a favourite opens the company editor on that design, offered or not; on an empty slot the editor opens as it does for Custom Company. While the editor is already open, a right click stores the editor's design in that slot instead.'''
+
+[[topic.rule]]
+id = "favourite-preview"
+tags = ["code", "data"]
+text = '''Pointing at a favourite that isn't empty shows what it would cost on the [preview bar](economy.toml#preview-bar).'''
 
 [[topic.rule]]
 id = "reset-favorites"
@@ -153,18 +210,34 @@ text = '''Reset Favorites asks "Reset Favorites?" first, then refills this settl
 
 [[topic.rule]]
 id = "default-layouts"
-tags = ["code"]
-text = '''The default layouts for a settlement type are company templates themselves, each with its own make-up (the template's `[OrganizationComponent]` slots): every template, in data order, that is recruitable, whose every unit could appear in that kind of settlement (as for the editor's lists, above) and whose every unit needs no property (no technology). Templates with a builder unit come first, then the rest, until the 20 slots are full; any slots left over stay empty.'''
+tags = ["code", "data"]
+text = '''
+The default layouts for a settlement type are company templates themselves, each with its own make-up (the template's `[OrganizationComponent]` slots). They are the templates, in data order, that are recruitable and whose every unit:
+- requires at least one structure, and only ones that kind of settlement could ever have (as for the [editor's lists](#editor-candidates), except that there a unit requiring none passes, and here it rules the template out);
+- requires no property (no technology).
+
+Templates with a builder unit come first, then the rest, until the 20 slots are full; any slots left over stay empty. The list is the same for every side and match: what a side may have, its heroes included, isn't looked at. `company_abaddon` and `company_abaddon2` are in no settlement type's defaults, since the hero who is their front line requires no structure.
+'''
 
 [[topic.rule]]
 id = "save-to-favorites"
-tags = ["code", "data", "guess"]
-text = '''Save to Favorites ("Allows you to save your current layout to a favorite slot.", or the editor's Save button) turns the cursor into "Save To Favorite" and the player clicks the slot to store the design in; whatever was there is replaced. There's no "full": any slot can be overwritten.'''
+tags = ["code", "data"]
+text = '''
+Only the company editor's design can be stored, so only while the editor is open. Whatever was in the slot is replaced. There are three ways:
+- the editor's Save button, then a click on a slot. Until then the cursor is `save_to_favorite` and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
+- a right click on a slot;
+- the slot's `SaveToFavorite` key (Ctrl, or Ctrl and Shift, with the digit), which stores it at once.
+'''
+
+[[topic.rule]]
+id = "save-wait-ends"
+tags = ["code"]
+text = '''The Save button's wait ends on a left click on a slot, which stores the design there, or, storing nothing, on a left or right click on the map. Clicks on other buttons don't end it, and nor does a right click on a slot, though that stores the design too.'''
 
 [[topic.rule]]
 id = "load-last-company"
-tags = ["code", "guess"]
-text = '''Load Last Company ("Loads the last company you created.") recruits again the last design this player recruited, at the selected settlement, if that design is offered there; otherwise nothing happens. One design is remembered per player, whichever settlement it was recruited at.'''
+tags = ["code"]
+text = '''The game remembers the last design the player recruited in this match, whether from a favourite or the editor and at whichever settlement, with its hero if it named one. An order refused for gold or the unit limit counts too. Load Last Company would recruit it again at the selected settlement if it's offered there, but nothing in the shipped game gives that command ([recruit-menu](#recruit-menu)).'''
 
 [[topic]]
 title = "Cost, limit and time"
@@ -366,6 +439,11 @@ by = "analysis"
 asked = 2026-11-16
 
 [[open]]
-q = '''What clicking a favourite does: recruit it at once, or load it into the editor (and what right-clicking one does).'''
+q = '''Whether closing the company editor with Escape while its Save button waits for a slot also ends the wait, or leaves the cursor as it was until the next click.'''
+by = "implementer"
+asked = 2026-12-28
+
+[[open]]
+q = '''What comes of saving a design in the company editor with its captain (a required position) taken out, then clicking that favourite: whether the editor lets it be saved, and what company the order makes. The bar shows such a favourite as offered.'''
 by = "analysis"
-asked = 2026-11-16
+asked = 2026-12-28

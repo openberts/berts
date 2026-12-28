@@ -514,8 +514,8 @@ text = '''`GameMenuResignDialog` (`game_menu.tgi`), and the game menu itself.'''
 
 [[topic.rule]]
 id = "favorites-display"
-tags = []
-text = '''`FavoritesDisplay` (`favorites_display.tgi`) is made with the control panel but isn't on screen at the start.'''
+tags = ["code", "data"]
+text = '''`FavoritesDisplay` (`favorites_display.tgi`), Kohan II's favourites bar, takes the object display's place in the control panel while the [Recruit menu](recruiting.toml#recruit-menu) is open.'''
 
 [[topic.rule]]
 id = "sai-debug"

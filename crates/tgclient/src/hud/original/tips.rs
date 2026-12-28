@@ -320,7 +320,8 @@ fn write(
             let more = tip.help.is_some()
                 || !tip.table.is_empty()
                 || !tip.notes.is_empty()
-                || tip.why.is_some();
+                || tip.why.is_some()
+                || !tip.units.is_empty();
             title(lines, &tip.title, more);
             if let Some(help) = &tip.help {
                 lines.spawn(line(help, pane.body));
@@ -373,6 +374,32 @@ fn write(
             }
             if let Some(why) = &tip.why {
                 lines.spawn(line(why, pane.short));
+            }
+            let above = !tip.table.is_empty() || tip.why.is_some();
+            if above && !tip.units.is_empty() {
+                lines.spawn(text("\u{a0}", pane.body));
+            }
+            for unit in &tip.units {
+                let colour = if unit.offered { pane.body } else { pane.short };
+                let Some(number) = &unit.number else {
+                    lines.spawn(line(&unit.name, colour));
+                    continue;
+                };
+                // The number in the column the table's amounts are in.
+                let apart = Measured {
+                    gap: Some(SPACE),
+                    ..default()
+                };
+                let name = Measured {
+                    min_width: Some(TAB - SPACE),
+                    ..default()
+                };
+                lines
+                    .spawn((Node::default(), apart, Pickable::IGNORE))
+                    .with_children(|line| {
+                        line.spawn((text(&unit.name, colour), Node::default(), name));
+                        line.spawn(text(number, colour));
+                    });
             }
         }
     }

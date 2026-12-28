@@ -55,6 +55,7 @@ mod drive;
 mod effects;
 mod emblem;
 mod facing;
+mod favourites;
 mod fields;
 mod flares;
 mod fog;
@@ -908,6 +909,8 @@ fn plays(app: &mut App) {
         .init_per_match::<flares::Flares>()
         .init_per_match::<wall_places::WallPlaces>()
         .init_resource::<supply::Border>()
+        .init_resource::<favourites::Favourites>()
+        .init_per_match::<favourites::Drawings>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
         .init_resource::<supply::Outline>()
@@ -964,6 +967,7 @@ fn plays(app: &mut App) {
                     minimap::setup,
                     button_flashes::setup,
                     actions::setup,
+                    favourites::setup,
                     object_display::setup,
                     resource_bar::setup,
                     supply::setup,
@@ -1061,7 +1065,7 @@ fn plays(app: &mut App) {
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
                     actions::fill_slots,
-                    actions::name_slots,
+                    (actions::name_slots, favourites::name),
                     button_flashes::follow,
                     actions::sound_slots,
                     actions::hover,
