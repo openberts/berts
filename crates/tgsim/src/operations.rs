@@ -66,7 +66,20 @@ impl World {
                 }
                 self.launch_strike(player, operation, &strike, at, on);
             }
-            Some(Operation::Summon(summon)) => self.summon(player, operation, &summon, at)?,
+            Some(Operation::Summon(summon)) => {
+                // Called off if what it was given on can't take it any more
+                // ([special-ops#clicked-thing-refused]).
+                //
+                // [special-ops#clicked-thing-refused]: ../../../docs/spec/special-ops.toml
+                let given = on.is_some();
+                let on = on
+                    .filter(|&on| self.piece_exists(on))
+                    .and_then(|on| self.summon_catches(player, operation, on));
+                if given && on.is_none() {
+                    return Err(Refused::Unable);
+                }
+                self.summon(player, operation, &summon, at, on)?
+            }
             Some(Operation::Steal(theft)) => self.steal(player, &theft, on)?,
             None => return Err(Refused::Unable),
         }
