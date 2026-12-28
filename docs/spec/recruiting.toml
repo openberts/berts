@@ -164,10 +164,13 @@ quirk = '''Only the filled positions are saved, so the game can't tell an emptie
 id = "favourite-icon"
 tags = ["code", "data"]
 text = '''
-A favourite's button shows the icon (`[View] icon`) of the unit in the design's first locked position, tinted with the player's colour. That's the front line, which fixes the template; company templates have no icon of their own, only the `banner_icon` their banner uses.
-- Below it are four small icons in two rows (`lines`), one in each corner of the button's `RolePanel`: the two flanks above and the two supports below (`role_property`).
+A favourite's button shows the icon (`[View] icon`) of the unit in the design's first locked position, with the player's colour in the patches where the picture's alpha is low. That's the front line, which fixes the template; company templates have no icon of their own, only the `banner_icon` their banner uses.
+- Those patches are places such as the shield and helmet in `BowmanIcon.tga`. Each pixel is picture × alpha + player's colour × (1 − alpha). Where the alpha is full the picture is as drawn, so an icon with no such patches, such as `CatapultIcon.tga`, shows none of the colour.
+- The icon is always solid: the button's frame never shows through the patches.
+- Below the icon are four small ones in two rows (`lines`), one in each corner of the button's `RolePanel`: the two flanks above and the two supports below (`role_property`).
 - Each shows the `role_glyph` of the role property of the unit there (a property with `is_role_property`, in `Properties/properties_role.tgi`, e.g. `bow.png` for `role_archer`), or `UI/game/Favorites/Empty.png` when the position is empty. A layout's one flank position fills both flank icons.
 - The captain and locked positions get none.
+- The small icons never take the player's colour.
 '''
 
 [[topic.rule]]
@@ -178,7 +181,7 @@ text = '''An empty slot's button keeps its frame, with no unit icon and four `Em
 [[topic.rule]]
 id = "favourite-disabled"
 tags = ["code"]
-text = '''A favourite is offered at a settlement when every unit in it is; whether a required position is empty isn't looked at. One that isn't offered has its icon and role icons greyed. It's never hidden, its button still lights up under the mouse and shows its tooltip, and clicking it does nothing, with no message. Whether each is offered is checked again every second.'''
+text = '''A favourite is offered at a settlement when every unit in it is; whether a required position is empty isn't looked at. One that isn't offered has its icon and role icons greyed, as a [greyed command's icon](commands.toml#greyed-icon-colour) is. The unit's icon takes the player's colour first and is greyed after, so the patches turn plain grey like the rest, and the player's colour only decides how light they are. It's never hidden, its button still lights up under the mouse and shows its tooltip, and clicking it does nothing, with no message. Whether each is offered is checked again every second.'''
 
 [[topic.rule]]
 id = "favourite-click"
