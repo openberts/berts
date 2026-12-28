@@ -1000,7 +1000,7 @@ fn plays(app: &mut App) {
             Update,
             (
                 (
-                    fog::look,
+                    (fog::look, fog::fade).chain(),
                     (fog::shade_ground, fog::hide_scenery),
                     // So new models' clocks are set before they first play.
                     spawn_views.before(tgrender::models::pace),
