@@ -195,7 +195,7 @@ text = '''A design can name a hero for its captain ([recruiting](recruiting.toml
 [[topic.rule]]
 id = "design-hero-availability"
 tags = ["code"]
-text = '''Such a design can be recruited only while its hero is available: in the pool, alive and not leading a company. Until then it isn't offered at all (its favourite, Load Last Company and the editor's Recruit button do nothing), so a company is never made from it with a plain captain or none.'''
+text = '''Such a design can be recruited only while its hero is available: in the pool, alive and not leading a company. Until then it isn't offered at all (its favourite and the editor's Recruit button do nothing), so a company is never made from it with a plain captain or none.'''
 
 [[topic.rule]]
 id = "pool-keeps-experience"
