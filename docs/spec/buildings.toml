@@ -344,6 +344,20 @@ A building is under siege while any of these holds:
 '''
 
 [[topic.rule]]
+id = "settlement-siege-conditions"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+A Kohan II settlement comes under siege as a whole, by its centre: its other structures are under siege exactly when it is. The centre is under siege while any of these holds:
+- an enemy damaged the centre, or anything else of the settlement's, within the last `UnderSiegeRecentlyDamagedSeconds` (7);
+- a bombarder still holds the centre or the settlement as its target, as above;
+- an enemy its militia are on guard against ([settlements](settlements.toml#militia-guard-range)) is inside the walls while the walls aren't whole, that is while any piece is missing or unfinished. A settlement with no walls counts as open all round, so there any such enemy near enough to bring the militia out will do, before a blow is struck.
+
+Forts and outposts belong to no settlement and go by the ordinary conditions.
+'''
+
+[[topic.rule]]
 id = "not-siege"
 tags = ["code"]
 text = '''What doesn't count: enemies being near, being seen, being targeted, being engaged by a regiment or fired at without effect, and the building firing on enemies itself. A building with its own guns (a bunker, an HQ's `[DefenderComponent]`) that spots or shoots at enemies isn't under siege until an enemy actually damages it.'''

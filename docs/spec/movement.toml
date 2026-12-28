@@ -1,6 +1,7 @@
 subject = "Movement"
 summary = '''How a ground unit drives a route once it has one: turning, speed, corners, what it does about a spot it can't turn onto, when it counts as arrived, the Explore order, and how a truck's trailer follows. It also covers where a planned route's points go ([Where a route's points go](#where-a-routes-points-go)), and when there's no route to be had ([Moves that can't be made](#moves-that-cant-be-made)). What a mind saves about a move is in [saved state](saved-state.toml).'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "Turn types"
@@ -14,7 +15,7 @@ text = '''A mover's `turn_type` is `INSTANT`, `IN_PLACE` or `WHILE_MOVING`. `INS
 id = "turn-rate"
 tags = ["code", "data"]
 text = '''
-`IN_PLACE` and `WHILE_MOVING` move alike: nothing in how the unit turns, drives or arrives tells them apart. Both turn at a fixed rate, whatever speed the unit is doing at the time: its top speed ([A unit's top speed](#a-units-top-speed)) ÷ `turn_radius` radians a second, worked out afresh whenever the top speed changes. Stock HQ and supply trucks (`speed_max` 3, `turn_radius` 3) turn at 1 radian a second. `turn_radians_per_sec` is never used.
+`IN_PLACE` and `WHILE_MOVING` move alike: nothing in how the unit turns, drives or arrives tells them apart. Both turn at a fixed rate, whatever speed the unit is doing at the time: its top speed ([A unit's top speed](#a-units-top-speed)) ÷ `turn_radius` radians a second, worked out afresh whenever the top speed changes. Stock HQ and supply trucks (`speed_max` 3, `turn_radius` 3) turn at 1 radian a second; of the units a Kohan II player recruits, only the catapult and the Maelstrom turn this way (`WHILE_MOVING`, radius 1.5: 1.67 radians a second at the catapult's 2.5). `turn_radians_per_sec` is never used.
 
 It drives as it turns, `IN_PLACE` or not: it never slows, stops or reverses to make a turn. So at its top speed it draws a circle of radius `turn_radius`, and at any other speed one of `turn_radius` × its speed ÷ its top speed: a tighter one while it's still accelerating or held back by its regiment.
 '''
@@ -22,7 +23,7 @@ It drives as it turns, `IN_PLACE` or not: it never slows, stops or reverses to m
 [[topic.rule]]
 id = "default-turn-type"
 tags = ["code", "data"]
-text = '''The root mover template sets `turn_type = INSTANT`, so a unit with a `turn_radius` and no `turn_type` anywhere up its template chain turns instantly and its radius does nothing. A unit that sets only `turn_radius` keeps its template's `turn_type`: stock halftracks set 1.5 over their template's `WHILE_MOVING`.'''
+text = '''The root mover template sets `turn_type = INSTANT`, so a unit with a `turn_radius` and no `turn_type` anywhere up its template chain turns instantly and its radius does nothing. A unit that sets only `turn_radius` keeps its template's `turn_type`: stock halftracks set 1.5 over their template's `WHILE_MOVING`. No Kohan II template sets one, so there a unit turns instantly unless its own definition says otherwise: the captain's radius of 2.5 and the warg's 1 do nothing.'''
 
 [[topic]]
 title = "Driving a leg"
@@ -71,7 +72,7 @@ text = '''A unit drives at its travel speed: its top speed (`speed_max` as its p
 id = "acceleration"
 tags = ["code"]
 text = '''
-Speeding up, a unit gains `acceleration` a second until it reaches the travel speed; `acceleration` 0 means it's at travel speed at once. Slowing down is always immediate: a lower travel speed is taken at once, and a unit that stops, stops dead on the step it arrives.
+Speeding up, a unit gains `acceleration` a second until it reaches the travel speed; `acceleration` 0 means it's at travel speed at once, as for every Kohan II unit. Slowing down is always immediate: a lower travel speed is taken at once, and a unit that stops, stops dead on the step it arrives.
 
 Speed carries through from one leg to the next. After a stop (the end of a move, or between tries at a missed destination) it starts from 0 again.
 '''
@@ -81,7 +82,7 @@ id = "terrain-speed-limit"
 tags = ["code", "game", "data"]
 text = '''
 Terrain sets a speed limit. Each terrain has at most one, for everyone on it:
-- It's the `TerrainSpeedModifier` amount of the last property the terrain lists that has one above 0. Stock terrains list the infantry property and then the vehicle one, so the vehicle figure is the terrain's limit: city 3, forest 2, jungle 1.5, sand and snow 3.5. The infantry figures (forest 2.5, jungle, sand and snow 2) are never used for movement.
+- It's the `TerrainSpeedModifier` amount of the last property the terrain lists that has one above 0. AA's terrains list the infantry property and then the vehicle one, so the vehicle figure is the terrain's limit: city 3, forest 2, jungle 1.5, sand and snow 3.5. The infantry figures (forest 2.5, jungle, sand and snow 2) are never used for movement. Kohan II's list one: forests 3; rough ground, marsh, sand, snow and frozen lakes 2.5; corrupted ground and pack ice 4 ([kohan-ii-terrain-limits](#kohan-ii-terrain-limits)).
 - A terrain that lists no such property has no limit.
 - The limit used is never below `TerrainMinimumMoveSpeed`, which the data files don't set; the game's own default is 0.5.
 - A terrain of type `MOUNTAIN` is given a limit of 0.0001 whatever it lists, which that floor then raises: on a mountain the limit in play is `TerrainMinimumMoveSpeed` itself, 0.5 with stock data. It doesn't depend on what any other terrain lists.
@@ -89,7 +90,24 @@ Terrain sets a speed limit. Each terrain has at most one, for everyone on it:
 - Each step, after the unit's speed has moved towards its travel speed, a speed above the limit is cut to it at once (a regiment member keeping its place then stretches its step, so it can go faster: [keeping place](#keeping-place)). It's an absolute speed, applied after every modifier of the unit's top speed, not a share of `speed_max`: a unit slower than the limit isn't affected.
 - Whether the unit holds the terrain's property plays no part, nor whether it's infantry or a vehicle: foot soldiers in forest are held to 2 like the tanks.
 - The terrain is the unit's terrain as [terrain](terrain.toml) has it: a member with its regiment (the leader, or a member inside the regiment's control zone, `control_range`) is limited by the terrain under the regiment's position, not by the tile it's on, so one lagging behind in forest while the regiment's position is on open ground has no limit at all. Whether a member is with its regiment is judged as [supply](supply.toml#member-with-regiment) has it, so the body of a regiment shares one terrain limit, on top of moving at its slowest member's top speed ([a regiment's speed](#a-regiments-speed)). A straggler is limited by its own tile.
-- A unit with the `TRAILBLAZING` flag (property `trailblazing`, held by the stock recon regiments) ignores the limit.
+- A unit with the `TRAILBLAZING` flag (property `trailblazing`, held by AA's recon regiments and by Kohan II's scouts and some of its heroes) ignores the limit.
+'''
+
+[[topic.rule]]
+id = "kohan-ii-terrain-limits"
+tags = ["data"]
+only = ["k2"]
+text = '''
+Kohan II's terrains and their limits, transitions to and from them included:
+
+| Limit | Terrains |
+|---|---|
+| 2.5 | rough ground, marsh, sand, snow, frozen lakes |
+| 3 | every forest |
+| 4 | corrupted ground, pack ice |
+| none | grass, scrub, savannah, tundra, roads, shores |
+
+The limits of 2, 2.5, 3 and 4 the data defines for terrain in general (`terrain_speed_1` to `terrain_speed_4`) are used only for frozen lakes (2.5), corrupted ground and pack ice (4). So foot soldiers at 2.5 to 3 are slowed little or not at all, and it's cavalry, scouts and heroes, at 4.5 to 5, that lose by leaving open ground. A company goes at its slowest member's top speed anyway ([regiment-speed](#regiment-speed)).
 '''
 
 [[topic]]
@@ -113,7 +131,7 @@ text = '''Each modifier works on the unit that holds the property, on that unit'
 [[topic.rule]]
 id = "speed-property-requirements"
 tags = ["code", "data"]
-text = '''A property with `required_properties`, handed down from a regiment or given by a technology, reaches only the units that have them (a special operation gives its property without checking, [special operations](special-ops.toml)). A technology is given to every unit of its side that qualifies: `tech_diesel_engines` (`AATechnologyTank`, `required_properties = tank`) speeds up only the tanks of a mixed regiment, and `tech_superchargers` (`AATechnologyAirplane`, `aircraft`) only aircraft, delivery planes included, which fly at their top speed ([deliveries](deliveries.toml#the-air-transport)). Handing down from the regiment checks each member the same way.'''
+text = '''A property with `required_properties`, handed down from a regiment or given by a technology, reaches only the units that have them (a special operation gives its property without checking, [special operations](special-ops.toml)). A technology is given to every unit of its side that qualifies: `tech_diesel_engines` (`AATechnologyTank`, `required_properties = tank`) speeds up only the tanks of a mixed regiment, and `tech_superchargers` (`AATechnologyAirplane`, `aircraft`) only aircraft, delivery planes included, which fly at their top speed ([deliveries](deliveries.toml#the-air-transport)). In Kohan II `cavalry_tactics` speeds up only the cavalry of a mixed company. Handing down from the regiment checks each member the same way.'''
 
 [[topic.rule]]
 id = "top-speed-changes"
@@ -123,8 +141,9 @@ text = '''The top speed is recomputed whenever a property arrives or goes, and a
 [[topic.rule]]
 id = "stock-speed-modifiers"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''
-Where the stock `SPEED_MAX` modifiers come from, and who holds them:
+Where AA's `SPEED_MAX` modifiers come from, and who holds them (Kohan II's: [kohan-ii-speed-modifiers](#kohan-ii-speed-modifiers)):
 
 | Source | Held by | Amount | When |
 |---|---|---|---|
@@ -141,31 +160,57 @@ Where the stock `SPEED_MAX` modifiers come from, and who holds them:
 '''
 
 [[topic.rule]]
+id = "kohan-ii-speed-modifiers"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Where Kohan II's `SPEED_MAX` modifiers come from, and who holds them:
+
+| Source | Held by | Amount | When |
+|---|---|---|---|
+| Formation `company_combat` (Combat, the layouts' combat formation) | company, handed down | −0.25 | while the company is in it |
+| Formation `company_column` (Column) | company, handed down | +0.25 | while in it |
+| Formations `company_skirmish` (Skirmish), `company_disorganized`, `company_herding` | — | none | |
+| Layout's Broken Formation property | company, handed down | +0.25 | while the company has no formation |
+| State `actor_state_engaged` | company, handed down | +0.25 | while engaged |
+| State `actor_state_targeted` | company, handed down | −0.25 | while targeted |
+| Technologies: `blessing_speed` +0.10 (`front`); `cavalry_tactics`, `cavalry_tactics_cey` and `umbral_frenzy` +0.20 (`role_cavalry`); `shocktroops` +0.20 (`role_infantry`) | each unit with the property named | | once researched |
+| Charge, Frenzy | the caster | +0.25 | 15 and 10 seconds |
+| Lethargy | up to 8 enemies within 3 | −0.25, −0.5, −0.75 by level | 20, 25 and 30 seconds |
+| Plague Shield's return blow | the enemy that struck | −0.25, −0.5, −0.75 by level | 10 seconds |
+| Disease carried by a weapon (`plague_weapon`, `diseased_arrows`, `diseased_weapons`, `diseased_weapons_cav`; the zombie's, ghoul's and defiler's own) | each unit it hits | −0.25 | 10 seconds; 15 for the units' own |
+| Poison: temperate scorpion, arctic giant spider | each unit it hits | −0.3, −0.75 | 30 and 15 seconds |
+
+Kohan II has no stance that changes speed. The slowing ones hold back the whole company, since it moves at its slowest member's top speed ([regiment-speed](#regiment-speed)); the technologies and Charge help it only if they reach its slowest members.
+'''
+
+[[topic.rule]]
 id = "formation-speed-modifiers"
 tags = ["code", "data"]
 text = '''
-Formations: the formation the regiment is in decides, moving or standing:
-- Moving or standing on the player's orders, it's in the formation the player chose, so Column is +0.25 and Assault −0.25 whether or not it's moving.
-- Attacking (the approach of an attack order or attack-ground), engaged, and guarding are in the combat formation, Assault, whatever the player chose ([combat](combat.toml#attack-orders)): −0.25.
-- Engaged also gives `actor_state_engaged` +0.25, which cancels Assault's −0.25: an engaged regiment's units are at their full `speed_max`, stances aside. On the approach of an attack order the regiment isn't engaged yet, so it closes in at 0.75.
-- A regiment in a state whose `formation_required` is `BROKEN` has no formation and holds the Broken Formation property instead: +0.25. In AA's data that's routing, chasing a lost attack target (`mind_chasing`), regrouping, reattaching, building, repairing and razing. Exhausted sets it too, but to no effect ([combat](combat.toml#exhausted-settings-unread)).
-- Retreating (`mind_retreating`) takes the layout's `retreat_formation_IDS`, or, where it names none (no stock layout does), the last formation in the layout's list that is `organized`, whatever the player chose: Column (+0.25) for every stock regiment layout but the HQs', whose only formation, `regiment_hq`, has no speed modifier. Routing is in no formation, as above.
+Formations: the formation the regiment is in decides, moving or standing (Assault is AA's name for the combat formation, Combat Kohan II's; Column is in both, with the same amounts):
+- Moving or standing on the player's orders, it's in the formation the player chose, so Column is +0.25 and the combat formation −0.25 whether or not it's moving.
+- Attacking (the approach of an attack order or attack-ground), engaged, and guarding are in the combat formation, whatever the player chose ([combat](combat.toml#attack-orders)): −0.25.
+- Engaged also gives `actor_state_engaged` +0.25, which cancels the combat formation's −0.25: an engaged regiment's units are at their full `speed_max`, stances aside. On the approach of an attack order the regiment isn't engaged yet, so it closes in at 0.75.
+- A regiment in a state whose `formation_required` is `BROKEN` has no formation and holds the Broken Formation property instead: +0.25. In both games' data that's routing, chasing a lost attack target (`mind_chasing`), regrouping, reattaching, building, repairing and razing. Exhausted sets it too, but to no effect ([combat](combat.toml#exhausted-settings-unread)).
+- Retreating (`mind_retreating`) takes the layout's `retreat_formation_IDS`, or, where it names none (no stock layout does), the last formation in the layout's list that is `organized`, whatever the player chose: Column (+0.25) for every stock regiment layout but the HQs', whose only formation, `regiment_hq`, has no speed modifier, and for every company a Kohan II player recruits. Routing is in no formation, as above.
 '''
 
 [[topic.rule]]
 id = "engaged-speed-modifier"
 tags = ["code", "data"]
-text = '''Engaged: the regiment holds `actor_state_engaged` while it's engaged, and hands it to its members; a unit that is itself engaged holds it too, which counts once ([combat](combat.toml#engaged-and-under-siege)). A unit standing alone and engaged gets the +0.25 with no Assault penalty.'''
+text = '''Engaged: the regiment holds `actor_state_engaged` while it's engaged, and hands it to its members; a unit that is itself engaged holds it too, which counts once ([combat](combat.toml#engaged-and-under-siege)). A unit standing alone and engaged gets the +0.25 with no formation's penalty.'''
 
 [[topic.rule]]
 id = "targeted-speed-modifier"
 tags = ["code", "data"]
-text = '''Targeted: a regiment is targeted while another regiment is engaging it and it isn't engaged itself (it hasn't engaged back, say while moving or routing away). The regiment checks once a second and whenever its activity changes. Its units then move at −0.10.'''
+text = '''Targeted: a regiment is targeted while another regiment is engaging it and it isn't engaged itself (it hasn't engaged back, say while moving or routing away). The regiment checks once a second and whenever its activity changes. Its units then move at −0.10 in AA and −0.25 in Kohan II, where it stays targeted for 1 second (`TargetedStateTimer`) after the last enemy stops ([combat](combat.toml#targeted-state)).'''
 
 [[topic.rule]]
 id = "stance-speed-modifiers"
 tags = ["code", "data"]
-text = '''Stances: an infantry unit kneels while it is both engaged and under siege ([combat](combat.toml#engaged-and-under-siege)); those whose template also lists `StanceProne` go prone instead at half health or less. The speed changes when the man's stance does, which can wait for the animation he's playing to end. When stances apply, and the rest of what they do: [stances](stances.toml).'''
+only = ["aa"]
+text = '''Stances: an infantry unit kneels while it is both engaged and under siege ([combat](combat.toml#engaged-and-under-siege)); those whose template also lists `StanceProne` go prone instead at half health or less. The speed changes when the man's stance does, which can wait for the animation he's playing to end. When stances apply, and the rest of what they do: [stances](stances.toml). No Kohan II stance changes a unit's speed.'''
 
 [[topic]]
 title = "A regiment's speed"
@@ -214,7 +259,7 @@ text = '''When a regiment sets off on a route it turns at once to face along the
 id = "organized-formation-routes"
 tags = ["code", "data"]
 text = '''
-In a formation that is `organized` (every formation a player's regiment can have; AA's ambient herds use `regiment_herding`, which isn't), the leader is handed the route itself, and every other member, with the regiment or away from it, is handed a copy of the route fitted to its place, with the regiment's speed:
+In a formation that is `organized` (every formation a player can choose, and Kohan II's militia's and workers' one; the herds of both games, and Kohan II's lair monsters and summoned companies, are in ones that aren't), the leader is handed the route itself, and every other member, with the regiment or away from it, is handed a copy of the route fitted to its place, with the regiment's speed:
 - Each point of the copy is the leader's point moved by the member's place: its place's distance ahead of or behind the leader, and to the leader's left or right, as the regiment faces at set-off, laid out along that point's own heading instead. A place 2 to the leader's left puts every point 2 to the left of the leader's point, square to the leg that ends there; a place 3 behind puts it 3 back along that leg.
 - Every point but the last is then slid along the leg that ends at it to where that leg's line meets the next leg's line, so the member's legs run parallel to the leader's, each at the same offset, and meet in clean corners: a member on the inside of a turn turns before the leader's corner, one on the outside after it. Where two legs run the same way the point stays where it was moved to.
 - The points keep the leader's headings. The last point, the member's destination, is its place at the end of the route as the regiment will face along the last leg.
@@ -243,7 +288,20 @@ text = '''A regiment with no `organized` formation (one routing has no formation
 [[topic.rule]]
 id = "herding-formation-routes"
 tags = ["code", "data"]
-text = '''A `herding` formation (one that isn't `organized`; AA's `regiment_herding`, which every `herd_ambient` layout uses) is handed out as for no `organized` formation ([unorganized-regiment-routes](#unorganized-regiment-routes)), with one difference: each member with the regiment, other than the leader, first walks to a random spot of its own within 5 of where it stands (a random direction, a distance from 0 to 5), moved to the nearest spot it can stand on, and from there takes up the route moved bodily by where it stood from the leader. So a herd keeps its spread but mills about at each set-off. A one-member herd (`herd_ambient_single`, which `herd_camel` uses) is its leader alone, so for it this is just the leader's route. Nobody keeps place: every member drives at the regiment's speed, and the leader is chosen as for any layout with no `PrimarySlot` ([regiment-leader](#regiment-leader)).'''
+text = '''A `herding` formation (one that isn't `organized`: AA's `regiment_herding` and Kohan II's `company_herding`, which every `herd_ambient` layout uses) is handed out as for no `organized` formation ([unorganized-regiment-routes](#unorganized-regiment-routes)), with one difference: each member with the regiment, other than the leader, first walks to a random spot of its own within 5 of where it stands (a random direction, a distance from 0 to 5), moved to the nearest spot it can stand on, and from there takes up the route moved bodily by where it stood from the leader. So a herd keeps its spread but mills about at each set-off. A one-member herd (`herd_ambient_single`, which AA's `herd_camel` uses; Kohan II's `herd_ambientsingle`) is its leader alone, so for it this is just the leader's route. Nobody keeps place: every member drives at the regiment's speed, and the leader is chosen as for any layout with no `PrimarySlot` ([regiment-leader](#regiment-leader)).'''
+
+[[topic.rule]]
+id = "kohan-ii-company-formations"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Which formations a Kohan II company has comes from its layout:
+- A company a player recruits, settlers, engineers, scouts and siege included, has Combat, Skirmish and Column, all `organized`. It keeps its places in each, the captain (or the hero in the captain's place) at the centre and leading ([regiment-leader](#regiment-leader)), front units ahead, flanks at the sides.
+- Militia have only Combat, so on the march they go a quarter slower than their `speed_max`. They have no captain: the first of them leads.
+- Workers have only Skirmish, with no change of speed, and no captain.
+- Lair monsters and summoned companies have only `company_disorganized`, which isn't `organized` though it's aggressive. Nobody keeps a place on the march: each goes its own way alongside the leader, by where it stood when they set off ([unorganized-regiment-routes](#unorganized-regiment-routes)). When they stop, each goes to its place.
+- Ambient animals have only `company_herding` ([herding-formation-routes](#herding-formation-routes)).
+'''
 
 [[topic.rule]]
 id = "getting-onto-route"
@@ -403,7 +461,7 @@ text = '''Giving one order to a selection of several regiments that isn't a grou
 [[topic.rule]]
 id = "spread-from-selection-centre"
 tags = ["code", "data"]
-text = '''A move or guard on a place sends each regiment to the clicked point plus its own offset from the selection's centre, cut to at most `GroupZoneRangeMin` (18) long, so they keep roughly how they stood. The centre is the average position of everything of the player's own that is selected, whether or not it can take the order, but not of any far off: while the one furthest from the average is more than `GroupZoneRangeMin` from it, that one is left out (the later in the selection of two as far) and the average is worked out again. So of two regiments 60 apart the centre is the first one's position: it goes to the clicked point itself and the other 18 to its own side of it. An attack, attack-ground or bombard sends every regiment to the same thing or point. Which orders spread is the command's `apply_group_offset` (true by default; false for `kill`, `bombard` and `air_attack`).'''
+text = '''A move or guard on a place sends each regiment to the clicked point plus its own offset from the selection's centre, cut to at most `GroupZoneRangeMin` (18 in AA, 15 in Kohan II) long, so they keep roughly how they stood. The centre is the average position of everything of the player's own that is selected, whether or not it can take the order, but not of any far off: while the one furthest from the average is more than `GroupZoneRangeMin` from it, that one is left out (the later in the selection of two as far) and the average is worked out again. So of two regiments 60 apart the centre is the first one's position: it goes to the clicked point itself and the other that far to its own side of it. An attack, attack-ground or bombard sends every regiment to the same thing or point. Which orders spread is the command's `apply_group_offset` (true by default; false for `kill`, `bombard` and AA's `air_attack`).'''
 
 [[topic.rule]]
 id = "thing-orders-unspread"
@@ -441,7 +499,6 @@ text = '''An order counts as given to the group as one whenever two or more thin
 [[topic.rule]]
 id = "group-order-refused"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''
 The fresh group is made of everything selected before any regiment is asked whether it takes the order:
 - An order refused at the click, by its target ([commands](commands.toml#command-targets)) or because no selected regiment has the command ([commands](commands.toml#order-to-selection)), isn't sent, so nothing changes: no group is made and no regiment leaves its group.
@@ -451,7 +508,6 @@ The fresh group is made of everything selected before any regiment is asked whet
 [[topic.rule]]
 id = "group-stand-in-move"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''That stand-in Move is still part of the group's order, not one given to the regiment alone. It heads for the regiment's own place round the order's point, or round the thing as it moves, whatever the order was (a bombard or an attack on a place included), as the group's own move there would ([group-place-aim](#group-place-aim)); it doesn't go to the exact point clicked. It carries no facing, even when the group's order does. It keeps pace with the group like the others ([arrival-timing](#arrival-timing)), if it takes part ([who-takes-part](#who-takes-part)), and the group's order isn't done until it too is at rest ([group-order-done](#group-order-done)). This is the same for an order given at once and for one queued with Shift, when the group takes it up, and again whenever the group gives its order again ([group-resends-order](#group-resends-order)).'''
 
 [[topic.rule]]
@@ -491,6 +547,7 @@ text = '''
 A group's regiments (and lone units) are kept in **group order**: highest group priority first, and among equals in the order they joined.
 - A regiment's group priority is its `OrganizationComponent`'s `company_group_priority` if that's 1 or more; otherwise the `group_priority` (`ElementComponent`) of the unit in its layout's first locked slot (the first filled slot if none is locked). A lone unit's is its own `group_priority`; anything else's is 0.
 - AA's data sets `group_priority` 3 for infantry (`AAUnitBiped`), 2 for vehicles and self-propelled artillery, 1 for tanks and 0 for HQ trucks and everything else, and `company_group_priority` 0 everywhere. So infantry regiments come first and tanks last.
+- Kohan II's sets it unit by unit: 3 for its giants (Behemoth, Juggernaut, Hillstrider, Jotun, Trow), 2 for infantry that fights hand to hand and heavier cavalry, 1 for archers, light cavalry and engineers, and 0 for the rest; `company_group_priority` is 0 everywhere too. So melee companies take the front places and archers the back ones.
 - Group order decides only which place each regiment takes ([group-places](#group-places)), which member decides whether the group is fighting ([who-takes-part](#who-takes-part)) and which one the others are sent to guard ([group-resends-order](#group-resends-order)); it plays no part inside a regiment.
 '''
 
@@ -499,7 +556,7 @@ id = "group-places"
 tags = ["code", "data"]
 text = '''
 Each regiment has a place in the group, an offset from the group's centre in the group's own frame (sideways, and ahead along the way the group faces):
-- When all its regiments are in the same formation (the one each was last given, whatever a fight or an attack has it in), regiment by regiment in group order they take the positions of that formation's `group_formation_ids` (`Game/group_formations.tgi`: AA's `group_aggressive` sets (0, 6), (±13.5, 6), (0, −6), (±13.5, −6)). Regiments beyond the last position (a group larger than the formation) are placed as in the next item.
+- When all its regiments are in the same formation (the one each was last given, whatever a fight or an attack has it in), regiment by regiment in group order they take the positions of that formation's `group_formation_ids` (`Game/group_formations.tgi`: AA's `group_aggressive` sets (0, 6), (±13.5, 6), (0, −6), (±13.5, −6); Kohan II's `group_combat` (0, 4), (±10, 4), (0, −4), (±10, −4), `group_skirmish` two files 5.75 out, at 8, 0 and −8, and `group_column` rows of three at 8 and −8, 4 apart). Regiments beyond the last position (a group larger than the formation) are placed as in the next item.
 - Otherwise each keeps where it stands from the group's centre, turned into the group's frame; one not taking part (below) is put at `GroupZoneRangeMin` from the centre in its own direction.
 - The places are then recentred so their average is the centre.
 - They're worked out when the group is given an order (not when it gives the same order again, [group-resends-order](#group-resends-order)), when it finds itself in a fight, and when its regiments come to share a formation.
@@ -535,19 +592,19 @@ text = '''A group's order is done when, at a timing pass, every one of its regim
 [[topic.rule]]
 id = "group-supply-zone-buffer"
 tags = ["code", "data"]
-text = '''When the group's order is on an enemy thing that has a guard zone ([morale](morale.toml#rout-destination); an HQ or an airfield, say), each regiment times its arrival not at the end of its route but that far short of it: the zone's radius plus `GroupSupplyZoneBuffer` (5) plus how far ahead its place in the group is (a place behind the centre counts negative), taken off its route's length, never below 0. So the group arrives together at the edge of the zone, front places first. On anything else, such as a city or an ordinary regiment, they time it to the end of their routes.'''
+text = '''When the group's order is on an enemy thing that has a guard zone ([morale](morale.toml#rout-destination); an HQ or an airfield, say), each regiment times its arrival not at the end of its route but that far short of it: the zone's radius plus `GroupSupplyZoneBuffer` (5 in both games) plus how far ahead its place in the group is (a place behind the centre counts negative), taken off its route's length, never below 0. So the group arrives together at the edge of the zone, front places first. In Kohan II the settlement centres (38), forts (24), outposts (22, the human one 24) and lairs (mostly 18) have one, so a group sent against a settlement gathers some 43 short of its centre. On anything else, such as an AA city or an ordinary regiment, they time it to the end of their routes.'''
 
 [[topic.rule]]
 id = "group-speed-minimum"
 tags = ["code", "data"]
-text = '''A regiment handed a speed below `GroupSpeedMinimum` (1.0 in AA) doesn't crawl: its members stop, and the regiment looks again each second without that counting as a try at the move. So a regiment nearly there waits for the rest.'''
+text = '''A regiment handed a speed below `GroupSpeedMinimum` (1.0 in both games) doesn't crawl: its members stop, and the regiment looks again each second without that counting as a try at the move. So a regiment nearly there waits for the rest.'''
 
 [[topic.rule]]
 id = "who-takes-part"
 tags = ["code", "data"]
 text = '''
 Which regiments take part:
-- The group's zone is a circle round its centre ([group-facing](#group-facing)) whose radius is the largest control zone radius among its regiments (`control_range`), never less than `GroupZoneRangeMin` (18 in AA).
+- The group's zone is a circle round its centre ([group-facing](#group-facing)) whose radius is the largest control zone radius among its regiments (`control_range`), never less than `GroupZoneRangeMin` (18 in AA, 15 in Kohan II).
 - Each time the group gives an order, whatever it is, and each time it finds itself in a fight (below), it marks the regiments then inside its zone as taking part and the rest as not. A regiment joining the group starts out taking part. Until the next marking, a regiment left outside goes at its own speed and doesn't hold the others back.
 - Whether the group is in a fight is decided by the first member taking part, in the group's order, that is engaged or under siege; the rest aren't looked at. It's in a fight if that member is:
   - engaged ([combat](combat.toml#engaged-and-under-siege)) with something other than what it was sent to attack. It counts unless it has an attack target and is engaging that target, or the regiment that target belongs to. Its attack target is the target of its attack order (in Kohan II, while besieging a settlement, the first wall in its way, else the besieged target: [combat](combat.toml#settlement-siege)); failing that, while engaged, the first attack order in its queue whose target it can attack. So a group whose regiments are fighting what they were sent to attack goes on timing their arrival, while one drawn into fights on the way stops. A member fighting its own target ahead of one drawn into another fight keeps the group out of a fight;
@@ -620,7 +677,6 @@ text = '''At a look that makes no detour, a unit on a planned route that faces i
 [[topic.rule]]
 id = "stage-before-blocked-step"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''
 At every look, a unit driving a route it planned for itself first tests whether its stage is done ([area-stages](#area-stages)). That goes for the look straight after a blocked step, and for one that comes while it is driving to a temporary point. When the stage is done:
 - its whole route is dropped there and then, temporary points included, and so is the blocked step: it doesn't finish going round first, and doesn't start to;
@@ -634,7 +690,6 @@ A unit driving a route its regiment handed it (its leader's or a member's) has n
 [[topic.rule]]
 id = "new-route-first-look"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''
 A regiment hands its leader and every member a new route all in one step: when an order is carried out ([order-first-look](#order-first-look)), and during a move when its formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage. It does so wherever they are and whatever they are in the middle of: it never waits for one that is going round something. The one exception is a unit still walking out of its recruiter ([recruiting](recruiting.toml#walk-out)). A unit handed a route drops everything of the old one: its temporary points (a sidestep's, a short-range route's, a detour's) and a step just blocked that it hasn't dealt with. The wait between short-range routes ([short-range-route](#short-range-route)) starts over too. The units it is ignoring stay ignored ([ignored-units](#ignored-units)).
 
@@ -661,7 +716,7 @@ Before each step's move (the third part of [step-order](#step-order)), the unit'
 
 A thing flagged `ethereal` makes no test and passes through everything. A truck's own trailer is never in its way.
 
-Turning is never tested, on the move or in place (a member taking its regiment's facing as its move ends, a unit turning to use an ability): only the step's move is. Every AA unit's blocking shape is a circle, so turning never changes what it covers.
+Turning is never tested, on the move or in place (a member taking its regiment's facing as its move ends, a unit turning to use an ability): only the step's move is. Every unit's blocking shape in both games is a circle, so turning never changes what it covers.
 '''
 
 [[topic.rule]]
@@ -746,7 +801,17 @@ Going round leans on a unit's soft shape being bigger than its blocking shape. A
 - ambient units: blocking 0.5, soft circle 0.75;
 - ships: 0.5 and 0.5 (`AAUnitSea`), 9 and 9.1 (`AAUnitSeaMajor`).
 
-So on land the soft bounding radius is at least 1.42 times the blocking radius. A sidestep point off a square's corner is then clear of both sides' lines by the blocking radius or more (0.707 of the soft radius), and a unit can drive along a side to it. Off the end of a `RECT`'s long side it is nearer that side's line: the soft radius times the rectangle's half-depth behind that side over its half-diagonal.
+So on land in AA the soft bounding radius is at least 1.42 times the blocking radius. A sidestep point off a square's corner is then clear of both sides' lines by the blocking radius or more (0.707 of the soft radius), and a unit can drive along a side to it. Off the end of a `RECT`'s long side it is nearer that side's line: the soft radius times the rectangle's half-depth behind that side over its half-diagonal.
+'''
+
+[[topic.rule]]
+id = "kohan-ii-soft-shapes"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Kohan II's units are less generous: most (`K2Unit`, foot soldiers, captains and heroes) have a blocking circle of 0.6 and a soft one of 0.75, 1.25 times as wide. Cavalry and the like have a blocking circle of 0.5 to 0.8 with a soft `RECT`, mostly 1.5 × 3.0 (bounding radius 1.68).
+
+So for a foot soldier the point off a square building's corner is only 0.53 from the lines of its sides, less than the 0.6 he needs. Stopped close against a side, he usually finds the line to it blocked, and takes the option's end instead, straight along the side until his soft circle is past the corner ([going-round](#going-round)). Where the option's end is nearest a point on a side, which has no second try, that option doesn't work for him.
 '''
 
 [[topic.rule]]
@@ -764,7 +829,7 @@ What follows, for a unit driving at the side of a `SQUARE` or `RECT` building in
 
 So it slides along the side it met for about half a second and stops. It doesn't work its way round the building and doesn't give the move up: each change of aim starts its count of plans again ([plan-limit](#plan-limit)).
 
-A step blocked while it is on a sidestep is handled like any blocked step, with nothing added: the temporary points are dropped and going round is worked out afresh from where it stands, the blocked step's direction now being the way it was going. Nothing counts these, and there is no wait, no turn to the other option and no short-range route unless both options fail. If it has moved since its last look, the look that follows the blocked step re-aims and judges it as in 4. If it hasn't moved at all (the very first step towards the sidestep point is blocked), nothing has changed, the same sidestep is chosen, and it tries that step again at every step for as long as the order stands: it is never judged. That takes a unit touching the side, or all but, whose sidestep point is nearer the side's line than its blocking radius: one whose soft shape is no bigger than its blocking shape, which no land unit of AA's is.
+A step blocked while it is on a sidestep is handled like any blocked step, with nothing added: the temporary points are dropped and going round is worked out afresh from where it stands, the blocked step's direction now being the way it was going. Nothing counts these, and there is no wait, no turn to the other option and no short-range route unless both options fail. If it has moved since its last look, the look that follows the blocked step re-aims and judges it as in 4. If it hasn't moved at all (the very first step towards the sidestep point is blocked), nothing has changed, the same sidestep is chosen, and it tries that step again at every step for as long as the order stands: it is never judged. That takes a unit touching the side, or all but, whose sidestep point is nearer the side's line than its blocking radius: one whose soft shape is no bigger than its blocking shape, which no land unit of AA's is, nor any ordinary one of Kohan II's.
 '''
 
 [[topic.rule]]
@@ -787,6 +852,7 @@ A look that comes while it is still on or short of the corner's line changes not
 id = "own-destination-watched"
 tags = ["game"]
 only = ["aa"]
+checked = ["aa"]
 text = '''
 Watched in the game: a Corps HQ truck in no regiment (blocking `CIRCLE` 0.65, soft `RECT` 1.5 by 3.0, `speed_max` 3, `turn_radius` 3: a step of 0.1875 and a turn of 0.0625 radians, 16 times a second, turning as it drives from the first step). Its position, facing, destination and route points were read from saved games taken every step or two.
 
@@ -864,7 +930,6 @@ Any temporary points it already has (a sidestep's, a short-range route's, a deto
 [[topic.rule]]
 id = "short-range-route"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''
 A short-range route takes the unit round what's near it, towards its next route point, or its destination when it has none. Any temporary points it still has are dropped first, so it's to the next point of its own route.
 - The area: a grid of half-unit cells (4 to a tile side), 16 tiles (32 units) square, centred on the unit and moved in to stay on the map. For testing and for route points, every cell's centre is shifted by the same amount, so that the unit stands exactly at the centre of its own cell. Which tile a cell belongs to goes by the unshifted grid.
@@ -1027,8 +1092,8 @@ id = "regiment-leader"
 tags = ["code", "data"]
 text = '''
 A regiment's leader is one of its members:
-- The member in its layout's `PrimarySlot` (the captain, in AA's infantry and mechanized layouts) is the leader whenever that slot is filled, including when a replacement fills it again.
-- Otherwise the first member to join an empty-handed regiment becomes leader, so a layout with no `PrimarySlot` (AA's `herd_ambient`) has one too.
+- The member in its layout's `PrimarySlot` (the captain, in AA's infantry and mechanized layouts and in every company a Kohan II player recruits, where a hero can take that place) is the leader whenever that slot is filled, including when a replacement fills it again.
+- Otherwise the first member to join an empty-handed regiment becomes leader, so a layout with no `PrimarySlot` (AA's `herd_ambient`; Kohan II's herds, militia, workers, monsters and summoned companies) has one too.
 - When the leader leaves the regiment (it dies, say), the next leader is taken at once from the members left: the first, in the order of the layout's positions, that is with the regiment (inside its control zone, not straggling); failing that, the first member at all. The positions run in the order the layout lists its `Slot`s, each `Slot` giving `number` of them in turn.
 - So a regiment is without a leader only when it has no members, which ends it. A map or saved game stores which member leads.
 '''
@@ -1037,7 +1102,7 @@ A regiment's leader is one of its members:
 id = "regiment-position"
 tags = ["code", "game"]
 text = '''
-A regiment's own position follows its leader's only while the regiment is moving somewhere or unpacking. Then it moves with the leader every simulation step, so on the march it's exactly where the leader is, and it stays there when the leader stops. While the regiment fights, reforms or rests it stays where it was, however far its leader goes from it. When the regiment next moves off, its position slides straight to the leader at `MoverCatchupSpeed` × the regiment's speed R per second, but never slower than `BannerMinCatchupSpeed` (1.75 × R and 0.5 in the stock SVars), and is on it from then on.
+A regiment's own position follows its leader's only while the regiment is moving somewhere or unpacking. Then it moves with the leader every simulation step, so on the march it's exactly where the leader is, and it stays there when the leader stops. While the regiment fights, reforms or rests it stays where it was, however far its leader goes from it. When the regiment next moves off, its position slides straight to the leader at `MoverCatchupSpeed` × the regiment's speed R per second, but never slower than `BannerMinCatchupSpeed` (1.75 × R and 0.5 in both games' SVars), and is on it from then on.
 
 It never jumps to a new leader either. When the leader changes while the regiment is moving or unpacking ([regiment-leader](#regiment-leader)), whether the old one died and another member took over or a replacement filled the `PrimarySlot` and took the lead back, the position slides to the new leader in the same way, starting at once from where it was: straight at wherever the new leader is at each step, back along the march if that's behind, and exactly with him once it reaches him. A change of leader while the regiment fights, reforms or rests leaves the position where it is until the regiment next moves off.
 
@@ -1100,7 +1165,7 @@ id = "regiment-onto-thing"
 tags = ["code", "game", "data"]
 text = '''
 A regiment moved onto a thing it can't attack ([combat](combat.toml#efficiency-target), Resting) is sent to the thing's own position, not to a spot short of it, and plans with that thing left out ([destination-made-standable](#destination-made-standable)). So for a building its route runs onto the footprint and ends at the building's centre. What ends or holds the move is being within reach of the thing:
-- Within reach means two things together: the regiment's own position ([regiment-position](#regiment-position)) is no more than `CAITargetInRangeZOCMultiplier` (0.6) times its `control_range` from the thing's position, and the thing is inside its control zone, the test an attack uses ([combat](combat.toml#attack-thing)). The distance is centre to centre: neither the thing's outline nor the leader's or any member's position comes into it, and the boundary counts.
+- Within reach means two things together: the regiment's own position ([regiment-position](#regiment-position)) is no more than `CAITargetInRangeZOCMultiplier` (0.6 in AA, 1 in Kohan II) times its `control_range` from the thing's position, and the thing is inside its control zone, the test an attack uses ([combat](combat.toml#attack-thing)). The distance is centre to centre: neither the thing's outline nor the leader's or any member's position comes into it, and the boundary counts. So an AA regiment with `control_range` 18 stops within 10.8, a Kohan II company (14) within 14.
 - It's tested at every look the regiment takes at the move, before anything else, the first look after the order included. So a regiment already that near never sets off.
 - Only while its group is timing its arrival ([group-thing-orders](#group-thing-orders)) does a regiment skip the test; at its other looks it makes it like any other.
 - Within reach of a thing that never moves, the move is over and the regiment stops there, wherever its leader is on the route.
@@ -1136,7 +1201,7 @@ Nothing makes up for a building too big to come within reach of: touching it doe
 - A look that finds the route used up (the leader drove to a pulled-back spot) plans again from where the leader stands to the building's centre and sets it off at once. On a move to a thing that plan isn't a try.
 - From the third try, once `CAIMoveMinSecondsBeforeFail` (5 s) has passed since the order, the move is given up as a failed move ([regiment-move-failure](#regiment-move-failure)): the regiment rests where it stands and doesn't try again.
 
-So the regiment ends up against the side of the building it came from, its leader at the edge or a little way out. It is idle once three looks have found its leader stopped with route left, a few seconds when the leader's move fails each time; looks that plan afresh put that off, and how long they can isn't known (Open questions). With a `control_range` of 18 the reach is 10.8: a building whose blocking shape reaches 11 from its centre on the side the regiment comes from is out of reach from there, the leader's centre being no nearer than 11 plus its own blocking radius.
+So the regiment ends up against the side of the building it came from, its leader at the edge or a little way out. It is idle once three looks have found its leader stopped with route left, a few seconds when the leader's move fails each time; looks that plan afresh put that off, and how long they can isn't known (Open questions). An AA regiment's reach is 10.8 (`control_range` 18): a building whose blocking shape reaches 11 from its centre on the side the regiment comes from is out of reach from there, the leader's centre being no nearer than 11 plus its own blocking radius. A Kohan II company's is 14, more than any of its buildings needs.
 '''
 
 [[topic]]
@@ -1155,7 +1220,6 @@ So a route keeps no clearance. A leg runs as close past a building as the open t
 [[topic.rule]]
 id = "things-planning-leaves-out"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''
 A plan takes no notice of a thing the planning unit is already standing in, nor in Kohan II of a gate that lets it through ([settlements](settlements.toml#gates-let-friends-through)). For a regiment's plan the unit is its leader.
 - All the tiles such a thing blocks are open to the route, not just those under the unit, unless something else blocks them too or their ground is closed to it. Its real shape doesn't count either when the destination, or a stage's spot, is made one the unit could stand on ([destination-made-standable](#destination-made-standable)). So a unit under a building unpacked on top of it gets a route straight out on any side, and one sent to the far side is routed through the building.
@@ -1168,7 +1232,7 @@ A plan takes no notice of a thing the planning unit is already standing in, nor 
 id = "route-step-cost"
 tags = ["code", "data"]
 text = '''
-A step costs its length in the map's own units, two to a tile (2 straight, about 2.828 diagonally), and more going into slower ground: when the new tile's terrain has a speed limit below the speed the unit had on the tile it leaves (its top speed, or that tile's limit if lower), the step costs `PathingTerrainChangePenalty` (0.71) × that speed ÷ the new tile's limit more, in those same units: at a ratio of 1.5 about 1.07, or half a tile's drive. The limit is the terrain's own, without the `TerrainMinimumMoveSpeed` floor. Terrain with no limit adds nothing, and nor does any step for a unit that ignores terrain limits ([terrain-speed-limit](#terrain-speed-limit)).
+A step costs its length in the map's own units, two to a tile (2 straight, about 2.828 diagonally), and more going into slower ground: when the new tile's terrain has a speed limit below the speed the unit had on the tile it leaves (its top speed, or that tile's limit if lower), the step costs `PathingTerrainChangePenalty` (0.71 in both games) × that speed ÷ the new tile's limit more, in those same units: at a ratio of 1.5 about 1.07, or half a tile's drive. The limit is the terrain's own, without the `TerrainMinimumMoveSpeed` floor. Terrain with no limit adds nothing, and nor does any step for a unit that ignores terrain limits ([terrain-speed-limit](#terrain-speed-limit)).
 
 So routes keep to faster ground, paying once for each step into slower terrain.
 '''
@@ -1365,6 +1429,9 @@ A group sends its order to all its regiments again, the failed one included, at 
 
 [[topic]]
 title = "Unpacking after a move"
+only = ["aa"]
+checked = ["aa"]
+intro = '''Nothing in Kohan II packs or unpacks: its settlers build where they're sent.'''
 
 [[topic.rule]]
 id = "unpack-order-move"
@@ -1411,7 +1478,7 @@ under = "Explore orders"
 [[topic.rule]]
 id = "explorers"
 tags = ["code", "data"]
-text = '''Every unit that can move and belongs to a regiment can explore, and a regiment can when any of its units can. Nothing else counts: not `recon`, `trailblazing` or any other property, nor the kind of unit, so plain infantry, tank and other ground regiments get the button at slot 7 as the recon regiments do. A thing outside a regiment, and a unit that can't move, never has it.'''
+text = '''Every unit that can move and belongs to a regiment can explore, and a regiment can when any of its units can. Nothing else counts: not `recon`, `trailblazing` or any other property, nor the kind of unit, so plain infantry, tank and other ground regiments get the button at slot 7 as the recon regiments do, and in Kohan II every company a player recruits. A thing outside a regiment, and a unit that can't move, never has it.'''
 
 [[topic.rule]]
 id = "explore-without-fog"
@@ -1421,7 +1488,7 @@ text = '''With the fog setting None ([fog](fog.toml#the-match-setting)), nobody 
 [[topic.rule]]
 id = "explore-lost-when-routing"
 tags = ["code"]
-text = '''It's lost with the regiment's other orders while it routs, is Exhausted or is at 0 morale ([morale](morale.toml#the-players-orders)). Fighting doesn't take it away.'''
+text = '''It's lost with the regiment's other orders while it is Exhausted or at 0 morale, and in AA while it routs ([morale](morale.toml#the-players-orders)). A routing Kohan II company can be told to explore, and starts once its rout is over ([orders-held-while-routing](morale.toml#orders-held-while-routing)). Fighting doesn't take it away.'''
 
 [[topic.rule]]
 id = "explore-with-several-selected"
@@ -1521,7 +1588,7 @@ text = '''On the way it moves as for a move order, in the player's chosen format
 [[topic.rule]]
 id = "explore-routes-ignore-fog"
 tags = ["code"]
-text = '''Fog plays no part in its routes: the `PathingExplore*Fog` values in `SVars.tgi` are never read by AA.'''
+text = '''Fog plays no part in its routes: the `PathingExplore*Fog` values in `SVars.tgi` are never read by either game.'''
 
 [[topic]]
 title = "On the way"
@@ -1564,10 +1631,13 @@ text = '''Giving it plays the selection's `WhenCommanded` reply, as any order on
 [[topic.rule]]
 id = "explore-cursor"
 tags = ["data"]
-text = '''The armed cursor is `explore` (`cursor_ids`).'''
+text = '''The armed cursor is the command's `cursor_ids`: `explore` in AA, the Move order's `move` in Kohan II.'''
 
 [[topic]]
 title = "Trailers"
+only = ["aa"]
+checked = ["aa"]
+intro = '''Nothing in Kohan II tows anything.'''
 
 [[topic.rule]]
 id = "trailer-hitch"

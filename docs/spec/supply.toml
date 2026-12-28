@@ -1,7 +1,8 @@
 subject = "Supply"
 summary = '''Which buildings give supply and over what ground, how regiments attach to Division HQs, how a regiment is judged in or out of supply, what each state does to it, and how supply ties into the economy and the display.'''
-checked = ["aa"]
-intro = '''There is one kind of supply. Ammo and oil are economy resources ([economy](economy.toml)), not kinds of supply: they have no zones or providers of their own, and reach supply only through the upkeep shortage below. [code]'''
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs. Kohan II has no HQs, relays, trucks or special operations: its settlements, forts and outposts are its only supply.'''
+intro = '''There is one kind of supply. Ammo and oil (stone, wood, iron and mana in Kohan II) are economy resources ([economy](economy.toml)), not kinds of supply: they have no zones or providers of their own, and reach supply only through the upkeep shortage below. [code]'''
 
 [[topic]]
 title = "Who gives supply"
@@ -19,6 +20,8 @@ text = '''A provider that isn't a relay is a source: it needs nothing to give su
 [[topic.rule]]
 id = "stock-providers"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 Stock providers:
 
@@ -33,8 +36,29 @@ Stock providers:
 '''
 
 [[topic.rule]]
+id = "kohan-ii-providers"
+tags = ["data"]
+only = ["k2"]
+text = '''
+Kohan II's providers are its settlements' centres, by level, and its forts and outposts. All are sources: none is a relay. Their `supply_range`:
+
+| Nation | Village | Town | City | Citadel | Fort | Outpost |
+| --- | --- | --- | --- | --- | --- | --- |
+| Human | 40 | 44 | 48 | 53 | 30 | 26 |
+| Drauga | 40 | 44 | 48 | 53 | 30 | 26 |
+| Haroun | 40 | 46 | 53 | 61 | 30 | 26 |
+| Gauri | 42 | 46 | 50 | 55 | 34 | 30 |
+| Shadow | 40 | 42 | 44 | 46 | 28 | 24 |
+| Undead | 40 | 42 | 44 | 46 | 28 | 24 |
+
+Nothing else gives supply: not a settlement's other structures or walls, nor mines, camps or lairs.
+'''
+
+[[topic.rule]]
 id = "no-other-providers"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Nothing else gives supply: not trucks (a packed building has no `SupplyComponent`), nor the brigades, motor pool, airfield, bunkers or city blocks.'''
 
 [[topic.rule]]
@@ -46,7 +70,8 @@ A provider gives supply only while all of these hold:
 - it isn't disabled, and isn't under construction;
 - its range, after modifiers, isn't below 0;
 - if it's a relay, it's connected, or still has stockpile left (below);
-- if it's a city centre, the city is held firmly (below).
+- if it's a city centre, the city is held firmly (below);
+- in Kohan II, it isn't under siege ([provide-under-siege](#provide-under-siege)).
 '''
 
 [[topic.rule]]
@@ -57,32 +82,38 @@ text = '''Damage doesn't matter until the building is disabled: a damaged provid
 [[topic.rule]]
 id = "packing-unpacking-providers"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A building gives no supply while it unpacks or packs: its zone appears the moment unpacking finishes (`unpacking_length`: 7 seconds for a depot, 8 for a Division HQ, 10 for a Corps HQ), and goes the moment packing starts, not when the truck appears.'''
 
 [[topic.rule]]
 id = "construction-and-upgrading"
 tags = ["code", "data"]
-text = '''Under construction means being built up from a construction site. Stock providers are never built that way (they're unpacked, or stand on the map), so it never applies to them. A supply depot's Upgrading state (its `stance_upgrading`) is a different state and doesn't touch its supply: the depot keeps its zone.'''
+text = '''Under construction means being built up from a construction site. Stock providers are never built that way (they're unpacked, or stand on the map), so it never applies to them. A supply depot's Upgrading state (its `stance_upgrading`) is a different state and doesn't touch its supply: the depot keeps its zone. In Kohan II it does apply: a fort, an outpost or a village gives none until it's finished. A settlement's centre being upgraded keeps the zone of the level it has, and gets the next level's once it's done.'''
 
 [[topic.rule]]
 id = "provide-under-siege"
 tags = ["code", "data"]
-text = '''`SupplyProvideUnderSiege` (true in AA's SVars) lets a provider that's under siege ([buildings](buildings.toml), Under siege) keep giving supply. Were it false, a provider under siege would stop.'''
+text = '''`SupplyProvideUnderSiege` (true in AA's SVars) lets a provider that's under siege ([buildings](buildings.toml), Under siege) keep giving supply. It's false in Kohan II, where a provider under siege gives no supply: from its first check after the siege starts until its first after it ends, so some 7 to 9 seconds after the last enemy hit. A settlement, fort or outpost under attack therefore supplies nobody: companies standing by it stop healing and refilling, whether or not they're in the fight themselves, and can't take or give up a hero ([companies](companies.toml)). When a settlement counts as under siege: [settlement-siege-conditions](buildings.toml#settlement-siege-conditions).'''
 
 [[topic.rule]]
 id = "city-centre-contested"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A city centre gives supply only while its city isn't contested ([buildings](buildings.toml), Holding a city): while nobody is in the city's zone, or the owner's side (the owner and its allies) has more weight there than the owner's enemies do. With equal weights it gives none. So an empty owned city supplies its side, and so does one where the owner's side has any weight and no enemy is there. The city is re-weighed, and the provider re-checked, once a second each, so the zone follows within a second or two.'''
 
 [[topic.rule]]
 id = "empty-city-supplies"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''So no regiment is needed to switch an owned city's supply on: a city its owner holds supplies its side while it stands empty, from the moment it's taken and for as long as nobody enters. It goes off only while enemies weigh at least as much there as the owner's side.'''
 
 [[topic.rule]]
 id = "captured-provider"
 tags = ["code"]
-text = '''A captured provider supplies its new owner's side from then on; nothing of the old owner's lingers. A captured relay has to connect on the new side like any other, and it keeps the stockpile it had: capture neither empties nor fills it.'''
+text = '''A captured provider supplies its new owner's side from then on; nothing of the old owner's lingers. A captured Kohan II settlement is under siege as it falls, so it supplies its captor only once that's over. A captured relay has to connect on the new side like any other, and it keeps the stockpile it had: capture neither empties nor fills it.'''
 
 [[topic.rule]]
 id = "range-modifiers"
@@ -110,6 +141,8 @@ note = "sabotage"
 [[topic.rule]]
 id = "stock-range-modifiers"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 Three things in the stock data carry one:
 - `tech_improved_logistics` ("Improved Logistics"), +5. A technology, so once researched it's on every provider of the side, those unpacked later included: Corps HQ 65, Division HQs 65, depots 55, cities 60, crates 35. Researched at the Corps HQ of the USA, Britain, Japan and Germany (60 seconds); Russia's doesn't offer it. Campaigns can also grant it.
@@ -118,9 +151,19 @@ Three things in the stock data carry one:
 '''
 
 [[topic.rule]]
+id = "kohan-ii-range-modifiers"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Two things in Kohan II carry one:
+- `increased_supply` ("Increased Supply Range"), +5 to supply range and to sight: what a Gauri bazaar gives its settlement while it stands, finished. The settlement hands it to everything it has, so its centre's zone grows; no other settlement gains by it.
+- `balthasars_ledger`, +10: a technology its side holds while it holds the artifact shrine `artifact_supply_bonus`, for every centre, fort and outpost of the side.
+'''
+
+[[topic.rule]]
 id = "no-other-range-bonuses"
 tags = ["data"]
-text = '''Nothing else in the stock data changes a range: no general, nation, terrain or veterancy bonus.'''
+text = '''Nothing else in either game's data changes a range: no general, nation, terrain or veterancy bonus.'''
 
 [[topic.rule]]
 id = "sabotage-doesnt-stack"
@@ -140,6 +183,7 @@ When a range changes:
 [[topic]]
 title = "Supply Drop crates"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "supply-drop-operation"
@@ -235,6 +279,8 @@ text = '''A zone follows its provider's state at the provider's next check (once
 
 [[topic]]
 title = "Supply chains"
+only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "relay-connection"
@@ -289,6 +335,7 @@ text = '''A Corps HQ, a held city and a Supply Drop crate are sources, so they s
 [[topic]]
 title = "Attaching to an HQ"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "hq-regiments"
@@ -417,7 +464,7 @@ text = '''Supply is judged for regiments, for buildings that give supply or have
 [[topic.rule]]
 id = "supply-used"
 tags = ["code", "data"]
-text = '''A regiment whose `OrganizationComponent` has `supply_used = false` is never judged and never resupplies. In stock data that's the Division HQ regiments (`regiment_<nation>_hq_*`).'''
+text = '''A regiment whose `OrganizationComponent` has `supply_used = false` is never judged and never resupplies. In AA that's the Division HQ regiments (`regiment_<nation>_hq_*`); in Kohan II workers, militia, lair monsters, summoned companies and ambient animals. So militia out of doors don't heal or refill: their wounded and dead are made good inside, once they're home ([settlements](settlements.toml#denizens-heal)).'''
 
 [[topic.rule]]
 id = "regiment-in-supply"
@@ -428,7 +475,7 @@ Any other regiment is in supply when all of these hold:
 - nothing is engaging it: no enemy regiment or defending building has it as a target of its engagement ([combat](combat.toml), Engagement). This lasts exactly as long as the engagements do, not for a time after the last shot. Being seen isn't being engaged. An enemy regiment counts from when it adds this regiment to the targets of its own engagement until it drops it or its engagement ends. A defending building (a bunker, an HQ's guns) counts only while one of its weapons has a member of this regiment as its current target: from when the weapon picks it, which needs it in the weapon's reach, until the weapon drops it or picks another. A building that has merely noticed the regiment, or is firing at something else, doesn't count;
 - nothing has bombarded it lately (Bombardment, below);
 - it isn't still arriving by transport. Regiments aren't carried about in play; a transport only brings one onto the map (a drop, a landing, reinforcements). The regiment exists from when its first member is put down, and counts as with the transport until the transport has put down the last, or is lost: noticed at the regiment's next once-a-second check. Until then it's out of supply;
-- it's attached to an HQ that still exists, or its template has `in_supply_detached = true`, or it is itself an HQ regiment. Every stock fighting regiment has `in_supply_detached = false`, so it must be attached; the first tutorial's Russian infantry is the exception. The HQ may be packed or unpacked, near or far, in supply or not: only that it exists counts;
+- it's attached to an HQ that still exists, or its template has `in_supply_detached = true` (every Kohan II company), or it is itself an HQ regiment. Every stock fighting regiment has `in_supply_detached = false`, so it must be attached; the first tutorial's Russian infantry is the exception. The HQ may be packed or unpacked, near or far, in supply or not: only that it exists counts;
 - the tile under the regiment's own position is in a supply zone of its side or an ally's. One tile decides: not each member's, and not all of them. The regiment's position is its leader's on the march and stays put in a fight ([movement](movement.toml#regiment-position)); it's never the middle of the members nor where the regiment was sent.
 '''
 
@@ -445,17 +492,23 @@ text = '''A member of a regiment has no supply state of its own: it's in or out 
 [[topic.rule]]
 id = "supplied-flag"
 tags = ["code", "data"]
-text = '''The `SUPPLIED` modifier flag stands in for the HQ attachment and, while the side has no upkeep shortage, for the zone too: the regiment is in supply anywhere, unless it's being fought, was bombarded lately or is still arriving by transport. During a shortage it still needs a zone. Only the Resupply operations give it (below).'''
+text = '''The `SUPPLIED` modifier flag stands in for the HQ attachment and, while the side has no upkeep shortage, for the zone too: the regiment is in supply anywhere, unless it's being fought, was bombarded lately or is still arriving by transport. During a shortage it still needs a zone. In AA only the Resupply operations give it (below); in Kohan II every Undead company has it ([undead-supply](#undead-supply)).'''
+
+[[topic.rule]]
+id = "undead-supply"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''Every company of an Undead kind (`K2UndeadCompany`: skeletons, zombies, ghouls, bone archers, boneweavers, nightmares, bone golems) holds `undead_supply` ("Undead Force"), with the `SUPPLIED` flag. So it's in supply anywhere on the map whenever it isn't being fought or bombarded: it heals, replaces its dead and takes heroes as far from home as it likes. During an upkeep shortage it needs a zone like any other company, and takes attrition outside one. It goes by the company's template, not its side's: Undead units in another kind of company don't bring it. The same property keeps its morale from fighting losses ([morale](morale.toml)).'''
 
 [[topic.rule]]
 id = "things-outside-regiments"
 tags = ["code", "data"]
-text = '''Things outside regiments (ships, aircraft, lone vehicles, trucks) neither heal from supply nor, with one exception, suffer without it. The exception is a body with `unit_shortfall_damage_rate` above 0, which takes attrition of its own while `UnitSupplyEnabled` is true (it is in AA): [ship-attrition](#ship-attrition).'''
+text = '''Things outside regiments (ships, aircraft, lone vehicles, trucks) neither heal from supply nor, with one exception, suffer without it. The exception is a body with `unit_shortfall_damage_rate` above 0, which takes attrition of its own while `UnitSupplyEnabled` is true (it is in AA, not in Kohan II, whose bodies all have 0): [ship-attrition](#ship-attrition).'''
 
 [[topic.rule]]
 id = "building-in-supply"
 tags = ["code"]
-text = '''Buildings: a source is always in supply, whoever owns it; a relay is in supply while connected, and never while it belongs to an independent side or none, connected or not (it gives no supply then either, [when-a-provider-gives](#when-a-provider-gives)). A building with `supply_required` that gives no supply of its own (none in stock data) is judged by its ground, as an unpacking Division HQ or depot is (below). A building's own health never changes with supply.'''
+text = '''Buildings: a source is always in supply, whoever owns it; a relay is in supply while connected, and never while it belongs to an independent side or none, connected or not (it gives no supply then either, [when-a-provider-gives](#when-a-provider-gives)). A building with `supply_required` that gives no supply of its own (none in stock data) is judged by its ground, as an unpacking Division HQ or depot is (below). A building's own health never changes with supply. So every Kohan II centre, fort and outpost is always in supply, under siege or not, even while it gives none.'''
 
 [[topic.rule.example]]
 given = { building = "usa_depot_supply", owner = "independent_3", connected = false, stockpile = 0 }
@@ -469,6 +522,8 @@ then = { in_supply = true, gives_supply = false }
 [[topic.rule]]
 id = "unpacking-building-in-supply"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A Division HQ or depot that is unpacking or packing isn't a provider for the time being, so it's judged as a regiment is by its ground: in supply while any tile it stands on is in a zone of its side or an ally's, wherever that zone comes from. That decides what it produces meanwhile (Ties to the economy).'''
 
 [[topic]]
@@ -486,11 +541,15 @@ text = '''
 A hit is a bombardment hit when the attack that did the damage was started as a bombardment by a unit or building. Two kinds of attack are:
 - any shot by a unit that is carrying out a bombard order, at a target or at a spot on the ground. That's every unit that picks its own shots, on land or sea, in a regiment or alone: mortar infantry, artillery halftracks, self-propelled artillery, battleships. For these the order decides, not the weapon: the same weapon fired without a bombard order (in an ordinary engagement, or answering fire) makes an ordinary hit, even though its ability has `bombard = true`. The flag only says which weapons a bombard order may use, and so which units can be given one;
 - a shot that isn't the unit's own choice, when the ability fired has `bombard = true` in its `[Flags]`. There are three such ways to fire: a `[DefenderComponent]` weapon firing at what it has noticed (no stock one is flagged); an aircraft on its attack run (bombers' `AAAirplaneAttackBomb` is flagged, so every bomb hit is one); and a thing told by the `Ability` script command to use one of its weapons on a target ([combat](combat.toml#told-to-use-an-ability)), the only way the Normandy artillery bunkers' `AABunkerAttackArtilleryBombard` is ever fired. No shipped map or script gives that command.
+
+In Kohan II only the first arises: archers and the like under a bombard order (bowmen, bone archers, furies, impalers, spears, rainbringers). None of its buildings has a `[DefenderComponent]`.
 '''
 
 [[topic.rule]]
 id = "special-ops-arent-bombardment"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A special operation's damage (Carpet Bomb, V-Weapons, Kamikaze, the Atomic Bomb and the like) is never a bombardment hit, whatever its flags: its attacker is the side itself, which is never remembered as a bombarder.'''
 
 [[topic.rule]]
@@ -508,8 +567,8 @@ id = "bombarder-memory"
 tags = ["code", "data"]
 text = '''
 The regiment remembers who bombarded it: the attacker's regiment when the attacker belongs to one, otherwise the attacker itself. A hit member counts as its regiment when it's standing with it, otherwise as itself. Each bombarder is remembered with the time of its last hit and a length:
-- the length is `BombardTargetTimeout` (1 second in the stock SVars);
-- but if the bombarder is carrying out a bombard order at the moment its first hit on this regiment lands, the length is that plus the hitting weapon's `recharge_time` (a mortar or gun's own figure). A thing told to use an ability is never carrying out a bombard order, so a Normandy bunker's hits are given the 1 second alone;
+- the length is `BombardTargetTimeout` (1 second in both games);
+- but if the bombarder is carrying out a bombard order at the moment its first hit on this regiment lands, the length is that plus the hitting weapon's `recharge_time` (a mortar or gun's own figure; 2.5 to 4.5 seconds for Kohan II's archers). A thing told to use an ability is never carrying out a bombard order, so a Normandy bunker's hits are given the 1 second alone;
 - a further hit by the same bombarder restarts the time and keeps the length it was first given. Whether the longer length applies is decided by the bombarder alone: what the shelled regiment is doing (bombarding itself or not) plays no part.
 '''
 
@@ -545,6 +604,7 @@ text = '''Ordinary fire from something that isn't engaging the regiment doesn't 
 [[topic]]
 title = "The Resupply operations"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "resupply-operations"
@@ -633,7 +693,7 @@ Resupply works on one member at a time, chosen each second:
 [[topic.rule]]
 id = "member-with-regiment"
 tags = ["code"]
-text = '''A member is with the regiment when it's the leader, or it stands inside the regiment's control zone (`control_range`, 18 for stock regiments, a zone as in [objects](objects.toml)) and isn't falling by parachute. Each member is judged again once a second, each on its own beat, and also the moment it ends a move, each time it looks along its way while walking back to its regiment, and when the regiment's zone is first laid down. So a straggler walking back counts as with the regiment from its first check after it comes into the zone, without stopping. The zone lies round the regiment's own position ([movement](movement.toml#regiment-position)), which stays put while the regiment fights, so members are judged against that spot even when the leader has gone from it. A member away from the regiment isn't healed until it's back.'''
+text = '''A member is with the regiment when it's the leader, or it stands inside the regiment's control zone (`control_range`, 18 for AA's regiments and 14 for Kohan II's companies, a zone as in [objects](objects.toml)) and isn't falling by parachute. Each member is judged again once a second, each on its own beat, and also the moment it ends a move, each time it looks along its way while walking back to its regiment, and when the regiment's zone is first laid down. So a straggler walking back counts as with the regiment from its first check after it comes into the zone, without stopping. The zone lies round the regiment's own position ([movement](movement.toml#regiment-position)), which stays put while the regiment fights, so members are judged against that spot even when the leader has gone from it. A member away from the regiment isn't healed until it's back.'''
 
 [[topic.rule]]
 id = "healing-rate"
@@ -662,23 +722,24 @@ text = '''
 Where the new member appears:
 - If a building of its side or an ally's that recruits the member's kind of regiment, and has a `DeploymentInfo` block, stands within the regiment's `control_range` of the regiment's position, the member comes out of the nearest such building, exactly the way a recruit does ([recruiting](recruiting.toml#where-a-recruit-appears)): made at `creation_offset`, walking to `deployment_offset` first, and only from there rejoining the regiment. It doesn't cut straight across to its place. It belongs to the regiment from the moment it's made. Only those three things pick the building, nearest first among those that pass: what it's doing doesn't matter, so one that is unpacking, packing, under construction or busy with its queue serves as well.
 - Otherwise it appears in its own place in the formation, around the regiment's position, facing as the regiment does, if it has [room to stand](objects.toml#room-to-stand) there: every tile under it open to it, and no `blocking` thing overlapping it, units included. Where it hasn't (water, ground closed to it, a building, as a routing regiment's places often are), it appears at the nearest spot that has, searched as for a summoned thing ([special operations](special-ops.toml#nearest-clear-spot)) but in 10 rings round its place, spaced by its own blocking radius (at least a quarter tile), each ring's first spot straight out along the regiment's facing. With no such spot it doesn't appear: its position stays fully built up and it tries again at each second of resupply.
+- No Kohan II building has a `DeploymentInfo` block, so there a replacement always appears in its place in the formation, beside a settlement or not.
 - Either way it appears whether the regiment is standing or moving.
 '''
 
 [[topic.rule]]
 id = "resupply-rate-values"
 tags = ["data"]
-text = '''`resupply_rate` is the member's `ElementComponent` field, as a fraction of full health per second: 0.1 for most units (`AAUnit`), so 10 seconds to heal or replace one from nothing; 0.3 for infantry (`AAUnitBiped`), 0.15 for halftracks, 0.05 for airplanes, 0 for buildings.'''
+text = '''`resupply_rate` is the member's `ElementComponent` field, as a fraction of full health per second: 0.1 for most units (`AAUnit`), so 10 seconds to heal or replace one from nothing; 0.3 for infantry (`AAUnitBiped`), 0.15 for halftracks, 0.05 for airplanes, 0 for buildings. In Kohan II 0.1 for most units, captains and heroes included; 0.05 for Undead ones (20 seconds from nothing); 0.04 for catapults and the giants and great constructs (25 seconds), 0.02 for the bone golem (50); and 0 for a few campaign monsters, which never heal.'''
 
 [[topic.rule]]
 id = "resupply-rate-modifiers"
 tags = ["code", "data"]
 text = '''
-`RESUPPLY_RATE` multiply-modifiers on the regiment change it. The regiment has one combined multiplier, and both rates are the base rate times it. The stock data has three, and nothing else (no general, nation, terrain, formation or veterancy bonus):
+`RESUPPLY_RATE` multiply-modifiers change it: those the regiment holds for building up a replacement, those the damaged member itself holds for healing. A member holds what its regiment hands down, but only if it has the property's `required_properties` itself ([movement](movement.toml#speed-property-requirements)). AA's data has three, and nothing else (no general, nation, terrain, formation or veterancy bonus); Kohan II's are [kohan-ii-resupply-modifiers](#kohan-ii-resupply-modifiers):
 - `tech_plentiful_ammunition` ("Plentiful Ammunition"), +0.10: a technology researched at the artillery brigade of Britain and Japan;
 - `tech_foraging` ("Foraging"), +0.15: a technology researched at the Corps HQ of Britain and Japan;
 - the Resupply operations' property, +0.25 for 30 seconds.
-- Both technologies need the `org_unit` property, which every fighting regiment has (infantry, paratrooper, engineer, mechanized, armor and artillery) and HQ regiments don't. Once researched they're on every such regiment of the side, those recruited later included.
+- Both technologies need the `org_unit` property, which every fighting regiment has (infantry, paratrooper, engineer, mechanized, armor and artillery) and HQ regiments don't. Once researched they're on every such regiment of the side, those recruited later included. No unit has `org_unit`, so they never reach the members: they speed up replacements, not healing. The Resupply property needs nothing and speeds up both.
 - The amounts add; they don't compound. The multiplier is 1 plus the sum of every such modifier's `amount` on the regiment: with all three stock ones, 1 + 0.10 + 0.15 + 0.25 = 1.5, not 1.58.
 - It can't go below `ModifierAttributeClampMultiply` (0.05 in the stock SVars): a sum that would take it lower leaves it at 0.05. There's no ceiling.
 '''
@@ -696,6 +757,17 @@ note = "adds, not 1.58"
 given = { modifier_amounts = [-0.98] }
 then = { multiplier = 0.05 }
 note = "clamped"
+
+[[topic.rule]]
+id = "kohan-ii-resupply-modifiers"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Kohan II's `RESUPPLY_RATE` modifiers:
+- `proselytize` and `black_ichor`, +0.15 each: technologies researched at temples. Both need the `front` property, which front-line units have. A company holds one as long as any of its places is for such a unit, so all its replacements come 15% faster, whatever their kind; of its wounded, only the front-line units heal faster.
+- `balthasars_ledger`, +0.10 ([kohan-ii-range-modifiers](#kohan-ii-range-modifiers)): it goes only to buildings, which don't resupply, and a building's denizens go by their own rate, so it has no effect.
+'''
+quirk = '''The ledger's resupply bonus is limited to buildings, where it can do nothing. Presumably it was meant for companies.'''
 
 [[topic.rule]]
 id = "shortage-slows-resupply"
@@ -727,12 +799,12 @@ text = '''Nothing records why a position is empty. A regiment a map stores with 
 [[topic.rule]]
 id = "recruits-fill-by-resupply"
 tags = ["code", "data"]
-text = '''A newly recruited regiment arrives as its leader alone (`recruit_full = false`) and fills its ranks by this same resupply, so it needs supply to grow. It costs its full upkeep and limit from the start ([economy](economy.toml), Who produces).'''
+text = '''A newly recruited regiment arrives as its leader alone (`recruit_full = false`; in Kohan II its captain) and fills its ranks by this same resupply, so it needs supply to grow. It costs its full upkeep and limit from the start ([economy](economy.toml), Who produces).'''
 
 [[topic.rule]]
 id = "morale-supply-bonus"
 tags = ["code", "data"]
-text = '''Morale: a regiment whose activity has `morale_replenish` ([combat](combat.toml#activity-settings)) regains `MoraleReplenish` morale a second (2.0 in AA), plus `MoraleSupplyBonus` (1.0 in AA) while it's in supply, times its morale-recovery modifiers. So in supply it recovers 3 a second and out of supply 2.'''
+text = '''Morale: a regiment whose activity has `morale_replenish` ([combat](combat.toml#activity-settings)) regains `MoraleReplenish` morale a second (2.0 in AA, 1.75 in Kohan II), plus `MoraleSupplyBonus` (1.0 in AA, 0 in Kohan II) while it's in supply, times its morale-recovery modifiers. So in AA it recovers 3 a second in supply and 2 out of it; in Kohan II supply makes no difference to morale.'''
 
 [[topic.rule.example]]
 given = { in_supply = true }
@@ -762,7 +834,7 @@ id = "attrition"
 tags = ["code"]
 text = '''
 A regiment that is out of supply while its side is in an upkeep shortage (money would run below 0, [economy](economy.toml)) takes attrition: every living member loses health each second, all at once.
-- The loss is `shortfall_damage_rate` (the regiment's `OrganizationComponent`, 0.01 in stock data) × the member's maximum health, times a random factor drawn afresh for each member each second, evenly between 0.75 and 1.75. That's about 1.25% of full health a second, so some 80 seconds from full health to none.
+- The loss is `shortfall_damage_rate` (the regiment's `OrganizationComponent`, 0.01 in both games) × the member's maximum health, times a random factor drawn afresh for each member each second, evenly between 0.75 and 1.75. That's about 1.25% of full health a second, so some 80 seconds from full health to none.
 - It doesn't scale with how big the shortage is.
 - There's no grace period and no floor: it starts with the next once-a-second check and it kills. Members die of it as of any damage, and the regiment with them.
 '''
@@ -791,6 +863,7 @@ text = '''Regiments with `supply_used = false`, and things outside regiments oth
 id = "ship-attrition"
 tags = ["code", "data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''
 A thing outside any regiment whose `[BodyComponent]` sets `unit_shortfall_damage_rate` above 0 takes attrition by the same formula as a regiment's member ([attrition](#attrition)), with that rate in place of `shortfall_damage_rate`, while `UnitSupplyEnabled` is true, it is out of supply and its side is in an upkeep shortage.
 - In AA that's every battleship and carrier: `AAUnitSeaMajor` sets 0.05, and every other body is 0 (Kohan II's are all 0). Such a ship loses on average some 6.25% of its full health a second, about 16 seconds from full health to sunk, battleship and carrier alike.
@@ -814,26 +887,34 @@ title = "Ties to the economy"
 [[topic.rule]]
 id = "ammo-oil-shortfall"
 tags = ["code"]
-text = '''An ammo or oil shortfall does nothing to supply directly. It's charged in money ([economy](economy.toml)); only if that drives the money stockpile to 0 with costs above income does the side enter an upkeep shortage, and it's the shortage that slows resupply and starts attrition, for that side's regiments only.'''
+text = '''An ammo or oil shortfall (in Kohan II one of stone, wood, iron or mana) does nothing to supply directly. It's charged in money (gold) ([economy](economy.toml)); only if that drives the money stockpile to 0 with costs above income does the side enter an upkeep shortage, and it's the shortage that slows resupply and starts attrition, for that side's regiments only.'''
 
 [[topic.rule]]
 id = "out-of-supply-production"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Production: a Division HQ or depot that is out of supply (cut off, with its stockpile spent) produces its truck's `[Production]` instead of its own, the packed-rate rule of [economy](economy.toml). It's back to its own rate when it reconnects. Its upkeep doesn't change.'''
 
 [[topic.rule]]
 id = "production-while-packing"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Unpacking and packing don't stop production. A building earns from the moment the truck turns into it, all through its unpacking, and on through its packing until the truck replaces it. For a Division HQ or depot the rate over those seconds follows the ground it stands on (Being in supply): its own `[Production]` inside a friendly zone, its truck's outside. So one unpacked inside the Corps HQ's zone earns in full at once, though it gives no supply of its own until it's unpacked.'''
 
 [[topic.rule]]
 id = "queues-pause"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Queues: the same buildings pause their recruiting and research queues while out of supply ([economy](economy.toml), Paying for commissions).'''
 
 [[topic.rule]]
 id = "other-buildings-unjudged"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''The Corps HQ is a source, so neither ever happens to it. The other packable buildings (brigades, motor pool, airfield) aren't judged, so they always produce in full wherever they are.'''
 
 [[topic]]
@@ -872,7 +953,7 @@ text = '''The border is one outline, of all the ground that is in supply for the
 [[topic.rule]]
 id = "border-look"
 tags = ["data"]
-text = '''The border's colour, width and texture are settings in `AVars_AA.tgi` and `AVars.tgi` at the top of the data: `ViewZoneFriendlySupplyColor = 0,1,0` (red, green, blue: pure green), `ViewZoneFriendlySupplyWidth = 1.25` and `ViewZoneFriendlySupplyTexture = textures/special/ZoneBorder.tga`.'''
+text = '''The border's colour, width and texture are settings in `AVars_AA.tgi` (`AVars_K2.tgi`, with the same values) and `AVars.tgi` at the top of the data: `ViewZoneFriendlySupplyColor = 0,1,0` (red, green, blue: pure green), `ViewZoneFriendlySupplyWidth = 1.25` and `ViewZoneFriendlySupplyTexture = textures/special/ZoneBorder.tga`.'''
 
 [[topic.rule]]
 id = "border-smoothing"
@@ -942,7 +1023,7 @@ tags = ["code"]
 text = '''
 The minimap also flags trouble on the viewing side's own things, and only those: an ally's things never blink, whatever state they're in. It does so by blinking their marker between its normal colour and a warning colour, swapping every half of `MinimapPeriodUpdateObjects` (so every 0.5 seconds):
 - `color_under_siege` (red) while the thing is engaged or under siege. Each marked thing is judged by its own state: a building by its under-siege state ([buildings](buildings.toml), Under siege), which ends 7 to 8 seconds after the last enemy damage; a regiment or unit by being engaged or under siege ([combat](combat.toml), Engaged and under siege). Seeing or having seen enemies doesn't count;
-- otherwise `color_requires_supply` (green) while it's out of supply and its economy sets `supply_required` (HQs and depots, not ordinary regiments).
+- otherwise `color_requires_supply` (green) while it's out of supply and its economy sets `supply_required` (AA's HQs and depots, not ordinary regiments; nothing in Kohan II).
 - Things without either condition, and other sides' things (allies included), never blink. The out-of-supply marker isn't otherwise recoloured, and nothing matches the building tint's grey-green.
 '''
 
@@ -950,12 +1031,14 @@ The minimap also flags trouble on the viewing side's own things, and only those:
 id = "badge-on-banners"
 tags = ["data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''An attached regiment's banner carries its HQ's badge, and the HQ's banner carries the same badge.'''
 
 [[topic.rule]]
 id = "hq-panel-slots"
 tags = ["code", "data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''
 An HQ's panel shows a slot for each place, filled with the attached regiment or reading "Empty attachment slot", and a button to select all its attached regiments. The slots:
 - there are six at most, three across and two down, filled in the order of the HQ's places: left to right along the top row, then the bottom row. Slots beyond the HQ's number of places aren't shown;
@@ -971,18 +1054,21 @@ An HQ's panel shows a slot for each place, filled with the attached regiment or 
 id = "attach-detach-messages"
 tags = ["code", "game"]
 only = ["aa"]
+checked = ["aa"]
 text = '''Attaching and detaching post "<HQ>: attaching <regiment>" and "<HQ>: detaching <regiment>".'''
 
 [[topic.rule]]
 id = "attached-state"
 tags = ["data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''An attached regiment has the state "Attached to HQ" (priority 2, so it rarely shows as the panel's state).'''
 
 [[topic.rule]]
 id = "cycle-detached"
 tags = ["code", "data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''
 Cycle Detached Regiments (F5, or the floating button on the left, which does the same thing):
 - it steps through all of your own regiments that have no HQ, whether or not any HQ could take them, skipping ones no player commands ([selection](selection.toml#uncommanded-things)). Only regiments count: a lone truck (a depot's or the Corps HQ's), a building and a unit inside a regiment are never in it, and a Division HQ regiment, packed or unpacked, isn't either, being an HQ itself. So besides fighting regiments it takes in regiments no HQ recruits, such as the special operations' secret agents and saboteurs;
@@ -994,12 +1080,15 @@ Cycle Detached Regiments (F5, or the floating button on the left, which does the
 [[topic.rule]]
 id = "cycle-order-oldest-first"
 tags = ["guess"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Your side's list of things, which Cycle Detached Regiments follows, is oldest first.'''
 
 [[topic.rule]]
 id = "command-all"
 tags = ["code"]
 only = ["aa"]
+checked = ["aa"]
 text = '''
 Command All (button 4 on the command grid, hotkey A, "Select all attached regiments"):
 - the button shows when the selection is yours and its first thing is an HQ with attachment slots, packed or unpacked alike;
@@ -1011,18 +1100,21 @@ Command All (button 4 on the command grid, hotkey A, "Select all attached regime
 id = "command-all-from-regiment-panel"
 tags = ["code"]
 only = ["aa"]
+checked = ["aa"]
 text = '''The Command All button isn't shown with an attached regiment selected, so selecting its HQ's regiments that way is reached only through the regiment panel.'''
 
 [[topic.rule]]
 id = "unpacked-hq-banner"
 tags = ["game"]
 only = ["aa"]
+checked = ["aa"]
 text = '''An unpacked Division HQ keeps its banner over the building, and hovering lights the building's outline and the banner's brackets together.'''
 
 [[topic.rule]]
 id = "no-hq-line"
 tags = ["data"]
 only = ["aa"]
+checked = ["aa"]
 text = '''No line is drawn between an HQ and its regiments that the data shows.'''
 
 [[topic.rule]]
@@ -1030,29 +1122,35 @@ id = "out-of-supply-banner"
 tags = ["game", "data"]
 text = '''
 A regiment out of supply:
-- its banner shows the out-of-supply decal (`Shared/BannerOutOfSupply.png`);
+- its banner shows the out-of-supply decal (`Shared/BannerOutOfSupply.png`; Kohan II's `OutOfSupply.tga`, flashing);
 - its panel's state reads "Out of Supply", when no weightier state (Engaged, Moving and so on) is showing: the state's priority is 6 against 8 or more for most activities.
 '''
 
 [[topic.rule]]
 id = "out-of-supply-tint"
 tags = ["code", "game", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A building out of supply pulses grey-green (`out_of_supply_vfx`, colour 0.5, 0.55, 0.5) for as long as it lasts: a repeating tint, which keeps pulsing while the game is paused and gives way to the under-siege tint. How tints change over time, start, stop and override each other is in [effects](effects.toml#tints). One stored already out of supply, by a map or a saved game, pulses from the start ([effects](effects.toml#stored-states-on-load)), as Tutorial Mission 2's damaged supply depot does.'''
 
 [[topic.rule]]
 id = "stockpile-bar"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A relay shows a supply stockpile bar on the map, placed as its health bar is ([object display](object-display.toml#health-bar-placement)), and in its panel. Hovering the panel's bar gives the relay's whole tooltip, whose "Supply Stockpile" line is the stockpile over `stockpile_max` in whole numbers; the bar's own "Supply N/M" string isn't what shows (see [object display](object-display.toml#object-display-tooltips-and-clicks)).'''
 
 [[topic.rule]]
 id = "paused-queue-display"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A queue paused for supply shows "Out Of Supply" in the item's tooltip and posts "X paused production queue - no supply".'''
 
 [[topic.rule]]
 id = "upkeep-shortage-icon"
 tags = ["code", "data"]
-text = '''During an upkeep shortage the interface shows an icon by the resource bar ("Upkeep Shortage", tooltip "Insufficient money to pay upkeep. Units will take damage when out of supply."), and banners show their upkeep-shortage decal. The icon is shown exactly while the viewed side's shortage is above zero, checked every interface update, and it doesn't flash.'''
+text = '''During an upkeep shortage the interface shows an icon by the resource bar ("Upkeep Shortage", tooltip "Insufficient money to pay upkeep. Units will take damage when out of supply."; Kohan II's "Insufficient gold to pay upkeep. Units take damage when out of supply."), and banners show their upkeep-shortage decal. The icon is shown exactly while the viewed side's shortage is above zero, checked every interface update, and it doesn't flash.'''
 
 [[open]]
 q = '''Does the placement preview show anything for a spot outside supply when unpacking a relay (the order itself doesn't refuse)? Check in the game.'''

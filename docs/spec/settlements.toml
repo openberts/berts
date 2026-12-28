@@ -269,12 +269,12 @@ under = "Denizens"
 [[topic.rule]]
 id = "denizens-heal"
 tags = ["code", "data"]
-text = '''Denizens inside heal one at a time: the building picks a wounded one first, and only when none is wounded one that died (Dying outside, below). It gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, so a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+text = '''Denizens inside heal two at a time, one worker and one fighter: of each kind the building picks a wounded one first, and only when none is wounded one that died (Dying outside, below). Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
 
 [[topic.rule]]
 id = "dying-outside"
 tags = ["code", "guess"]
-text = '''Dying outside: a denizen killed while out in a company is gone from the company, but its place in the inventory stays, inside and at no health. It grows back as above, so a building's denizens are replaced one at a time, each taking about 10 seconds.'''
+text = '''Dying outside: a denizen killed while out in a company is gone from the company, but its place in the inventory stays, inside and at no health. It grows back as above, so a building's dead workers are replaced one at a time, and its dead militia one at a time beside them, each taking about 10 seconds (40 under siege).'''
 
 [[topic]]
 title = "Lairs"
