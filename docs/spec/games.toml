@@ -168,7 +168,7 @@ text = '''Game constants only one game's data sets: Kohan II's `TargetedStateTim
 [[topic.rule]]
 id = "uncompared-rules"
 tags = ["code", "guess"]
-text = '''Apart from these, the two games' shared rules haven't been compared in detail. Where they differ, it's mostly in the unit and company AI (engaging, targeting, retreating), in how a company's members are managed, and in parts of cities, transports, defenders and mobile deployment.'''
+text = '''Apart from these, and from the rules the specs mark as checked in both games, the two games' shared rules haven't been compared in detail. Where they differ, it's mostly in the unit and company AI (engaging, targeting, retreating), in how a company's members are managed, and in parts of cities, transports, defenders and mobile deployment.'''
 
 [[open]]
 q = '''What differs between the two games inside the rules they share, starting with the unit and company AI.'''

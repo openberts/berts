@@ -1,6 +1,7 @@
 subject = "Effects"
 summary = '''Particle effects the game plays on the map, such as dust while a building goes up and explosions when regiments fight, and the tints it lays over models: what triggers them, where they appear and how long they last. How their particles move and are drawn is in [particles](particles.toml).'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 intro = '''The data files say almost all of it. A thing's definition holds lists of effect commands keyed by event (`[WhenDo template=FXC_CreateVFX]`), and the effects themselves are `[VFX]` things in `Effects/*.tgi`. The templates (`Templates/template_fx.tgi`, `template_vfx.tgi` and their `_aa` versions) document each field. The rules below are how the game acts on that data.'''
 
 [[topic]]
@@ -14,7 +15,7 @@ text = '''No effect is tied to an event by the game itself: every one comes from
 [[topic.rule]]
 id = "inherited-commands"
 tags = ["code"]
-text = '''Commands are inherited from templates, so most units and buildings get theirs from `template_unit_aa.tgi`, `template_building_aa.tgi` and `template_abilitydefinition_aa.tgi`.'''
+text = '''Commands are inherited from templates, so most units and buildings get theirs from `template_unit_aa.tgi`, `template_building_aa.tgi` and `template_abilitydefinition_aa.tgi` (Kohan II's, the `_k2` ones).'''
 
 [[topic.rule]]
 id = "effect-events"
@@ -26,10 +27,10 @@ The events and when they happen:
 - Body `WhenHealth`: on a change of health, measured as a fraction of maximum health, against the command's `health`:
   - `ABSOLUTE_BELOW`: health was above `health` and is now at or below it.
   - `ABSOLUTE_ABOVE`: health was at or below `health` and is now above it.
-  - `RELATIVE_DECREASE` / `RELATIVE_INCREASE`: one change lowers or raises health by more than `health`. These also play whenever any other `WhenHealth` command of the same thing plays. Stock data doesn't use them.
+  - `RELATIVE_DECREASE` / `RELATIVE_INCREASE`: one change lowers or raises health by more than `health`. These also play whenever any other `WhenHealth` command of the same thing plays. AA's data doesn't use them; nearly every Kohan II unit does ([kohan-ii-hit-flinch](#kohan-ii-hit-flinch)).
   - A command without `health_trigger_type` never plays.
 - Health changes while a thing is under construction trigger nothing. How long what they start lasts, through repair: [health-effects-last](#health-effects-last).
-- `WhenHealth` commands are inherited like the others, and a thing's own add to its templates' (see [data](data.toml)). In stock data they come almost all from templates:
+- `WhenHealth` commands are inherited like the others, and a thing's own add to its templates' (see [data](data.toml)). In AA they come almost all from templates (Kohan II's buildings: [kohan-ii-building-effects](#kohan-ii-building-effects)):
   - Vehicles (tanks, halftracks, jeeps, trucks, HQ trucks): `smoke_tank` at 40%, and at 0 debris sized to the vehicle (`light_tank_debris`, `medium_tank_debris` or `heavy_tank_debris`).
   - Aircraft: `airplane_engine_smoke` at 80%, `airplane_engine_fire` at 60%, `plane_disable` at 0.
   - Ships: `rising_flame` at 80 and 60% (and 40% on battleships and the like), `water_explosion_1` at 0. Water transports add their cargo's death effect (`usa_infantry_death`, `ger_truck_death` and the like) at 0.
@@ -38,7 +39,7 @@ The events and when they happen:
   - Village and city buildings: `rising_flame` at 80, 60 and 40%, `temperate_large_explosion_1` at 0.
   - Infantry have none.
 - `WhenEnter` / `WhenLeave` with `actor_state`: when the thing enters or leaves that state (`construction`, `structure_packing`, `falling`, `dead` and so on). Some effects a `WhenEnter` starts end by themselves when the state is left (How long, below).
-- Mover `WhenStartMoving` / `WhenStopMoving`: exhaust puffs and the dust trail.
+- Mover `WhenStartMoving` / `WhenStopMoving`: exhaust puffs and the dust trail (none in Kohan II).
 - Animations and dying: [animation-events](#animation-events).
 - Portals: [portal-events](#portal-events).
 - `View` `WhenCreated` (lights, flags), `WhenConstructed` (window lights, a ship's flag: [below](#when-constructed)) and `WhenDestroyed` (building collapse).
@@ -83,8 +84,8 @@ The events of animations and dying:
 - Character animations' lists (an `[Animation]` of a `CharacterComponent` or of an `AspectAnimationSet`), each played with the unit as its source and target:
   - `WhenStart`: when the animation starts. An idle or move animation asked to play while it's already playing doesn't start again, so it plays nothing, and nor does going from one move animation to another. Loading a saved game plays the current animation's `WhenStart` again, which puts the unit's equipment back as it was.
   - `WhenEnd`: when the next animation takes this one's place, just before that one's `WhenStart`, not when this one's `length` runs out. So an attack's plays as the unit goes back to idle, fires again, sets off or dies, and a death animation's never plays: in AA's data the rifle every death animation hides stays hidden on the body.
-  - `WhenDo`: at an ability's key point, only when the shot goes off; never on any other animation. AA's data has none.
-  - `WhenDoAtTime`: each entry `time` seconds after an ability's animation started (0 isn't allowed), unless the use has been cut short by then; never on any other animation. AA's mortars and rocket launchers use them to show and hide the shell and rocket.
+  - `WhenDo`: at an ability's key point, only when the shot goes off; never on any other animation. AA's data has none; Kohan II's archers let go of the arrow in the hand with it.
+  - `WhenDoAtTime`: each entry `time` seconds after an ability's animation started (0 isn't allowed), unless the use has been cut short by then; never on any other animation. AA's mortars and rocket launchers use them to show and hide the shell and rocket, Kohan II's archers to draw the next arrow.
 - Body `WhenStartDie`: the moment the thing dies, before its death animation, just after its `View` `WhenDestroyed` (which a projectile doesn't play there), with the dying thing as source and target. AA's data never uses it; Kohan II's swaps to a death aspect.
 '''
 
@@ -92,18 +93,18 @@ The events of animations and dying:
 id = "portal-events"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''A portal's (`PortalComponent`) lists play as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot.'''
+text = '''A portal's (`PortalComponent`) lists play as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot. The Shadow barracks' portals, the only ones, play `summon_shadow_effect` and its sound on the ground at each end.'''
 
 [[topic.rule]]
 id = "equipment-command"
 tags = ["code", "data"]
-text = '''`FXC_Equipment` with `action` `HIDE` or `UNHIDE` hides or shows the equipment the unit's model carries at `location` (an attach point: `rhand`, `lhand`, `base`, `spine` and so on), only that of `equipment_type_ids` when it's given (`rifle`, `mortarup`, `shellup`, `rpg` and the like), else all of it there. It changes only how the unit is drawn, and holds for equipment put on that spot later too. AA's data uses it to hide an infantryman's rifle as a fidget or death starts and show it again as the animation gives way, to swap a mortar crew's lowered and raised mortar during the attack, and, from the unit's `View` `WhenCreated`, to set what's shown at the start.'''
+text = '''`FXC_Equipment` with `action` `HIDE` or `UNHIDE` hides or shows the equipment the unit's model carries at `location` (an attach point: `rhand`, `lhand`, `base`, `spine` and so on), only that of `equipment_type_ids` when it's given (`rifle`, `mortarup`, `shellup`, `rpg` and the like), else all of it there. It changes only how the unit is drawn, and holds for equipment put on that spot later too. Kohan II's data also uses `FLIP`, on javelins. AA's data uses it to hide an infantryman's rifle as a fidget or death starts and show it again as the animation gives way, to swap a mortar crew's lowered and raised mortar during the attack, and, from the unit's `View` `WhenCreated`, to set what's shown at the start.'''
 
 [[topic.rule]]
 id = "object-animation-command"
 tags = ["code", "data"]
 text = '''
-`FXC_PlayObjectAnimation` plays one of the thing's own animations, the `ObjectAnimationCustomPlay` of that id in the aspect it is showing. If that aspect lists none of that id nothing plays, whatever the plain look has; stock bunkers' disabled look lists a `Recoil1` of its own, so their guns still recoil in it. Stock data uses it for guns' recoil (`Recoil1` and so on, in an ability's `WhenDo`) and water transports' `Unload` (in a `WhenEnter`), and both follow the same rules:
+`FXC_PlayObjectAnimation` plays one of the thing's own animations, the `ObjectAnimationCustomPlay` of that id in the aspect it is showing. If that aspect lists none of that id nothing plays, whatever the plain look has; stock bunkers' disabled look lists a `Recoil1` of its own, so their guns still recoil in it. AA uses it for guns' recoil (`Recoil1` and so on, in an ability's `WhenDo`) and water transports' `Unload` (in a `WhenEnter`), and both follow the same rules:
 - It plays once through. Its speed is set so that its whole `.kf` takes `length` seconds of game time, whatever length the file has.
 - When `length` runs out it has reached its last key and ends. `Unload` ends in the pose it began in, ramp up, so nothing jumps.
 - Once started it depends on nothing else: leaving the state that started it, or moving off, neither cuts it short nor slows it, so a boat that leaves early finishes raising its ramp under way.
@@ -168,22 +169,93 @@ text = '''
 [[topic.rule]]
 id = "bomb-drop-effects"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A bomber's drop, in stock data: as each bomb is released, its attack's `WhenDo` plays `bomb_heavy` from the target's spot (`TARGET_GROUND`); the bomb is drawn falling from the plane ([combat](combat.toml#projectile-drawn-path)); and as it lands (`Projectiles/bomb.tgi` `WhenDestroyed`) it plays `explosion_bomb_heavy` (one at a time, `simultaneous_limit` 1), a large explosion for the terrain (`temperate_large_explosion_1` on dirt, `desert_large_explosion_1`, `arctic_large_explosion_1` on snow, `water_explosion_1` on water) and a scorch mark ([Ground decals](#ground-decals)). `bomb_heavy` (about 4 seconds) starts at the release, so it is still playing when the bomb bursts, a flight time later (at a bomber's speed and reach, about 2 seconds at most).'''
 
 [[topic.rule]]
 id = "construction-effects"
 tags = ["code", "game"]
-text = '''In stock data, then: a constructed building (bunker and the like) shows scaffolding (`bunker_construction`) and dust (`building_pack`) while it's built, and `bunker_deconstruction` once construction is over; a packable building starts `building_pack` (attached, at `base`) as it starts to pack or unpack, so the dust rises centred on the building, on every packable building, packing and unpacking, as it does round a GBR supply depot that unpacks, and it ends when the packing or unpacking does (How long, below); buildings collapse with `building_destruction` or `building_destruction_small` at their feet; vehicles burst into debris at 0 health; infantry have no death effect beyond their animation.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''In AA's data, then: a constructed building (bunker and the like) shows scaffolding (`bunker_construction`) and dust (`building_pack`) while it's built, and `bunker_deconstruction` once construction is over; a packable building starts `building_pack` (attached, at `base`) as it starts to pack or unpack, so the dust rises centred on the building, on every packable building, packing and unpacking, as it does round a GBR supply depot that unpacks, and it ends when the packing or unpacking does (How long, below); buildings collapse with `building_destruction` or `building_destruction_small` at their feet; vehicles burst into debris at 0 health; infantry have no death effect beyond their animation.'''
 
 [[topic.rule]]
 id = "terrain-group-filter"
 tags = ["code"]
-text = '''Terrain variants are separate commands with `terrain_group_filter` (`dirt`, `desert`, `snow`): a command with a filter plays only when the terrain group where it's triggered matches.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''Terrain variants are separate commands with `terrain_group_filter` (`dirt`, `desert`, `snow`): a command with a filter plays only when the terrain group where it's triggered matches. No command in Kohan II sets it.'''
 
 [[topic.rule]]
 id = "target-flags"
 tags = ["code"]
-text = '''`target_flags` on a command filters on the event's target, the same way as ability target filters (see [combat](combat.toml)): stock attacks use it to pick a puff for infantry and a spark for vehicles and buildings.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''`target_flags` on a command filters on the event's target, the same way as ability target filters (see [combat](combat.toml)): stock attacks use it to pick a puff for infantry and a spark for vehicles and buildings. No effect command in Kohan II sets it.'''
+
+[[topic]]
+title = "What Kohan II plays"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "kohan-ii-spell-effects"
+tags = ["code", "data"]
+text = '''
+What Kohan II's spells show (`Spells/*.tgi`, one effect or more per spell, the same at each of its levels bar lightning):
+- **Casting**: the ability's `WhenStart` plays a cast effect on the caster with the spell's sound: `default_cast` for most, `evil_cast`, `fire_cast` or `lightning_cast` for some. Summoning spells have one of their own as the spell goes off (`summon_undead_cast` and the like).
+- **Enchantments**, good and bad: each unit that gains one plays `<spell>_effect` once, attached to it, followed by `<spell>_loop` until the enchantment ends ([chain](#chain), [special operations](special-ops.toml#whenadded-effects)). A few start the loop at once (`frenzy`, `charge`, `volley`, the burning of `immolation`, `fireball` and `fireblast`). Petrify, poison spit and the poison and disease weapon technologies also tint the unit struck.
+- **Healing** (`heal`, `dark_restoration`, `revive`): one burst at the `spine` of each unit it reaches, nothing lasting.
+- **Bolts** (`fireball`, `dreadfire_blast`, `life_leech`): a loop attached to the projectile in flight, and a burst at the target's hit position as it arrives. `lightning`: [kohan-ii-lightning](#kohan-ii-lightning). `meteor` plays on the ground at the target.
+- **Summoning**: `WhenDoPerSummoned` plays once for each unit summoned, with that unit as the target: `summon_undead_effect`, `summon_shadow_effect` or `summon_nature_effect` on the ground where it appears.
+'''
+
+[[topic.rule]]
+id = "kohan-ii-attack-effects"
+tags = ["data"]
+text = '''
+What Kohan II's attacks show, all detached at `TARGET_HIT_POSITION` unless said:
+- A melee attack plays `melee_hiteffect` on every blow; the heavier siege attacks `bash_hiteffect` or `siege_hiteffect` instead.
+- Arrows, bolts and javelins play `range_hiteffect` as they arrive, a catapult's rock `catapultrock_effect` on the ground at its target. The special archers' arrows have their own.
+- Some units wear effects from the moment they're made, attached to their bones: a revenant's flames, a djinn's whirlwinds, a jotun's mist.
+- There are no tracers, muzzle flashes or scorch marks, but for the burn Abaddon leaves (`abaddon_scorch_decal`, 20 across, 10 seconds and then a 10-second fade).
+'''
+
+[[topic.rule]]
+id = "kohan-ii-hit-flinch"
+tags = ["code", "data"]
+text = '''
+A Kohan II unit jerks when it's hit hard. `FXC_PlayHitEffect` (in `WhenHealth`, as `RELATIVE_DECREASE`) swings the model's `pivot` bone, and all that hangs from it, about `axis` (in the bone's own axes, (0, 0, 1) throughout) like a sprung hinge, on top of its animation:
+- **When**: one hit takes more than `health` of its full health (0.035 for units, 0 for heroes, so any hit). It needs something that dealt the damage, and the unit to be in view.
+- **Push**: the hinge gains speed, `max_impulse` degrees a second (800 at the `spine` for units, 600 for heroes) × a share from 0 to 1. The share is the gap between the health fraction the unit is left with and the command's `health`, divided by `max_damage` (0.2 for units, 0.1 for heroes). So it's the full push until the unit is nearly dead (under 23.5% health, or 10% for a hero), however small the hit, and always the same way round, wherever the blow came from.
+- **Swing**: each frame the speed loses `stiffness` × the angle × the frame's seconds, and is multiplied by (1 − `vel_decay`) to the power of those seconds, `vel_decay` counting as at most 0.99999 (stock values are 1 or more, so it dies away within a fraction of a second). The angle is held to `max_angle` either way (40 degrees), and the speed turns round there. `vel_falloff` does nothing. A frame counts as at most 1/30 of a second.
+- Most units add a command of their own on the `head` (500 degrees a second). A unit has only one hinge: the first command to play since the unit came into view, the template's, sets its bone and its spring, and every later one only adds its push. So the head's pushes the spine too.
+'''
+quirk = '''The template says the push grows with the damage up to `max_damage`, and the direction of the blow is worked out but not used: the push was evidently meant to follow both.'''
+
+[[topic.rule]]
+id = "kohan-ii-building-effects"
+tags = ["code", "data"]
+text = '''
+What Kohan II's buildings show, from their race's templates (`template_building_<race>_k2.tgi`):
+- **Being built**: the race's scaffold (`<race>_construction_building`, or `_structure` on the smaller ones) while in `construction`, with the model [sunk](construction.toml) and shaking as it rises (`normal_construction_raise_vfx`, the undead's own for theirs), and smoke while someone is working on it (`active_construction`). On leaving `construction` the scaffold gives way to a short `<race>_deconstruction_*`. An upgrade shows the scaffold and its removal again, without the sinking.
+- The Shadow have no scaffold: their sites are drawn at 0.55 opacity (`shadow_fade`) with a slow blue-grey pulse (`shadow_pulse`: 0.75 of the way to its colour, 3 seconds a full rise, 1.5 a full fall).
+- **Finished**: the ground picture of its race and size, and its owner's flags ([kohan-ii-nation-banner](#kohan-ii-nation-banner)).
+- **Damaged**: `rising_fire` at `damage_point_01`, `_02` and `_03` at 80, 50 and 25% health, each put out as repair takes it back over ([health-effects-last](#health-effects-last)).
+- **Under siege**: a red pulse, one second up and one down.
+- **Destroyed**: `building_destruction`, and as it dies a ruin's ground picture (`<race>_*_corpse_decal`) that fades in over a second, stays as long as the ruin and fades over 6. The Shadow have none.
+'''
+
+[[topic.rule]]
+id = "kohan-ii-nation-banner"
+tags = ["code", "data"]
+text = '''A finished building of Kohan II flies `nation_banner_vfx` at `banner_attach_1`, and a settlement centre a second at `banner_attach_2`; mines and technology lairs have one too. The flag's model is that of the owner's nation (`[NationBanner]` `model_name` in `Nations/*.tgi`), not of the building's race, and the owner's faction symbol takes the place of the texture named by `placeholder_faction_texture_name`. Both change when the owner does.'''
+
+[[topic.rule]]
+id = "kohan-ii-lightning"
+tags = ["data", "guess"]
+text = '''A `VFXLightning` (`lightning_bolt`, the djinn's and the spider's web shot) draws jagged, textured bolts from bones of the attacker to its target: a `[MainBolt]` always, then `[OptionalBolt]`s until a number drawn from `bolts_to_throw` is reached. Each of its number pairs is a range drawn from afresh for each bolt: how long it lasts (`lifetime_s`, 0.2 to 0.3 seconds) and then fades (`fadeout_s`), its joints per metre, its jitter, and its `voltage`, which sets its width (× `voltage_to_meters`, 0.0025: 50 is 0.125 wide).'''
 
 [[topic]]
 title = "How many"
@@ -195,13 +267,17 @@ text = '''An attack shows its effects once per shot: `WhenDo` plays every time t
 
 [[topic.rule]]
 id = "frequency"
-tags = ["code", "guess"]
-text = '''`frequency = n` on an attack's command plays it on the 1st, (n+1)th, (2n+1)th... shot of that ability only. Commands on other events ignore it.'''
+tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
+text = '''`frequency = n` on an attack's command plays it on the 1st, (n+1)th, (2n+1)th... shot of that ability only. Commands on other events ignore it. No command in Kohan II sets it.'''
 
 [[topic.rule]]
 id = "delay"
 tags = ["code"]
-text = '''`delay` holds the effect back that many seconds after its event; stock data staggers several tracers or flashes on one shot this way. When the delay is up, not at the event, it's decided whether the effect is made at all (slider, fog, screen, [its thing since dead](#missing-source-or-target)), and a `location` or `TARGET_HIT_POSITION` is taken where it is by then. `SOURCE_GROUND`, `TARGET_GROUND` and a detached `TARGET_THING` with no `location` keep the place the thing had at the event, even if it has moved since.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''`delay` holds the effect back that many seconds after its event; stock data staggers several tracers or flashes on one shot this way. When the delay is up, not at the event, it's decided whether the effect is made at all (slider, fog, screen, [its thing since dead](#missing-source-or-target)), and a `location` or `TARGET_HIT_POSITION` is taken where it is by then. `SOURCE_GROUND`, `TARGET_GROUND` and a detached `TARGET_THING` with no `location` keep the place the thing had at the event, even if it has moved since. No effect command in Kohan II sets it.'''
 
 [[topic.rule]]
 id = "no-effect-cap"
@@ -214,7 +290,7 @@ title = "Detail, fog and the screen"
 [[topic.rule]]
 id = "effects-slider"
 tags = ["code"]
-text = '''Effects whose VFX has `critical = false` (all the stock temporary models: explosions, flashes, smoke) are subject to the effects slider in the options (`ParticleGeneratePCG` in `UVars.tgi`, 0 "none" to 1 "full", default 1; the graphics presets set 1, 0.6 and 0.25): each time one would play, it plays only if a uniform random number in [0, 1) is below the setting. Permanent effects are always critical. The setting decides whether a whole effect plays, not how many particles it emits.'''
+text = '''Effects whose VFX has `critical = false` (all the stock temporary models: explosions, flashes, smoke) are subject to the effects slider in the options (`ParticleGeneratePCG` in `UVars.tgi`, 0 "none" to 1 "full", default 1; the graphics presets set 1, 0.6 and 0.25): each time one would play, it plays only if a uniform random number in [0, 1) is below the setting. Permanent effects are always critical. The setting decides whether a whole effect plays, not how many particles it emits. No Kohan II effect sets `critical = false`, so there the setting thins out nothing.'''
 
 [[topic.rule]]
 id = "off-screen-culling"
@@ -224,8 +300,7 @@ text = '''A temporary effect is not created at all when its spot (or, attached, 
 [[topic.rule]]
 id = "effects-off-screen"
 tags = ["code"]
-checked = ["aa", "k2"]
-text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius ([models](models.toml#model-radius)) as is, not scaled by the effect's size, and no height of its own, so one whose spot is higher above the ground than that radius gets the sphere from the ground up; when it's created, it is on screen if its block was in view at the last test and off screen otherwise (a spot off the map counts as out), until the next frame's test; a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)). Kohan II does the same.'''
+text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius ([models](models.toml#model-radius)) as is, not scaled by the effect's size, and no height of its own, so one whose spot is higher above the ground than that radius gets the sphere from the ground up; when it's created, it is on screen if its block was in view at the last test and off screen otherwise (a spot off the map counts as out), until the next frame's test; a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)).'''
 
 [[topic.rule]]
 id = "fog-culling"
@@ -235,26 +310,26 @@ text = '''With fog of war on, a temporary effect isn't created where the local p
 [[topic.rule]]
 id = "hidden-with-thing"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
-text = '''While a thing isn't drawn because the player neither sees nor remembers it, every effect attached to it is hidden too, permanent or temporary, models and ground pictures alike. So at night an enemy vehicle out of sight in the fog shows no headlights, no tail lights and no light pools on the ground (`headlight_projection`), even where a pool would fall on ground the player sees. The effects are hidden in the same frame as the thing and are back in the same frame it is, with no fade of their own; those that show only at night still do so only at night. What decides is whether the thing shows, not the fog at the effect's own spot: a vehicle in sight shows all its lights. Kohan II does the same.'''
+text = '''While a thing isn't drawn because the player neither sees nor remembers it, every effect attached to it is hidden too, permanent or temporary, models and ground pictures alike. So at night an enemy vehicle out of sight in the fog shows no headlights, no tail lights and no light pools on the ground (`headlight_projection`), even where a pool would fall on ground the player sees. The effects are hidden in the same frame as the thing and are back in the same frame it is, with no fade of their own; those that show only at night still do so only at night. What decides is whether the thing shows, not the fog at the effect's own spot: a vehicle in sight shows all its lights.'''
 
 [[topic.rule]]
 id = "remembered-thing-effects"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''
 A thing shown under explored fog without being seen, as a remembered picture or as indestructible scenery ([fog](fog.toml#remembered-things)), shows only some of its attached effects:
 - Temporary ones are hidden, as is any whose command gives a `duration`.
 - Permanent ones the game would stop by itself ([game-stopped-effects](#game-stopped-effects)) are hidden, as are those a property on the thing started.
 - The other permanent ones show, those from `WhenCreated` above all.
 
-So a remembered building stands dark at night: AA's buildings start their lit windows, doors and spotlights from `WhenConstructed`, and those are hidden, as are their waving flags and the worn ground under them, by day too. The exceptions start theirs from `WhenCreated`, and keep them: city names, the campaign's searchlight and island airfields, the ground under Monte Cassino and the pyramids. All of them change over in the frame the thing comes into sight or drops out of it. Kohan II does the same.
+So a remembered building stands dark at night: AA's buildings start their lit windows, doors and spotlights from `WhenConstructed`, and those are hidden, as are their waving flags and the worn ground under them, by day too. The exceptions start theirs from `WhenCreated`, and keep them: city names, the campaign's searchlight and island airfields, the ground under Monte Cassino and the pyramids. All of them change over in the frame the thing comes into sight or drops out of it.
 '''
 
 [[topic.rule]]
 id = "nightonly"
 tags = ["code"]
-text = '''`nightonly` effects show only at night, as [lighting](lighting.toml#night) defines it.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''`nightonly` effects show only at night, as [lighting](lighting.toml#night) defines it. None of Kohan II's are.'''
 
 [[topic]]
 title = "Where an effect appears"
@@ -375,8 +450,13 @@ title = "Size"
 
 [[topic.rule]]
 id = "model-effect-size"
-tags = ["code", "guess"]
-text = '''A model effect is drawn at its model's own size in metres: it doesn't grow with the thing it plays on (`attached_scale` is 0 throughout stock model effects). An attached effect probably takes on the scale of the thing it's attached to.'''
+tags = ["code", "data", "guess"]
+text = '''
+A model effect is drawn at its model's own size in metres, unless it's attached and its VFX has an `attached_scale` above 0. Then its model is scaled by `attached_scale` × the thing's size / `VFXReferenceSize` (`AVars.tgi`, 1.3), where the thing's size is its `View`'s `vfx_attached_scale_size` or, when that's 0, the shortest side of its selection box.
+- No AA model effect sets it, so none grows with the thing it plays on.
+- Kohan II's templates give 1 to nearly all its model effects, and its units and heroes all have a `vfx_attached_scale_size` of 1, so an effect on any of them is drawn at 1 / 1.3 = 0.77 of its model's size, whatever the unit's own. `frenzy_loop`, `charge_loop` and `volley_loop` (2) are drawn at 1.54. Its construction and fire effects set 0.
+- An attached effect probably takes on the scale of the thing it's attached to as well.
+'''
 
 [[topic.rule]]
 id = "constant-screen-size"
@@ -421,35 +501,38 @@ Some permanent effects are stopped for the thing by the game, with no `FXC_StopV
 [[topic.rule]]
 id = "force-real-time"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''
 Effects run on game time unless `force_real_time`, which puts them on the wall clock. Game time stops while the game is paused and speeds up with it; the wall clock does neither, so a real-time effect keeps playing at the same pace while paused and whatever the game speed. For a real-time effect:
 - each animation in its model, particle systems included, reads its speed (as under the effect's clock below, `duration` stretch included) × the wall-clock seconds since the first frame it was drawn, plus the phase saved in the file, which is kept rather than replaced. Unlike a game-time effect, its clock therefore starts at the file's phase whenever it's made, at any speed;
 - its length (a `duration` or its model's length) and a tint's ramps are timed in wall-clock seconds from when it was made: the program's running time then, against the program's running time now.
-
-Kohan II does the same.
 '''
 
 [[topic.rule]]
 id = "effect-clock"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''
 An effect on game time sets the clock of each animation in its model, particle systems included, to its speed × the game clock − the effect's start time, where both times are game-clock seconds since the match began and the speed is the animation's own (its frequency in the file) times any `duration` stretch. Any phase saved in the file is replaced by this.
 - At speed 1 that's the time since the effect started: it plays from its beginning whenever it's made.
 - At any other speed the start time is taken off after scaling, in the animation's own seconds, so the clock depends on when in the match the effect was made: at speed 0.5 an effect made 300 s in reads 0.5 × 304 − 300 = −148 s four seconds later, not 2 s, and only one made at 0 s would read 2 s. Each animation then treats that time by its own cycle type: a clamped one holds its first key until the time reaches its start, a looping one plays from wherever the time falls in its cycle.
 
-Map objects, buildings and units read their models' animations by the same clock, from when the thing was made ([models](models.toml#thing-model-clock)). Kohan II does the same.
+Map objects, buildings and units read their models' animations by the same clock, from when the thing was made ([models](models.toml#thing-model-clock)).
 '''
 
 [[topic.rule]]
 id = "chain"
-tags = ["guess"]
-text = '''A command in a `Chain` list runs when its parent's effect ends; `ChainImmediate` runs alongside it. Both get the parent's source and target.'''
+tags = ["code", "data"]
+text = '''
+A command in a `Chain` list plays when its parent's effect ends, even one dropped early for leaving the screen; `ChainImmediate` plays alongside it. Both get the parent's source and target.
+- A parent effect that was never made ([Detail, fog and the screen](#detail-fog-and-the-screen)) never ends, so its `Chain` never plays.
+- AA's data never uses it. Kohan II's enchantments hang their lasting glow on it: a short burst as the unit gains the enchantment, then the glow. So a unit enchanted off screen, or where the local player can't see, has no glow for as long as that enchantment lasts, even once it's in view.
+'''
+quirk = '''The data means every enchanted unit to glow for as long as the enchantment lasts; whether it does depends on where the player was looking when it was cast.'''
 
 [[topic]]
 title = "Tracers"
-intro = '''A VFX made from `VFXTracer` (`mg_shot_tracer`, `rifle_shot_tracer`, `aircraft_shot_tracer` in `Effects/gun_shots.tgi`) has no model: it's a short bright line that flies from the gun to the target. It's created by an effect command like any other VFX. It's only for show: the shot has already had its effect, whatever the tracer does.'''
+only = ["aa"]
+checked = ["aa"]
+intro = '''Kohan II has no tracers. A VFX made from `VFXTracer` (`mg_shot_tracer`, `rifle_shot_tracer`, `aircraft_shot_tracer` in `Effects/gun_shots.tgi`) has no model: it's a short bright line that flies from the gun to the target. It's created by an effect command like any other VFX. It's only for show: the shot has already had its effect, whatever the tracer does.'''
 
 [[topic.rule]]
 id = "tracer-ends"
@@ -533,6 +616,13 @@ the rectangle is `1.5 × a` across and `b + a² / (2b)` along when `a < b`, and 
 
 So the USA battleship, which sets no `ground_size` and whose hull bottom reaches 1.32 across and 7.79 along, gets marks 3.96 wide and 15.80 long, lying along the ship.
 '''
+
+[[topic.rule]]
+id = "decal-attached-shape"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''A decal with `attached_shape = true` attached to a thing is sized to the thing's blocking shape: over a round one, a square of `texture_size` × its radius on a side; over a rectangle, that rectangle, whatever `texture_size` says. Kohan II's `hero_decal` uses it, the ring turning under each hero (`texture_size` 2, so as wide as the hero's footprint, 15 degrees a second, added to the ground's colours, hidden in cutscenes), and the shadow lord's ground picture.'''
 
 [[topic.rule]]
 id = "decal-under-water"
@@ -623,6 +713,8 @@ text = '''A unit's death doesn't end the decals a property gave it ([special ope
 [[topic.rule]]
 id = "tank-wrecks"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 What stock data lays down:
 - Tank wrecks. Each of the ten wreck scenery objects (`Doodads/Shared/<nat>_tank01.tgi` and `_tank02.tgi`: `ger_destroyed01`, `usa_destroyed02` and so on) has a `View` `WhenCreated` command creating a decal defined at the top of the same file (`GERDestroyed01Ground` and the like): texture `TanksDead/<NAT>Destroyed0nGround.dds` (256 x 256 with alpha), `texture_size = 6`, lit, permanent, no fade, type `generic`, not randomly turned. So the charred patch is part of the wreck: a 6 x 6 square centred on the wreck's origin, turned with the wreck, there from the moment the map loads for as long as the wreck stands. Each texture is painted to fit its own wreck model. The same command list starts the wreck's fire or smoke (`tank_death_smoke`, `tank_death_fire`) at a `damage_point` of the model.
@@ -630,17 +722,23 @@ What stock data lays down:
 
 [[topic.rule]]
 id = "scorch-marks"
-tags = []
+tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Shell and bomb marks. A projectile's `WhenDestroyed` commands (in `Projectiles/*.tgi`) create a `VFXScorchMark` from `Effects/scorch_marks.tgi` where it lands, detached, one command per terrain group so it plays on dirt, desert and snow alike: `scorch_mark_small_vfx` (3 units; light tank shots, grenades), `scorch_mark_medium_vfx` (7; medium and heavy tank shots, the Goliath), `scorch_mark_large_vfx` (10; bombs, napalm) and `scorch_mark_extra_large_vfx` (24; unused). They are unlit, randomly turned, type `scorch`, and last 15 seconds plus a 5 second fade-out. `atomic_scorch` (50) and `v1_scorch` (18) are the same with a 15 second fade-out and `critical = true`.'''
 
 [[topic.rule]]
 id = "no-death-marks"
-tags = []
+tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Nothing leaves a mark when a unit dies or a building is destroyed: the vehicle debris and building collapse effects are models only. Campaign buildings (`Buildings/Campaign/*.tgi`) have ground patches of type `scorch` of their own, and stock buildings their `AABuildingGroundPlane` dirt (type `terrain`, fading in over 10 seconds and out over 1).'''
 
 [[topic.rule]]
 id = "other-decals"
-tags = []
+tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Other users: the `ground_*_vfx_*` dirt, desert and snow patches in `Effects/ground_decals.tgi`, obstacles and fences in `Doodads/`, and the headlight pools in `Effects/headlights.tgi`.'''
 
 [[topic]]
@@ -668,7 +766,7 @@ text = '''
 Over time the level goes:
 1. When the tint starts, it rises in a straight line from 0 at 1 / `enhance_duration` per second until it reaches `tint_max` (so over `tint_max` × `enhance_duration` seconds). With `enhance_duration = 0` it jumps straight to `tint_max`.
 2. Then, if `fade_duration` is above 0, it falls in a straight line at 1 / `fade_duration` per second back to 0. With `fade_duration = 0` (the default) it stays at `tint_max` for as long as the tint lasts.
-3. When it reaches 0: with `repeating = true` it starts rising again at once (the next cycle begins from 0, with no pause at either end); without, it stays at 0, the model looking untinted, until the tint is stopped. There's no easing anywhere: both ramps are linear, and the turn at the top and bottom is sharp. `out_of_supply_vfx` thus takes 1.0 s from plain to full grey-green and 0.8 s back, a 1.8 s pulse; `under_siege_vfx` 0.9 s up and 0.7 s down.
+3. When it reaches 0: with `repeating = true` it starts rising again at once (the next cycle begins from 0, with no pause at either end); without, it stays at 0, the model looking untinted, until the tint is stopped. There's no easing anywhere: both ramps are linear, and the turn at the top and bottom is sharp. `out_of_supply_vfx` thus takes 1.0 s from plain to full grey-green and 0.8 s back, a 1.8 s pulse; `under_siege_vfx` 0.9 s up and 0.7 s down. Kohan II's `under_siege_vfx` takes 1 s each way.
 '''
 
 [[topic.rule]]
@@ -679,7 +777,7 @@ text = '''A tint that doesn't repeat can't have a `fade_duration` above 0 unless
 [[topic.rule]]
 id = "tint-clock"
 tags = ["code"]
-text = '''The clock: a tint with `force_real_time = true` (every stock building tint) runs on the wall clock, so it keeps pulsing at the same pace while the game is paused and whatever the game speed. Others run on game time.'''
+text = '''The clock: a tint with `force_real_time = true` (every AA building tint) runs on the wall clock, so it keeps pulsing at the same pace while the game is paused and whatever the game speed. Others run on game time. Kohan II's tints all do, so its siege pulse stops while the game is paused.'''
 
 [[topic.rule]]
 id = "tint-start-stop"
@@ -704,11 +802,13 @@ One tint at a time per thing:
 
 [[topic]]
 title = "Name labels"
-intro = '''Text effects (`VFXText`, and `VFXObjectName`, which inherits it) draw a line of text in the world rather than a model. In AA every village and city centre has one, `city_name_vfx` (`Effects/text_effects.tgi`), made by its `View` `WhenCreated` command at its `base` bone; the territory names on the World at War map are the others.'''
+intro = '''Text effects (`VFXText`, and `VFXObjectName`, which inherits it) draw a line of text in the world rather than a model. In AA every village and city centre has one, `city_name_vfx` (`Effects/text_effects.tgi`), made by its `View` `WhenCreated` command at its `base` bone; the territory names on the World at War map are the others. Kohan II labels nothing this way: damage and heal numbers are its only text effects.'''
 
 [[topic.rule]]
 id = "object-name-text"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A `VFXObjectName` effect attached to a thing shows that thing's name, as its [name line](object-display.toml#name-line) gives it (for a city centre, the city's name), put into the effect's `format` in place of its `%s` (`"%s"` in stock data, so the bare name). The name is taken once, when the effect is made, and never updated; a city keeps its name when it changes hands anyway. The effect's own `text` (`"Missing Name"` for `city_name_vfx`) is shown only by one that isn't attached to a thing, which no stock data makes.'''
 
 [[topic.rule]]
@@ -739,6 +839,8 @@ text = '''Nothing in the world hides a text effect: it is drawn without a depth 
 [[topic.rule]]
 id = "name-shown"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 A name label is shown unless:
 - the Names toggle in the game options is off (`ViewShowVFXObjectName`, on by default; the World at War map has its own toggle);
@@ -751,6 +853,8 @@ There is no limit by distance or zoom. In the fog it shows while its thing is se
 [[topic.rule]]
 id = "name-lifetime"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A city name is made whenever its centre's `View` `WhenCreated` plays: for every centre a map holds as it loads (a stored map's as much as a random one's), and for one created later. Being permanent, it lasts as long as the centre and goes with it.'''
 
 [[topic]]
@@ -760,7 +864,7 @@ intro = '''Both kinds of number are text effects, so the rules above for how tex
 [[topic.rule]]
 id = "damage-number"
 tags = ["code", "data"]
-text = '''With damage numbers on, each hit that takes health from a thing makes a `VFXDamageNumbers` effect (`floater_text` in `Effects/game_vfx.tgi`) showing the health the hit took: the damage after the thing's resistance ([combat](combat.toml#damage)), cut to a whole number toward zero (12.9 shows "12", 0.6 shows "0"), not limited to the health the thing had left, so a killing hit shows its full damage. It is in the `color` of the hit's damage type (`Game/damage_types.tgi`: `gunfire` red, `flame` orange, `explosive` yellow, `armor_piercing` blue), white for damage with no type. It uses the `tiny_outline` font, rises `rise_to_height` (2) metres over its `duration` (1 second of game time) and is gone after that.'''
+text = '''With damage numbers on, each hit that takes health from a thing makes a `VFXDamageNumbers` effect (`floater_text` in `Effects/game_vfx.tgi`) showing the health the hit took: the damage after the thing's resistance ([combat](combat.toml#damage)), cut to a whole number toward zero (12.9 shows "12", 0.6 shows "0"), not limited to the health the thing had left, so a killing hit shows its full damage. It is in the `color` of the hit's damage type (`Game/damage_types.tgi`: `gunfire` red, `flame` orange, `explosive` yellow, `armor_piercing` blue; in Kohan II `melee` red, `ranged` brown, `siege` pale yellow, `magic` blue and so on), white for damage with no type. It uses the `tiny_outline` font, rises `rise_to_height` (2) metres over its `duration` (1 second of game time) and is gone after that.'''
 
 [[topic.rule]]
 id = "damage-number-place"
@@ -770,7 +874,7 @@ text = '''It starts where an effect at `TARGET_HIT_POSITION` would ([target hit 
 [[topic.rule]]
 id = "damage-number-which"
 tags = ["code", "data"]
-text = '''Every hit that takes health counts, whoever owns the thing (own side, allies, enemies, nobody) and whatever it is, units, buildings and city structures alike, and from every source: an ability's damage effects, supply shortfall damage, damage over time from properties and special operations. Things destroyed or removed outright (by a trigger, say) aren't hit and show nothing; AA's triggers have no effect that deals damage. Otherwise a number is held back only as any temporary effect is ([off-screen culling](#off-screen-culling), [fog culling](#fog-culling)): none is made for a hit off screen, or, with fog of war on, where the local player can't see. `floater_text` is critical, so the effects slider doesn't thin them out.'''
+text = '''Every hit that takes health counts, whoever owns the thing (own side, allies, enemies, nobody) and whatever it is, units, buildings and city structures alike, and from every source: an ability's damage effects, supply shortfall damage (AA), damage over time from properties and special operations. Things destroyed or removed outright (by a trigger, say) aren't hit and show nothing; AA's triggers have no effect that deals damage. Otherwise a number is held back only as any temporary effect is ([off-screen culling](#off-screen-culling), [fog culling](#fog-culling)): none is made for a hit off screen, or, with fog of war on, where the local player can't see. `floater_text` is critical, so the effects slider doesn't thin them out.'''
 
 [[topic.rule]]
 id = "damage-number-row"
@@ -807,6 +911,8 @@ text = '''`FXC_PlaySFX` commands sit in the same event lists as the effect comma
 [[topic.rule]]
 id = "aircraft-takeoff-sound"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Every plane plays its engines starting up each time it's sent out: its nation template's `View` `WhenCreated` sound (`<nation>_fighter_deployed` or `<nation>_bomber_deployed`, recordings of about 6 seconds in `Sounds/<NAT>/Deploy/`), played as it appears at the hangar point ([airfields](airfields.toml#plane-appears)) and heard from there. A plane at home isn't on the map, so each sortie (attack, escort, recon, defence, or a delivery's transport, [deliveries](deliveries.toml)) is a new plane and plays it afresh. The US bomber template names `usa_fighter_deployed`, not `usa_bomber_deployed`, so US bombers and transports sound like US fighters and `usa_bomber_deployed` is never heard.'''
 
 [[topic.rule]]
@@ -834,7 +940,7 @@ text = '''A placed (`WORLD`) sound is heard by the camera: its loudness depends 
 [[topic.rule]]
 id = "sound-out-of-earshot"
 tags = ["code", "data"]
-text = '''Whether a placed sound is heard at all is decided once, as it starts: if the camera is then at or beyond the entry's second `range` distance from its spot (straight-line distance, height included), the sound is dropped. It never plays, so the camera coming within range later, while it would still have been playing, brings nothing, and it never counts towards its entry's `simultaneous_limit` ([sounds](sounds.toml#simultaneous-limit-any)): distance is tested before the limit. An entry with `GLOBAL` in its `world_flags` skips the test; no shipped entry sets it.'''
+text = '''Whether a placed sound is heard at all is decided once, as it starts: if the camera is then at or beyond the entry's second `range` distance from its spot (straight-line distance, height included), the sound is dropped. It never plays, so the camera coming within range later, while it would still have been playing, brings nothing, and it never counts towards its entry's `simultaneous_limit` ([sounds](sounds.toml#simultaneous-limit-any)): distance is tested before the limit. An entry with `GLOBAL` in its `world_flags` skips the test; no AA entry sets it, and in Kohan II only ambient sounds do.'''
 
 [[topic.rule]]
 id = "sound-listener"
@@ -862,17 +968,17 @@ How a placed sound is spread between the speakers:
 
 [[topic]]
 title = "Weather"
-intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`. It's only something to see.'''
+intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`, Kohan II's `rain` and `snow`. It's only something to see.'''
 
 [[topic.rule]]
 id = "weather-sources"
 tags = ["code", "data"]
-text = '''Where it comes from: the map's own weather (the map file's active weather, which may be none), a random map's pick from its climate's `weather` list, or a trigger's `change_weather` ([triggers](triggers.toml#change-weather)). Whichever set it, it looks the same: the rules below don't depend on where it came from.'''
+text = '''Where it comes from: the map's own weather (the map file's active weather, which may be none), a random map's pick from its climate's `weather` list (Kohan II's have none), or a trigger's `change_weather` ([triggers](triggers.toml#change-weather)). Whichever set it, it looks the same: the rules below don't depend on where it came from.'''
 
 [[topic.rule]]
 id = "weather-drops"
 tags = ["code", "data"]
-text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees. The copy is turned only about the map's y axis, so that its up axis leans back along its fall's slant in x; the fall's slant in y doesn't turn it. The tilt is drawn evenly from 0 to `fall_angle_range` degrees, and the way it leans evenly all round the fall line, both per copy as it's dropped. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees. The copy is turned only about the map's y axis, so that its up axis leans back along its fall's slant in x; the fall's slant in y doesn't turn it. The tilt is drawn evenly from 0 to `fall_angle_range` degrees, and the way it leans evenly all round the fall line, both per copy as it's dropped. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°; Kohan II's rain at 30 with up to 5°, its snow at 2 with up to 15°.'''
 
 [[topic.rule]]
 id = "weather-look"
@@ -882,6 +988,8 @@ text = '''Each copy is drawn as an ordinary model standing in the world, by the 
 [[topic.rule]]
 id = "weather-stock-models"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 What the stock models hold, and so how each weather looks (`Weather/snow/`, `Weather/rain/`). The light snow and rain models also hold a hidden `SelectionBox`, never drawn. All their shapes blend source alpha over one minus source alpha, test depth without writing it, and are lit with no glow.
 - `SnowLight.nif` (`snow_light`): six squares about 5.2 by 5.5 units, a few units apart within about 8 by 10 and 6 high, on billboard nodes (four facing the camera, two turning about their parent's y axis), each swaying 0.75 to 2.25 units sideways and back over a 5-second loop. Five carry `SnowLight.DDS`, a 128 by 128 white texture that's clear apart from about ten specks of one to three texels (alpha from 0.07 to 1, the 3-texel ones peaking at 0.4), so each speck is only 0.04 to 0.12 units across; their material is a mid grey (ambient 0.47, diffuse 0.49, alpha 1) and the alpha test drops texels at or below 15 of 255. The sixth carries `SnowLightBlurry.dds`, the same specks softened (alpha at most 0.53), at material alpha 0.4. So light snow is a sparse scatter of tiny, faint flecks, pale grey in daylight and darker at night, mostly smaller than a pixel at a normal zoom; the texture's own smaller mip levels fade them further.
@@ -896,18 +1004,18 @@ text = '''
 The wind is the drift of the terrain's cloud shadows, from the `[CloudInfo]` of the map's terrain set (`Terrain/*.tgi`; `Templates/template_terrain.tgi` documents it):
 - Its direction is `cloud_movement_direction` made one long, each axis then divided by that axis of `cloud_scale`; a direction of (0, 0) counts as (1, 0). Its speed starts at `cloud_max_velocity`. With the `TerrainExtraQuality` graphics setting on (`UVars.tgi`, default on; the High preset on, Medium and Low off), each frame it changes by a random amount up to `cloud_max_delta_velocity_per_sec` × the frame's seconds either way, kept between `cloud_min_velocity` and `cloud_max_velocity`; with it off it stays put.
 - Each copy of the weather, when it's dropped, gets a sideways push of minus that direction × the speed at that moment × `wind_affect_percentage` ÷ 100 × 300 units a second, added to its fall before the tilt.
-- Every stock terrain set has direction (1, 0.5), scale 128 by 128 and speeds 0.3 to 0.6 changing by up to 0.02 a second. So the push is towards −x and −y, at most about 1.26 and 0.63 units a second for heavy rain (100%) and half that for heavy snow (50%): a slant of about 2° for rain and 7° for snow.
+- Every AA terrain set has direction (1, 0.5), scale 128 by 128 and speeds 0.3 to 0.6 changing by up to 0.02 a second. So the push is towards −x and −y, at most about 1.26 and 0.63 units a second for heavy rain (100%) and half that for heavy snow (50%): a slant of about 2° for rain and 7° for snow. Kohan II's clouds move faster (1.6 to 1.8; 1.2 to 1.4 in the desert) and its snow takes 10% of the wind, so its rain slants by about 8° and its snow by about 12°.
 '''
 
 [[topic.rule]]
 id = "weather-density"
 tags = ["code", "data"]
-text = '''How many fall at once: `density` × the number of blocks in view or near, rounded down, at most 128, so it thins only when little of the map is on screen. Heavy rain has density 2 and so reaches 128 with 64 blocks on screen; heavy snow has 1 (light snow 1.5, light rain 1).'''
+text = '''How many fall at once: `density` × the number of blocks in view or near, rounded down, at most 128, so it thins only when little of the map is on screen. Heavy rain has density 2 and so reaches 128 with 64 blocks on screen; heavy snow has 1 (light snow 1.5, light rain 1). Kohan II's rain has 2 and its snow 3.'''
 
 [[topic.rule]]
 id = "weather-heights"
 tags = ["code", "data"]
-text = '''Heights are the map's own levels, not above the ground: a copy starts at `fall_height` (30 for rain, 20 for snow) and falls through the ground until it's below `ElevationMin` (−10, `SVars.tgi`) by more than its model's height, when it starts again at `fall_height` over a fresh random spot. One that drifts out of the camera's view while over a block that isn't in view is taken away and dropped afresh; so is one that lands when more are falling than the count above allows.'''
+text = '''Heights are the map's own levels, not above the ground: a copy starts at `fall_height` (30 for rain and 20 for snow; 20 for both in Kohan II) and falls through the ground until it's below `ElevationMin` (−10, `SVars.tgi`) by more than its model's height, when it starts again at `fall_height` over a fresh random spot. One that drifts out of the camera's view while over a block that isn't in view is taken away and dropped afresh; so is one that lands when more are falling than the count above allows.'''
 
 [[topic.rule]]
 id = "weather-at-once"
