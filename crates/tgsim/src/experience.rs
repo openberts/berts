@@ -292,19 +292,7 @@ impl World {
         let unit = &self.units[u];
         let r = unit.organization;
         let owner = self.organizations[r].owner;
-        // What its organization hands it reaches it only if it's of the
-        // kind that needs, but a special operation's reaches every member.
-        let table = &self.rules.combat_effects;
-        let own = |h: &crate::Held| unit.properties.iter().any(|o| o.property == h.property);
-        let reaches = |h: &crate::Held| {
-            h.by.is_some()
-                || own(h)
-                || (table.get(&h.property))
-                    .is_none_or(|e| self.qualifies(&unit.template, &e.requires))
-        };
-        let held = self
-            .timed_on(crate::Target::Unit(u))
-            .filter(move |h| reaches(h));
+        let held = self.reaching(&self.rules.combat_effects, |e| &e.requires, u);
         let more = [
             self.level_property(r),
             self.hero_level_property(u),
