@@ -1,6 +1,7 @@
 subject = "Commands"
 summary = '''How the player gives orders: the command grid and its recruit menus, the hotkeys its tooltips show, and orders aimed at a thing or a place on the map.'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs. What its companies and buildings offer is under [kohan-ii-company-commands](#kohan-ii-company-commands) and [kohan-ii-building-commands](#kohan-ii-building-commands).'''
 
 [[topic]]
 title = "Command grid"
@@ -9,7 +10,7 @@ intro = '''The 4×3 grid of command buttons, slots numbered row by row from 0 at
 [[topic.rule]]
 id = "command-buttons"
 tags = ["code", "data"]
-text = '''Each command the selection can carry out right now, and that has an `icon`, gets a button. It goes in its `preferred_position` slot (`Game/actor_commands.tgi`, `actor_commands_aa.tgi`). A position outside 0–11 (`structure_cancel_queued` has -1) means the command never shows a button.'''
+text = '''Each command the selection can carry out right now, and that has an `icon`, gets a button. It goes in its `preferred_position` slot (`Game/actor_commands.tgi`, with each game's own in `actor_commands_aa.tgi` or `actor_commands_k2.tgi`). A position outside 0–11 (`structure_cancel_queued` has -1) means the command never shows a button.'''
 
 [[topic.rule]]
 id = "button-placement"
@@ -49,7 +50,7 @@ text = '''A command the selection can't carry out has no button, with one except
 [[topic.rule]]
 id = "hotkeys-need-button"
 tags = ["code", "data"]
-text = '''A key in the hotkey files acts only on a button that is showing, and when several commands share a key, the key presses whichever of them has a button. Delete is mapped to Disband, Sell and Detach from HQ, which never show together in the shipped data.'''
+text = '''A key in the hotkey files acts only on a button that is showing, and when several commands share a key, the key presses whichever of them has a button. Delete is mapped to Disband, Sell and Detach from HQ in AA, and to Disband and Raze in Kohan II (where Sell is S, as Stop is); no two of a key's commands show together in the shipped data.'''
 
 [[topic.rule]]
 id = "confirmation-dialogs"
@@ -59,32 +60,98 @@ text = '''Disband, Sell and Raze ask first, from the button or the key, while th
 [[topic.rule]]
 id = "deploy-commands"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''`recruit` (named "Deploy", tooltip "Opens the deployment menu.") and `recruit_location` ("Deploy to Location", "Opens the deployment menu. Selection is deployed via transport.") are the two buttons that open a recruiter's list, at slots 0 and 1. Pressing one replaces the grid with that menu.'''
 
 [[topic.rule]]
 id = "deploy-or-deploy-to-location"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Which of the two a recruiter offers depends on its `RecruitActor` list, entry by entry: an entry whose template names no `transport_actor` belongs to Deploy, one that names a transport belongs to Deploy to Location. Each button shows only while at least one of its entries is offered (not hidden, see [recruiting](recruiting.toml#offered-greyed-or-hidden)); a greyed entry still counts.'''
 
 [[topic.rule]]
 id = "menu-choice-from-list-only"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Nothing else picks the menu: not water nearby, nor the recruiter's kind.'''
 
 [[topic.rule]]
 id = "guard-button"
 tags = ["data"]
-text = '''`guard` ("Guard", tooltip "Commands selection to guard target object or area.") prefers slot 6, the slot `research` also prefers; its hotkey in the standard set is G. Pressing it waits for a click on the map with the `guard` cursor (an animated cursor, frames `Cursors/Guard_%d.tga`, looping each second), the cursor Attach, Detach and the HQ attach orders also use. It can't be given by right-click (`can_hot_command_actor` and `can_hot_command_location` are false). Its order marker is the effect `waypoint_defend_actor` ([order markers](#order-markers)). What the order does: [combat](combat.toml), Guard orders.'''
+text = '''`guard` ("Guard", tooltip "Commands selection to guard target object or area.") prefers slot 6, the slot AA's `research` also prefers (Kohan II's prefers 0); its hotkey in the standard set is G. Pressing it waits for a click on the map with the `guard` cursor (an animated cursor, frames `Cursors/Guard_%d.tga`, looping each second), the cursor Attach, Detach and the HQ attach orders also use. It can't be given by right-click (`can_hot_command_actor` and `can_hot_command_location` are false). Its order marker is the effect `waypoint_defend_actor` ([order markers](#order-markers)). What the order does: [combat](combat.toml), Guard orders.'''
 
 [[topic.rule]]
 id = "rout-button"
 tags = ["code", "game", "data", "guess"]
 text = '''
-`rout` ("Rout", tooltip "Commands selection to flee automatically. It cannot be controlled.", icon `UI/Game/ActionButtons/IconRout.png`) prefers slot 10, as `hq_attach` and Kohan II's `detach` do. Its key in the standard set is O (`hotkeys_standard_aa.txt`; HQ Attach is C); the other hotkey sets bind no command keys. It shows only while a regiment it's offered to is in a fight of its own and can move ([morale](morale.toml#the-players-orders)), with several selected when any one of them is. It's never greyed: units never carry it out, so the in-combat greyed exception above never applies; when it shows it's enabled, and it has no disabled text.
-- It never meets HQ Attach in practice: HQ Attach is offered only to a regiment that isn't engaged, and only with one thing selected (it's a `non_group_command`), while Rout needs a fight. Were both to show, HQ Attach would keep slot 10 and Rout take the first free slot from 0.
+`rout` ("Rout", tooltip "Commands selection to flee automatically. It cannot be controlled.", icon `UI/Game/ActionButtons/IconRout.png`) prefers slot 10, as `hq_attach` and Kohan II's `detach` do. Its key in the standard set is O (HQ Attach is C); the other hotkey sets bind no command keys. It shows only while a regiment it's offered to is in a fight of its own and can move ([morale](morale.toml#the-players-orders)), with several selected when any one of them is. It's never greyed: units never carry it out, so the in-combat greyed exception above never applies; when it shows it's enabled, and it has no disabled text.
+- In Kohan II it can meet Detach Hero, which keeps slot 10; Rout then takes the first free slot from 0.
+- In AA it never meets HQ Attach in practice: HQ Attach is offered only to a regiment that isn't engaged, and only with one thing selected (it's a `non_group_command`), while Rout needs a fight. Were both to show, HQ Attach would keep slot 10 and Rout take the first free slot from 0.
 - Attach to HQ (`hq_attach`) has a button whenever some HQ of your side recruits the regiment's kind and the regiment isn't engaged, attached or not. It's enabled only while there's an HQ it could go to, not counting the one it's attached to; otherwise it's greyed ([supply](supply.toml)). So an attached regiment whose side has no other HQ for it shows Attach to HQ greyed in slot 10 beside an enabled Detach from HQ in slot 11. This holds while its HQ packs or unpacks: the attachment and Detach from HQ stay.
 - An HQ is never offered HQ Attach (no HQ recruits HQs, which is what attaching needs). Nor, in practice, Rout: a packed HQ is an unarmed truck that doesn't start fights, and an unpacked one can't move.
 '''
+
+[[topic.rule]]
+id = "kohan-ii-company-commands"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+What a lone Kohan II company of the player's offers:
+
+| Slot | Command | Offered |
+| --- | --- | --- |
+| 0, 1, 2, 3 | Move, Attack, Run, Stop | by every company, as an AA regiment |
+| 4 | Build | with a builder in it ([construction](construction.toml#who-builds-and-what)) |
+| 5 | Repair | [repair-command](construction.toml#repair-command) |
+| 6, 7 | Guard, Explore | by every company |
+| 9 | Attach Hero | see below |
+| 9 | Bombard | with a member that can bombard: Drauga `impaler`, Shadow `fury`, Gauri `spear`, Undead `bone_archer`, Haroun `rainbringer`. Beside Attach Hero it moves to the first free slot |
+| 10 | Detach Hero | see below |
+| 10 | Rout | in a fight ([rout-button](#rout-button)) |
+| 11 | Disband | [buildings](buildings.toml#disbanding-and-selling) |
+
+- Out of a fight, Attach Hero shows whenever the side has any hero, and Detach Hero whenever a hero leads the company. Either is greyed while it would be refused for the company's own part ([companies](companies.toml#attach-detach-refusals)).
+- In a fight each shows only while it wouldn't be refused.
+- Several companies together offer no Attach Hero, Detach Hero or Disband, and have Group Behavior in slot 4 ([movement](movement.toml#group-behavior)), which takes that slot; Build moves to the first free one.
+- A routing company's own orders have no buttons, though one given with other companies still reaches it ([morale](morale.toml#orders-held-while-routing)).
+'''
+
+[[topic.rule]]
+id = "kohan-ii-building-commands"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+What a lone Kohan II building of the player's offers:
+
+| Slot | Command | Offered by |
+| --- | --- | --- |
+| 0 | Recruit | a settlement's centre, except under siege or being razed ([recruiting](recruiting.toml)) |
+| 0 | Research | a structure with something to research ([research](research.toml#research-command)) |
+| 1 | Build Structure | a settlement's centre ([settlements](settlements.toml#building-structures)) |
+| 2 on | Upgrade | [upgrade-buttons](#upgrade-buttons) |
+| 4 | the militia switch | a building with defensive militia ([militia-switch](#militia-switch)) |
+| 5 | Set Rally Point | a settlement's centre, beside Recruit |
+| 11 | Sell | a settlement's structures ([buildings](buildings.toml#who-can-sell)) |
+| 11 | Raze | [raze-offered](buildings.toml#raze-offered) |
+| 11 | Cancel | a site, and a building being upgraded or razed |
+
+A wall piece offers nothing.
+'''
+
+[[topic.rule]]
+id = "upgrade-buttons"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''Upgrade opens no menu. A building with several upgrades has a button for each, in its template's list order, in slot 2 and the slots after it; pressing one orders that upgrade ([upgrade-order](buildings.toml#upgrade-order)). Each shows the icon of the building it leads to, except that a settlement centre's shows the command's own (`IconUpgrade.png`). The tooltip starts "Upgrade to %s" (`ui_tooltip_upgrade`) with the new building's name, then its cost and the rest as for a recruit.'''
+
+[[topic.rule]]
+id = "militia-switch"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''Sally Forth and Recall are one switch with two faces, of which one shows: "Militia is Passive" (`sally_forth`) while it's off, which turns it on, and "Militia is Aggressive" (`recall`) while it's on, which turns it off. What it changes: [settlements](settlements.toml#militia).'''
 
 [[topic]]
 title = "A building's state and its commands"
@@ -99,7 +166,7 @@ text = '''A building is always in exactly one structure state: `structure_normal
 id = "packing-unpacking-no-commands"
 tags = ["code", "game", "data", "guess"]
 text = '''
-Packing and unpacking take every command away from the building, whatever their `type` says: no Deploy, Deploy to Location, Set Rally Point, Research, Sell, Raze or anything else. A regiment's commands are those its members have, so an unpacking Division HQ's regiment has none either. What the grid still shows then isn't a command:
+Nothing in Kohan II packs, so of this only the Team Commands button is Kohan II's too. Packing and unpacking take every command away from the building, whatever their `type` says: no Deploy, Deploy to Location, Set Rally Point, Research, Sell, Raze or anything else. A regiment's commands are those its members have, so an unpacking Division HQ's regiment has none either. What the grid still shows then isn't a command:
 - Command All (slot 4), while the selected thing is an HQ with attachment places ([supply](supply.toml)), packed or unpacked, in any state;
 - Team Commands (slot 8, `GoToTeamCommands`, "Opens the Team Commands menu", the clipboard icon `IconTeamCommands.png`), whatever is selected, while your side stands `ALLY` to at least one other side in the match. It's your side's relation that counts, one-way and with the team rule ([players](players.toml#relations)), so a teammate counts when your team is allied to its, and a side that has you as an ally while you don't have it doesn't. Every side in the match counts: computer sides, and the map's independent sides if the map makes them your allies; player slots nobody took aren't in the match. Nothing else is tested, so whether the ally is still in the match or already defeated doesn't matter. It's re-checked each time the grid is rebuilt, so a relation a trigger changes shows at the next rebuild. What it opens is in [team commands](team-commands.toml). It isn't Research: no Division HQ (Infantry, Armor, Mechanized or Airborne) has a research list, so none ever shows Research ([research](research.toml));
 - Pack, greyed (below).
@@ -112,7 +179,7 @@ text = '''
 In any other state, a structure state whose `type` is `busy` (in the shipped data, upgrading and razing; packing and unpacking already have nothing) hides, from that building:
 - Deploy (`recruit`) and Deploy to Location (`recruit_location`);
 - Research (`research`);
-- Set Rally Point (`set_rally_point`), with one exception: while upgrading it stays if the building's Recruit (`commission`, Kohan II's settlements) is offered. No AA building has that, so in AA Set Rally Point goes too. The type is read from the data each time, so a state given `type = busy` in the data hides these as well. Hidden means no button at all, never a greyed one.
+- Set Rally Point (`set_rally_point`), with one exception: while upgrading it stays if the building's Recruit (`commission`, Kohan II's settlements) is offered. No AA building has that, so in AA Set Rally Point goes too. In Kohan II a centre that's being upgraded goes on recruiting, so it keeps both. The type is read from the data each time, so a state given `type = busy` in the data hides these as well. Hidden means no button at all, never a greyed one.
 '''
 
 [[topic.rule]]
@@ -161,6 +228,8 @@ text = '''A Deploy or Research menu that's open when the building's state takes 
 [[topic.rule]]
 id = "unit-and-regiment-commands"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Units and regiments: no `type` is read for them. A truck, or the regiment it leads, has no commands from the moment it reaches the spot it was told to unpack on until the building it becomes has finished unpacking. On the way there it has all its usual ones ([buildings](buildings.toml#an-unpack-order-from-start-to-finish)). A falling paratrooper's commands are his regiment's as usual ([combat](combat.toml)).'''
 
 [[topic]]
@@ -171,6 +240,8 @@ intro = '''A unit that isn't in a regiment is selected as itself, and its grid c
 [[topic.rule]]
 id = "lone-unit-commands"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 A lone unit that players command ([selection](selection.toml#uncommanded-things) says which don't: a lone soldier or tank, for one) offers:
 - Move (`move`), unless it can't move at all;
@@ -186,11 +257,15 @@ Run (`retreat`), Rout, Guard ([combat](combat.toml#guard-regiments-only)), Explo
 [[topic.rule]]
 id = "ships-are-lone-units"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Battleships (`<nation>_battleship`, `_dynamic`, `usa_battleship_marine`), carriers (`<nation>_carrier`) and the water transports (`<nation>_transport_water`, `_hq`) are lone units: no regiment template lists one as a member, the World War campaign's battles place the battleship and carrier as single things, and Tutorial 2's battleship is placed that way too. So selecting a ship selects the ship itself, and its grid follows [lone-unit-commands](#lone-unit-commands).'''
 
 [[topic.rule]]
 id = "battleship-commands"
 tags = ["code", "game", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 Every battleship, of every nation, offers exactly:
 
@@ -212,6 +287,8 @@ plus Team Commands in slot 8 when the side has an ally ([packing-unpacking-no-co
 [[topic.rule]]
 id = "carrier-commands"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 A carrier offers Move (0), Stop (3), and the air commands of a thing with a stock of planes ([airfields](airfields.toml#carrier-is-airfield)). It has no `[PerformerComponent]`, so no Attack and no Bombard, and like the battleship it has no Run, Guard, Explore, Disband, Sell, Raze, Deploy or Set Rally Point, for the same reasons.
 
@@ -221,11 +298,15 @@ It has no Deploy to Location button either, though its list names the paratroope
 [[topic.rule]]
 id = "water-transport-commands"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A water transport, when it's selected (from its HQ place in the panel, or on the map: [deliveries](deliveries.toml#selecting-a-boat)), offers nothing: no player commands a delivery's boat ([selection](selection.toml#uncommanded-things)), so it has no Move, Stop or Disband button and the Delete key does nothing to it. One not made for a delivery (placed by a map, say) isn't marked so, and offers Move, Stop and Disband: it has no `[ConstructionComponent]`, so unlike the battleship and carrier it can be disbanded.'''
 
 [[topic.rule]]
 id = "ships-in-a-selection"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''With several things selected, [whose-commands-show](#whose-commands-show) applies unchanged: a command shows when any selected thing offers it, and the one-thing commands (Disband, the air commands) don't show. So two battleships show Move, Deploy to Location, Stop and Bombard, and a battleship selected with a land regiment shows the regiment's commands too, Attack and Run included. Being a ship changes nothing about this.'''
 
 [[topic]]
@@ -245,19 +326,25 @@ only = ["aa"]
 text = '''With AA's area (185×138 at 831, 108 in the control panel) and 42×42 buttons, cells are 46×46 and each button sits 2 in from its cell's top left: slot 0's top left is at 2, 2 in the area (833, 619 on the screen), and slots step 46 across and 46 down. So the columns start at 2, 48, 94 and 140 and the rows at 2, 48 and 94.'''
 
 [[topic.rule]]
+id = "kohan-ii-grid-layout"
+tags = ["data"]
+only = ["k2"]
+text = '''Kohan II's area is 197×143, at 800 from the left and 154 up from the bottom of the control panel's 1024×768, and its buttons are 44×44, so cells are 49×47 and each button sits 2 right and 1 down from its cell's top left: columns start at 2, 51, 100 and 149 and rows at 1, 48 and 95.'''
+
+[[topic.rule]]
 id = "button-size"
 tags = ["data"]
-text = '''Every button is the size its layout gives it, 42×42 in AA.'''
+text = '''Every button is the size its layout gives it, 42×42 in AA and 44×44 in Kohan II.'''
 
 [[topic.rule]]
 id = "button-layers"
 tags = ["data", "guess"]
-text = '''A button draws, bottom to top: its frame, `ButtonUnfocused.png`, or `ButtonFocused.png` while the mouse is over it, filling the button; then the command's icon; then, while it's flashing (below), `ActionButtonBorderTargeted.tga` over it with its transparency.'''
+text = '''A button draws, bottom to top: its frame, `ButtonUnfocused.png`, or `ButtonFocused.png` while the mouse is over it, filling the button (in Kohan II `ActionButtonBorderUnpressed.png` and `ActionButtonBorderPressed.png`, from the player's nation's folder); then the command's icon; then, while it's flashing (below), `ActionButtonBorderTargeted.tga` over it with its transparency.'''
 
 [[topic.rule]]
 id = "icon-inset"
 tags = ["code", "data"]
-text = '''The icon fills the button less an inset on every side: 1 pixel (`action_button_unpressed_client_*`) normally, so 40×40 at 1, 1; 3 pixels (`action_button_pressed_client_*`) while the button is held down, so 36×36 at 3, 3. The icon is stretched to that square (AA's icons are 42×42), so a press shrinks it towards its centre and release restores it.'''
+text = '''The icon fills the button less an inset on every side: 1 pixel (`action_button_unpressed_client_*`) normally, so 40×40 at 1, 1 (3 in Kohan II: 38×38 at 3, 3); 3 pixels (`action_button_pressed_client_*`) while the button is held down, so 36×36 at 3, 3 (5 in Kohan II: 34×34 at 5, 5). The icon is stretched to that square (AA's icons are 42×42), so a press shrinks it towards its centre and release restores it.'''
 
 [[topic.rule]]
 id = "button-held-down"
@@ -313,13 +400,13 @@ The flash lands on the button found, wherever it is. For the commands the shippe
 - `MessageLogToggle`: the control panel's message log button, which has its own targeted look (`MessageLogTargeted.tga`, a red ring). Seen in the tutorials.
 - `UseFactionAbility <n>`: the ability floater's button for the general's ability n (from 0, in the order the general's `[Faction]` block lists them).
 - `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n in the display showing now, the regiment display or the group display ([object display](object-display.toml#formation-buttons)). Only the display put up for the current selection can be flashed: a display that isn't showing is out of reach, even if its button showed formation n earlier, so the two never both flash and the last to have shown it doesn't matter. With neither showing (nothing selected, or a lone thing that isn't a regiment), the effect fails.
-- `ShowFloater <n>`: a floater's show/hide toggle, 1 the group strip's, 2 the ability floater's.
+- `ShowFloater <n>`: a floater's show/hide toggle, 0 Kohan II's Heroes menu's, 1 the group strip's, 2 AA's ability floater's.
 '''
 
 [[topic.rule]]
 id = "formation-numbers"
 tags = ["data", "guess"]
-text = '''Formations are numbered from 0 in the order the data defines them, so AA's are 0 Assault (`regiment_aggressive`), 1 Aggressive (`regiment_defensive`) and 2 Column (`regiment_column`).'''
+text = '''Formations are numbered from 0 in the order the data defines them, so AA's are 0 Assault (`regiment_aggressive`), 1 Aggressive (`regiment_defensive`) and 2 Column (`regiment_column`), and Kohan II's 0 Skirmish (`company_skirmish`), 1 Combat (`company_combat`) and 2 Column (`company_column`), though its company display's buttons run Combat, Skirmish, Column.'''
 
 [[topic.rule]]
 id = "flash-timing"
@@ -414,7 +501,7 @@ text = '''`construct` (named "Build", tooltip "Opens the Build menu.", icon `Ico
 [[topic.rule]]
 id = "build-menu-layout"
 tags = ["code", "game"]
-text = '''The menu lays out what the regiment can build in that list's order from slot 0, up to slot 10, with Cancel in slot 11, which goes back to the commands. An engineer regiment shows Bunker, Anti-Aircraft Battery and Artillery Battery in slots 0–2.'''
+text = '''The menu lays out what the regiment can build in that list's order from slot 0, up to slot 10, with Cancel in slot 11, which goes back to the commands. An engineer regiment shows Bunker, Anti-Aircraft Battery and Artillery Battery in slots 0–2; a Kohan II one its outpost, then its mines.'''
 
 [[topic.rule]]
 id = "build-entries-always-offered"
@@ -429,7 +516,7 @@ text = '''A button shows the building's `name` and `icon`. Its tooltip is built 
 [[topic.rule]]
 id = "build-entry-keys"
 tags = ["data"]
-text = '''In the standard set, B, A and R pick the Bunker, the Anti-Aircraft Battery and the Artillery Battery of each nation, under the same rule as a recruit's key (the menu open, the entry showing).'''
+text = '''In AA's standard set, B, A and R pick the Bunker, the Anti-Aircraft Battery and the Artillery Battery of each nation, under the same rule as a recruit's key (the menu open, the entry showing). In Kohan II's, for every nation, O picks the outpost, V the village, and G, S, R, I and K the gold, stone, wood, iron and mana mines (but W the Shadow's wood mine).'''
 
 [[topic.rule]]
 id = "build-entry-press"
@@ -451,7 +538,7 @@ text = '''Cancel on a site under construction is `construction_cancel` ("Cancel"
 [[topic.rule]]
 id = "menu-entry-keys"
 tags = ["code", "data"]
-text = '''A recruit's key (`ActorDataSelectCommand <template>` in the hotkey files) works only while its menu is open and the entry's button is showing, and then does exactly what clicking the entry does, checks and the return to the commands included ([deploy menus](#deploy-entry-press)). A key for an entry that isn't there does nothing. The amphibious regiment's key (`i`) is listed under Battleship. With an Infantry HQ selected it does nothing.'''
+text = '''A menu entry's key (`ActorDataSelectCommand <template>` in the hotkey files, for a recruit, a building or a settlement's structure) works only while its menu is open and the entry's button is showing, and then does exactly what clicking the entry does, checks and the return to the commands included ([deploy menus](#deploy-entry-press)). A key for an entry that isn't there does nothing. In AA the amphibious regiment's key (`i`) is listed under Battleship. With an Infantry HQ selected it does nothing.'''
 
 [[topic]]
 title = "Hotkeys in tooltips"
@@ -494,9 +581,9 @@ intro = '''A targeted command is one whose button arms the cursor (Attack, Guard
 id = "armed-cursor"
 tags = ["code", "data"]
 text = '''
-While a targeted command is armed, the cursor is the one its command definition names in `cursor_ids` (`Cursors/cursors.tgi`, `cursors_aa.tgi`), never one chosen for the kind of order. Each is an animated cursor: frames `frame_filename` with `%d` from 0, cycled over `loop_length_ms`, with its hot spot at `hotspot_offset`. The one exception is Bombard: over a spot none of the selection can bombard it shows its `cursor_invalid_ids` cursor (`bombard_invalid`, "Bombard Out of Range"). No other command sets `cursor_invalid_ids`.
-- Air Attack (`air_attack`) names `bombard`, the same cursor as Bombard: a falling bomb (`Cursors/Bombard_%d.tga`, 31 frames over a second, hot spot 0, 31 at the bomb's nose), not Attack's crosshair (`attack`). Unlike Bombard it names no out-of-range cursor, so it keeps the bomb wherever it points.
-- Air Recon (`air_recon`) names `explore`, as Explore does.
+While a targeted command is armed, the cursor is the one its command definition names in `cursor_ids` (`Cursors/cursors.tgi`, and `cursors_aa.tgi` or `cursors_k2.tgi`), never one chosen for the kind of order. Each is an animated cursor: frames `frame_filename` with `%d` from 0, cycled over `loop_length_ms`, with its hot spot at `hotspot_offset`. The one exception is Bombard: over a spot none of the selection can bombard it shows its `cursor_invalid_ids` cursor (`bombard_invalid`, "Bombard Out of Range"). No other command sets `cursor_invalid_ids`, and in Kohan II not even Bombard does: it uses `attack`'s cursor wherever it points, as Run and Explore use `move`'s.
+- AA's Air Attack (`air_attack`) names `bombard`, the same cursor as Bombard: a falling bomb (`Cursors/Bombard_%d.tga`, 31 frames over a second, hot spot 0, 31 at the bomb's nose), not Attack's crosshair (`attack`). Unlike Bombard it names no out-of-range cursor, so it keeps the bomb wherever it points.
+- AA's Air Recon (`air_recon`) names `explore`, as Explore does.
 '''
 
 [[topic.rule]]
@@ -530,16 +617,16 @@ text = '''It's one line per click, however many regiments are selected, and no o
 [[topic.rule]]
 id = "attack-target-test"
 tags = ["code"]
-text = '''Attack has a second test once the first passes: at least one selected regiment must be able to attack the thing (it's alive, can be targeted, is an enemy of that regiment, and some unit has a weapon that can be used on it, which none has on an `invulnerable` thing such as the campaigns' oil refinery, [combat](combat.toml#ability-default-targets)). If none can, the click posts `kill_error_invalid_target` ("Invalid target: %s", the thing's name), located at the thing, and gives no order. A neutral's regiment or building ends up here, since it isn't an enemy.'''
+text = '''Attack has a second test once the first passes: at least one selected regiment must be able to attack the thing (it's alive, can be targeted, is an enemy of that regiment, and some unit has a weapon that can be used on it, which none has on an `invulnerable` thing such as the oil refinery in AA's campaigns, [combat](combat.toml#ability-default-targets)). If none can, the click posts `kill_error_invalid_target` ("Invalid target: %s", the thing's name), located at the thing, and gives no order. A neutral's regiment or building ends up here, since it isn't an enemy.'''
 
 [[topic.rule]]
 id = "repair-targets"
 tags = ["code", "data"]
 text = '''
 What the Repair cursor takes:
-- "Repairable" means the thing's template has a `[ConstructionComponent]`, its own or inherited; for a regiment, that any member's does. In AA that is every building (`Building` in `template_building.tgi` has one, so minefields and beach obstacles count too) and the big ships (`AAUnitSeaMajor`). So the only regiments that qualify are Division HQs while they're a building; as a truck they don't.
+- "Repairable" means the thing's template has a `[ConstructionComponent]`, its own or inherited; for a regiment, that any member's does. In AA that is every building (`Building` in `template_building.tgi` has one, so minefields and beach obstacles count too) and the big ships (`AAUnitSeaMajor`). So the only regiments that qualify are Division HQs while they're a building; as a truck they don't. In Kohan II it's every building, a settlement's walls included, and never a company.
 - "Damaged" means below full health and not under construction; for a regiment, that any member is.
-- Whose it is matters only if it's an enemy's. A neutral's damaged building, or one belonging to nobody, is taken with no message, though the engineers can't mend it ([construction](construction.toml#repair-neutral)).
+- Whose it is matters only if it's an enemy's. A neutral's damaged building, or one belonging to nobody, is taken with no message, though AA's engineers can't mend it ([construction](construction.toml#repair-neutral)); Kohan II's can.
 
 Failing any of these posts the `ui_error_command_target_actor` line ([invalid-target-thing](#invalid-target-thing)). The abilities' own `targets` aren't looked at.
 '''
@@ -562,7 +649,6 @@ text = '''The click ends the command whether it was accepted or refused: the cur
 [[topic.rule]]
 id = "minimap-click"
 tags = ["code", "game"]
-checked = ["aa", "k2"]
 text = '''
 What a left click on the minimap does while a command is armed:
 
