@@ -388,17 +388,17 @@ id = "save-to-favorites"
 tags = ["code", "data"]
 text = '''
 Only the company editor's design can be stored, so only while the editor is open. Whatever was in the slot is replaced. There are three ways:
-- the editor's Save button, then a click on a slot. Until then the [cursor changes](#save-wait-cursor) and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
+- the editor's Save button, then a click on a slot or its recruit key. Until then the [cursor changes](#save-wait-cursor) and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
 - a right click on a slot;
 - the slot's `SaveToFavorite` key (Ctrl, or Ctrl and Shift, with the digit), which stores it at once.
 '''
 
 [[topic.rule]]
 id = "save-wait-ends"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 The Save button's wait ends on:
-- a left click on a slot, which stores the design there;
+- a left click on a slot, or the slot's [recruit key](#favourite-click), which stores the design there;
 - a left click on the map, or a right click on the map, the minimap or a blank part of the interface. These store nothing, and ending the wait is all they do: nothing is selected, deselected or ordered and no rally point is set, so the editor stays open;
 - another command that asks for a target being armed, or a dialog opening or closing over the match.
 
@@ -413,7 +413,7 @@ text = '''During the wait the cursor is `save_to_favorite` everywhere, over the 
 [[topic.rule]]
 id = "save-wait-outlives-editor"
 tags = ["code"]
-text = '''Closing the editor, by Escape, Cancel or Recruit, doesn't end the wait: the cursor stays, and the next click on the map is used up ending it. If the Recruit menu is opened again first, a left click on a slot ends the wait without recruiting, or stores the design if the editor is open again.'''
+text = '''Closing the editor, by Escape, Cancel or Recruit, doesn't end the wait: the cursor stays, and the next click on the map is used up ending it. If the Recruit menu is opened again first, a left click on a slot, or its key, ends the wait without recruiting, or stores the design if the editor is open again.'''
 quirk = '''There's nothing left to save once the editor has gone, so closing it was evidently meant to end the wait.'''
 
 [[topic.rule]]
