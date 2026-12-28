@@ -1,6 +1,6 @@
 subject = "Objects"
 summary = '''The shapes things take up on the map, the tiles they block, when a thing has room to stand somewhere, what a building does to the scenery and ground under it, and what happens to the things a map holds as it loads.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Shapes"
@@ -46,6 +46,7 @@ text = '''Only things flagged `blocking` block tiles, and only if the blocking s
 [[topic.rule]]
 id = "blocking-while-dying"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A thing that dies goes on blocking, tiles and room alike ([Room to stand](#room-to-stand)), through its rotting and sinking until its remains are taken off the map ([combat](combat.toml#death-ability-and-remains)), unless its `blocking_while_dying` is false (the default is true): then it stops blocking the moment it dies. AA never sets it false, so a destroyed building or bunker keeps its ground until it has sunk; Kohan II sets it false on its walls and gates (`K2Wall`), so a destroyed section opens at once.'''
 
 [[topic.rule]]
@@ -145,7 +146,9 @@ text = '''So a shape too small to block any tile still needs its own tile passab
 [[topic.rule]]
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
-text = '''Kohan II only: the placement check also has settlement zones and their spacing to satisfy ([settlements](settlements.toml#settlement-zones)). AA's data never sets them off.'''
+only = "k2"
+checked = ["k2"]
+text = '''The placement check also has settlement zones and their spacing to satisfy ([settlements](settlements.toml#settlement-zones)). AA's data never sets them off.'''
 
 [[topic]]
 title = "Shapes overlapping"

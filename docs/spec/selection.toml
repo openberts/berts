@@ -1,6 +1,6 @@
 subject = "Selection"
 summary = '''What the player can select, which things can be selected together, and how clicks, Shift and Ctrl, box-dragging and double-clicks change the selection.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Selection"
@@ -86,6 +86,7 @@ A lone thing is one in no regiment. It passes the test when its template, what i
 [[topic.rule]]
 id = "kinds-in-aa"
 tags = ["code", "data"]
+only = "aa"
 text = '''
 AA's movers by kind:
 
@@ -106,6 +107,7 @@ So a lone supply truck and a regiment of the same side are selected together, by
 [[topic.rule]]
 id = "uncommanded-things"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 Some things can be selected but not commanded, by their owner or anyone else:
 - a lone thing with a `[MoverComponent]`, even one whose `speed_max` is 0, that fails the test in [kinds](#kinds);
@@ -236,6 +238,7 @@ intro = '''The marks drawn on the map at a selected thing and at the thing under
 [[topic.rule]]
 id = "selected-mark"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
 A selected thing shows its health bar ([object display](object-display.toml#health-bar-when)) or, only if it has no body and so no bar, the VFX its `[View]` names in `selected_vfx`, attached to it for as long as it stays selected. It never shows both, and no option changes that. So during a match, in both games:
 - units and buildings show the bar and no mark. Their `selected_circle_vfx` (the default, `Templates/template_object.tgi`) and `selected_square_vfx` are named by the data but never seen on them;
@@ -436,7 +439,9 @@ text = '''The button shows while at least one of your things passes the test abo
 [[topic.rule]]
 id = "k2-idle-button"
 tags = ["data"]
-text = '''Kohan II: the button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and its hotkeys map only F6.'''
+only = "k2"
+checked = ["k2"]
+text = '''The button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and its hotkeys map only F6.'''
 
 [[open]]
 q = '''Does every idle lone truck on the map make the idle-trucks button show and get a turn in its cycle, packed Division HQs included? A check in the real game would settle the truck rule's last condition.'''

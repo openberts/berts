@@ -1,6 +1,6 @@
 subject = "Game events"
 summary = '''The announcements the game makes to a player when something happens to them (a building finished, a company routed, a city taken): who is told, and the message line, radar blip and sound each one brings. Every event is an entry in `Game/game_events.tgi`, and its sound an entry in `Audio/sounds_game_events_aa.tgi`.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Who is told"

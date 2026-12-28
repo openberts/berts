@@ -1,6 +1,7 @@
 subject = "Interface"
 summary = '''The in-match screen as the games' data lays it out: which panels make it up, what each is placed within, when each is on screen, how the layout fits the window, how its scroll bars and sliders answer the pointer, and which images it draws with (nation skins and the resolution sets). What the panels show is in the subject specs: [object display](object-display.toml), [commands](commands.toml), [messages](messages.toml), [economy](economy.toml) (the resource bar's cells), [objectives](objectives.toml).'''
-games = '''traced in AA, whose program also holds Kohan II's layout choices (they're switched by data flags, below). Kohan II's own program was checked for its side panel only.'''
+checked = ["aa"]
+games = '''AA's program also holds Kohan II's layout choices, switched by data flags (below).'''
 
 [[topic]]
 title = "Layout units and placement"
@@ -113,6 +114,7 @@ text = '''A character that a `[Glyph]` block defines ([glyph blocks](data.toml#g
 [[topic.rule]]
 id = "missing-in-system-font"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''In a system font (`small_bold`), any other character the font has no glyph for is drawn as character 149, and takes that icon's width: `ch_infantry`, the rifleman, in AA, and `ch_rank4` in Kohan II. That includes 127 and every control character but the stand-ins and the line breaks, tab too. Where the font has no image for 149 either, it's a `#`. The two are `TextDefaultUndisplayableCharacter` and `TextFallbackDefaultUndisplayableCharacter` in `AVars.tgi`. A character inside the range of a character set (`Fonts/character_sets.tgi`) uses that set's `undisplayable_character` instead of the first: 149 again for `base` (32 to 383), but 152 for `han`, so a missing Chinese character is AA's aeroplane.'''
 quirk = '''149 was meant to be a mark for "not in this font", as its comment in `AVars.tgi` says, but both games reuse the number for an icon of their own.'''
 
@@ -152,7 +154,6 @@ text = '''So two sibling sections in a widget file whose names differ only in ca
 
 [[topic]]
 title = "The map view"
-intro = '''AA traced; Kohan II unchecked.'''
 
 [[topic.rule]]
 id = "map-under-panel"
@@ -206,7 +207,7 @@ text = '''The minimap's outline of the camera's view is a trapezoid. With the ma
 [[topic]]
 title = "Scrolling the view"
 under = "The map view"
-intro = '''AA traced. Edge scrolling and the scroll keys (`BeginScrollLeft` and the like) move the view the same way, with one shared speed.'''
+intro = '''Edge scrolling and the scroll keys (`BeginScrollLeft` and the like) move the view the same way, with one shared speed.'''
 
 [[topic.rule]]
 id = "edge-scrolling"
@@ -323,7 +324,7 @@ quirk = '''Keeping one of the three settings and not the slider that sets it is 
 [[topic]]
 title = "Turning the view"
 under = "The map view"
-intro = '''Traced in AA; Kohan II runs the same rules with the same data (`UVars.tgi`, `hotkeys_core.txt`).'''
+intro = '''Kohan II has the same data for this (`UVars.tgi`, `hotkeys_core.txt`).'''
 
 [[topic.rule]]
 id = "usual-heading"
@@ -377,7 +378,6 @@ text = '''The options screen's game play page has the Camera Rotation switch (`T
 [[topic]]
 title = "Zooming the view"
 under = "The map view"
-intro = '''Traced in AA; Kohan II unchecked.'''
 
 [[topic.rule]]
 id = "zoom-distance"
@@ -487,15 +487,15 @@ text = '''`Subtitles`, `ControlPanelTop` (children of `Game` in `game_interface.
 [[topic.rule]]
 id = "side-panel-widget"
 tags = []
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II's `SidePanel` (`side_panel.tgi`).'''
 
 [[topic.rule]]
 id = "aa-toggle-windows"
 tags = ["code"]
-text = '''
-Opened on demand, each placed against the whole screen:
-- AA only, each opened and closed by its control panel button or key (the `ObjectivesDisplayToggle`, `TechnologyDisplayToggle`, `PoliticsDisplayToggle` and `MessageLogToggle` commands; a second press closes it): `ObjectivesDisplay`, `TechnologyDisplay` and `PoliticsDisplay` from their files, and `SideMessageLogPanel` (a child of `Game`), the whole message log in a window. The politics panel is in [politics](politics.toml).
-'''
+only = "aa"
+text = '''Opened on demand, each placed against the whole screen, and opened and closed by its control panel button or key (the `ObjectivesDisplayToggle`, `TechnologyDisplayToggle`, `PoliticsDisplayToggle` and `MessageLogToggle` commands; a second press closes it): `ObjectivesDisplay`, `TechnologyDisplay` and `PoliticsDisplay` from their files, and `SideMessageLogPanel` (a child of `Game`), the whole message log in a window. The politics panel is in [politics](politics.toml).'''
 
 [[topic.rule]]
 id = "chat-panel"
@@ -515,6 +515,8 @@ text = '''`GameMenuResignDialog` (`game_menu.tgi`), and the game menu itself.'''
 [[topic.rule]]
 id = "favorites-display"
 tags = ["code", "data"]
+only = "k2"
+checked = ["k2"]
 text = '''`FavoritesDisplay` (`favorites_display.tgi`), Kohan II's favourites bar, takes the object display's place in the control panel while the [Recruit menu](recruiting.toml#recruit-menu) is open.'''
 
 [[topic.rule]]
@@ -525,6 +527,8 @@ text = '''`SAIDebug` (`SAIDebug.tgi`) is made but never put on screen in normal 
 [[topic.rule]]
 id = "side-panel-pages"
 tags = []
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II's `CityManagement`, objectives and politics are pages of its side panel, below, not windows.'''
 
 [[topic]]
@@ -544,6 +548,7 @@ text = '''Behind everything in it, the panel draws `/UI/%s/Game/ControlPanel/Bac
 [[topic.rule]]
 id = "nation-emblem-background"
 tags = ["game", "data"]
+only = "aa"
 text = '''Each AA skin's `Background.tga` has the nation's emblem painted into the object display's area: a stencilled star over "U.S.A." (USA), an RAF roundel (GBR), a red star (RUS), an embossed "Wehrmacht" plate (GER); Japan's has none. It shows whole with nothing selected (`menu-pause.jpg`) and in part around whatever the selection's panel draws (`ger-corps-hq-weapon-armour.jpg`).'''
 
 [[topic.rule]]
@@ -559,6 +564,7 @@ text = '''Its buttons: the menu, supply border, speed down and up, chat, pause (
 [[topic.rule]]
 id = "k2-action-buttons-position"
 tags = ["data"]
+only = "k2"
 text = '''So Kohan II's `ActionButtons` at `L = 800`, `T = 154b` sits at y 614, counted from the screen's bottom through the control panel's.'''
 
 [[topic]]
@@ -627,6 +633,7 @@ under = "What the screen is made of"
 [[topic.rule]]
 id = "pause-label-blinks"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 The same in both games:
 - `DisplayPause` (red, large, centred, "#display_banner_Label_text_2") blinks while the game is paused: it is simply shown or hidden, with no fade, change of colour or size, flipping every second (one second on, one off). The second is real time, so it blinks at the same rate whatever the game speed.
@@ -766,12 +773,14 @@ text = '''A bar with `hidden_offset` rests that far from its bounds while no pre
 [[topic.rule]]
 id = "aa-economy-bar"
 tags = ["code", "game", "data"]
-text = '''AA: `EconomyBar` has bounds (320, 520) to (779, 545) and `hidden_offset = 0,25`, so it rests at y 545 to 570. `EconomicImpact` (`slide_economy_bar = true`) at y 545 to 570 doesn't slide itself: when a preview starts, the main bar slides up to 520 and the preview appears in the place it left.'''
+only = "aa"
+text = '''`EconomyBar` has bounds (320, 520) to (779, 545) and `hidden_offset = 0,25`, so it rests at y 545 to 570. `EconomicImpact` (`slide_economy_bar = true`) at y 545 to 570 doesn't slide itself: when a preview starts, the main bar slides up to 520 and the preview appears in the place it left.'''
 
 [[topic.rule]]
 id = "k2-economy-bar"
 tags = ["code", "data"]
-text = '''Kohan II: `EconomyBar` sits fixed at the top right (419 wide, y 0 to 25). `EconomicImpact` (`hidden_offset = 0,-25`, `slide_economy_bar = false`) rests behind it and slides down to y 25 to 50 for a preview.'''
+only = "k2"
+text = '''`EconomyBar` sits fixed at the top right (419 wide, y 0 to 25). `EconomicImpact` (`hidden_offset = 0,-25`, `slide_economy_bar = false`) rests behind it and slides down to y 25 to 50 for a preview.'''
 
 [[topic.rule]]
 id = "preview-starts"
@@ -781,6 +790,8 @@ text = '''What starts a preview is in [economy](economy.toml).'''
 [[topic]]
 title = "Kohan II's side panel"
 under = "What the screen is made of"
+only = "k2"
+checked = ["k2"]
 
 [[topic.rule]]
 id = "side-panel-placement"
@@ -824,7 +835,7 @@ note = "The deploy tooltip's frame runs from about 512 to 610; each further body
 [[topic]]
 title = "When a tooltip shows"
 under = "Tooltips"
-intro = '''These hold on every screen, menus and lobby as well as the match, for the anchored pane as for a tooltip at the pointer. AA traced.'''
+intro = '''These hold on every screen, menus and lobby as well as the match, for the anchored pane as for a tooltip at the pointer.'''
 
 [[topic.rule]]
 id = "tooltip-delay"
@@ -839,7 +850,7 @@ text = '''A tooltip at the pointer is as wide as its text on one line, unless th
 [[topic]]
 title = "Tooltip options"
 under = "Tooltips"
-intro = '''The options screen's game play page has one tooltip setting, saved like any other setting. AA traced; Kohan II's exception checked in AA's program, which holds its company editor.'''
+intro = '''The options screen's game play page has one tooltip setting, saved like any other setting.'''
 
 [[topic.rule]]
 id = "tooltips-switch"
@@ -854,7 +865,8 @@ text = '''Like the rest of the page, the switch takes effect when the options wi
 [[topic.rule]]
 id = "tooltips-switch-company-editor"
 tags = ["code"]
-text = '''Kohan II: while the company editor is open, its tooltips show even with the switch off.'''
+only = "k2"
+text = '''While the company editor is open, its tooltips show even with the switch off.'''
 
 [[topic.rule]]
 id = "tooltip-delay-width-not-options"
@@ -863,7 +875,7 @@ text = '''The delay and the width aren't in the options window. They change only
 
 [[topic]]
 title = "Scroll bars and sliders"
-intro = '''Every scrolling box (the debriefing's boxes, the file dialogs' lists, the chat and message logs) has the same scroll bar: a `LessButton` arrow at one end, a `MoreButton` arrow at the other, and between them a `Slider` whose `Grip` shows how far the box is scrolled. The sounds are in [sounds](sounds.toml#slider-click). AA traced.'''
+intro = '''Every scrolling box (the debriefing's boxes, the file dialogs' lists, the chat and message logs) has the same scroll bar: a `LessButton` arrow at one end, a `MoreButton` arrow at the other, and between them a `Slider` whose `Grip` shows how far the box is scrolled. The sounds are in [sounds](sounds.toml#slider-click).'''
 
 [[topic.rule]]
 id = "scroll-position"
@@ -963,7 +975,7 @@ then = { value = 25 }
 
 [[topic]]
 title = "Dropdowns"
-intro = '''Every dropdown (`DROPDOWN`, as `SharedDropDownWidget` in `UI/Shared/shared_dropdowns_template.tgi`: the lobby's Teams and slot dropdowns, the random map dialog's, the chat bar's filter) behaves the same way. Its sounds are in [sounds](sounds.toml#dropdown-open-close). AA traced and checked in the game's lobby, random map dialog and chat bar.'''
+intro = '''Every dropdown (`DROPDOWN`, as `SharedDropDownWidget` in `UI/Shared/shared_dropdowns_template.tgi`: the lobby's Teams and slot dropdowns, the random map dialog's, the chat bar's filter) behaves the same way. Its sounds are in [sounds](sounds.toml#dropdown-open-close).'''
 
 [[topic.rule]]
 id = "dropdown-one-control"

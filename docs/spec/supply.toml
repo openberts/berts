@@ -1,6 +1,6 @@
 subject = "Supply"
 summary = '''Which buildings give supply and over what ground, how regiments attach to Division HQs, how a regiment is judged in or out of supply, what each state does to it, and how supply ties into the economy and the display.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 intro = '''There is one kind of supply. Ammo and oil are economy resources ([economy](economy.toml)), not kinds of supply: they have no zones or providers of their own, and reach supply only through the upkeep shortage below. [code]'''
 
 [[topic]]
@@ -139,6 +139,7 @@ When a range changes:
 
 [[topic]]
 title = "Supply Drop crates"
+only = "aa"
 
 [[topic.rule]]
 id = "supply-drop-operation"
@@ -287,6 +288,7 @@ text = '''A Corps HQ, a held city and a Supply Drop crate are sources, so they s
 
 [[topic]]
 title = "Attaching to an HQ"
+only = "aa"
 
 [[topic.rule]]
 id = "hq-regiments"
@@ -542,6 +544,7 @@ text = '''Ordinary fire from something that isn't engaging the regiment doesn't 
 
 [[topic]]
 title = "The Resupply operations"
+only = "aa"
 
 [[topic.rule]]
 id = "resupply-operations"
@@ -787,6 +790,7 @@ text = '''Regiments with `supply_used = false`, and things outside regiments oth
 [[topic.rule]]
 id = "ship-attrition"
 tags = ["code", "data"]
+only = "aa"
 text = '''
 A thing outside any regiment whose `[BodyComponent]` sets `unit_shortfall_damage_rate` above 0 takes attrition by the same formula as a regiment's member ([attrition](#attrition)), with that rate in place of `shortfall_damage_rate`, while `UnitSupplyEnabled` is true, it is out of supply and its side is in an upkeep shortage.
 - In AA that's every battleship and carrier: `AAUnitSeaMajor` sets 0.05, and every other body is 0 (Kohan II's are all 0). Such a ship loses on average some 6.25% of its full health a second, about 16 seconds from full health to sunk, battleship and carrier alike.
@@ -945,11 +949,13 @@ The minimap also flags trouble on the viewing side's own things, and only those:
 [[topic.rule]]
 id = "badge-on-banners"
 tags = ["data"]
+only = "aa"
 text = '''An attached regiment's banner carries its HQ's badge, and the HQ's banner carries the same badge.'''
 
 [[topic.rule]]
 id = "hq-panel-slots"
 tags = ["code", "data"]
+only = "aa"
 text = '''
 An HQ's panel shows a slot for each place, filled with the attached regiment or reading "Empty attachment slot", and a button to select all its attached regiments. The slots:
 - there are six at most, three across and two down, filled in the order of the HQ's places: left to right along the top row, then the bottom row. Slots beyond the HQ's number of places aren't shown;
@@ -964,16 +970,19 @@ An HQ's panel shows a slot for each place, filled with the attached regiment or 
 [[topic.rule]]
 id = "attach-detach-messages"
 tags = ["code", "game"]
+only = "aa"
 text = '''Attaching and detaching post "<HQ>: attaching <regiment>" and "<HQ>: detaching <regiment>".'''
 
 [[topic.rule]]
 id = "attached-state"
 tags = ["data"]
+only = "aa"
 text = '''An attached regiment has the state "Attached to HQ" (priority 2, so it rarely shows as the panel's state).'''
 
 [[topic.rule]]
 id = "cycle-detached"
 tags = ["code", "data"]
+only = "aa"
 text = '''
 Cycle Detached Regiments (F5, or the floating button on the left, which does the same thing):
 - it steps through all of your own regiments that have no HQ, whether or not any HQ could take them, skipping ones no player commands ([selection](selection.toml#uncommanded-things)). Only regiments count: a lone truck (a depot's or the Corps HQ's), a building and a unit inside a regiment are never in it, and a Division HQ regiment, packed or unpacked, isn't either, being an HQ itself. So besides fighting regiments it takes in regiments no HQ recruits, such as the special operations' secret agents and saboteurs;
@@ -990,6 +999,7 @@ text = '''Your side's list of things, which Cycle Detached Regiments follows, is
 [[topic.rule]]
 id = "command-all"
 tags = ["code"]
+only = "aa"
 text = '''
 Command All (button 4 on the command grid, hotkey A, "Select all attached regiments"):
 - the button shows when the selection is yours and its first thing is an HQ with attachment slots, packed or unpacked alike;
@@ -1000,16 +1010,19 @@ Command All (button 4 on the command grid, hotkey A, "Select all attached regime
 [[topic.rule]]
 id = "command-all-from-regiment-panel"
 tags = ["code"]
+only = "aa"
 text = '''The Command All button isn't shown with an attached regiment selected, so selecting its HQ's regiments that way is reached only through the regiment panel.'''
 
 [[topic.rule]]
 id = "unpacked-hq-banner"
 tags = ["game"]
+only = "aa"
 text = '''An unpacked Division HQ keeps its banner over the building, and hovering lights the building's outline and the banner's brackets together.'''
 
 [[topic.rule]]
 id = "no-hq-line"
 tags = ["data"]
+only = "aa"
 text = '''No line is drawn between an HQ and its regiments that the data shows.'''
 
 [[topic.rule]]

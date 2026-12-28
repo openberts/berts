@@ -1,6 +1,6 @@
 subject = "Message boxes"
 summary = '''The boxes that come up in the middle of the screen to ask a question or tell the player something: confirmations such as Disband, notices such as being kicked, and the number box of Give and Request Resources. How big a box is, where its text and buttons go, what's drawn, and which keys answer it.'''
-games = '''traced in AA. Kohan II's box is laid out by the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)).'''
 
 [[topic]]

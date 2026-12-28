@@ -1,6 +1,7 @@
 subject = "Combat"
 summary = '''How units deal damage, pick targets and die, and how regiments get drawn into fights and follow attack orders.'''
-games = '''traced in AA and checked in Kohan II, both its code and its data. The rules hold in both but where one says otherwise. A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs. Not checked in Kohan II: the course of its sieges (Open questions).'''
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "Damage"
@@ -36,6 +37,7 @@ text = '''Additive damage (as opposed to main damage) is `amount * resistance`, 
 [[topic.rule]]
 id = "check-damage-resistance"
 tags = ["code", "data"]
+only = "aa"
 text = '''A unit's `check_damage_resistance` (in its `[PerformerComponent]`, false by default) doesn't change damage, dealt or taken. It only changes how that unit rates its own abilities against a target: when it's set, an ability that deals main damage has its score multiplied by the target's resistance multiplier for that ability's damage type ([Choosing an ability](#choosing-an-ability)), so the unit prefers abilities and targets the target resists less. AA sets it on its tanks, tank destroyers and anti-tank infantry, among others (the Goliath, the banzai infantry). Nothing in Kohan II sets it, so its units take no account of resistance when they choose.'''
 
 [[topic.rule]]
@@ -190,6 +192,7 @@ text = '''With an `area` as well, each strike of a volley is an area attack of i
 [[topic.rule]]
 id = "volley-example"
 tags = ["code", "data"]
+only = "k2"
 text = '''Kohan II's `fireball` and `fireball2` (`Spells/fireball.tgi`) have an area of 2 and no volley: one fireball, which on landing hits up to 6 enemies within 2 of its target, with falloff. `fireball3` has `volley_area` 3, `max_targets` 8 and no area: up to 8 enemies within 3 of the one it's cast at each get a fireball of their own, 75 `fire` damage and the burning, at full strength, and nothing round them is hit. Its `impulse_area` of 3 does nothing, as there's no area for it. Two more of its spells are volleys: `scourge` strikes every enemy within 5 of its target (no `max_targets`), and `life_leech` up to 8 within 2.'''
 
 [[topic]]
@@ -527,6 +530,7 @@ Candidates are ranked by tier, then score, then nearest centre:
 [[topic.rule]]
 id = "joining-and-razing"
 tags = ["code", "data"]
+only = "k2"
 text = '''Joining and razing are Kohan II's; no AA regiment ever does either. Joining is a regiment going into a thing that takes it in: it walks there, not aggressive, and once it arrives its units go in and leave the map (a company going back into the settlement building it came out of, or through a portal; AA has neither). Razing is a regiment pulling down a building it was sent to as a job by the settlement it belongs to; AA's regiments belong to no settlement, and the player's and computer players' repair orders never raze.'''
 
 [[topic.rule]]
@@ -669,6 +673,7 @@ Scoring. Each `[Ability]` block carries `priority` and a weight and bonus for ea
 [[topic.rule]]
 id = "heal-scoring"
 tags = ["code", "data"]
+only = "k2"
 text = '''An ability flagged `heal` scores by how much its heal would do: its use and move-into-range scores are multiplied by the share of its heal effect's `amount` that would land (the target's missing health, up to `amount`, ÷ `amount`), and then every score of it, waiting's included, gains `AbilityScoreHealBonus` (0.9) × the target's missing health as a share of its maximum, before the resistance multiplier and the attacker bonus. So a healer prefers the most wounded. No AA ability sets `heal`; Kohan II's `K2HealSpell` does. A heal that's ready still waits while its waiting score is the higher: with `K2SpellInstantLocal`'s figures (41 to use, 5 to wait), until at least 5/41 of its `amount` would land, or 7/41 for a caster whose `wait_bonus` is 2.'''
 
 [[topic.rule]]
@@ -709,6 +714,7 @@ text = '''A unit uses one ability at a time. Once it has started one it decides 
 [[topic.rule]]
 id = "primary-minimum-health"
 tags = ["code", "data"]
+only = "k2"
 text = '''
 An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` can keep a regiment's primary unit (the member in its layout's `PrimarySlot`, [movement](movement.toml#regiment-leader)) out of the fight while it's in danger. Both are 0 in all AA data, which turns this off. Kohan II sets `primary_minimum_health` on its heroes and captains: 1 for its spell-casting heroes (so any wound counts), 0.2 to 0.5 for most others, 0.3 for the ordinary captain; about half the fighting heroes also have a `primary_time_to_death` of 3.
 - It's tested each time the unit rates its abilities against a target ([Choosing an ability](#choosing-an-ability)), but only while all of these hold: it's its regiment's primary unit; the regiment has more than one unit; it's not in its place in the formation (more than 0.5 from it); and an enemy regiment is engaging it, having it among the targets of its engagement ([Engagement](#engagement)).
@@ -720,6 +726,7 @@ An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` c
 [[topic.rule]]
 id = "primary-engage-delay"
 tags = ["code", "data"]
+only = "k2"
 text = '''The same switch, `primary_minimum_health` above 0, also holds the primary unit back at the start of a fight: when its engaged regiment first hands it a target ([regiment-handed-target](#regiment-handed-target)) while it isn't fighting, it stops where it stands and decides what to do about the target `ROEPrimaryEngageDelay` (1) seconds later, rather than within [engage-reaction-time](#engage-reaction-time)'s 0.3. Never in AA, whose data sets it to 0 everywhere; Kohan II's companies often set it.'''
 
 [[topic]]
@@ -774,6 +781,7 @@ A use is dropped the moment the unit starts moving: a move order from its player
 
 [[topic]]
 title = "Defending buildings"
+only = "aa"
 
 [[topic.rule]]
 id = "defender-component"
@@ -1024,11 +1032,13 @@ text = '''A plane told to use an ability also stops dead where it is, in the air
 
 [[topic]]
 title = "Things in the air"
-intro = '''AA only: nothing in Kohan II flies or comes down by parachute. What can hit aircraft in flight, the delivery transport among them, and men coming down under parachutes, and what they do about it. How they die once killed is under [Dying in the air](#dying-in-the-air).'''
+only = "aa"
+intro = '''What can hit aircraft in flight, the delivery transport among them, and men coming down under parachutes, and what they do about it. How they die once killed is under [Dying in the air](#dying-in-the-air). Nothing in Kohan II flies or comes down by parachute.'''
 
 [[topic]]
 title = "What counts as air"
 under = "Things in the air"
+only = "aa"
 
 [[topic.rule]]
 id = "aircraft-property"
@@ -1048,6 +1058,7 @@ text = '''Height plays no part anywhere in targeting. Range is measured edge to 
 [[topic]]
 title = "What can hit a plane"
 under = "Things in the air"
+only = "aa"
 
 [[topic.rule]]
 id = "anti-aircraft-weapons"
@@ -1105,6 +1116,7 @@ text = '''Nothing else catches a plane. No weapon of a ground unit without `+air
 [[topic]]
 title = "What can hit a falling man"
 under = "Things in the air"
+only = "aa"
 
 [[topic.rule]]
 id = "falling-man-weapons"
@@ -1129,6 +1141,7 @@ text = '''An arriving regiment engages and is engaged like any other; nothing in
 [[topic]]
 title = "Damage in the air"
 under = "Things in the air"
+only = "aa"
 intro = '''What dying does to each is under [Dying in the air](#dying-in-the-air), and for a transport's cargo, [deliveries](deliveries.toml#the-air-transport) (Losing it).'''
 
 [[topic.rule]]
@@ -1152,6 +1165,7 @@ text = '''A destructible unit or building dies at health 0 or below; one that is
 [[topic.rule]]
 id = "disabled-recovery"
 tags = ["code", "data"]
+only = "aa"
 text = '''A disabled building comes back into use as soon as healing (its own periodic heal or an engineer's repair) lifts its health to `BodyRestoreDisabledHealthRatio` of its maximum or more: 0.51 in AA's SVars, 0.1 in the base ones Kohan II uses. Below that it stays disabled however it's healed. An AA village or city block (500 health) knocked out comes back at 255, about 51 seconds of its own 5-a-second healing (`city_building_repair`), which pauses while it's under siege ([buildings](buildings.toml#siege-effects)).'''
 
 [[topic.rule.example]]
@@ -1244,7 +1258,7 @@ text = '''How fast: a thing dies in the part of the tick its health reached 0, a
 [[topic]]
 title = "Dying in the air"
 under = "Death"
-intro = '''AA only.'''
+only = "aa"
 
 [[topic.rule]]
 id = "shot-down-aircraft"
@@ -1429,10 +1443,15 @@ id = "engageable-enemies"
 tags = ["code"]
 text = '''
 What can be engaged: an enemy that is alive and that at least one of the regiment's units has an ability for, in the sense Picking targets (above) gives: `targets` matching, not inside `min_range`, within a turret's arc. Unarmed things are engaged like any other. An enemy that none of its units can attack (anything `invulnerable`, [ability-default-targets](#ability-default-targets)) starts nothing, even when it comes within `control_range` of an aggressive regiment.
-- AA only: a city centre is never engaged, nor is a building that belongs to a city whose centre stands ([buildings](buildings.toml)), not even on an attack order naming it: the order is taken and the regiment closes in, but its units never fire on it. It can still be hurt by blasts meant for others, by bombardments, and by what isn't in a regiment (aircraft sent to attack it).
 - An unarmed thing with health that can be neither captured nor destroyed is engaged only when an attack order names it.
 - So a regiment never stands engaged with something none of its units can attack: the regiment hands it to its units (Picking targets), and those with an ability for it attack it.
 '''
+
+[[topic.rule]]
+id = "city-not-engaged"
+tags = ["code"]
+only = "aa"
+text = '''A city centre is never engaged, nor is a building that belongs to a city whose centre stands ([buildings](buildings.toml)), not even on an attack order naming it: the order is taken and the regiment closes in, but its units never fire on it. It can still be hurt by blasts meant for others, by bombardments, and by what isn't in a regiment (aircraft sent to attack it).'''
 
 [[topic.rule]]
 id = "engagement-distances"
@@ -1522,7 +1541,8 @@ text = '''Targeted (state `targeted`), on the regiment as a whole: while another
 [[topic.rule]]
 id = "infantry-kneel-prone"
 tags = ["code", "data"]
-text = '''AA only: infantry kneel or go prone while they are both engaged and under siege (either alone isn't enough), which slows them: when and how, [stances](stances.toml).'''
+only = "aa"
+text = '''Infantry kneel or go prone while they are both engaged and under siege (either alone isn't enough), which slows them: when and how, [stances](stances.toml).'''
 
 [[topic]]
 title = "Attack orders"
@@ -1560,10 +1580,16 @@ text = '''No distance makes it give up, and neither does losing sight of the tar
 [[topic.rule]]
 id = "city-siege"
 tags = ["code", "data"]
-text = '''
-In AA, attacking something in an enemy city is an ordinary attack: no siege ever starts, since sieges are made against [settlements](settlements.toml) and AA's data has none. Units standing in it are attacked as above; regiments never fire on its centre and its buildings ([engageable-enemies](#engageable-enemies)).
+only = "aa"
+text = '''Attacking something in an enemy city is an ordinary attack: no siege ever starts, since sieges are made against [settlements](#settlement-siege) and AA's data has none. Units standing in it are attacked as above; regiments never fire on its centre and its buildings ([city-not-engaged](#city-not-engaged)).'''
 
-Kohan II's sieges: an attack on something that belongs to an enemy settlement (one of its buildings, or anything standing in the settlement's zone), when the regiment can attack that settlement and the target is within its `operational_range`, becomes a siege of it.
+[[topic.rule]]
+id = "settlement-siege"
+tags = ["code", "data"]
+only = "k2"
+checked = ["aa"]
+text = '''
+An attack on something that belongs to an enemy settlement (one of its buildings, or anything standing in the settlement's zone), when the regiment can attack that settlement and the target is within its `operational_range`, becomes a siege of it.
 - While the regiment is farther than `SiegeMinimumDistanceForBehavior` (40) plus the settlement zone's radius from the settlement's centre, it simply moves toward the centre.
 - Closer than that, it attacks its target as above, except that its route may pass through that settlement's walls, and it first engages any wall on its route that is within its control zone's radius plus its own size and the wall's. It looks again for walls in its way at most every `SiegeMinimumListRefreshSeconds` (2), when its route has changed. Its attack target ([Picking targets](#picking-targets), tier 6) is the first wall in its way, else the besieged target.
 - If the target leaves the settlement, or the settlement is gone or has no owner, the siege becomes an ordinary attack on the target; if the target is gone, the attack ends as above.
@@ -1658,6 +1684,7 @@ text = '''A regiment has Bombard when any of its units can bombard.'''
 [[topic.rule]]
 id = "locked-bombard-slot"
 tags = ["code", "data"]
+only = "k2"
 text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. Kohan II's archer militia are such regiments, so they shell what they're sent against and never attack it hand to hand first. So are its archer companies, bowmen say, but none of their units can bombard, so their Attack stays Attack. No shipped AA regiment is one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons. An attack on the ground turned into a bombard order this way loses any facing dragged out: the regiment never turns to it.'''
 
 [[topic.rule]]

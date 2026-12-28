@@ -1,6 +1,6 @@
 subject = "Data files"
 summary = '''How the game reads its definition files: which files load, how ids, renames and duplicates resolve, how values are read, how models find their textures and sounds, and how the string tables turn keys into the text the player reads.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Which files load"
@@ -143,6 +143,7 @@ text = '''A section the definition also has is combined field by field like this
 [[topic.rule]]
 id = "list-sections"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 Sections a template marks `list` (`[list WhenHealth Template=FXC]` in the body component's template, and the like) can be written any number of times, and they add up: a thing gets every entry written in each of its templates, all the way up the chain, ancestors' first, followed by its own. Writing entries of a list never drops the inherited ones, and there's no way to remove one. So a German medium tank has both `AAUnitVehicle`'s `smoke_tank` at 40% and its own template's `medium_tank_debris` at 0, and a packable HQ gets the five commands of `AABuildingPackable` plus three of its own.
 
@@ -171,6 +172,7 @@ A section written inside a definition, where the enclosing section's template ha
 [[topic.rule]]
 id = "template-must-be-loaded"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A block can take only from a template that is already loaded when its `Template=` or `Inherit=` is read: one defined higher up in its own file, or one still loaded from a file read before it ([how long templates last](#template-lifetime)). Naming any other, whether it's defined lower down in the same file or in a file that loads later (one of nothing but templates included), is a load error that [rejects the whole file](#rejected-file-defines-nothing). Later files never make a template visible to an earlier one. Every kind of block is treated alike, computer-player profiles (`SAI`) and scoring blocks as much as things and properties, since what a block's template gives it is settled as its file is read, before the game looks at what kind of block it is. The order that counts is the order files load: the [`index*.lst` lists](#index-lists) for the data load, preceded by the [interface lists](#interface-files-stay-loaded). The shipped lists put every template file before the files that use it (`Templates/template_sai*.tgi` before `SAI/*.tgi`, `Templates/template_scoring.tgi` before `Scoring/*.tgi`), and no shipped file names a template that isn't loaded yet.'''
 
 [[topic.rule]]
@@ -186,6 +188,7 @@ text = '''A file let go is dropped at once, not kept in a cache, so its template
 [[topic.rule]]
 id = "interface-files-stay-loaded"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''The interface's layout files load before the data load, from four lists that app settings name, in this order: `InterfaceSharedTemplates`, `InterfaceEditorTemplates`, `InterfaceGameTemplates`, `InterfaceMenuTemplates` (stock `UI/shared.lst`, `UI/editor.lst`, `UI/game.lst`, `UI/menus.lst`). Each list is read like an `index*.lst`, top to bottom, a list named inside it read where it's named. Every file they name stays loaded for the whole run, whether or not it holds definitions, so its templates serve every later file in those lists and every file of the data load. Each of the four stock lists names `Templates/ui_templates.lst` first; naming a file again in a later list loads cleanly, without reading it again as a [template redefinition](#template-redefined).'''
 
 [[topic.rule]]
@@ -200,7 +203,8 @@ text = '''Defining a template whose name is still loaded (one from a templates-o
 
 [[topic]]
 title = "Lines and blocks"
-intro = '''How a `.tgi` line divides into headers, braces and fields. The shipped files put each on a line of its own; these rules settle the other layouts a hand-written file can use. Kohan II reads lines the same way.'''
+checked = ["aa", "k2"]
+intro = '''How a `.tgi` line divides into headers, braces and fields. The shipped files put each on a line of its own; these rules settle the other layouts a hand-written file can use.'''
 
 [[topic.rule]]
 id = "line-start-tokens"
@@ -282,6 +286,7 @@ text = '''Each setting the game itself defines has a kind of its own: on/off, wh
 [[topic.rule]]
 id = "words-ignore-case"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 In both games, a field that takes one of a set of words the game knows matches the word in any letter case: `water`, `Water` and `WATER` are the same terrain `type`. This holds for every such field, a list of words (`control_flags`, `when`, `behavior`) and a hotkey's modifiers and key names (`ctrl-w`) included, and for a world rule's `default` when it names one of the rule's `[EnumValue]`s or a difficulty level. The exceptions, which match only as written here:
 - `this` in a random map group's `search_relative_group_ids` and `search_relative_kingdom_ids`. In another case it's taken as the name of a group or side, a load error unless there is one of that name;
@@ -294,11 +299,13 @@ A widget's own `type` (`PUSH_BUTTON`, `SLIDER`) is never read, so how it's writt
 [[topic.rule]]
 id = "names-matched-exactly"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A name the data itself makes up isn't one of those [words](#words-ignore-case). An `ids` looked up among all the definitions of its kind ignores case too, but some names must be written just as they were defined: a thing's aspect, wherever `aspect_ids` or a breakable thing's `trampled_aspect_ids` names it; the terrain a biome's `[WaterInfo]` names in `terrain_ids`; and a random map setup's own groups and sides, wherever another block of the setup names them.'''
 
 [[topic.rule]]
 id = "reading-across-kinds"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 The game reads each field as the kind it expects for it. When the value is another kind:
 - a whole number read as a number with a fraction or as fixed-point is that number, and read as true/false is true unless it's 0;
@@ -312,6 +319,7 @@ The game reads text fields in one of two ways: as [display text](#display-text-f
 [[topic.rule]]
 id = "display-text-fields"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''Which fields are display text is fixed by the game, by field name, whatever the templates declare: wherever it reads a field with one of these names it reads display text. The names are `name`, `description`, `editor_name`, `text`, `tooltip`, `ToolTip`, `tooltip_name`, `message`, `game_message|*`, `help_string`, `format`, `format_string`, `staging_name`, `true_name`, `false_name`, `debriefing_success`, `debriefing_failure`, `description_disabled`, `cannot_upgrade_description`, `upgrade_tooltip`, `custom_preset_string`, and the interface layouts' labels `button_save_text`, `button_load_text`, `observer_text`, `refreshing_server_list`, `launch_film_text`, `launch_random_map_text`, `launch_load_saved_mission_text`, `launch_load_saved_game_text`, `launch_load_map_text`, `kingdom_option_observer_text`, `player_option_open_text`, `player_option_open_required_text`, `player_option_closed_text`, `player_option_closed_required_text`, `team_option_none_text`, and the server list's `text_gamename`, `text_mapsize`, `text_players`, `text_observersallowed`, `text_teammanagement`, `text_password`, `text_language`, `text_locale`, `text_elapsed_time`, `text_version`, `text_status`, `text_ping`, `text_ms`. The one exception is a banner's planes, whose `name` is plain text (`name = PlayerColorPlane`). `message` and `upgrade_tooltip` belong to AA's World War II campaign; Kohan II reads the rest the same way. The shipped templates' `localized` lines all name display text fields, but they aren't the list: many display text fields have no template line, and `Sun` and `Weather` declare `string name` while their blocks quote it, which loads because quoted text stays quoted under a plain text template ([string-fields](#string-fields)).'''
 
 [[topic.rule]]

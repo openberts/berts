@@ -1,6 +1,6 @@
 subject = "Movement"
 summary = '''How a ground unit drives a route once it has one: turning, speed, corners, what it does about a spot it can't turn onto, when it counts as arrived, the Explore order, and how a truck's trailer follows. It also covers where a planned route's points go ([Where a route's points go](#where-a-routes-points-go)), and when there's no route to be had ([Moves that can't be made](#moves-that-cant-be-made)). What a mind saves about a move is in [saved state](saved-state.toml).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Turn types"
@@ -441,6 +441,7 @@ text = '''An order counts as given to the group as one whenever two or more thin
 [[topic.rule]]
 id = "group-order-refused"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 The fresh group is made of everything selected before any regiment is asked whether it takes the order:
 - An order refused at the click, by its target ([commands](commands.toml#command-targets)) or because no selected regiment has the command ([commands](commands.toml#order-to-selection)), isn't sent, so nothing changes: no group is made and no regiment leaves its group.
@@ -450,6 +451,7 @@ The fresh group is made of everything selected before any regiment is asked whet
 [[topic.rule]]
 id = "group-stand-in-move"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''That stand-in Move is still part of the group's order, not one given to the regiment alone. It heads for the regiment's own place round the order's point, or round the thing as it moves, whatever the order was (a bombard or an attack on a place included), as the group's own move there would ([group-place-aim](#group-place-aim)); it doesn't go to the exact point clicked. It carries no facing, even when the group's order does. It keeps pace with the group like the others ([arrival-timing](#arrival-timing)), if it takes part ([who-takes-part](#who-takes-part)), and the group's order isn't done until it too is at rest ([group-order-done](#group-order-done)). This is the same for an order given at once and for one queued with Shift, when the group takes it up, and again whenever the group gives its order again ([group-resends-order](#group-resends-order)).'''
 
 [[topic.rule]]
@@ -548,7 +550,7 @@ Which regiments take part:
 - The group's zone is a circle round its centre ([group-facing](#group-facing)) whose radius is the largest control zone radius among its regiments (`control_range`), never less than `GroupZoneRangeMin` (18 in AA).
 - Each time the group gives an order, whatever it is, and each time it finds itself in a fight (below), it marks the regiments then inside its zone as taking part and the rest as not. A regiment joining the group starts out taking part. Until the next marking, a regiment left outside goes at its own speed and doesn't hold the others back.
 - Whether the group is in a fight is decided by the first member taking part, in the group's order, that is engaged or under siege; the rest aren't looked at. It's in a fight if that member is:
-  - engaged ([combat](combat.toml#engaged-and-under-siege)) with something other than what it was sent to attack. It counts unless it has an attack target and is engaging that target, or the regiment that target belongs to. Its attack target is the target of its attack order (in Kohan II, while besieging a settlement, the first wall in its way, else the besieged target: [combat](combat.toml#city-siege)); failing that, while engaged, the first attack order in its queue whose target it can attack. So a group whose regiments are fighting what they were sent to attack goes on timing their arrival, while one drawn into fights on the way stops. A member fighting its own target ahead of one drawn into another fight keeps the group out of a fight;
+  - engaged ([combat](combat.toml#engaged-and-under-siege)) with something other than what it was sent to attack. It counts unless it has an attack target and is engaging that target, or the regiment that target belongs to. Its attack target is the target of its attack order (in Kohan II, while besieging a settlement, the first wall in its way, else the besieged target: [combat](combat.toml#settlement-siege)); failing that, while engaged, the first attack order in its queue whose target it can attack. So a group whose regiments are fighting what they were sent to attack goes on timing their arrival, while one drawn into fights on the way stops. A member fighting its own target ahead of one drawn into another fight keeps the group out of a fight;
   - or under siege. Only a lone unit in the group can be: a regiment as a whole never is.
 - The group looks for a fight once a second, at each timing pass and also while it has no order. When it finds one it marks again and goes into the fight, which it handles on the next tick and then once a second ([group-resends-order](#group-resends-order)); while in it, it times nothing and doesn't look for a fight again. The fight ends only as that rule says, whatever the regiments are fighting, and the group then goes back to its order and its timing.
 - A computer player gives every order that names two or more of its regiments as a group ([computer players](computer-players.toml#orders-as-person)), and in a mode where the group times every moving regiment, marked or not.
@@ -618,6 +620,7 @@ text = '''At a look that makes no detour, a unit on a planned route that faces i
 [[topic.rule]]
 id = "stage-before-blocked-step"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 At every look, a unit driving a route it planned for itself first tests whether its stage is done ([area-stages](#area-stages)). That goes for the look straight after a blocked step, and for one that comes while it is driving to a temporary point. When the stage is done:
 - its whole route is dropped there and then, temporary points included, and so is the blocked step: it doesn't finish going round first, and doesn't start to;
@@ -631,6 +634,7 @@ A unit driving a route its regiment handed it (its leader's or a member's) has n
 [[topic.rule]]
 id = "new-route-first-look"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 A regiment hands its leader and every member a new route all in one step: when an order is carried out ([order-first-look](#order-first-look)), and during a move when its formation changes, when the thing it's following moves far enough for it to plan again, and when a long route moves on to its next stage. It does so wherever they are and whatever they are in the middle of: it never waits for one that is going round something. The one exception is a unit still walking out of its recruiter ([recruiting](recruiting.toml#walk-out)). A unit handed a route drops everything of the old one: its temporary points (a sidestep's, a short-range route's, a detour's) and a step just blocked that it hasn't dealt with. The wait between short-range routes ([short-range-route](#short-range-route)) starts over too. The units it is ignoring stay ignored ([ignored-units](#ignored-units)).
 
@@ -782,6 +786,7 @@ A look that comes while it is still on or short of the corner's line changes not
 [[topic.rule]]
 id = "own-destination-watched"
 tags = ["game"]
+only = "aa"
 text = '''
 Watched in the game: a Corps HQ truck in no regiment (blocking `CIRCLE` 0.65, soft `RECT` 1.5 by 3.0, `speed_max` 3, `turn_radius` 3: a step of 0.1875 and a turn of 0.0625 radians, 16 times a second, turning as it drives from the first step). Its position, facing, destination and route points were read from saved games taken every step or two.
 
@@ -859,10 +864,11 @@ Any temporary points it already has (a sidestep's, a short-range route's, a deto
 [[topic.rule]]
 id = "short-range-route"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 A short-range route takes the unit round what's near it, towards its next route point, or its destination when it has none. Any temporary points it still has are dropped first, so it's to the next point of its own route.
 - The area: a grid of half-unit cells (4 to a tile side), 16 tiles (32 units) square, centred on the unit and moved in to stay on the map. For testing and for route points, every cell's centre is shifted by the same amount, so that the unit stands exactly at the centre of its own cell. Which tile a cell belongs to goes by the unshifted grid.
-- The goal: a goal beyond the grid is first brought in to its edge. Where the unit wouldn't have room at the goal, the goal is moved back towards the unit a cell (half a unit) at a time until it would. (In Kohan II a spot refused because of a piece of a settlement's wall is also tried moved out along the piece's facing axis, on the unit's side, until the unit's soft bounding circle clears it.) A goal that gets back to the unit means no route.
+- The goal: a goal beyond the grid is first brought in to its edge. Where the unit wouldn't have room at the goal, the goal is moved back towards the unit a cell (half a unit) at a time until it would. A goal that gets back to the unit means no route.
 - A clear line: if the unit could drive straight to the goal without being blocked, the route is just that one point.
 - The search: otherwise it searches cell to cell, each cell linked to its 8 neighbours, over cells whose tiles are open to the unit, favouring cells nearer the goal (nearness as in [blocked-tiles-not-areas](#blocked-tiles-not-areas)).
   - Each step into a cell tests the unit's blocking shape there. For the first `LowPathingAccuracyDepth` (5) steps from the start, the shape is swept along the step; further out, it's tested only where it ends. The step into the goal's cell is tested to the goal itself, not the cell's centre.
@@ -873,6 +879,12 @@ A short-range route takes the unit round what's near it, towards its next route 
 - Timing: a unit works one out at most once every `LowPathingWaitMinimum` (2) seconds. One that needs another sooner stops and looks again 1 s later. The wait starts over, so that it may work one out at once, with each new move or route it's given ([new-route-first-look](#new-route-first-look)) and when the aim of its move to a thing changes ([move-to-thing-aim](#move-to-thing-aim)).
 - No route: when the route would get it no nearer than where it stands, it drops any temporary points and stops. If its next route point is within 3, that point counts as passed, with the usual failure if it was the last and the unit isn't within 0.5 of it. Otherwise its move fails.
 '''
+
+[[topic.rule]]
+id = "short-range-goal-at-walls"
+tags = ["code"]
+only = "k2"
+text = '''Where a short-range route's goal is refused because of a piece of a settlement's wall, it's also tried moved out along the piece's facing axis, on the unit's side, until the unit's soft bounding circle clears it ([short-range-route](#short-range-route)).'''
 
 [[topic]]
 title = "A destination close by"
@@ -1143,6 +1155,7 @@ So a route keeps no clearance. A leg runs as close past a building as the open t
 [[topic.rule]]
 id = "things-planning-leaves-out"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 A plan takes no notice of a thing the planning unit is already standing in, nor in Kohan II of a gate that lets it through ([settlements](settlements.toml#gates-let-friends-through)). For a regiment's plan the unit is its leader.
 - All the tiles such a thing blocks are open to the route, not just those under the unit, unless something else blocks them too or their ground is closed to it. Its real shape doesn't count either when the destination, or a stage's spot, is made one the unit could stand on ([destination-made-standable](#destination-made-standable)). So a unit under a building unpacked on top of it gets a route straight out on any side, and one sent to the far side is routed through the building.
@@ -1155,9 +1168,7 @@ A plan takes no notice of a thing the planning unit is already standing in, nor 
 id = "route-step-cost"
 tags = ["code", "data"]
 text = '''
-A step costs its length in the map's own units, two to a tile (2 straight, about 2.828 diagonally), and more in two cases:
-- Into slower ground: when the new tile's terrain has a speed limit below the speed the unit had on the tile it leaves (its top speed, or that tile's limit if lower), the step costs `PathingTerrainChangePenalty` (0.71) × that speed ÷ the new tile's limit more, in those same units: at a ratio of 1.5 about 1.07, or half a tile's drive. The limit is the terrain's own, without the `TerrainMinimumMoveSpeed` floor. Terrain with no limit adds nothing, and nor does any step for a unit that ignores terrain limits ([terrain-speed-limit](#terrain-speed-limit)).
-- Kohan II only: onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on): the length is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger plans through the weakest stretch of wall rather than round it.
+A step costs its length in the map's own units, two to a tile (2 straight, about 2.828 diagonally), and more going into slower ground: when the new tile's terrain has a speed limit below the speed the unit had on the tile it leaves (its top speed, or that tile's limit if lower), the step costs `PathingTerrainChangePenalty` (0.71) × that speed ÷ the new tile's limit more, in those same units: at a ratio of 1.5 about 1.07, or half a tile's drive. The limit is the terrain's own, without the `TerrainMinimumMoveSpeed` floor. Terrain with no limit adds nothing, and nor does any step for a unit that ignores terrain limits ([terrain-speed-limit](#terrain-speed-limit)).
 
 So routes keep to faster ground, paying once for each step into slower terrain.
 '''
@@ -1166,6 +1177,12 @@ So routes keep to faster ground, paying once for each step into slower terrain.
 given = { top_speed = 5, old_tile_limit = "none", new_tile_limit = 2, step = "straight" }
 then = { cost = 3.775 }
 note = "a vehicle stepping from open ground into forest: 2 + 0.71 × 5 ÷ 2"
+
+[[topic.rule]]
+id = "route-wall-cost"
+tags = ["code", "data"]
+only = "k2"
+text = '''A step onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on) costs more: its length ([route-step-cost](#route-step-cost)) is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger plans through the weakest stretch of wall rather than round it.'''
 
 [[topic.rule]]
 id = "route-point-placement"
@@ -1219,7 +1236,13 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count, nor do [things planning leaves out](#things-planning-leaves-out)), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. (In Kohan II, a spot on a tile a piece of a settlement's wall blocks is also tried moved one tile along the piece's facing axis, on the unit's side. And while every piece of a settlement's walls stands, a spot across its walls line from the unit is refused, gates or not, unless the unit is the owner's or an ally's, is a neutral's going out ([gates](settlements.toml#gates-let-friends-through)), or is besieging that settlement or moving to a piece of its wall.) On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([already-overlapping-ignored](#already-overlapping-ignored)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count, nor do [things planning leaves out](#things-planning-leaves-out)), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([already-overlapping-ignored](#already-overlapping-ignored)).'''
+
+[[topic.rule]]
+id = "destination-at-walls"
+tags = ["code"]
+only = "k2"
+text = '''Settlements' walls add to how a destination is made standable ([destination-made-standable](#destination-made-standable)). A spot on a tile a piece of wall blocks is also tried moved one tile along the piece's facing axis, on the unit's side. And while every piece of a settlement's walls stands, a spot across its walls line from the unit is refused, gates or not, unless the unit is the owner's or an ally's, is a neutral's going out ([gates](settlements.toml#gates-let-friends-through)), or is besieging that settlement or moving to a piece of its wall.'''
 
 [[topic.rule]]
 id = "destination-pulled-back"

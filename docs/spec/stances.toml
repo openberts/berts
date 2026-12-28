@@ -1,6 +1,6 @@
 subject = "Stances"
 summary = '''A thing's stance: the one `[Stance]` of its template that applies to it at the moment, which picks the model it's drawn with and its animation set, and gives it a property. Also entrenchment, which AA's stance data mentions but which reaches units another way. The stance templates are `Templates/template_stance.tgi` (fields) and `template_stance_aa.tgi` / `template_stance_k2.tgi` (the stock stances).'''
-games = '''traced in AA. Kohan II follows the same rules for stances and entrenchment (its entrenchment check read); its data is surveyed below.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Which stance applies"
@@ -45,8 +45,9 @@ title = "The stock stances"
 [[topic.rule]]
 id = "aa-stances"
 tags = ["data"]
+only = "aa"
 text = '''
-AA (`template_stance_aa.tgi`), with who lists them:
+The stances (`template_stance_aa.tgi`), with who lists them:
 
 | Stance | `health` | `actor_state` | Look | Property | Listed by |
 |---|---|---|---|---|---|
@@ -84,6 +85,8 @@ text = '''Bunkers list `StanceDisabled` then `StanceDeath` ("so that death overr
 [[topic.rule]]
 id = "kohan-ii-stances"
 tags = ["data"]
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II (`template_stance_k2.tgi`) has only `StanceDisabled` (0.30) and `StanceDeath`. `StanceDeath` is listed by many units and buildings (skeletons, golems, catapults, drakes, the racial building templates); `StanceDisabled` by nothing. The Haroun village centre has a stance of its own, `construction`: while it's being built it holds `haroun_village_autoheal` (heals 5 a second) and keeps its plain look. No Kohan II unit kneels or goes prone.'''
 
 [[topic]]
@@ -122,6 +125,7 @@ text = '''A waiting change isn't taken back: if the stance stops applying before
 [[topic.rule]]
 id = "dying-ends-siege-stance"
 tags = ["code", "data"]
+only = "aa"
 text = '''
 Dying: a man stops being under siege the moment he dies, so in AA, where infantry list no death stance, his kneel or prone stance stops applying then. The change follows the rules above, and his death animation is chosen in the set of the stance he's drawn in when the change has or hasn't happened ([combat](combat.toml#death)):
 - if he's playing a looping animation (idling to attack between shots, moving), he stands at once and his death animation is chosen from the standing set;
@@ -132,6 +136,8 @@ Dying: a man stops being under siege the moment he dies, so in AA, where infantr
 [[topic.rule]]
 id = "kohan-ii-one-animation-set"
 tags = ["code", "data"]
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II's characters have no per-look animation sets (`AspectAnimationSet` is used nowhere in its data), so every look of a unit uses its one set and a stance change, death included, is never delayed: a unit with `StanceDeath` swaps to its `aspect_death` model as it dies and plays its death animation from that one set.'''
 
 [[topic.rule]]
@@ -179,6 +185,7 @@ A man with an attack never fidgets once he has used it: between shots, for the a
 [[topic.rule]]
 id = "hit-animations-unused"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`HIT` animations are never played when a thing is struck, in either game: damage starts no animation. AA's data has the template but no unit uses it; four Kohan II units list a `hit` (dhavrum, anvil, khafra, slayer) that never plays. The trigger effect `actor_performs_animation`, which plays any animation by its `IDS`, could play one; no stock ability names one.'''
 
 [[topic]]
@@ -252,6 +259,7 @@ text = '''Holding the same property from elsewhere as well counts it once, as fo
 [[topic.rule]]
 id = "aa-stance-properties"
 tags = ["data"]
+only = "aa"
 text = '''AA's stance properties: `infantry_kneel` −0.2 and `infantry_prone` −0.6 `SPEED_MAX` ([movement](movement.toml#a-units-top-speed)), nothing else; `airborne` does nothing ([deliveries](deliveries.toml)). Kneeling and lying prone give no defence or resistance in AA.'''
 
 [[topic]]
@@ -270,6 +278,7 @@ text = '''One stance is held at a time, so one look shows: the stance that wins 
 [[topic.rule]]
 id = "aa-looks"
 tags = ["data"]
+only = "aa"
 text = '''AA's looks: `kneel` and `prone` are the plain model with the kneel or prone animation set; `falling` is `<resource_prefix>Falling.nif` with animations off; `aspect_packing` and `aspect_unpacking` are `…Pack.nif` and `…Unpack.nif`; `aspect_death` is `…Death.nif` (the wreck or ruin); `aspect_disabled` keeps the model and gives it the skin `…DisabledBase.dds`, which replaces the building's own `…Base.dds` and nothing else ([data](data.toml#skin-parts)).'''
 
 [[topic.rule]]
@@ -307,6 +316,7 @@ title = "Regiments and entrenchment"
 [[topic.rule]]
 id = "regiments-have-no-stances"
 tags = ["data"]
+checked = ["aa", "k2"]
 text = '''Regiments take no stances: no regiment template lists one, in either game. Every stance above is a unit's or a building's.'''
 
 [[topic.rule]]
@@ -412,6 +422,8 @@ text = '''Each member then takes the ones it qualifies for, foot soldiers the fi
 [[topic.rule]]
 id = "kohan-ii-entrenchment-reach"
 tags = ["data"]
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II's `organization_entrenched` gives `actor_state_entrenched`, which has no `required_properties`: every company and every member takes it.'''
 
 [[topic]]
@@ -441,6 +453,8 @@ text = '''Nothing else marks it: no message, sound or effect, and the regiment's
 [[topic.rule]]
 id = "kohan-ii-entrenched-state"
 tags = ["code", "data"]
+only = "k2"
+checked = ["k2"]
 text = '''Kohan II entrenches companies by the same rules. Its `actor_state_entrenched`: `AV_RANGED` +3, DV +3, `DETECTION_RANGE` +3, `MORALE_LOSS_RATE` +0.33. `entrenchment_time` is set in every fielded company's unit file (30, 60, 90, 300 or 999; most often 300 or 60); only ambient animals and random-company placeholders leave it to `K2AmbientCompany`'s 9999.'''
 
 [[topic]]

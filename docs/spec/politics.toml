@@ -1,9 +1,11 @@
 subject = "Politics panel"
 summary = '''The list of a match's sides with how the viewing player stands to each: AA's politics panel (`PoliticsDisplay` in `UI/Game/politics_display.tgi`) and Kohan II's politics page of its side panel (`SidePanelPolitics`).'''
-games = '''traced in AA, whose program also holds the Kohan II page's code. Kohan II's own program wasn't checked.'''
+checked = ["aa"]
+games = '''AA's program also holds the Kohan II page's code, which is where it was read.'''
 
 [[topic]]
 title = "Opening and closing"
+only = "aa"
 
 [[topic.rule]]
 id = "closed-at-start"
@@ -84,6 +86,7 @@ text = '''A player who leaves a multiplayer match doesn't lose their side's row:
 
 [[topic]]
 title = "Layout"
+only = "aa"
 
 [[topic.rule]]
 id = "layout-units"
@@ -131,6 +134,7 @@ text = '''Clicking a row does nothing in AA.'''
 
 [[topic]]
 title = "Kohan II's politics page"
+only = "k2"
 
 [[topic.rule]]
 id = "k2-same-rows"

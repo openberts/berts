@@ -1,6 +1,7 @@
 subject = "Triggers"
 summary = '''How a map's triggers run: when each one is tested, how its events, conditions and effects combine, how a parameter gets its value, and what each event, condition and effect the shipped maps use does, multiplayer and campaign. How a campaign's missions follow one another is in [campaigns](campaigns.toml). What a trigger holds is the TRIGGERS section as `rmp.ksy` lays it out (a list of triggers, each with `all_conditions`, `active`, `repeats`, `activation_time`, and lists of `events`, `conditions` and `effects`, each an element naming a template with its `parameters`; then the section's `variables`).'''
-games = '''traced in AA and Kohan II, which share the trigger engine; the element and source numbering in this spec is by name, which both games' data (`Game/trigger_elements.tgi`) and maps use. Kohan II adds the hero elements; AA's has the game counter.'''
+checked = ["aa", "k2"]
+games = '''Elements and parameter sources go by name here, which both games' data (`Game/trigger_elements.tgi`) and maps use. Kohan II adds the hero elements; AA's has the game counter.'''
 
 [[topic]]
 title = "When triggers are tested"
@@ -358,7 +359,8 @@ text = '''A thing a condition's parameter names becomes the condition thing (`mi
 [[topic.rule]]
 id = "hero-parameters"
 tags = ["code"]
-text = '''Heroes (`ma_hero`, Kohan II): `mi_hero_named` names a hero by its id; `mi_hero_random` asks the effect to pick one (below).'''
+only = "k2"
+text = '''Heroes (`ma_hero`): `mi_hero_named` names a hero by its id; `mi_hero_random` asks the effect to pick one (below).'''
 
 [[topic.rule]]
 id = "named-parameters"
@@ -405,8 +407,9 @@ intro = '''Kohan II's multiplayer maps use only the first three; the rest are AA
 [[topic.rule]]
 id = "kingdom-gains-hero"
 tags = ["code"]
+only = "k2"
 text = '''
-`kingdom_gains_hero` (`ma_kingdom`, `ma_hero`), Kohan II:
+`kingdom_gains_hero` (`ma_kingdom`, `ma_hero`):
 - with `mi_hero_named`, the side gets that hero in its pool, unless it already holds it (then the effect fails);
 - with `mi_hero_random`, the side gets one hero picked at random, all equally likely, from every hero whose `random_hero` is set, that the side doesn't hold, and, if the side has a faction, whose factions include it. If there's none, it gets nothing and the effect fails. The pick uses the match's shared random numbers, so every machine picks the same.
 - The hero goes into the pool, not onto the map ([companies](companies.toml#heroes)).
@@ -415,8 +418,9 @@ text = '''
 [[topic.rule]]
 id = "kingdom-loses-hero"
 tags = ["code"]
+only = "k2"
 text = '''
-`kingdom_loses_hero` (`ma_kingdom`, `ma_hero`), Kohan II:
+`kingdom_loses_hero` (`ma_kingdom`, `ma_hero`):
 - with `mi_hero_named`, the hero leaves the side's pool, but only while it's in the pool (available, or dead and healing); a hero leading a company on the map isn't taken and the effect fails;
 - with `mi_hero_random`, one hero is picked at random from the side's `random_hero` heroes that are in the pool, as above, and taken.
 '''
@@ -497,7 +501,8 @@ text = '''
 [[topic.rule]]
 id = "actor-set-experience-max"
 tags = ["code", "data"]
-text = '''`actor_set_experience_max` (`ma_kingdom`, `ma_hero`, `ma_value`), Kohan II's maps only, though both games have it: sets a ceiling on the named hero's experience (`mi_hero_named`, one of the side's heroes, in its pool or leading a company). A value of 0 or less means no ceiling, which is where every hero starts. While the hero leads a company, each gain it gets is cut back to the ceiling, so experience already above it is cut only at its next gain. It fails with `mi_hero_random`, or when the side doesn't hold that hero. It has nothing to do with regiments or the side's own experience.'''
+only = "k2"
+text = '''`actor_set_experience_max` (`ma_kingdom`, `ma_hero`, `ma_value`; in both games, but only Kohan II's maps use it) sets a ceiling on the named hero's experience (`mi_hero_named`, one of the side's heroes, in its pool or leading a company). A value of 0 or less means no ceiling, which is where every hero starts. While the hero leads a company, each gain it gets is cut back to the ceiling, so experience already above it is cut only at its next gain. It fails with `mi_hero_random`, or when the side doesn't hold that hero. It has nothing to do with regiments or the side's own experience.'''
 
 [[topic]]
 title = "Technologies"
@@ -516,8 +521,9 @@ text = '''`kingdom_gains_technology` (`ma_kingdom`, `ma_technology`): gives the 
 [[topic.rule]]
 id = "kingdom-loses-technology"
 tags = ["code"]
+only = "aa"
 text = '''
-`kingdom_loses_technology` (AA; `ma_kingdom`, `ma_technology`): takes away one of the side's grants of the technology that came from research or from `kingdom_gains_technology`. Those grants are alike, so which of them makes no difference; one is taken per run, so a side given it twice by trigger needs two. Start technologies, the handicap's and buildings' grants are never taken. So:
+`kingdom_loses_technology` (`ma_kingdom`, `ma_technology`): takes away one of the side's grants of the technology that came from research or from `kingdom_gains_technology`. Those grants are alike, so which of them makes no difference; one is taken per run, so a side given it twice by trigger needs two. Start technologies, the handicap's and buildings' grants are never taken. So:
 - the side loses the technology, with "technology lost", only when the grant taken was its last;
 - with another grant left (a crate standing, a second trigger grant) it keeps the technology and nothing is said;
 - with no research or trigger grant (none at all, or only a start technology or a building's), nothing happens.
@@ -543,7 +549,8 @@ text = '''`actor_loses_technology` (`ma_actor`, `ma_technology`): takes away one
 [[topic.rule]]
 id = "kingdom-has-technology"
 tags = ["code"]
-text = '''`kingdom_has_technology` (AA condition; `ma_kingdom`, `ma_technology`): true while the side holds any grant of the technology, from any source: research, the map's start technologies, the handicap, a building (a crate counts while it stands, its remains included) or a trigger. A barred technology is never held. Things' own copies (`actor_gains_technology`, `LOCAL` research, a template's own properties) don't count, nor do an ally's technologies.'''
+only = "aa"
+text = '''`kingdom_has_technology` (a condition; `ma_kingdom`, `ma_technology`): true while the side holds any grant of the technology, from any source: research, the map's start technologies, the handicap, a building (a crate counts while it stands, its remains included) or a trigger. A barred technology is never held. Things' own copies (`actor_gains_technology`, `LOCAL` research, a template's own properties) don't count, nor do an ally's technologies.'''
 
 [[topic]]
 title = "Variables and switching triggers"
@@ -649,7 +656,8 @@ text = '''`actor_visible_to_kingdom` (`ma_actor`, `ma_kingdom`): the side can se
 [[topic.rule]]
 id = "actor-explored-to-kingdom"
 tags = ["code"]
-text = '''Kohan II: `actor_explored_to_kingdom` (`ma_actor`, `ma_kingdom`): the ground the thing stands on has been explored by the side, its allies' exploring shared as sight is, and always true with the fog off ([fog](fog.toml)). A regiment counts as explored when any of its units' ground is; a unit, when its own or its regiment's is.'''
+only = "k2"
+text = '''`actor_explored_to_kingdom` (`ma_actor`, `ma_kingdom`): the ground the thing stands on has been explored by the side, its allies' exploring shared as sight is, and always true with the fog off ([fog](fog.toml)). A regiment counts as explored when any of its units' ground is; a unit, when its own or its regiment's is.'''
 
 [[topic.rule]]
 id = "difficulty-compare"
@@ -1341,6 +1349,7 @@ text = '''`actors_unlock` unlocks every thing of every side.'''
 [[topic.rule]]
 id = "moscow-intro-lock"
 tags = ["data"]
+only = "aa"
 text = '''One mission (`axis10_moscow`) locks everything through its intro.'''
 
 [[topic]]
@@ -1394,6 +1403,7 @@ text = '''`game_counter_show` (`ma_value` seconds): shows a countdown from the s
 
 [[topic]]
 title = "Kohan II's other elements"
+only = "k2"
 
 [[topic.rule]]
 id = "camera-shake"

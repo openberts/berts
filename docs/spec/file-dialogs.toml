@@ -1,6 +1,6 @@
 subject = "Save and Load dialogs"
 summary = '''How the Save and Load dialogs look: which layout draws them, where they're drawn, and how their list, preview, name box and buttons look. What they do is in [saved games](saved-games.toml#saving).'''
-games = '''traced in AA.'''
+checked = ["aa"]
 intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)); positions inside the dialog are from its top left.'''
 
 [[topic]]

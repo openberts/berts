@@ -1,6 +1,6 @@
 subject = "Multiplayer"
 summary = '''How a match runs across machines: who is in charge, what is sent, how machines stay in step and what happens when they don't, the lobby, computer players, single-player as the same thing with one person, and recorded games ("films", the data files' word). The messages these rules post are in [messages](messages.toml); resigning and the end of a match are in [outcome](outcome.toml).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "The model"
@@ -527,6 +527,7 @@ text = '''Single-player has no lines and no limits: the pause key toggles (see S
 [[topic.rule]]
 id = "orders-while-paused"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''
 A pause stops the world, not the player or their orders:
 - Selecting, the command buttons and their menus, and aiming at a place all work as usual.
@@ -623,7 +624,6 @@ text = '''A player who has lost can stay as an observer, and the lobby can allow
 [[topic]]
 title = "Where speed starts"
 under = "Pause, speed, chat, votes"
-intro = '''AA traced.'''
 
 [[topic.rule]]
 id = "speed-starts-normal"
@@ -638,7 +638,7 @@ text = '''Starting a match doesn't reset the speed: a match runs at whatever the
 [[topic]]
 title = "Game Speed option"
 under = "Pause, speed, chat, votes"
-intro = '''The options screen's game play page has a Game Speed slider (`GameSpeedSlider` in `UI/Shared/options_dialog.tgi`) with its two ends labelled and a box showing its value. AA traced.'''
+intro = '''The options screen's game play page has a Game Speed slider (`GameSpeedSlider` in `UI/Shared/options_dialog.tgi`) with its two ends labelled and a box showing its value.'''
 
 [[topic.rule]]
 id = "game-speed-slider-shows"

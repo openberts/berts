@@ -1,6 +1,6 @@
 subject = "Particles"
 summary = '''How the particle systems in effect models emit, move and are drawn. Which effects play, where and for how long is in [effects](effects.toml).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Birth and movement"
@@ -14,6 +14,7 @@ text = '''Birth: while the emitter's on/off keys have it on, particles are born 
 [[topic.rule]]
 id = "births-count-forwards"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 A frame's births depend only on where the emitter's key time (its controller's clock, wrapped by its cycle type, so a looping one only ever reads a time within one cycle) stood at the last frame and stands now. Within an on span the k-th birth is k / rate after the span's start, so each frame counts the births whose times it passed, from the span's start; nothing is carried over from frame to frame. Births only ever count forwards:
 - a frame whose key time is later than the last frame's has the births between the two, across every on span between them;
@@ -24,6 +25,7 @@ So an emitter that plays backwards and forwards doesn't follow its turn: a turn 
 [[topic.rule]]
 id = "held-emitter"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A frame in which an emitter's key time hasn't moved since the last (a clamped one held at its end, or while the game is paused for one on game time) has no births at all, whatever its on/off keys say. So a clamped emitter emits up to its end and then stops, whether its last key there says on or off; an off key exactly at the end takes away no births before it. Every clamped stock emitter's last key is an off key at its end time, apart from a few in Kohan II's animation clips, which end on.'''
 
 [[topic.rule]]
@@ -34,11 +36,13 @@ text = '''A particle born this frame ends the frame aged by the time from its bi
 [[topic.rule]]
 id = "long-frames"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A frame longer than a looping emitter's cycle (a hitch, a high game speed, a system's first frame back on screen) is no different to the emitter: it counts only the births from where its key time was to where it lands ([births count forwards](#births-count-forwards)), so the whole cycles passed through, and their on spans, add nothing. With a 0.5 s cycle on throughout at 10 a second, a 2.2 s frame from key time 0.1 lands on 0.3 and has the 2 births between; from 0.4 it lands on 0.1, a wrap, and has the 1 birth up to 0.5. Ageing and the modifiers meanwhile act over the whole 2.2 s in one step, new particles included, so those 2 are aged 2 s more than their place in the cycle ([new particles' ages](#new-particle-ages)), and any whose life span is shorter dies that same frame. The same holds for older systems' births, for clocks on real time as on game time, and in Kohan II.'''
 
 [[topic.rule]]
 id = "back-on-screen"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A particle system in a thing's model, or in a permanent effect's, doesn't run while that is off screen ([models](models.toml#models-off-screen)), and nothing is reset when it comes back. Its first frame back takes all the time it missed in one step, as a [long frame](#long-frames): births only from the emitter's last key time to its new one, and every particle aged by the whole time away, so any whose life span is shorter than that dies at once. The modifiers then act on the survivors over the same step, new ones included: each particle moves by its velocity over the whole time away, and gravity, drag, rotation and the rest act over it too, in one step, not divided into frames. From the next frame it emits as usual and refills over its particles' life spans, as after the map loads. This order of events relies on the emitter's controller coming before the system's own update. It does in every stock model's newer-format systems, and in every older system, since converting one as its model loads always puts the emitter first. Kohan II does the same.'''
 
 [[topic.rule]]

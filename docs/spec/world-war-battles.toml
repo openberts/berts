@@ -1,6 +1,8 @@
 subject = "World War II battles"
 summary = '''Battles of the [World War II campaign](world-war.toml): when one is fought, who is in it, resolving it without playing (the odds), setting up the match that plays it (map, sides, forces, money, technologies), and what its result does on the world map.'''
-games = '''AA only. Traced in AA's code and data; nothing here has been watched in the running game.'''
+only = "aa"
+checked = ["aa"]
+games = '''Nothing here has been watched in the running game.'''
 
 [[topic]]
 title = "Who fights"

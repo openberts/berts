@@ -1,6 +1,8 @@
 subject = "Companies"
 summary = '''What a Kohan II company is made of, how a new one fills its positions, and the heroes who lead companies. Recruiting them, at a settlement from a design the player puts together, is in [recruiting](recruiting.toml). Denizen companies (militia and workers) aren't recruited: see [settlements](settlements.toml#denizens). AA's regiments are the same kind of thing ([games](games.toml#words-for-the-same-things)).'''
-games = '''traced in Kohan II. AA's data has no heroes.'''
+only = "k2"
+checked = ["k2"]
+games = '''AA's data has no heroes.'''
 
 [[topic]]
 title = "Make-up"

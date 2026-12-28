@@ -1,6 +1,8 @@
 subject = "Settlements"
 summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, the walls round a settlement, the zone it claims, and the structures built in it; upgrades are left out. AA's data has no settlements, but the rules are the same engine's.'''
-games = '''traced in Kohan II. AA's data has no settlements or denizens.'''
+only = "k2"
+checked = ["k2"]
+games = '''AA's data has no settlements or denizens.'''
 
 [[topic]]
 title = "Centre and settlement"

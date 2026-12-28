@@ -1,6 +1,6 @@
 subject = "Sounds"
 summary = '''Sounds that aren't music or part of a visual effect: what the interface's widgets play, units' spoken replies, game events' sounds, the Audio options' sound switches, and how any audio entry picks its file, pitch and volume. Music is in [music](music.toml); sounds played by effects are in [effects](effects.toml), Sounds.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Interface sounds"

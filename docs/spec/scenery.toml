@@ -1,6 +1,6 @@
 subject = "Scenery"
 summary = '''How trees, hedges, fences, wire and tall grass react to what happens around them: knocked over, trampled, regrowing, rustling. What a building does to the scenery under it is in [objects](objects.toml#scenery-under-a-building).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Reacting scenery"

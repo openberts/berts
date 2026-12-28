@@ -1,6 +1,6 @@
 subject = "Research"
 summary = '''How a building researches technologies, who gets them, how they're lost, and how they unlock what a side can recruit.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "What a building researches"
@@ -33,6 +33,7 @@ text = '''`required_structures` is met by a structure of the side's that is fini
 [[topic.rule]]
 id = "downgraded-structures"
 tags = ["code"]
+only = "k2"
 text = '''A structure downgraded below the named template no longer meets it, unless what it's downgraded to was itself upgraded from that template. No AA template upgrades or downgrades, so this matters only in Kohan II.'''
 
 [[topic.rule]]

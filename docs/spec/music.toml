@@ -1,6 +1,6 @@
 subject = "Music"
 summary = '''What music plays where (menus, matches, the editor), how a music entry works through its files, and how music fades, switches and sits with the rest of the game's sound. Music entries are the `AudioMusic` entries in `Audio/music.tgi` and `Audio/music_aa.tgi`; how any audio entry picks a file is in [sounds](sounds.toml), Picking a sound's file.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "One music at a time"

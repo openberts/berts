@@ -1,6 +1,6 @@
 subject = "Random maps"
 summary = '''How a random map is made from a random map setup (`RandomMap/rmc_*.tgi`, built on `Templates/template_rmc*.tgi`): the settings and the Random Map dialog, the random numbers, the order of generation, map sizes and scaling, and the sides. The same setup, size, values, sides and seed give the same map on every machine. Kohan II's random maps run the same generator; only AA's data is described.'''
-games = '''traced in AA; Kohan II runs the same generator code.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Random numbers"
@@ -171,11 +171,13 @@ text = '''A setup's `[Kingdom]` entries are the random map's sides and its `[Tea
 [[topic.rule]]
 id = "setup-sides-limit"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''A setup may have at most `KingdomsMax` sides that aren't independent (8 in both games' `Game/SVars.tgi`), `playable` or not; independent sides don't count and have no limit. No side is left out of a setup with more: it's a [load error](data.toml#duplicate-ends-file), so the game stops with an error box as it starts and never reaches the lobby. `KingdomsMax` is 8 when the data doesn't set it, and a value below 2 or above 16 counts as 2 or 16. With it raised to 10, a setup of ten playable sides loads and is offered like any other, its Teams dropdown listing up to "10 Free For All".'''
 
 [[topic.rule]]
 id = "sides-limit-setups-only"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''The limit is only ever applied to random map setups, as they load. A made map (scenario, campaign or multiplayer) may have more sides, independent or not: none is refused or left out for it. Nor does the lobby look at it: the slots and the team setups listed ([multiplayer](multiplayer.toml#teams-dropdown-setups)) follow from the sides the map or setup has, and a team setup the host chooses or sends is taken if it fits those sides.'''
 
 [[topic.rule]]
@@ -207,6 +209,7 @@ text = '''Entries are applied side by side in the setup's side order ([draws-sid
 [[topic.rule]]
 id = "aa-sides"
 tags = ["data"]
+only = "aa"
 text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds, independents and an enemy ([relations](#relation-order)). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
 
 [[topic]]
@@ -463,6 +466,7 @@ The transition a tile showing variation a needs beside a tile newly painted b is
 [[topic.rule]]
 id = "transition-chains-in-data"
 tags = ["data"]
+only = "aa"
 text = '''In AA's eight biomes no lookup goes past two steps and none loops: the second step is the mountain peak's way down (`temperate_mountainpeak` beside grass gives `temperate_mountain01`, which beside grass gives `temperate_mountaingrasstrans01`), and a beach or shore between water and land (`desert_river` beside dirt gives `desert_beach01`, then `desert_dirtbeachtrans01`). Seventeen pairs are listed twice with different variations, so the later-wins rule matters: `desert_dirt` beside `desert_sand` gives `desert_sanddirttrans01`, the second entry, and in the arctic and temperate biomes a mountain peak beside water looks up the shore (`temperate_shore01`), not the mountain.'''
 
 [[topic.rule]]

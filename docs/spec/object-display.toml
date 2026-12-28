@@ -1,6 +1,6 @@
 subject = "Object display"
 summary = '''What the interface shows about things: health bars and banners over the world, the property icons and technology display, and the object display's portrait box, panel, tooltips, clicks and formation buttons.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Health bars"
@@ -112,6 +112,7 @@ Over the map a regiment has one bar, the morale bar (`morale_bar_vfx`, `Effects/
 [[topic.rule]]
 id = "map-banner-bar-place"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
 The bar's model stands straight up in the world from the origin of the banner's model, by the height of the banner model's top over that origin, and is scaled with the banner ([map-banner-size](#map-banner-size)). It moves with the banner, and the bar faces the camera as the banner does.
 - In the models' units the top of the stock banners is 1.247 up (Kohan II's `MonsterBanner.nif`, 1.468), and the bar stands above its own model's origin by 0.654 in AA and 0.261 in Kohan II. So its middle is 1.90 above the banner's origin in AA and 1.51 in Kohan II, and 1.86 and 1.47 above the middle of the banner's square, which is 0.043 up. Over Kohan II's larger monster banner ([map-banner-size](#map-banner-size)) it's 1.73 above the origin and 1.69 above the middle. Those are world heights times the zoom.
@@ -132,11 +133,13 @@ text = '''Two banners overlapping on screen follow depth like any two solid mode
 [[topic.rule]]
 id = "map-banner-size"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''The banner is scaled in the world by the camera's zoom number ([interface](interface.toml#zoom-distance)): its model's size at zoom 1.0, 0.7 of it at 0.7. That's the zoom the view is at in that very frame, after its limits, whoever is moving the camera: during a scripted pan it follows the zoom as it changes, and in cutscene mode, whose limits are wider, it goes on scaling beyond a match's usual 0.7 to 1.4. So it keeps the same size on screen whatever the zoom, while the units and ground round it grow and shrink; its brackets and the morale bar above it do too. Nothing else is evened out: a banner nearer the camera, lower on the screen, is slightly larger than one farther off, and all of them grow with the window. The stock banners' square is 2.41 across, but for Kohan II's `MonsterBanner.nif`, whose is 2.85.'''
 
 [[topic.rule]]
 id = "map-banner-height"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 The banner's origin, just under the middle of its square, stands over the regiment's position ([movement](movement.toml#regiment-position)), `z_offset` above the ground there: 5 world units for a stock regiment, in both games, an HQ in its building included (`[View]` of `AAOrganization` and `K2Organization`, over the 3 of the `Organization` template they inherit). Only Kohan II's storm drake companies set their own, 8.
 - While the regiment is on the move ([map-banner-raised](#map-banner-raised)) the banner stands `BannerRaiseHeight` (2, `AVars.tgi`) higher, so 7 up for most.
@@ -146,6 +149,7 @@ The banner's origin, just under the middle of its square, stands over the regime
 [[topic.rule]]
 id = "map-banner-raised"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 A regiment's banner is raised while its leader is driving on a move of the regiment's, and while the regiment's position is still sliding to its leader ([regiment-position](movement.toml#regiment-position)), whatever the leader is doing.
 - Driving is as [unit-in-the-way](movement.toml#unit-in-the-way) has it: a leader turning on the spot to face along its route is driving, and so is one held where it is by a blocked step but still trying. One that has stopped to wait and look again isn't, nor is one yet to set off or already arrived, so the banner sinks during such a wait and rises when the leader drives on.
@@ -157,6 +161,7 @@ A regiment's banner is raised while its leader is driving on a move of the regim
 [[topic.rule]]
 id = "map-banner-rise"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 The banner rises and sinks at an even rate over `BannerRaiseSpeed` (0.5, `AVars.tgi`), which is the seconds it takes, not a speed. They're seconds of game time, as drawn ([drawn-between-ticks](multiplayer.toml#drawn-between-ticks)): it holds still while the match is paused and goes faster at higher game speeds.
 - A change of direction always takes the whole time from the far end. If the regiment stops while the banner is still rising, it jumps to the full raised height and sinks from there; if the regiment sets off while it's still sinking, it jumps to the lowered height and rises from there.
@@ -201,6 +206,7 @@ text = '''One thing comes before even the properties a regiment is made with: th
 [[topic.rule]]
 id = "regiment-row"
 tags = ["data"]
+only = "aa"
 text = '''No property an AA regiment template inherits has an icon, so a regiment's row is its own properties reversed, then what it gains in play. Inherited icons show on units shown alone and on buildings: `infantry`, `vehicle`, `tank`, `building`, `bunker` (all `IconPropertyNational.png`) and the village buildings' `city_building_repair`.'''
 
 [[topic.rule]]
@@ -1143,6 +1149,7 @@ text = '''
 [[topic.rule]]
 id = "upgrades-row"
 tags = ["code", "data"]
+only = "k2"
 text = '''"Upgrades" (`ui_tooltip_item_title_upgrades`): the templates named by the template's `[ConstructionComponent]` `[Upgrade]` list, what the building can be rebuilt into, all of them with no check, last listed first. Not upgrades it researches for units. No AA template has an `[Upgrade]` list, so AA never shows the row.'''
 
 [[topic.rule]]
@@ -1221,6 +1228,7 @@ text = '''Which banner a regiment carries comes from its template, not from its 
 [[topic.rule]]
 id = "use-faction-banner"
 tags = ["data", "guess"]
+only = "k2"
 text = '''A template with `use_faction_banner` set carries its owner's faction banner instead when the faction (AA's general, Kohan II's faction) names one by `banner_ids`. AA's generals name none, so AA's regiments always show their template's banner. Kohan II's companies keep `default_banner` (`Organizations/Banners/Default_banner.tgi`) and its factions each name their own (`royalist_banner` and so on), so a company shows its faction's banner. That the faction's banner wins whenever there is one is from the data's own comment, not traced.'''
 
 [[topic.rule]]
@@ -1631,6 +1639,7 @@ text = '''Each counted regiment offers the first three formations its layout lis
 [[topic.rule]]
 id = "aa-formations"
 tags = ["data"]
+only = "aa"
 text = '''AA's regiment layouts all list `regiment_aggressive`, `regiment_defensive`, `regiment_column` in that order, so an infantry, mechanized, vehicle or single-unit regiment shows Assault, Aggressive and Column, top to bottom. `regiment_herding` is only in `herd_ambient`, whose herds no player owns, so it never gets a button.'''
 
 [[topic.rule]]

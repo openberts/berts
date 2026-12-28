@@ -1,6 +1,7 @@
 subject = "Team commands"
 summary = '''What the command grid's Team Commands button opens: the choice of ally, the ten team commands, the flares they place, giving and asking for money and buildings, and the chat and economy report sent to allies. When the button itself shows is in [commands](commands.toml#a-buildings-state-and-its-commands).'''
-games = '''traced in AA. Kohan II runs the same code with the same ten commands; its data and its computer allies weren't checked.'''
+checked = ["aa"]
+games = '''Kohan II has the same ten commands.'''
 
 [[topic]]
 title = "The ally page"
@@ -213,6 +214,7 @@ text = '''Selecting it is silent: no flare has a `WhenSelected` reply ([sounds](
 [[topic.rule]]
 id = "flare-marks"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A selected flare does show its `selected_vfx`, since it has no body and so no health bar to show instead ([selection](selection.toml#selected-mark)); under the pointer it shows its `focused_vfx`, on top of the other if it's selected too. In AA these are `flare_selection_vfx` (`selection/FlareSelection.NIF`) and `flare_focus_vfx` (`selection/FlareFocus.NIF`), both scaled with the world rather than kept a fixed size on screen (`constant_screen_size = false`). Kohan II's flares name neither, so they get the default circles, `selected_circle_vfx` and `focused_circle_vfx`.'''
 
 [[topic.rule]]

@@ -1,9 +1,10 @@
 subject = "Economy"
 summary = '''What each side earns and spends: production and upkeep, the money stockpile, and the numbers the resource bar and tooltips show.'''
-games = '''traced in AA, with Kohan II's resources checked against the resource rules. Kohan II runs the same code, but the rest hasn't been checked against its data.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Resources"
+checked = ["aa", "k2"]
 
 [[topic.rule]]
 id = "resource-kinds"
@@ -170,6 +171,7 @@ The bar has a cell for every resource defined, and what each cell shows follows 
 [[topic.rule]]
 id = "bar-cell-layout"
 tags = ["code", "data", "guess"]
+checked = ["aa", "k2"]
 text = '''
 Where each cell sits comes from the interface data, not from the order the resources are defined in: `EconomyBarWidget` in `UI/Game/ template_game.tgi` has a child per resource, named after its IDS (case doesn't matter: `Ammo`, `Building_Limit_Consumed`), whose `[View]` `L` is the cell's offset from the bar's left edge.
 - AA's offsets put money (6), ammo (139), oil (224), the building limit (306) and the regiment limit (381) left to right, which is why the bar reads that way while `Game/resources.tgi` and `Game/resource_list.tgi` list the regiment limit first.
