@@ -62,7 +62,7 @@ text = '''The settlement itself goes only when its centre leaves the map: for on
 [[topic.rule]]
 id = "centre-captured"
 tags = ["code", "data"]
-text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre that changes side any other way, such as by a trigger, takes its structures along unsold.'''
+text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre [given to an ally](team-commands.toml#settlement-given) loses its structures too. One that changes side any other way, such as by a trigger, takes them along unsold.'''
 
 [[topic]]
 title = "Settlements stored in a map"
