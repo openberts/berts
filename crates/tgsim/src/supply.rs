@@ -305,12 +305,16 @@ impl World {
         }
     }
 
+    /// Whether the organization at `r` is one that needs supply.
+    pub(crate) fn uses_supply(&self, r: usize) -> bool {
+        (self.logistics_of(&self.organizations[r].template)).is_some_and(|l| l.supply_used)
+    }
+
     /// Whether the organization at `r` is one that needs supply and, as of its
     /// last look, is going without.
     pub fn lacks_supply(&self, r: usize) -> bool {
-        let used = self.logistics_of(&self.organizations[r].template);
         let organization = &self.organizations[r];
-        used.is_some_and(|l| l.supply_used)
+        self.uses_supply(r)
             && !self.destroyed(r)
             && !organization.arriving
             && !organization.in_supply

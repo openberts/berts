@@ -1330,6 +1330,70 @@ fn it_air_attacks_an_enemy_in_the_air() {
     assert!(on.contains(&Some(Piece::Organization(truck))), "{orders:?}");
 }
 
+// computer-players#air-attack-priority
+#[test]
+fn it_air_attacks_no_regiment_in_supply() {
+    let struck = |uses: Option<bool>, in_supply: bool, health: f32| {
+        let mut w = airfield(100.0);
+        let truck = testing::owned_truck(&mut w, 2, [80.0, 70.0]);
+        if let Some(supply_used) = uses {
+            let logistics = tgdata::Logistics {
+                supply_used,
+                ..testing::logistics(None)
+            };
+            (w.rules.logistics).insert(w.organizations[truck].template.clone(), logistics);
+        }
+        w.organizations[truck].in_supply = in_supply;
+        for u in w.survivors(truck).collect::<Vec<_>>() {
+            w.units[u].health = health * w.max_health(u);
+        }
+        let mut ego = mood();
+        likes(&mut ego, "truck", 500.0);
+        ego.goal_engine.combat.air_attacks.no_bonus_penalty = 1.0;
+        ego.goal_engine.combat.air_attacks.resupplying_mult = 0.0;
+        let orders = planner(vec![ego]).thought(&w, 1);
+        let on = Some(Piece::Organization(truck));
+        (orders.iter()).any(|c| matches!(c, Command::AirAttack { on: o, .. } if *o == on))
+    };
+    for health in [1.0, 0.6] {
+        assert!(!struck(Some(true), true, health), "in supply at {health}");
+        assert!(struck(Some(true), false, health), "out of it at {health}");
+        // One that uses none, and a lone unit, are struck anywhere.
+        assert!(struck(Some(false), true, health), "using none at {health}");
+        assert!(struck(None, true, health), "alone at {health}");
+    }
+}
+
+/// Has player 1's side remember the building at `b`, out of its sight.
+fn remembers(w: &mut World, b: usize) {
+    w.set_fog(tgdata::FogSetting::Explored);
+    let picture = crate::Picture {
+        time: w.time,
+        owner: w.buildings[b].owner,
+        health: w.building_max_health(b),
+        max_health: w.building_max_health(b),
+    };
+    w.buildings[b].pictured.insert(1, picture);
+    assert!(!w.sees_building(1, b));
+}
+
+// computer-players#air-attack-priority
+#[test]
+fn it_air_attacks_a_remembered_target_by_its_true_state() {
+    let strikes = |health: f32, shooting: bool| {
+        let mut w = airfield(health);
+        remembers(&mut w, 2);
+        let truck = testing::owned_truck(&mut w, 1, [20.0, 90.0]);
+        let unit = w.organizations[truck].units[0];
+        w.buildings[2].target = shooting.then_some(crate::Target::Unit(unit));
+        let orders = planner(vec![likes_houses()]).thought(&w, 1);
+        !air_attacks(&orders).is_empty()
+    };
+    assert!(!strikes(100.0, false));
+    assert!(strikes(60.0, false), "damaged");
+    assert!(strikes(100.0, true), "fighting");
+}
+
 #[test]
 fn a_carriers_bomber_air_attacks_too() {
     use crate::{Piece, Target};
@@ -1597,6 +1661,24 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
         target: Shelled::Thing(Piece::Building(0)),
     };
     assert_eq!(bombards(&orders), [&shell], "{orders:?}");
+}
+
+// computer-players#bombard-targets
+#[test]
+fn it_bombards_a_remembered_building_as_one_fighting_while_it_is() {
+    let shells = |shooting: bool| {
+        let mut w = mortar_and_house(50.0);
+        w.buildings[0].position = [50.0, 10.0];
+        remembers(&mut w, 0);
+        w.buildings[0].target = shooting.then_some(crate::Target::Unit(0));
+        let mut ego = likes_houses();
+        let combat = &mut ego.goal_engine.combat;
+        combat.attack_commit_distance = 0;
+        combat.bombardement.unengaged_target_multiplier = 0.0;
+        !bombards(&planner(vec![ego]).thought(&w, 1)).is_empty()
+    };
+    assert!(!shells(false));
+    assert!(shells(true));
 }
 
 #[test]
