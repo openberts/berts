@@ -777,10 +777,11 @@ impl World {
 
     /// Whether the organization at `r` can engage `enemy`: something of it
     /// is still there that one of its members has a weapon for. It never
-    /// engages a city's buildings, and what can be neither destroyed nor
-    /// captured only as its attack order's target
+    /// engages a city's buildings ([combat#city-not-engaged]), and what can
+    /// be neither destroyed nor captured only as its attack order's target
     /// ([combat#engageable-enemies]).
     ///
+    /// [combat#city-not-engaged]: ../../../docs/spec/combat.toml
     /// [combat#engageable-enemies]: ../../../docs/spec/combat.toml
     pub(crate) fn can_engage(&self, r: usize, enemy: Piece) -> bool {
         if self.piece_tier(r, enemy) == 1 {

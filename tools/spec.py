@@ -3,9 +3,11 @@
 up without reading a whole spec.
 
     tools/spec.py list                     each spec and what it covers
-    tools/spec.py find WORD... [-s SPEC] [-t TAG]
+    tools/spec.py find [WORD...] [-s SPEC] [-t TAG] [-g GAME]
+                       [--only GAME] [--unchecked GAME]
                                            rules whose id, topic or text
-                                           has every word
+                                           has every word, or every rule
+                                           the options leave
     tools/spec.py show REF...              a rule (spec#rule-id), a topic
                                            (spec#topic-title) or a spec's
                                            outline (spec)
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC_DIR = ROOT / "docs" / "spec"
 CITING_DIRS = ["crates", "data", "docs", "tools"]
 CITING_SUFFIXES = {".rs", ".md", ".toml", ".py", ".txt", ".ron", ".sh"}
+GAMES = ["aa", "k2"]
 WIDTH = 100
 
 
@@ -80,15 +83,38 @@ def wrap(text, indent=""):
     return "\n".join(out)
 
 
-def tags_of(rule):
-    return "[" + ", ".join(rule.get("tags", [])) + "]"
+def inherited(field, *levels):
+    """The games a rule's `only` or `checked` lists, given the rule, its topic
+    and its spec, nearest first; None if none of them has the field."""
+    return next((level[field] for level in levels if field in level), None)
+
+
+def reaches(game, *levels):
+    only = inherited("only", *levels)
+    return only is None or game in only
+
+
+def games_of(*levels):
+    """What a rule, topic or spec says of the games, as `only k2, checked aa`."""
+    said = []
+    for field in ("only", "checked"):
+        games = inherited(field, *levels)
+        if games is not None:
+            said.append(f"{field} {'+'.join(games)}")
+    return ", ".join(said)
+
+
+def heading(stem, spec, topic, rule):
+    tags = ", ".join(rule.get("tags", []))
+    games = games_of(rule, topic, spec)
+    return f"{stem}#{rule['id']} [{tags}] {games}  ({topic['title']})"
 
 
 def cmd_list(specs, args):
     width = max(map(len, specs))
     for stem, spec in specs.items():
         count = sum(1 for _ in rules(spec))
-        head = f"{stem:<{width}}  {count:>4} rules  "
+        head = f"{stem:<{width}}  {count:>4} rules  {games_of(spec):<20}  "
         summary = spec.get("summary", "")
         if args.long:
             print(head.rstrip() + "\n" + wrap(summary, "    ") + "\n")
@@ -105,21 +131,31 @@ def cmd_find(specs, args):
         for topic, rule in rules(spec):
             if args.tag and args.tag not in rule.get("tags", []):
                 continue
+            levels = rule, topic, spec
+            if args.game and not reaches(args.game, *levels):
+                continue
+            if args.only and inherited("only", *levels) != [args.only]:
+                continue
+            if args.unchecked and (
+                not reaches(args.unchecked, *levels)
+                or args.unchecked in (inherited("checked", *levels) or [])
+            ):
+                continue
             head = f"{rule['id']} {topic['title']}".lower()
             body = f"{rule.get('text', '')} {rule.get('quirk', '')}".lower()
             if all(w in head or w in body for w in words):
                 in_head = sum(w in head for w in words)
-                hits.append((-in_head, stem, topic, rule))
+                hits.append((-in_head, stem, spec, topic, rule))
     hits.sort(key=lambda h: h[0])
-    for _, stem, topic, rule in hits:
-        print(f"{stem}#{rule['id']} {tags_of(rule)}  ({topic['title']})")
+    for _, stem, spec, topic, rule in hits:
+        print(heading(stem, spec, topic, rule))
         print(f"    {clip(rule.get('text', ''), WIDTH - 4)}")
     if not hits:
         sys.exit(1)
 
 
-def show_rule(stem, topic, rule):
-    print(f"{stem}#{rule['id']} {tags_of(rule)}  ({topic['title']})\n")
+def show_rule(stem, spec, topic, rule):
+    print(heading(stem, spec, topic, rule) + "\n")
     print(wrap(rule.get("text", "")))
     if "quirk" in rule:
         print("\nQuirk:\n" + wrap(rule["quirk"], "  "))
@@ -135,12 +171,14 @@ def show_topic(stem, spec, topic):
         print("\n" + wrap(topic["intro"]))
     for rule in topic.get("rule", []):
         print("\n" + "-" * 8)
-        show_rule(stem, topic, rule)
+        show_rule(stem, spec, topic, rule)
 
 
 def show_outline(stem, spec):
-    print(f"{spec.get('subject', stem)} ({stem}.toml)\n")
+    print(f"{spec.get('subject', stem)} ({stem}.toml)  {games_of(spec)}\n")
     print(wrap(spec.get("summary", "")))
+    if "games" in spec:
+        print("\nGames: " + wrap(spec["games"]))
     children = {}
     for topic in spec.get("topic", []):
         children.setdefault(topic.get("under"), []).append(topic)
@@ -180,7 +218,7 @@ def cmd_show(specs, args):
         if not frag:
             show_outline(stem, spec)
         elif rule:
-            show_rule(stem, *rule)
+            show_rule(stem, spec, *rule)
         else:
             show_topic(stem, spec, topic)
     if failed:
@@ -254,9 +292,16 @@ def main():
     p.set_defaults(run=cmd_list)
 
     p = sub.add_parser("find")
-    p.add_argument("words", nargs="+")
+    p.add_argument("words", nargs="*")
     p.add_argument("-s", "--spec", action="append", help="only this spec (repeatable)")
     p.add_argument("-t", "--tag", help="only rules with this tag (code, game, data, guess)")
+    p.add_argument("-g", "--game", choices=GAMES, help="only rules this game reaches")
+    p.add_argument("--only", choices=GAMES, help="only rules no other game reaches")
+    p.add_argument(
+        "--unchecked",
+        choices=GAMES,
+        help="only rules this game reaches that weren't checked in it",
+    )
     p.set_defaults(run=cmd_find)
 
     p = sub.add_parser("show")
@@ -274,6 +319,10 @@ def main():
     p.set_defaults(run=cmd_cited)
 
     args = parser.parse_args()
+    if args.command == "find" and not any(
+        v for k, v in vars(args).items() if k not in ("command", "run")
+    ):
+        parser.error("find needs a word or an option")
     specs = load_specs()
     for stem in getattr(args, "spec", None) or []:
         if stem not in specs:

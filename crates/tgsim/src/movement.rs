@@ -5793,10 +5793,10 @@ mod tests {
         }
     }
 
-    /// [movement#destination-made-standable]: a spot on a piece of a
+    /// [movement#destination-at-walls]: a spot on a piece of a
     /// settlement's wall is tried a tile out along the way it faces too.
     ///
-    /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
+    /// [movement#destination-at-walls]: ../../../docs/spec/movement.toml
     #[test]
     fn a_unit_sent_onto_a_wall_heads_for_beside_it() {
         // Along its line back, x 14 to 26 is all wall.
