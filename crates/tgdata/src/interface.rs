@@ -80,6 +80,7 @@ command_ids! {
     TeamExplore = "team_explore",
     TeamGiveActor = "team_give_actor",
     TeamGiveResources = "team_give_resources",
+    TeamReport = "team_report",
     TeamRequestActor = "team_request_actor",
     TeamRequestResources = "team_request_resources",
     Unpack = "unpack",

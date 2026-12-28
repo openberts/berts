@@ -305,6 +305,20 @@ fn paint(
     }
 }
 
+/// What the game's bar says of `kind`, in runs each with whether it's
+/// short.
+pub(crate) fn figures(
+    kind: &Id,
+    stockpiled: bool,
+    stockpile: f32,
+    balance: &Balance,
+) -> impl Iterator<Item = (String, bool)> {
+    let parts = cell_parts(kind, stockpiled, stockpile, balance, Wording::Game);
+    parts
+        .into_iter()
+        .map(|(words, t)| (words, t == Tone::Short))
+}
+
 /// What a cell says, in runs each with its tone, worded as `wording`
 /// says: the stockpile and its rate, a resource's rate, or a limit's use
 /// against what's provided.

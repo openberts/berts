@@ -8,8 +8,8 @@ use crate::effects::vfx_cues;
 use crate::is;
 use crate::properties::{Pace, fill, line, number};
 use crate::strings::localized;
+use crate::{Amounts, GameData, Id, ResourceKind, defs};
 use crate::{Cue, VfxCue};
-use crate::{GameData, Id, defs};
 
 /// A special operation as its button and tooltip show it.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +80,7 @@ struct Words<'a> {
     /// The names of templates and of thing categories, by id.
     things: &'a HashMap<Id, String>,
     categories: &'a HashMap<Id, String>,
+    resources: &'a [ResourceKind],
 }
 
 impl Words<'_> {
@@ -119,6 +120,11 @@ impl Words<'_> {
         } else if kind("DESCRIBE_ECONOMY") {
             self.said("ability_effect_desc_describe_economy")
                 .map(str::to_string)
+        } else if kind("STEAL_RESOURCES") {
+            let amounts = e.resources_amount.as_ref().map(Amounts::from);
+            (self.said("ability_effect_desc_steal_resources|s"))
+                .zip(amounts)
+                .map(|(f, a)| fill(f, &[&self.amounts(&a)]))
         } else if kind("ENCHANTMENT") {
             let mut lines = self.enchantment(e);
             if let Some(first) = lines.first_mut() {
@@ -135,6 +141,16 @@ impl Words<'_> {
             text: self.with_versus(text, e),
             indented: false,
         }]
+    }
+
+    /// "50 Money": so much of each resource, each named in place of its
+    /// glyph.
+    fn amounts(&self, amounts: &Amounts) -> String {
+        let each = self.resources.iter().filter_map(|r| {
+            let amount = amounts.get(r.id.as_str());
+            (amount != 0.0).then(|| format!("{} {}", number(amount), r.name))
+        });
+        each.collect::<Vec<_>>().join(", ")
     }
 
     /// An effect's line, with "vs" and its targets after it where it has
@@ -251,6 +267,7 @@ impl GameData {
             properties: &definitions.properties,
             things: &things,
             categories: &categories,
+            resources: &self.resources(),
         };
         let mut out: HashMap<Id, SpecialOperation> = (definitions.abilities.iter())
             .map(|(id, a)| (id.clone(), operation(&words, &definitions.descriptions, a)))
@@ -364,6 +381,10 @@ mod tests {
             ("ability_effect_desc_enchantment|sf", "%s for %g Seconds"),
             ("ability_effect_desc_summon|s", "Summons %s"),
             (
+                "ability_effect_desc_steal_resources|s",
+                "Steal Resources: %s",
+            ),
+            (
                 "ability_effect_desc_add_damage_glyph_long|cf",
                 "%lc+%g Extra Damage",
             ),
@@ -402,6 +423,7 @@ mod tests {
             properties: &HashMap::new(),
             things: &things,
             categories: &categories,
+            resources: &[ResourceKind::stockpiled("money")],
         };
         let descriptions = [defs::Description {
             category: Some("AREA".into()),
@@ -493,6 +515,16 @@ mod tests {
                 ("+25% to Resupply Rate", true)
             ]
         );
+    }
+
+    #[test]
+    fn an_operation_that_steals_says_what_it_takes() {
+        let a = definition(
+            "[AbilityDefinition]\n{\n\tIDS = espionage\n\t[Effect]\n\t{\n\t\ttype = STEAL_RESOURCES\n\
+             \t\t[ResourcesAmount]\n\t\t{\n\t\t\tmoney = 50\n\t\t}\n\t}\n}\n",
+        );
+        let lines: Vec<_> = shown(&a).effects.into_iter().map(|l| l.text).collect();
+        assert_eq!(lines, ["Steal Resources: 50 money"]);
     }
 
     #[test]

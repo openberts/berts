@@ -41,6 +41,87 @@ pub(crate) struct Look {
     pub(crate) to_location: String,
     /// What marks a side named in a line.
     pub(crate) gem: crate::ui::Gem,
+    pub(crate) economy: EconomyLook,
+}
+
+/// What a side's economy is told with.
+#[derive(Default)]
+pub(crate) struct EconomyLook {
+    /// The resources with figures, in the order the data defines them, with
+    /// their glyphs.
+    pub(crate) resources: Vec<(Id, Option<Handle<Image>>)>,
+    /// The resource there's a stockpile of.
+    pub(crate) stockpile: Option<Id>,
+    /// The glyph before a side's experience.
+    pub(crate) experience: Option<Handle<Image>>,
+    /// The colour of a figure that's short.
+    pub(crate) short: Option<[f32; 3]>,
+}
+
+impl EconomyLook {
+    fn of(
+        game: &tgdata::GameData,
+        images: &mut Assets<Image>,
+        formats: CompressedImageFormats,
+    ) -> EconomyLook {
+        let mut glyph = |name: &str| {
+            let path = format!("{}/{name}.png", crate::ui::GLYPH_DIR);
+            Some(images.add(crate::ui::read_image(game, &path, formats)?))
+        };
+        let resources = game.resources();
+        let provides = |id: &Id| resources.iter().any(|r| r.limited_by.as_ref() == Some(id));
+        EconomyLook {
+            resources: (resources.iter())
+                .filter(|r| !provides(&r.id))
+                .map(|r| (r.id.clone(), r.glyph.as_deref().and_then(&mut glyph)))
+                .collect(),
+            stockpile: crate::resource_bar::stockpile(game),
+            experience: game.experience_glyph().as_deref().and_then(&mut glyph),
+            short: game.invalid_colour(),
+        }
+    }
+
+    /// The glyph of the resource there's a stockpile of, for after an
+    /// amount of it.
+    pub(crate) fn money(&self) -> Fill {
+        let of = self.stockpile.as_ref();
+        let glyph = (self.resources.iter()).find(|(id, _)| Some(id) == of);
+        let mut words = Words::default();
+        words.glyph(glyph.and_then(|(_, g)| g.as_ref()));
+        words.into()
+    }
+
+    /// A side's resource bar as its owner sees it, two spaces between
+    /// entries, then its experience ([special-ops#espionage]).
+    ///
+    /// [special-ops#espionage]: ../../../../docs/spec/special-ops.toml
+    pub(crate) fn words(&self, shown: &tgsim::EconomyShown) -> Words {
+        let mut out = Words::default();
+        for (id, glyph) in &self.resources {
+            if !out.text.is_empty() {
+                out.text.push_str("  ");
+            }
+            out.glyph(glyph.as_ref());
+            let stockpiled = self.stockpile.as_ref() == Some(id);
+            let figures =
+                crate::resource_bar::figures(id, stockpiled, shown.stockpile, &shown.balance);
+            for (figure, short) in figures {
+                match self.short.filter(|_| short) {
+                    Some(rgb) => out.inked(&figure, rgb),
+                    None => out.text.push_str(&figure),
+                }
+            }
+        }
+        if let Some((experience, max)) = shown.experience {
+            if !out.text.is_empty() {
+                out.text.push_str("  ");
+            }
+            out.glyph(self.experience.as_ref());
+            let experience = crate::special_ops::experience(experience.round() as i64, max);
+            out.text.push_str(&experience);
+        }
+        out
+    }
 }
 
 impl Look {
@@ -151,6 +232,8 @@ pub struct Line {
     pub marks: Vec<Mark>,
     /// Where its words take a colour of their own.
     pub inks: Vec<Ink>,
+    /// Where pictures are drawn among its words.
+    pub glyphs: Vec<Glyph>,
     pub place: Option<Place>,
     /// When it was posted, in seconds of the app's time.
     pub posted: f32,
@@ -173,13 +256,59 @@ pub struct Ink {
     pub rgb: Option<[f32; 3]>,
 }
 
-/// A line's text, where it names sides, and where its words take a
-/// colour of their own.
+/// A picture drawn before the byte of a line's text at `at`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glyph {
+    pub at: usize,
+    pub image: Handle<Image>,
+}
+
+/// A line's text, where it names sides, where its words take a colour of
+/// their own, and the pictures among them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Words {
     pub text: String,
     pub marks: Vec<Mark>,
     pub inks: Vec<Ink>,
+    pub glyphs: Vec<Glyph>,
+}
+
+impl Words {
+    /// Adds `words` written in the colour `rgb`.
+    fn inked(&mut self, words: &str, rgb: [f32; 3]) {
+        let at = self.text.len();
+        self.inks.push(Ink { at, rgb: Some(rgb) });
+        self.text.push_str(words);
+        let at = self.text.len();
+        self.inks.push(Ink { at, rgb: None });
+    }
+
+    /// Adds the picture `image`, if there is one.
+    fn glyph(&mut self, image: Option<&Handle<Image>>) {
+        let at = self.text.len();
+        (self.glyphs).extend(image.cloned().map(|image| Glyph { at, image }));
+    }
+
+    /// Adds `more` after what's there.
+    fn append(&mut self, more: Words) {
+        let from = self.text.len();
+        self.text.push_str(&more.text);
+        let marks = more.marks.into_iter();
+        (self.marks).extend(marks.map(|m| Mark {
+            at: from + m.at,
+            ..m
+        }));
+        let inks = more.inks.into_iter();
+        (self.inks).extend(inks.map(|i| Ink {
+            at: from + i.at,
+            ..i
+        }));
+        let glyphs = more.glyphs.into_iter();
+        (self.glyphs).extend(glyphs.map(|g| Glyph {
+            at: from + g.at,
+            ..g
+        }));
+    }
 }
 
 impl From<String> for Words {
@@ -194,7 +323,7 @@ impl From<String> for Words {
 /// What fills one of a line's placeholders: words, or a side's name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fill {
-    words: String,
+    words: Words,
     /// The colour of the side the words name.
     pub(crate) side: Option<[f32; 3]>,
     /// The colour the words are written in, if not the line's.
@@ -230,6 +359,12 @@ impl Fill {
 
 impl From<String> for Fill {
     fn from(words: String) -> Fill {
+        Fill::from(Words::from(words))
+    }
+}
+
+impl From<Words> for Fill {
+    fn from(words: Words) -> Fill {
         Fill {
             words,
             side: None,
@@ -305,7 +440,12 @@ impl MessageLog {
         if !self.look.shows(&kind) {
             return false;
         }
-        let Words { text, marks, inks } = words.into();
+        let Words {
+            text,
+            marks,
+            inks,
+            glyphs,
+        } = words.into();
         info!("{text}");
         self.lines.push_back(Line {
             serial: self.next,
@@ -313,6 +453,7 @@ impl MessageLog {
             text,
             marks,
             inks,
+            glyphs,
             place,
             posted: now,
         });
@@ -455,23 +596,19 @@ pub(crate) fn filled(text: &str, with: &[impl Into<Fill> + Clone]) -> String {
 /// as its caller has it; reads `%%` as `%`, and takes `<color=r,g,b>` as
 /// the colour of what follows.
 pub(super) fn fill_all(text: &str, with: &[impl Into<Fill> + Clone]) -> Words {
-    let mut out = String::new();
-    let mut marks = Vec::new();
-    let mut inks = Vec::new();
+    let mut out = Words::default();
     let mut with = with.iter().cloned().map(Into::into);
     let mut rest = text;
     while let Some(i) = rest.find(['%', '<']) {
-        out.push_str(&rest[..i]);
+        out.text.push_str(&rest[..i]);
         if let Some((rgb, after)) = colour_markup(&rest[i..]) {
-            inks.push(Ink {
-                at: out.len(),
-                rgb: Some(rgb),
-            });
+            let at = out.text.len();
+            out.inks.push(Ink { at, rgb: Some(rgb) });
             rest = after;
             continue;
         }
         if rest[i..].starts_with('<') {
-            out.push('<');
+            out.text.push('<');
             rest = &rest[i + 1..];
             continue;
         }
@@ -484,40 +621,30 @@ pub(super) fn fill_all(text: &str, with: &[impl Into<Fill> + Clone]) -> Words {
         let after = places.unwrap_or(after);
         match after.chars().next() {
             Some('%') => {
-                out.push('%');
+                out.text.push('%');
                 rest = &after[1..];
             }
             Some('s' | 'd' | 'i' | 'f') => {
                 if let Some(Fill { words, side, ink }) = with.next() {
                     if let Some(rgb) = side {
-                        marks.push(Mark { at: out.len(), rgb });
+                        let at = out.text.len();
+                        out.marks.push(Mark { at, rgb });
                     }
-                    if ink.is_some() {
-                        inks.push(Ink {
-                            at: out.len(),
-                            rgb: ink,
-                        });
-                    }
-                    out.push_str(&words);
-                    if ink.is_some() {
-                        let at = out.len();
-                        inks.push(Ink { at, rgb: None });
+                    match ink {
+                        Some(rgb) => out.inked(&words.text, rgb),
+                        None => out.append(words),
                     }
                 }
                 rest = &after[1..];
             }
             _ => {
-                out.push('%');
+                out.text.push('%');
                 rest = after;
             }
         }
     }
-    out.push_str(rest);
-    Words {
-        text: out,
-        marks,
-        inks,
-    }
+    out.text.push_str(rest);
+    out
 }
 
 impl Look {
@@ -529,6 +656,7 @@ impl Look {
         formats: CompressedImageFormats,
         gem: &crate::ui::Gem,
     ) -> Look {
+        let economy = EconomyLook::of(game, images, formats);
         let mut modern = game.message_kind_icons();
         modern.retain(|kind, path| {
             let there = game.exists(path);
@@ -571,6 +699,7 @@ impl Look {
             to_location: (strings.get("ui_tooltip_message_location").cloned())
                 .unwrap_or_else(|| "Move camera to message location".into()),
             gem: gem.clone(),
+            economy,
             strings,
             map: Default::default(),
             names: HashMap::new(),

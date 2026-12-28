@@ -73,9 +73,9 @@ impl World {
         Ok(())
     }
 
-    /// Moves what `theft` takes from the stockpile of the side whose
-    /// building `on` is to `player`'s, cut to what it has; the side isn't
-    /// told ([special-ops#espionage]).
+    /// Shows `player` the economy of the side whose building `on` is, if
+    /// `theft` does, then moves what it takes from that side's stockpile
+    /// to `player`'s, cut to what it has; the side isn't told ([special-ops#espionage]).
     ///
     /// [special-ops#espionage]: ../../../docs/spec/special-ops.toml
     fn steal(&mut self, player: u32, theft: &Theft, on: Option<Piece>) -> Result<(), Refused> {
@@ -84,6 +84,9 @@ impl World {
             .and_then(|on| self.stolen_from(player, theft, on))
             .ok_or(Refused::Unable)?;
         let from = self.buildings[b].owner;
+        if theft.describes {
+            self.show_economy(vec![player], from);
+        }
         let money = crate::economy::money(&self.rules.economy);
         let taken = theft.amounts.get(money).clamp(0.0, self.stockpile(from));
         self.spend(from, taken);
@@ -185,7 +188,7 @@ mod tests {
 
     use super::*;
     use crate::testing::*;
-    use crate::{Command, SpecialOp, State};
+    use crate::{Command, Notice, SpecialOp, State};
 
     /// Player 1 with an operation like Espionage's, taking 50 money, and a
     /// building each of its own and of player 2, its enemy.
@@ -202,6 +205,7 @@ mod tests {
                 excluded: Vec::new(),
             },
             amounts: amounts(&[("money", 50.0)]),
+            describes: true,
         };
         (w.rules.operations).insert(id.clone(), Operation::Steal(theft));
         w.lead(1, 1000.0, None, vec![SpecialOp::new(id, 200.0, 0.0)]);
@@ -231,6 +235,20 @@ mod tests {
         w.set_stockpile(2, 70.0);
         w.apply(1, spy(theirs)).unwrap();
         assert_eq!((w.stockpile(1), w.stockpile(2)), (1000.0, 20.0));
+    }
+
+    #[test]
+    fn espionage_shows_its_user_alone_the_economy_as_it_was_before_the_theft() {
+        let mut w = spying();
+        w.lead(2, 30.0, Some(5000.0), Vec::new());
+        w.apply(1, spy(Some(Piece::Building(1)))).unwrap();
+        let [Notice::Economy { to, of, shown }] = w.notices() else {
+            panic!("told {:?}", w.notices());
+        };
+        assert_eq!((to.as_slice(), *of), (&[1][..], 2));
+        assert_eq!(shown.stockpile, 70.0);
+        assert_eq!(shown.balance, w.balance(2));
+        assert_eq!(shown.experience, Some((30.0, Some(5000.0))));
     }
 
     #[test]

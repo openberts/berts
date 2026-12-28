@@ -131,6 +131,8 @@ const ONE_ALLY: [CommandId; 4] = [
 /// The team command that opens the chat bar, offered for one ally only
 /// when a person plays it.
 const TEAM_CHAT: CommandId = CommandId::TeamChat;
+/// The team command that sends the side's economy to allies.
+const TEAM_REPORT: CommandId = CommandId::TeamReport;
 
 /// Where the commission menu's way back goes.
 const MENU_CANCEL: usize = 11;

@@ -92,6 +92,8 @@ pub struct Theft {
     pub targets: Targets,
     /// The most it takes of each resource.
     pub amounts: Amounts,
+    /// Whether it first shows its user that side's economy.
+    pub describes: bool,
 }
 
 /// What an operation that gives a property for a time does.
@@ -225,18 +227,23 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
     })
 }
 
-/// What an operation takes from its target's side, for one that does.
+/// What an operation takes from its target's side or shows of its economy,
+/// for one that does either.
 fn theft(a: &defs::AbilityDefinition) -> Option<Theft> {
+    let describes = (a.effect.iter()).any(|e| is(&e.kind, "DESCRIBE_ECONOMY"));
     let mut takes = (a.effect.iter())
         .filter(|e| is(&e.kind, "STEAL_RESOURCES"))
         .filter_map(|e| e.resources_amount.as_ref())
         .peekable();
-    takes.peek()?;
+    if takes.peek().is_none() && !describes {
+        return None;
+    }
     let mut amounts = Amounts::default();
     takes.for_each(|r| amounts += Amounts::from(r));
     Some(Theft {
         targets: Targets::of_ability(a.targets.as_deref()),
         amounts,
+        describes,
     })
 }
 
@@ -500,6 +507,7 @@ mod tests {
         );
         let theft = theft(&espionage).expect("steals");
         assert_eq!(theft.amounts.get("money"), 50.0);
+        assert!(theft.describes);
         let asks = ["enemy", "building", "body"].map(Id::from);
         assert_eq!(theft.targets.required, asks);
         assert_eq!(theft.targets.excluded, [Id::from("invulnerable")]);

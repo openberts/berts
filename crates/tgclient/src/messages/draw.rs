@@ -334,12 +334,12 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
                 flex_basis: px(0),
                 ..default()
             };
-            if line.marks.is_empty() && line.inks.is_empty() {
+            if line.marks.is_empty() && line.inks.is_empty() && line.glyphs.is_empty() {
                 row.spawn((words(line.text.clone(), colour), rest));
                 return;
             }
-            // Text can't hold a picture, so a line naming a side is laid
-            // out a word at a time, wrapping between words, each gem kept
+            // Text can't hold a picture, so a line with one is laid out a
+            // word at a time, wrapping between words, each gem kept
             // with the first word of the name it marks.
             let rest = Node {
                 flex_wrap: FlexWrap::Wrap,
@@ -348,30 +348,51 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
                 ..rest
             };
             row.spawn((rest, Pickable::IGNORE)).with_children(|parts| {
-                for Part { gem, word, ink } in parts_of(line) {
-                    let colour = ink.map_or(colour, Color::srgb_from_array);
-                    let Some(rgb) = gem else {
-                        parts.spawn(words(word, colour));
+                for Part { gem, spaces, bits } in parts_of(line) {
+                    let ink = |ink: Option<[f32; 3]>| ink.map_or(colour, Color::srgb_from_array);
+                    if let (None, 0, [Bit::Words(word, i)]) = (gem, spaces, &bits[..]) {
+                        parts.spawn(words(word.clone(), ink(*i)));
                         continue;
-                    };
-                    let mark = Node {
-                        width: px(LINE_GEM),
+                    }
+                    let mark = |gap| Node {
                         height: px(LINE_GEM),
-                        margin: UiRect::right(px(GEM_GAP)),
+                        margin: UiRect::right(px(gap)),
                         ..default()
                     };
                     let together = Node {
                         align_items: AlignItems::Center,
+                        margin: UiRect::left(px(spaces as f32 * WORD_GAP)),
                         ..default()
                     };
                     parts
                         .spawn((together, Pickable::IGNORE))
                         .with_children(|together| {
-                            together.spawn((
-                                Faded(Color::srgb_from_array(rgb)),
-                                crate::ui::side_mark(&look.gem, rgb, mark),
-                            ));
-                            together.spawn(words(word, colour));
+                            if let Some(rgb) = gem {
+                                let node = Node {
+                                    width: px(LINE_GEM),
+                                    ..mark(GEM_GAP)
+                                };
+                                together.spawn((
+                                    Faded(Color::srgb_from_array(rgb)),
+                                    crate::ui::side_mark(&look.gem, rgb, node),
+                                ));
+                            }
+                            for bit in bits {
+                                match bit {
+                                    Bit::Words(word, i) => {
+                                        together.spawn(words(word, ink(i)));
+                                    }
+                                    // As wide as its picture's shape has it.
+                                    Bit::Glyph(image) => {
+                                        together.spawn((
+                                            Faded(Color::WHITE),
+                                            ImageNode::new(image),
+                                            mark(0.0),
+                                            Pickable::IGNORE,
+                                        ));
+                                    }
+                                }
+                            }
                         });
                 }
             });
@@ -385,53 +406,60 @@ const GEM_GAP: f32 = 3.0;
 const WORD_GAP: f32 = 3.0;
 
 /// A word of a line as it's laid out, with the gem in a side's colour
-/// before it where it starts a side's name, and its own colour if it has
-/// one.
+/// before it where it starts a side's name.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Part {
     pub(crate) gem: Option<[f32; 3]>,
-    pub(crate) word: String,
-    pub(crate) ink: Option<[f32; 3]>,
+    /// How many spaces more than one the line has before it.
+    pub(crate) spaces: usize,
+    pub(crate) bits: Vec<Bit>,
+}
+
+/// A stretch of a word in one colour, its own if it has one, or a picture
+/// in it.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Bit {
+    Words(String, Option<[f32; 3]>),
+    Glyph(Handle<Image>),
 }
 
 /// A line's words, each that starts a side's name with its gem, and
-/// each in the colour its first byte is inked in.
+/// each in the colours it's inked in.
 pub(super) fn parts_of(line: &Line) -> Vec<Part> {
     let ink = |at: usize| {
         let before = line.inks.iter().rev().find(|i| i.at <= at);
         before.and_then(|i| i.rgb)
     };
-    let mut parts = Vec::new();
-    let mut cuts = line.marks.iter().map(|m| (m.at, Some(m.rgb))).peekable();
-    let mut from = (0, None);
-    loop {
-        let to = cuts.peek().map_or(line.text.len(), |&(at, _)| at);
-        let segment = line.text.get(from.0..to).unwrap_or_default();
-        let mut gem = from.1;
-        let words = segment.split_whitespace().map(|word| {
-            // Each word is a slice of the segment, so where it starts.
-            let at = from.0 + (word.as_ptr() as usize - segment.as_ptr() as usize);
-            (at, word)
-        });
-        let mut words = words.peekable();
+    let mut parts: Vec<Part> = Vec::new();
+    let mut open: Option<Part> = None;
+    // How many spaces there have been since the last word.
+    let mut spaces = 0_usize;
+    // A space past the end closes the last word.
+    let end = (line.text.len(), ' ');
+    for (at, c) in line.text.char_indices().chain([end]) {
+        let starts = |gem, spaces: &mut usize| Part {
+            gem,
+            spaces: std::mem::take(spaces).saturating_sub(1),
+            bits: Vec::new(),
+        };
         // A side with no name still has its gem.
-        if gem.is_some() && words.peek().is_none() {
-            parts.push(Part {
-                gem,
-                word: String::new(),
-                ink: ink(from.0),
-            });
+        for mark in line.marks.iter().filter(|m| m.at == at) {
+            parts.extend(open.replace(starts(Some(mark.rgb), &mut spaces)));
         }
-        for (at, word) in words {
-            parts.push(Part {
-                gem: gem.take(),
-                word: word.to_string(),
-                ink: ink(at),
-            });
+        for glyph in line.glyphs.iter().filter(|g| g.at == at) {
+            let word = open.get_or_insert_with(|| starts(None, &mut spaces));
+            word.bits.push(Bit::Glyph(glyph.image.clone()));
         }
-        match cuts.next() {
-            Some(cut) => from = cut,
-            None => break,
+        if c.is_whitespace() {
+            parts.extend(open.take());
+            spaces += 1;
+            continue;
+        }
+        let word = open.get_or_insert_with(|| starts(None, &mut spaces));
+        let rgb = ink(at);
+        match word.bits.last_mut() {
+            Some(Bit::Words(words, was)) if *was == rgb => words.push(c),
+            _ => word.bits.push(Bit::Words(c.into(), rgb)),
         }
     }
     parts

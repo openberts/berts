@@ -12,7 +12,7 @@ use super::press::{first_hq, sell_command};
 use super::{
     AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, DISBAND, ESCORT_OFF, ESCORT_ON, Entry, Face,
     Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, RALLY, SLOTS, Shown,
-    TEAM_CHAT, Target,
+    TEAM_CHAT, TEAM_REPORT, Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -545,11 +545,12 @@ pub(crate) fn ready(
         | Entry::AllAllies
         | Entry::Ally(_)
         | Entry::TeamCancel => true,
-        // Chat opens the chat bar, the flares are placed, money is given or
-        // asked for, and so are buildings; the sim has nothing for the
-        // rest to do.
+        // Chat opens the chat bar, the economy is reported, the flares are
+        // placed, money is given or asked for, and so are buildings; the
+        // sim has nothing for the rest to do.
         Entry::Team(i) => looks.team.get(i).is_some_and(|t| {
             t.ids == TEAM_CHAT
+                || t.ids == TEAM_REPORT
                 || matches!(
                     t.ids,
                     CommandId::TeamGiveResources

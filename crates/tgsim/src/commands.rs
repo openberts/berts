@@ -183,6 +183,7 @@ impl World {
             Command::GiveResources { to, amount } => self.may_give_resources(player, to, amount),
             Command::GiveBuilding { to, building } => self.may_give_building(player, to, building),
             Command::RequestBuilding { to, asked } => self.may_request_building(player, to, asked),
+            Command::Report { to } => self.report_to(player, to).map(drop),
             Command::RequestResources { to, amount } => {
                 self.may_request_resources(player, to, amount)
             }
@@ -433,6 +434,7 @@ impl World {
             Command::GiveResources { to, amount } => self.give_resources(player, to, amount)?,
             Command::GiveBuilding { to, building } => self.give_building(player, to, building)?,
             Command::RequestBuilding { to, asked } => self.request_building(player, to, asked)?,
+            Command::Report { to } => self.report(player, to)?,
             Command::RequestResources { to, amount } => {
                 self.request_resources(player, to, amount)?
             }

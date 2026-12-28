@@ -241,12 +241,37 @@ pub enum Notice {
     /// It holds, with its team, the share of the map's cities that wins
     /// the match: this many.
     CitiesHeld { player: u32, cities: usize },
+    /// The sides `to` are shown how the side `of` stands: theirs to tell.
+    Economy {
+        to: Vec<u32>,
+        of: u32,
+        shown: EconomyShown,
+    },
+}
+
+/// A side's economy as its owner sees it, as it was when it was shown.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EconomyShown {
+    pub stockpile: f32,
+    pub balance: crate::Balance,
+    /// Its experience and the most it can hold, for a side with a faction.
+    pub experience: Option<(f32, Option<f32>)>,
 }
 
 impl World {
     /// What sides have been told since these were last taken.
     pub fn notices(&self) -> &[Notice] {
         &self.notices
+    }
+
+    /// Shows the sides `to` the economy of `of` as it stands.
+    pub(crate) fn show_economy(&mut self, to: Vec<u32>, of: u32) {
+        let shown = EconomyShown {
+            stockpile: self.stockpile(of),
+            balance: self.balance(of),
+            experience: self.commanders.get(&of).map(|c| (c.experience, c.max)),
+        };
+        self.notices.push(Notice::Economy { to, of, shown });
     }
 
     /// Takes what sides have been told since these were last taken.
