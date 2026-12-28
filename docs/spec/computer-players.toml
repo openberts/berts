@@ -321,12 +321,17 @@ intro = '''One rule for every purpose: its strength picture, the forces on a goa
 [[topic.rule]]
 id = "counted-as-wholes"
 tags = ["code"]
-text = '''It counts what stands on the map in its own right: a regiment as one, never its members one by one, a lone unit, a building. A destroyed thing drops out at once. A regiment being recruited, or flown or shipped in, isn't counted, as it doesn't exist until it appears ([deliveries](deliveries.toml#regiment-appears)); the transport bringing it is a unit like any other.'''
+text = '''It counts what stands on the map in its own right: a regiment as one, never its members one by one, a lone unit, a building; but not what's out of a building's or carrier's stock ([stock-counted-with-home](#stock-counted-with-home)). A destroyed thing drops out at once. A regiment being recruited, or flown or shipped in, isn't counted, as it doesn't exist until it appears ([deliveries](deliveries.toml#regiment-appears)).'''
 
 [[topic.rule]]
 id = "unpacked-regiment-counted"
 tags = ["code"]
 text = '''A regiment whose truck has unpacked is still a regiment on the map, with the building as its member ([buildings](buildings.toml#organization-slot-kept)), and counts by the building's value ([weighed-by-current-value](#weighed-by-current-value)). A regiment any of whose members can't move (a building, or a truck packing or unpacking) counts as a building does: static strength, spread by its regiment's reach ([influence-reach](#influence-reach)), and a building as far as blocking an attack's way goes ([route-blocked](#route-blocked)).'''
+
+[[topic.rule]]
+id = "stock-counted-with-home"
+tags = ["code"]
+text = '''A building's or carrier's stock of units counts in its own value whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. In Kohan II a settlement also counts as one thing, by the sum of the values of its centre, its other buildings and its wall pieces.'''
 
 [[topic.rule]]
 id = "switched-off-still-counted"
@@ -2272,18 +2277,46 @@ title = "Learning"
 intro = '''The computer player learns from deaths: what its own and the enemy's units have won and lost lately. It uses what it has learnt three ways: to like recruiting a kind less (`recruit_*`), to rate a particular enemy thing as stronger (`cv_*`) and to want to defend a region more (`defend_*`). The settings are the `[Learning]` block of its current mood; every shipped mood in both games takes the template's values.'''
 
 [[topic.rule]]
+id = "learning-attackers"
+tags = ["code", "data"]
+text = '''
+What was attacking a thing when it died, for what's learnt from the death, is every unit that had it as its attack target at that moment, whoever landed the last hit. A unit counts from taking the target until it drops it, whether ordered to it or not and whether closing in, turning, firing or recharging, and counts once. Nothing else that was firing counts, neither as an attacker nor in the attackers' combat value:
+- a building never does, whatever its weapons were aimed at: only something that can move takes an attack target in this sense, and no building in either game's data can. A unit killed by a bunker or an HQ alone teaches nothing, and where a bunker and a tank were both on it, only the tank counts;
+- a unit's own defence guns don't make it an attacker ([combat](combat.toml#unit-defender-guns-apart)): a battleship counts only for the target it's attacking itself, never for a plane its anti-aircraft guns were on;
+- nor does a unit bombarding the thing under a [bombard order](combat.toml#bombard-orders), or a plane attacking it;
+- nor a special operation's strike or a mine.
+'''
+quirk = '''Leaving out buildings, planes and bombarding units looks like an oversight: they have combat values and make kills like the rest, and the computer player learns nothing about what it loses to them.'''
+
+[[topic.rule]]
 id = "learning-from-deaths"
 tags = ["code"]
 text = '''
-When a unit or building dies, the units attacking it at that moment (those that had it as their attack target, whether ordered to or not) are credited with it. With A the sum of their combat values and D the dead thing's, both at full health ([What it counts](#what-it-counts)), the death is worth v = 0.5 + 0.5 × D ÷ A. If nothing was attacking it, or what was has no combat value, nothing is learnt from it: something killed by a special operation's strike or a mine teaches nothing. Each attacker is credited as the thing the computer player counts on the map: the settlement for a unit in one, the regiment for a regiment's member, else the unit itself; each such thing once per death. Then, at the time of the death:
-- the dead thing's owner, if a computer player, notes a loss for the dead thing's own kind (a regiment member's unit kind, not its regiment's) and an enemy victory for each credited thing (that very regiment, unit or building, not its kind);
-- each credited thing's owner, if a computer player, notes a victory for that thing's kind (the regiment's kind, for a regiment).
-Only the two owners learn; their allies don't.
+When a unit or building dies, with A the sum of its attackers' combat values ([learning-attackers](#learning-attackers)) and D its own, all at full health ([What it counts](#what-it-counts)), the death is worth v = 0.5 + 0.5 × D ÷ A. With no attackers, or none with combat value, nothing is learnt from it. Otherwise, at the time of the death:
+- the dead thing's owner, if a computer player, notes a loss for the dead thing's own kind (a regiment member's unit kind, not its regiment's), and an enemy victory for each thing the attackers belong to ([learning-credited-thing](#learning-credited-thing));
+- for each attacking unit, its owner, if a computer player, notes a victory of v for that unit's own kind, not its regiment's: three tanks of one regiment on the dead thing are three victories for the tank's kind.
+Nobody else learns, their allies included.
 '''
 
 [[topic.rule.example]]
 given = { attackers_cv = [30, 10], dead_cv = 20 }
 then = { worth = 0.75 }
+
+[[topic.rule.example]]
+given = { attackers = "three tanks of one regiment, combat value 10 each, and a bunker of 40", dead_cv = 15 }
+then = { worth = 0.75, losses = 1, enemy_victories = 1, tank_kind_victories = 3 }
+note = "0.5 + 0.5 × 15 ÷ 30: the bunker isn't in A and gets no enemy victory"
+
+[[topic.rule]]
+id = "learning-credited-thing"
+tags = ["code"]
+text = '''
+An enemy victory is noted against one particular thing, not a kind, and each such thing gets one per death however many of its units were attacking:
+- a regiment's member: the regiment;
+- a unit on its own: itself;
+- Kohan II only: a unit of a company that came out of a building's denizens and still belongs to it ([settlements](settlements.toml#coming-out-and-going-back)), such as militia: not its company but the settlement the building is part of, or the building itself when it's in none (a lair). Marauders have been let go, so theirs goes to their company. The militia's own side still notes its victories for the militia's unit kinds ([learning-from-deaths](#learning-from-deaths)), never for the settlement's or a building's.
+Belonging is all that counts: a company recruited at a settlement or standing in its zone is credited as itself. A building unpacked from a regiment's truck never attacks ([learning-attackers](#learning-attackers)), so neither it nor its regiment gets anything for what it kills.
+'''
 
 [[topic.rule]]
 id = "learning-regiment-death"
@@ -2339,12 +2372,13 @@ then = { factor = 0.7071 }
 [[topic.rule]]
 id = "learning-recruit-applied"
 tags = ["code"]
-text = '''The recruit factor multiplies a candidate's whole worth when it picks what to recruit ([recruit-choice](#recruit-choice)), its random amount included. A regiment's worth adds up its members' worths, each already multiplied by its own kind's factor, and the total is multiplied by the regiment kind's factor. Since losses go to unit kinds and victories to regiment kinds, a unit kind seldom has any victories: in the stock data, a kind that has lost a unit in the last 180 seconds counts half (`recruit_floor` 0.5) in its regiments' worth, and a regiment kind's victories change nothing (`recruit_ceiling` 1).'''
+text = '''The recruit factor multiplies a candidate's whole worth when it picks what to recruit ([recruit-choice](#recruit-choice)), its random amount included. A regiment's worth adds up its members' worths, each already multiplied by its own kind's factor, and the total is multiplied by the regiment kind's factor. Since victories and losses both go to unit kinds, a regiment kind has neither and its factor is always 1. In the stock data `recruit_ceiling` is 1, so learning only ever lowers a unit kind's worth: to half (`recruit_floor` 0.5) when it has lost units in the last 180 seconds with no victories, less far the more victories it has against them.'''
 
 [[topic.rule]]
 id = "learning-enemy-strength"
 tags = ["code"]
-text = '''An enemy thing that has killed its units is rated stronger: with S the weighted sum of its victories, its factor is (1 + S)^`cv_exponent` (0.7 in AA, 1 in Kohan II), held between 1 and `cv_ceiling` (3, moved by `learning_factor`). It goes by the thing itself (that regiment, lone unit or building), not its kind, and a thing with no victories counts at 1. It multiplies the thing's combat value in its strength picture only ([friendly-enemy-influence](#friendly-enemy-influence)), not where it counts forces against forces ([What it counts](#what-it-counts)).'''
+text = '''An enemy thing that has killed its units is rated stronger: with S the weighted sum of its victories, its factor is (1 + S)^`cv_exponent` (0.7 in AA, 1 in Kohan II), held between 1 and `cv_ceiling` (3, moved by `learning_factor`). It goes by the thing itself (that regiment, lone unit or building), not its kind, and a thing with no victories counts at 1. It multiplies the thing's combat value in its strength picture only ([friendly-enemy-influence](#friendly-enemy-influence)), not where it counts forces against forces ([What it counts](#what-it-counts)). The value multiplied is the whole of what that thing counts by: for a lair, its denizens inside and out ([stock-counted-with-home](#stock-counted-with-home)). A Kohan II settlement is the exception: its victories are noted but multiply nothing, so it always counts at 1.'''
+quirk = '''The victories are noted against the settlement, but its strength is scaled by those noted against its centre building, which never has any. It evidently meant a settlement whose militia have won to have its whole combat value raised.'''
 
 [[topic.rule.example]]
 given = { victories = [0.75, 1.5], cv_exponent = 0.7, cv_ceiling = 3 }

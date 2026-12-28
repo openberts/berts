@@ -21,7 +21,10 @@ pub struct Death {
     pub kind: Id,
     /// Its combat value at full health.
     pub value: f32,
-    /// The units that had it as their target as it died.
+    /// The units that were attacking it as it died
+    /// ([computer-players#learning-attackers]).
+    ///
+    /// [computer-players#learning-attackers]: ../../../docs/spec/computer-players.toml
     pub attackers: Vec<usize>,
     /// The sum of their combat values at full health.
     pub attacking: f32,
@@ -49,7 +52,7 @@ impl World {
             }
         };
         let attackers: Vec<usize> = (0..self.units.len())
-            .filter(|&u| self.units[u].alive() && self.units[u].target == Some(what))
+            .filter(|&u| self.units[u].alive() && self.units[u].attacking(what))
             .collect();
         let attacking = attackers.iter().map(|&u| self.unit_value(u)).sum();
         let number = self.deaths.last().map_or(self.deaths_before, |d| d.number) + 1;
@@ -80,7 +83,8 @@ impl World {
 #[cfg(test)]
 mod tests {
     use crate::Target;
-    use crate::testing::{at_war, battle, rifle, run_until, soldier};
+    use crate::testing::*;
+    use crate::{Command, Piece, Shelled};
 
     #[test]
     fn a_death_names_what_was_attacking_it() {
@@ -104,5 +108,50 @@ mod tests {
         // Kept a while for computer players to read, then forgotten.
         run_until(&mut w, 30.0, |w| w.recent_deaths().is_empty());
         assert!(w.recent_deaths().is_empty());
+    }
+
+    #[test]
+    fn only_units_attacking_it_count() {
+        let mut w = battle(
+            &[1, 1, 2],
+            vec![
+                soldier(vec![rifle(12.0, 50.0)]),
+                soldier(vec![rifle(12.0, 50.0)]),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        let dead = Target::Unit(2);
+        w.units[0].target = Some(dead);
+        w.units[1].work_on(Some(dead));
+        w.note_death(dead);
+        let death = &w.recent_deaths()[0];
+        assert_eq!(death.attackers, [0]);
+        assert_eq!(death.attacking, w.unit_value(0));
+    }
+
+    #[test]
+    fn what_bombards_it_under_orders_isnt_attacking_it() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![mortar(30.0)]), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1].formations[0].aggressive = false;
+        let unit = &mut w.units[1];
+        (unit.position, unit.previous) = ([10.0, 35.0], [10.0, 35.0]);
+        put_organization(&mut w, 1, [10.0, 35.0]);
+        let target = Shelled::Thing(Piece::Organization(1));
+        let order = Command::Bombard {
+            organization: 0,
+            target,
+        };
+        w.apply(1, order).unwrap();
+        run_until(&mut w, 60.0, |w| {
+            w.units[0].target == Some(Target::Unit(1)) || !w.units[1].alive()
+        });
+        assert!(w.units[1].alive());
+        run_until(&mut w, 60.0, |w| !w.units[1].alive());
+        assert!(w.recent_deaths()[0].attackers.is_empty());
     }
 }

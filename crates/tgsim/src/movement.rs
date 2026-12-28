@@ -297,6 +297,17 @@ impl Unit {
         self.aloft || self.descent.is_some()
     }
 
+    /// Has it take `target` to shell for a bombard order or to mend,
+    /// rather than to attack.
+    pub(crate) fn work_on(&mut self, target: Option<crate::Target>) {
+        (self.target, self.working_on) = (target, target);
+    }
+
+    /// Whether `t` is what it's attacking.
+    pub(crate) fn attacking(&self, t: crate::Target) -> bool {
+        self.target == Some(t) && self.working_on != Some(t)
+    }
+
     /// Has it let go of what it's fighting, closing in on or shelling.
     pub(crate) fn drop_work(&mut self) {
         (self.target, self.closing, self.shelling) = (None, None, None);

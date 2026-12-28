@@ -538,7 +538,7 @@ impl World {
         let s = Target::Unit(u);
         let Some(i) = self.repair_for(u, t) else {
             let unit = &mut self.units[u];
-            unit.target = Some(t);
+            unit.work_on(Some(t));
             unit.closing = Some(CONTACT);
             return true;
         };
@@ -550,13 +550,14 @@ impl World {
             .clone();
         if self.gap(s, t).is_some_and(|gap| gap > repair.range) {
             let unit = &mut self.units[u];
-            unit.target = Some(t);
+            unit.work_on(Some(t));
             unit.closing = Some(repair.range);
             return true;
         }
         let rate = self.fire_rate(s);
         let unit = &mut self.units[u];
-        (unit.target, unit.closing) = (Some(t), None);
+        unit.work_on(Some(t));
+        unit.closing = None;
         // He stands to it, even if his regiment's halting would have him
         // back in his place.
         if unit.moving() {

@@ -622,7 +622,7 @@ impl World {
         if self.units[u].moving() {
             self.units[u].halt();
         }
-        self.units[u].target = aimed.thing();
+        self.units[u].work_on(aimed.thing());
         if !ready {
             let most = WAIT;
             self.units[u].busy = self.time + self.recharged_in(u, w, most);
