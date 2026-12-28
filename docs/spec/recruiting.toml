@@ -60,7 +60,7 @@ text = '''A side also holds an allowance for each unit type, and an entry is hid
 [[topic.rule]]
 id = "hero-allowance"
 tags = ["code"]
-text = '''Kohan II's heroes are the other kind: each hero in the side's pool is an allowance of one, so a design naming a hero is offered only while that hero is available ([companies](companies.toml)).'''
+text = '''Kohan II's heroes are the other kind: each hero in the side's pool is an allowance of one, so a design with a hero in any position is offered only while that hero is available ([companies](companies.toml)). That goes for a template's own make-up too: `company_abaddon` can't be recruited by any route while the side doesn't have Abaddon available.'''
 
 [[topic.rule]]
 id = "aa-allowance-restrictions-only"
@@ -207,8 +207,14 @@ text = '''Reset Favorites asks "Reset Favorites?" first, then refills this settl
 
 [[topic.rule]]
 id = "default-layouts"
-tags = ["code"]
-text = '''The default layouts for a settlement type are company templates themselves, each with its own make-up (the template's `[OrganizationComponent]` slots): every template, in data order, that is recruitable, whose every unit could appear in that kind of settlement (as for the editor's lists, above) and whose every unit needs no property (no technology). Templates with a builder unit come first, then the rest, until the 20 slots are full; any slots left over stay empty.'''
+tags = ["code", "data"]
+text = '''
+The default layouts for a settlement type are company templates themselves, each with its own make-up (the template's `[OrganizationComponent]` slots). They are the templates, in data order, that are recruitable and whose every unit:
+- requires at least one structure, and only ones that kind of settlement could ever have (as for the [editor's lists](#editor-candidates), except that there a unit requiring none passes, and here it rules the template out);
+- requires no property (no technology).
+
+Templates with a builder unit come first, then the rest, until the 20 slots are full; any slots left over stay empty. The list is the same for every side and match: what a side may have, its heroes included, isn't looked at. `company_abaddon` and `company_abaddon2` are in no settlement type's defaults, since the hero who is their front line requires no structure.
+'''
 
 [[topic.rule]]
 id = "save-to-favorites"
