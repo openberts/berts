@@ -1559,7 +1559,7 @@ It gives the card's regiment one of two orders, chosen afresh each time the disp
 - an enemy's or an ally's regiment never shows it;
 - an ordinary regiment of the player's shows Run;
 - one in a fight of its own whose morale is too low for Run shows Rout;
-- one routing or Exhausted (it has neither order) shows nothing.
+- one that's Exhausted, or in AA routing (it has neither order), shows nothing; a routing Kohan II company shows Run ([morale](morale.toml#orders-held-while-routing)).
 '''
 
 [[topic.rule]]

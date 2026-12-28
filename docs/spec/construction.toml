@@ -28,7 +28,7 @@ text = '''So a newly recruited engineer regiment, which arrives as its captain a
 [[topic.rule]]
 id = "when-regiment-can-build"
 tags = ["code"]
-text = '''A regiment can be ordered to build while any member on the map can, and not while it routs or has no members ([commands](commands.toml#command-grid) for the greyed button in combat).'''
+text = '''A regiment can be ordered to build while any member on the map can, and not while it has no members or, in AA, while it routs (a routing Kohan II company [holds the order](morale.toml#orders-held-while-routing)) ([commands](commands.toml#command-grid) for the greyed button in combat).'''
 
 [[topic.rule]]
 id = "build-structure"
