@@ -933,8 +933,10 @@ fn spot_for(
     find_spot(planner, world, region, placement_step(&placed), fits)
 }
 
-/// Every building its side could build: what its builders `has` can
-/// build, and what those its buildings offer now could.
+/// Every building its side could build now: what its builders `has` can
+/// build, and what those its buildings offer now could, less those the map
+/// bars or whose requirements aren't met
+/// (`computer-players#num-military-goals`).
 fn buildable(ego: &Ego, picture: &Picture, has: &[usize]) -> Vec<Id> {
     let world = picture.world;
     let mut all: Vec<Id> = Vec::new();
@@ -942,7 +944,10 @@ fn buildable(ego: &Ego, picture: &Picture, has: &[usize]) -> Vec<Id> {
         .flat_map(|o| o.organization.members.iter())
         .flat_map(|m| m.fighter.iter().flat_map(|f| f.builds.iter().cloned()));
     for template in has.iter().flat_map(|&r| world.buildable(r)).chain(offered) {
-        if !all.contains(&template) && !world.barred(picture.player, &template) {
+        if !all.contains(&template)
+            && !world.barred(picture.player, &template)
+            && world.meets_requirements(picture.player, &template)
+        {
             all.push(template);
         }
     }
