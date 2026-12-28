@@ -145,7 +145,11 @@ A wall piece offers nothing.
 id = "upgrade-buttons"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''Upgrade opens no menu. A building with several upgrades has a button for each, in its template's list order, in slot 2 and the slots after it; pressing one orders that upgrade ([upgrade-order](buildings.toml#upgrade-order)). Each shows the icon of the building it leads to, except that a settlement centre's shows the command's own (`IconUpgrade.png`). The tooltip starts "Upgrade to %s" (`ui_tooltip_upgrade`) with the new building's name, then its cost and the rest as for a recruit.'''
+text = '''
+Upgrade opens no menu. A building with several upgrades has a button for each, in its template's list order, in slot 2 and the slots after it; pressing one orders that upgrade ([upgrade-order](buildings.toml#upgrade-order)). Each shows the icon of the building it leads to, except that a settlement centre's shows the command's own (`IconUpgrade.png`). The tooltip starts "Upgrade to %s" (`ui_tooltip_upgrade`) with the new building's name, then its cost and the rest as for a recruit.
+
+Each button has a key of its own, by the building it leads to (`ActorDataUpgradeCommand <template>` in the hotkey files), which works while the button shows. In the standard set that's U for a centre or a mine, F for a fort, and Q or W for a structure: where there are two to choose from, one is Q and the other W (a quarry's mining post is Q, its stone exporter W).
+'''
 
 [[topic.rule]]
 id = "militia-switch"

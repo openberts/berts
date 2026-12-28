@@ -116,7 +116,7 @@ Some things can be selected but not commanded, by their owner or anyone else:
 - a lone unit walking out of a building or off a boat ([recruiting](recruiting.toml#walk-out)), such as a new supply truck, until its walk ends. A regiment whose members are walking out is commanded as usual.
 
 What differs for them:
-- they rank in the lowest kind, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them;
+- they rank in the third kind, below everything players command, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them;
 - selected, they show no command buttons, and an order from their owner isn't taken: with others selected too, the others take it. A computer player never puts one to a goal;
 - a team command aimed at one is refused ([team commands](team-commands.toml#thing-clicked));
 - some of the score's counts leave them out ([scoring](scoring.toml#what-a-thing-counts-as)).
@@ -138,7 +138,7 @@ text = '''
 Adding a thing to a selection (by any of the ways below):
 - if it ranks above what's there, by standing or by kind, the selection is emptied first and it alone is taken;
 - if it ranks below, it isn't added;
-- if it's of the same standing and kind it joins, for the kinds that allow many; for the one-at-a-time kind it isn't added. So enemies of two different enemy sides can be selected together (both are enemies), but never an enemy with an ally or with one's own.
+- if it's of the same standing and kind it joins, for the kinds that allow many; for the one-at-a-time kinds it isn't added. So enemies of two different enemy sides can be selected together (both are enemies), but never an enemy with an ally or with one's own.
 '''
 
 [[topic.rule]]
