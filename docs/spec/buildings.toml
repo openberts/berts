@@ -663,7 +663,7 @@ text = '''Brought to no health by its workers, the building is destroyed like an
 [[topic.rule]]
 id = "raze-cancelled"
 tags = ["code"]
-text = '''Cancel (`construction_cancel`) stops the razing at once: the building is back to normal, with the health it has left. Changing owner in any way, by capture or as a gift to an ally, stops it too.'''
+text = '''Cancel (`construction_cancel`) stops the razing at once: the building is back to normal, with the health it has left. A change of owner, by capture or a trigger, stops it too; it can't be given to an ally meanwhile ([give-building-tributable](team-commands.toml#give-building-tributable)).'''
 
 [[topic]]
 title = "Upgrading"
@@ -716,7 +716,7 @@ text = '''At full health the new building takes the old one's place, at full hea
 [[topic.rule]]
 id = "upgrade-cancelled"
 tags = ["code"]
-text = '''Cancel gives back all that was paid for the upgrade, at once, and the building is as it was, with no more health than its old full health. The same happens, the refund going to the side that paid, when the building is destroyed, sold with its settlement, captured or otherwise changes owner during the upgrade. One destroyed while being upgraded posts no destroyed or lost line.'''
+text = '''Cancel gives back all that was paid for the upgrade, at once, and the building is as it was, with no more health than its old full health. The same happens, the refund going to the side that paid, when the building is destroyed, sold because its centre fell, captured or otherwise changes owner during the upgrade. One destroyed while being upgraded posts no destroyed or lost line.'''
 
 [[open]]
 q = '''What a regiment whose building is packing offers on the grid, and whether orders reach it then.'''

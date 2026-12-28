@@ -426,6 +426,8 @@ text = '''A button whose layout has no targeted look shows its mouse-over look o
 [[topic]]
 title = "Deploy menus"
 under = "Command grid"
+only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "deploy-menu-layout"

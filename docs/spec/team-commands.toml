@@ -152,7 +152,7 @@ id = "kohan-ii-explore-flare"
 tags = ["code", "data"]
 only = ["k2"]
 text = '''Kohan II's `explore_flare` has `command = kill`, as its attack flares do, where AA's has `explore`. It looks like an Explore flare and its messages say so, but computer allies answer it as an Attack flare on that place ([computer players](computer-players.toml)): they send companies to attack round there and don't explore for it.'''
-quirk = '''The command's tooltip and the flare's name say explore; the `kill` is evidently copied from the attack flare above it.'''
+quirk = '''The command's tooltip and the flare's name say explore; the `kill` is evidently copied from the attack flare's file.'''
 
 [[topic.rule]]
 id = "flare-duration"
@@ -431,7 +431,7 @@ text = '''A gift, of money or a building, is sent the moment its goal is carried
 [[topic.rule]]
 id = "gift-frequency"
 tags = ["code", "data"]
-text = '''Each side's goal gives at most once per planning think (every 30 seconds in AA, [think-schedules](computer-players.toml#think-schedules)), and can give again at the very next one: there's no wait after a gift beyond that.'''
+text = '''Each side's goal gives at most once per planning think (every 30 seconds in both games, [think-schedules](computer-players.toml#think-schedules)), and can give again at the very next one: there's no wait after a gift beyond that.'''
 
 [[topic.rule]]
 id = "gift-requests"
@@ -480,7 +480,7 @@ quirk = '''A request for something that can't be given can tie up a computer all
 [[topic.rule]]
 id = "no-goal-inertia"
 tags = ["code", "data"]
-text = '''A money gift goal never counts as carried out last think once it has had its turn, whether it gave or not: the next think draws its random amount afresh and gives it no inertia (the data's note says inertia never applies to a give goal). The exception is a request held over for lack of money ([gift-requests](#gift-requests)): then it keeps its random amount and gets the mood's inertia (250 in AA) on top. A building gift goal is weighed as any goal is, inertia included.'''
+text = '''A money gift goal never counts as carried out last think once it has had its turn, whether it gave or not: the next think draws its random amount afresh and gives it no inertia (the data's note says inertia never applies to a give goal). The exception is a request held over for lack of money ([gift-requests](#gift-requests)): then it keeps its random amount and gets the mood's inertia (250 in both games) on top. A building gift goal is weighed as any goal is, inertia included.'''
 
 [[topic]]
 title = "Chat and Report"
@@ -517,6 +517,11 @@ text = '''Only the host's machine thinks for computer players, so that's where t
 id = "removed-entries"
 tags = ["code", "data"]
 text = '''The data has four more entries commented out ("Removed Par Bug 2267": `team_attack_this`, `team_defend_this`, `team_give_this`, `team_request_this`, acting on the selection instead of a click). The game knows only the ten above: a data entry with any other `IDS` stops the data loading with an error, and the standard set's keys for two of them (U, I) do nothing.'''
+
+[[open]]
+q = '''How long are the loops of Kohan II's flare models, and do they turn and pulse as AA's do ([flare-animation](#flare-animation))?'''
+by = "analysis"
+asked = 2026-12-28
 
 [[open]]
 q = '''With one human ally the menu shows both Request Resources and Chat, which share the key S in the standard set: which one S presses.'''
