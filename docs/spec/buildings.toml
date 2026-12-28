@@ -1,11 +1,12 @@
 subject = "Buildings"
-summary = '''How buildings pack into trucks and unpack again, how a city centre builds its town from a layout, how cities hold their members, what decides who holds a city, when a building is under siege, how buildings are captured by damage, and disbanding and selling. What a building recruits is in [recruiting](recruiting.toml).'''
-checked = ["aa"]
-games = '''Kohan II's data has no trucks or cities, so packing and the city rules are AA's alone.'''
+summary = '''How buildings pack into trucks and unpack again, how a city centre builds its town from a layout, how cities hold their members, what decides who holds a city, when a building is under siege, how buildings are captured by damage, disbanding and selling, and, in Kohan II, razing and upgrading. What a building recruits is in [recruiting](recruiting.toml).'''
+checked = ["aa", "k2"]
+games = '''Kohan II's data has no trucks, HQs or cities, so packing and the city rules are AA's alone. A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "Packing and unpacking"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "unpack-to"
@@ -100,6 +101,7 @@ text = '''A building brought to `pack_health_min` (0.5) of its health or below w
 title = "An unpack order, from start to finish"
 under = "Packing and unpacking"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "unpack-order"
@@ -161,7 +163,15 @@ text = '''Settlements claim a zone that limits where buildings and other settlem
 [[topic]]
 title = "Towns from layouts"
 only = ["aa"]
+checked = ["aa"]
 intro = '''A city centre can bring its town with it: the `[Layout]` entries of its `[CityComponent]` each describe one arrangement of buildings and scenery round it, and when the centre arrives on the map one of them is built. AA's random-map village and city centres (`germany_village01` and the rest, which replace `random_village_*` and `random_city_*` things at [match start](match-start.toml#random-things)) all list several; centres placed on a scenario map have their town stored with the map instead.'''
+
+[[topic.rule]]
+id = "town-kohan2"
+tags = ["data"]
+only = ["k2"]
+checked = ["aa", "k2"]
+text = '''Kohan II's data gives no definition a `[CityComponent]`, so none of this happens there: its random lairs and camps bring their settlement instead ([settlements](settlements.toml)).'''
 
 [[topic.rule]]
 id = "town-when"
@@ -242,15 +252,10 @@ The random numbers a centre's arrival draws, in order: its scale (one draw u, sc
 - So with AA's data a town draws three numbers per street light or tree and one per building, besides the centre's three.
 '''
 
-[[topic.rule]]
-id = "town-kohan2"
-tags = ["data"]
-only = ["k2"]
-text = '''Kohan II's data gives no definition a `[CityComponent]`, so none of this happens there: its random lairs and camps bring their settlement instead ([settlements](settlements.toml)).'''
-
 [[topic]]
 title = "City members"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "city-member-ids"
@@ -270,6 +275,7 @@ text = '''Except: a thing created during play can be given an id that a list sti
 [[topic]]
 title = "Holding a city"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "city-centre-zone"
@@ -331,14 +337,14 @@ intro = '''A building's under-siege state, which the game also calls contested. 
 [[topic.rule]]
 id = "siege-on-every-building"
 tags = ["code", "data"]
-text = '''Every building can be under siege: the state belongs to the `Building` template, which all buildings inherit (HQs, depots, bunkers, airfields, city blocks and city centres alike). Armed or not makes no difference.'''
+text = '''Every building can be under siege: the state belongs to the `Building` template, which all buildings inherit (HQs, depots, bunkers, airfields, city blocks and city centres in AA; settlement centres, their structures, walls, forts, outposts, mines and lairs in Kohan II). Armed or not makes no difference.'''
 
 [[topic.rule]]
 id = "under-siege-conditions"
 tags = ["code", "data"]
 text = '''
-A building is under siege while any of these holds:
-- an enemy damaged it within the last `UnderSiegeRecentlyDamagedSeconds` (7 in AA's SVars; the base SVars leave it unset). Only damage counts, and only damage whose source is a thing of an enemy side: a shot that misses, an ally's or its own side's damage, and damage with no thing behind it (properties' damage over time, supply-shortfall damage) don't start or prolong it. Any enemy damage does: a direct hit, an area hit, a bombardment, a special operation;
+A building (in Kohan II, one that belongs to no settlement, or a wall piece: a settlement's [centre and structures](#settlement-siege-conditions) go by more) is under siege while any of these holds:
+- an enemy damaged it within the last `UnderSiegeRecentlyDamagedSeconds` (7 in both games). Only damage counts, and only damage whose source is a thing of an enemy side: a shot that misses, an ally's or its own side's damage, and damage with no thing behind it (properties' damage over time, supply-shortfall damage) don't start or prolong it. Any enemy damage does: a direct hit, an area hit, a bombardment, a special operation;
 - a bombarder still holds it as a bombardment target: from a bombardment hit until that bombarder's `BombardTargetTimeout` (plus its weapon's recharge) runs out, as for regiments ([supply](supply.toml), Bombardment). A Division HQ's building is never held itself: its hits are held against its regiment ([supply](supply.toml#bombarded-buildings)), so only the damage above puts it under siege. Since a bombardment hit is enemy damage too, this only matters when the bombarder's time outlasts the 7 seconds;
 - it's a city centre and its city is contested (Holding a city).
 '''
@@ -354,23 +360,23 @@ A Kohan II settlement comes under siege as a whole, by its centre: its other str
 - a bombarder still holds the centre or the settlement as its target, as above;
 - an enemy its militia are on guard against ([settlements](settlements.toml#militia-guard-range)) is inside the walls while the walls aren't whole, that is while any piece is missing or unfinished. A settlement with no walls counts as open all round, so there any such enemy near enough to bring the militia out will do, before a blow is struck.
 
-Forts and outposts belong to no settlement and go by the ordinary conditions.
+Forts and outposts belong to no settlement and go by the ordinary conditions, and so does each wall piece for its own state, whatever the rest of the settlement's is.
 '''
 
 [[topic.rule]]
 id = "not-siege"
 tags = ["code"]
-text = '''What doesn't count: enemies being near, being seen, being targeted, being engaged by a regiment or fired at without effect, and the building firing on enemies itself. A building with its own guns (a bunker, an HQ's `[DefenderComponent]`) that spots or shoots at enemies isn't under siege until an enemy actually damages it.'''
+text = '''What doesn't count, a Kohan II settlement with [its walls open](#settlement-siege-conditions) apart: enemies being near, being seen, being targeted, being engaged by a regiment or fired at without effect, and the building firing on enemies itself. A building with its own guns (a bunker, an HQ's `[DefenderComponent]`; in Kohan II most centres, forts and outposts) that spots or shoots at enemies isn't under siege until an enemy actually damages it.'''
 
 [[topic.rule]]
 id = "siege-timing"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 Timing:
 - it starts the moment the first enemy damage lands;
 - otherwise the building checks once a second (each building on its own second), so it ends at the first check after `UnderSiegeRecentlyDamagedSeconds` have passed since the last enemy damage and nothing else above holds: 7 to 8 seconds after the last hit. Each new enemy hit restarts the 7 seconds;
 - a city centre also re-checks at once when its city's zone empties;
-- it ends at once when the building is destroyed. Being left at 1 health by a hit that doesn't capture it, or disabled ([combat](combat.toml#disabled-recovery)), doesn't end it, nor, as far as traced, does a change of owner.
+- it ends at once when the building is destroyed. Being left at 1 health by a hit that doesn't capture it, or disabled ([combat](combat.toml#disabled-recovery)), doesn't end it, nor does a change of owner: a building captured under siege is its captor's under siege, until the 7 seconds since the last blow are up.
 '''
 
 [[topic.rule]]
@@ -381,15 +387,16 @@ While a building is under siege:
 - it pulses red (`under_siege_vfx`): the `Building` template starts the tint when the state begins and stops it when the state ends, so the pulse and the state start and end together. The tint outranks the out-of-supply one ([effects](effects.toml#tints));
 - the minimap blinks it red if it's one of the viewer's own ([supply](supply.toml), the minimap);
 - its panel can show the state "Under Siege" (priority 12, so it usually wins over the other states); a city centre also lists the "Contested" property ("City is contested and does not provide supply."), which shows only on cities and does nothing itself;
-- it can't be sold: `AllowSellUnderSiege` is false in AA's SVars (true in the base ones);
-- healing from its properties' periodic heal (such as the city blocks' `city_building_repair`) pauses until the state ends;
-- it keeps giving supply, since `SupplyProvideUnderSiege` is true in AA's SVars ([supply](supply.toml)). A contested city's centre stops for being contested, not for being under siege.
+- in AA it can't be sold: `AllowSellUnderSiege` is false in AA's SVars. It's true in Kohan II's, where a structure can be [sold](#sell-conditions) under siege; what can't be done there is [razing](#raze-offered) and [upgrading](#upgrade-offered);
+- healing from its properties' periodic heal (such as AA's city blocks' `city_building_repair`, or the `haroun_autoheal` on every Haroun building) pauses until the state ends;
+- in AA it keeps giving supply, and in Kohan II it stops ([supply](supply.toml#provide-under-siege)). A contested city's centre stops for being contested, not for being under siege;
+- in Kohan II its workers stay in and its militia may come out ([settlements](settlements.toml#workers-under-siege)).
 '''
 
 [[topic.rule]]
 id = "no-siege-message"
 tags = ["code", "data"]
-text = '''It doesn't raise the "%s is under siege" message: in AA nothing does ([messages](messages.toml)).'''
+text = '''In AA nothing raises the "%s is under siege" message (`building_under_siege`, [messages](messages.toml)). In Kohan II a settlement's owner gets it, with the settlement's name, each time the settlement comes under siege; it isn't repeated while the siege lasts. A fort, outpost, mine or anything else outside a settlement never raises it.'''
 
 [[topic.rule]]
 id = "units-under-siege"
@@ -402,21 +409,23 @@ title = "Capture by damage"
 [[topic.rule]]
 id = "captureable"
 tags = ["code", "data"]
-text = '''A building can be captured by damage when its `captureable` is true, unless it's a city centre or a member of a city that still stands, or a modifier has made it not capturable. City centres change hands only by their zone (Holding a city).'''
+text = '''A building can be captured by damage when its `captureable` is true, unless it's still being built, it's a city centre or a member of a city that still stands, or a modifier has made it not capturable. City centres change hands only by their zone (Holding a city). In Kohan II only settlement centres, of every level and nation, and the technology lairs (`K2TechLair`: mana nodes, founts, artifacts and the lairs that give a technology) are `captureable`. Every other building there is destroyed at no health: outposts, forts, mines, walls, a settlement's structures, and the monsters' lairs and camps.'''
 
 [[topic.rule]]
 id = "captured-at-no-health"
 tags = ["code", "data"]
-text = '''When an attack by another player (an attack's hit, not a bombardment's or the like: [combat](combat.toml#kinds-of-use)) brings a capturable building to no health, it isn't destroyed: it goes to the attacker's owner with its health set to `CaptureHealthFactor` (0.3) of its maximum.'''
+text = '''When an attack by another player (an attack's hit, not a bombardment's or the like: [combat](combat.toml#kinds-of-use)) brings a capturable building to no health, it isn't destroyed: it goes to the attacker's owner with its health set to `CaptureHealthFactor` (0.3 in both games) of its maximum. In Kohan II a centre's settlement and walls go with it, its structures first being sold ([settlements](settlements.toml#centre-captured)).'''
 
 [[topic.rule]]
 id = "not-captured-at-no-health"
 tags = ["code"]
-text = '''Any other hit that brings a building that can be captured by damage ([captureable](#captureable)) to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1 and it keeps its owner, so nobody is credited with a kill or a capture. It isn't disabled ([combat](combat.toml#destructible): every capturable building in AA is destructible): it goes on producing, supplying and queueing, and another such hit leaves it at 1 again. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
+text = '''Any other hit that brings a building that can be captured by damage ([captureable](#captureable)) to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1 and it keeps its owner, so nobody is credited with a kill or a capture. It isn't disabled ([combat](combat.toml#destructible): every capturable building in both games is destructible): it goes on producing, supplying and queueing, and another such hit leaves it at 1 again. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
 
 [[topic.rule]]
 id = "city-centre-at-no-health"
 tags = ["code", "game", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
 A city centre brought to no health is neither captured nor left at 1, whatever hit it and whoever's it was: it dies if it's destructible and is disabled if it isn't ([combat](combat.toml#destructible)). In AA no hit ever destroys one:
 - Town centres are `destructible = false`, so they're disabled.
@@ -426,15 +435,15 @@ A city centre brought to no health is neither captured nor left at 1, whatever h
 [[topic.rule]]
 id = "capture-events"
 tags = ["code"]
-text = '''Either way of changing hands tells both players: [game events](game-events.toml) (Capture).'''
+text = '''A capture tells both players, in AA of either kind: [game events](game-events.toml) (Capture).'''
 
 [[topic]]
 title = "Disbanding and selling"
 
 [[topic.rule]]
 id = "disband-and-sell"
-tags = ["game", "guess"]
-text = '''Disband ("Permanently disbands selection.") gets rid of a regiment or a lone unit; Sell ("Instantly sells the structure for %s.") gets rid of a building for money. Both prefer slot 11, are `non_group_command`, ask for confirmation and are on the Delete key: see [commands](commands.toml#command-grid) for those rules, which they share. A thing in a regiment is selected as its regiment, so a Division HQ, packed or unpacked, is its HQ regiment (`regiment_<nation>_hq_*`, or `regiment_<nation>_hq_<kind>_unpacked` for one a map stores).'''
+tags = ["code", "game", "data"]
+text = '''Disband ("Permanently disbands selection.") gets rid of a regiment or a lone unit; Sell ("Instantly sells the structure for %s.") gets rid of a building for money. Both prefer slot 11, are `non_group_command`, ask for confirmation and are on the Delete key: see [commands](commands.toml#command-grid) for those rules, which they share. A thing in a regiment is selected as its regiment, so a Division HQ, packed or unpacked, is its HQ regiment (in AA, `regiment_<nation>_hq_*`, or `regiment_<nation>_hq_<kind>_unpacked` for one a map stores). Kohan II's Raze gets rid of a building for nothing, from the same slot and key ([razing](#razing)).'''
 
 [[topic]]
 title = "Who can disband"
@@ -447,30 +456,35 @@ text = '''
 A regiment can be disbanded unless:
 - it's in combat (engaged with an enemy);
 - it's routing;
-- it's attached to an HQ (its slot 11 then holds Detach from HQ);
-- one of its members offers Sell (an unpacked Division HQ, below);
-- it holds a `NOT_DISPOSABLE` modifier. Being out of supply, under siege, moving or exhausted doesn't stop it.
+- it holds a `NOT_DISPOSABLE` modifier;
+- in AA, it's attached to an HQ (its slot 11 then holds Detach from HQ), or one of its members offers Sell (an unpacked Division HQ, below).
+
+Being out of supply, under siege, moving or exhausted doesn't stop it.
 '''
 
 [[topic.rule]]
 id = "disband-or-sell-button"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''So a packed Division HQ shows Disband and an unpacked one shows Sell. An unpacked HQ that can't be sold at that moment (under siege) shows Disband in its place, if nothing above rules it out.'''
 
 [[topic.rule]]
 id = "lone-unit-disband"
 tags = ["code"]
-text = '''A unit that isn't in a regiment (a supply or depot truck) can be disbanded unless it has a `[ConstructionComponent]` or holds `NOT_DISPOSABLE`; nothing else stops it, combat included. A player can't order it of one that no player commands ([selection](selection.toml#uncommanded-things)), such as a delivery's boat, but a trigger can, and its side's resigning can bring it about ([outcome](outcome.toml#resigned-things-disband)). Every building has that component, and so do the battleships and carriers (`AAUnitSeaMajor` gives it them), so those are never disbanded. Nor is any plane, whatever orders it. A unit in a regiment can be disbanded only while its regiment isn't attached to an HQ.'''
+text = '''A unit that isn't in a regiment (AA's supply and depot trucks) can be disbanded unless it has a `[ConstructionComponent]` or holds `NOT_DISPOSABLE`; nothing else stops it, combat included. A player can't order it of one that no player commands ([selection](selection.toml#uncommanded-things)), such as a delivery's boat, but a trigger can, and its side's resigning can bring it about ([outcome](outcome.toml#resigned-things-disband)). Every building has that component, and so do the battleships and carriers (`AAUnitSeaMajor` gives it them), so those are never disbanded. Nor is any plane, whatever orders it. A unit in a regiment can be disbanded only while its regiment isn't attached to an HQ.'''
 
 [[topic.rule]]
 id = "no-command-while-unpacking"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Nothing has a command while it's unpacking, or from the moment a truck reaches its unpack spot ([An unpack order](#an-unpack-order-from-start-to-finish)), and a building has none while it packs, so neither Disband nor Sell shows then. What the grid shows for a building while it packs, unpacks, researches and so on: [commands](commands.toml#a-buildings-state-and-its-commands).'''
 
 [[topic.rule]]
 id = "not-disposable"
 tags = ["data"]
-text = '''`NOT_DISPOSABLE` comes from the `indispensable` property; no shipped template holds it, so in stock play it comes only from what a map or trigger gives.'''
+text = '''`NOT_DISPOSABLE` keeps what holds it from being disbanded, sold or razed. In AA it comes from the `indispensable` property; no shipped template holds it, so in stock play it comes only from what a map or trigger gives. Kohan II's data has no property that gives it.'''
 
 [[topic]]
 title = "What disbanding does"
@@ -494,6 +508,8 @@ text = '''A lone unit (a supply or depot truck) just leaves the map: no destroye
 [[topic.rule]]
 id = "disbanded-hq-attachments"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Disbanding an HQ regiment ends every attachment to it, as losing the HQ does ([supply](supply.toml)).'''
 
 [[topic.rule]]
@@ -511,9 +527,11 @@ tags = ["code", "data"]
 text = '''
 A building offers Sell when its `ConstructionComponent` has `can_sell` (true by default) and none of these holds:
 - it's still being built;
-- it's under siege (`AllowSellUnderSiege` is false in AA's SVars, true in the base ones; see [Under siege](#under-siege));
+- in AA, it's under siege (`AllowSellUnderSiege` is false in AA's SVars and true in Kohan II's; see [Under siege](#under-siege));
 - it holds a `NOT_DISPOSABLE` modifier;
-- it's packing or unpacking (above). Recruiting or researching doesn't stop it, nor does being out of supply.
+- it's packing or unpacking (above), or being upgraded, which has to be [cancelled](#upgrade-cancelled) first.
+
+Recruiting or researching doesn't stop it, nor does being out of supply.
 '''
 
 [[topic.rule]]
@@ -524,16 +542,18 @@ text = '''Who built it doesn't matter: a building placed with the map (the start
 [[topic.rule]]
 id = "can-sell-false"
 tags = ["code", "data"]
-text = '''`can_sell = false` means no Sell button at all. The village, farm and city centre templates (`template_buildingvillage_aa`), the battleship and the campaign's beach bunkers and island airfields set it, so city buildings are never sold.'''
+text = '''`can_sell = false` means no Sell button at all. The village, farm and city centre templates (`template_buildingvillage_aa`), the battleship and the campaign's beach bunkers and island airfields set it, so city buildings are never sold. In Kohan II only a settlement's structures can be sold: its centre, walls, outposts, forts, mines, lairs and camps all have it false.'''
 
 [[topic.rule]]
 id = "can-raze"
 tags = ["code", "data"]
-text = '''`can_raze` matters only when `can_sell` is false: such a building offers Raze instead. Every shipped template that sets `can_sell` false also sets `can_raze` false, so Raze never appears in AA.'''
+text = '''`can_raze` matters only when `can_sell` is false: such a building offers Raze instead. Every AA template that sets `can_sell` false also sets `can_raze` false, so Raze never appears in AA. In Kohan II settlement centres, outposts, forts, mines and the monsters' lairs and camps can be razed ([razing](#razing)), and the technology lairs can be neither razed nor sold.'''
 
 [[topic.rule]]
 id = "division-hq-sell"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''An unpacked Division HQ is sold through its regiment: the regiment offers Sell while its building does.'''
 
 [[topic]]
@@ -543,12 +563,11 @@ under = "Disbanding and selling"
 [[topic.rule]]
 id = "sell-factor"
 tags = ["code", "data"]
-text = '''It happens at once. The owner is paid `SellFactor` (0.5, base SVars) of the building's worth, resource by resource, each rounded to the nearest whole number (halves up).'''
+text = '''It happens at once. The owner is paid `SellFactor` (0.5 in both games) of the building's worth, resource by resource, each rounded to the nearest whole number (halves up).'''
 
 [[topic.rule]]
 id = "building-worth"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''
 In AA a building's worth is the `[Cost]` of its own template, unmodified: not what was paid for it or for the truck it came from, and no `RECRUIT_COST` or `STRUCTURE_COST` modifier or handicap applies. Every resource in that cost is paid back (money, ammo or oil alike), whatever the building's health.
 - So an unpacked Infantry Division HQ (`ger_hq_infantry`, 250 money) sells for 125 money, and a Corps HQ (500) for 250.
@@ -559,7 +578,7 @@ In AA a building's worth is the `[Cost]` of its own template, unmodified: not wh
 [[topic.rule]]
 id = "sale-to-stockpile"
 tags = ["code"]
-text = '''The payment is added to the stockpile like other income, capped at `EconomyStockpileResourceMax` ([economy](economy.toml)).'''
+text = '''The payment is added to the stockpile like other income, capped at `EconomyStockpileResourceMax` (99999 in Kohan II, [economy](economy.toml)).'''
 
 [[topic.rule]]
 id = "sell-tooltip"
@@ -579,16 +598,20 @@ text = '''The building leaves the map without dying: no death effects, no rubble
 [[topic.rule]]
 id = "sold-queue-refunded"
 tags = ["code"]
-text = '''Its queue is cancelled and every item refunded in full, as when a building leaves the map ([economy](economy.toml)).'''
+text = '''Its queue (in Kohan II, a structure's research) is cancelled and every item refunded in full, as when a building leaves the map ([economy](economy.toml)).'''
 
 [[topic.rule]]
 id = "sold-hq-detaches"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''If it's an HQ, every regiment attached to it is detached, as when the HQ is lost ([supply](supply.toml)).'''
 
 [[topic.rule]]
 id = "sold-last-member"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''If it was the last member of its regiment (an unpacked Division HQ), the regiment goes with it, silently. Any other members stay.'''
 
 [[topic.rule]]
@@ -599,7 +622,101 @@ text = '''Its limits go as for anything leaving the map, above.'''
 [[topic.rule]]
 id = "destroyed-sale-value"
 tags = ["code"]
-text = '''A building whose template has `can_sell` true also pays its owner its sale value when it is destroyed. Only `can_sell` counts: none of the other conditions on the Sell button apply, so being under siege (as a building that has just been destroyed nearly always is), holding `NOT_DISPOSABLE`, or being mid-pack or mid-unpack doesn't stop the payment. The owner gets the same "%s sold for %s" line, always after the "%s destroyed" one. The worth is paid only once.'''
+text = '''A building whose template has `can_sell` true also pays its owner its sale value when it is destroyed. Only `can_sell` counts: none of the other conditions on the Sell button apply, so being under siege (as a building that has just been destroyed nearly always is), holding `NOT_DISPOSABLE`, or being mid-pack or mid-unpack doesn't stop the payment. The owner gets the same "%s sold for %s" line, always after the "%s destroyed" one. The worth is paid only once. In Kohan II that's any finished structure of a settlement destroyed on its own; nothing else there can be sold.'''
+
+[[topic]]
+title = "Razing"
+only = ["k2"]
+checked = ["k2"]
+intro = '''Kohan II only: no AA building offers Raze ([can-raze](#can-raze)). Its workers are those of [settlements](settlements.toml#worker-jobs).'''
+
+[[topic.rule]]
+id = "raze-offered"
+tags = ["code", "data"]
+text = '''
+Raze ("Commands a building to begin razing.", slot 11, asking first as Sell does) is offered by a building its template lets be razed ([can-raze](#can-raze)): settlement centres, outposts, forts, mines, and the lairs and camps a side holds. It's missing, never greyed, while:
+- it's still being built, being upgraded, or already being razed;
+- it's under siege;
+- it's in a settlement and isn't its centre: a structure is sold instead, and a wall piece has no command at all.
+'''
+
+[[topic.rule]]
+id = "raze-started"
+tags = ["code"]
+text = '''The order takes effect at once and costs nothing. From then on the building is in the razing state and offers only Cancel; everything in it that takes time stops ([commands](commands.toml#busy-states)). For a settlement's centre that goes for the whole settlement: each of its structures' queues is cancelled and refunded, and until the razing is called off no structure is raised, repaired or upgraded. Nothing of the settlement's is lost yet.'''
+
+[[topic.rule]]
+id = "raze-work"
+tags = ["code", "data"]
+text = '''
+The building isn't harmed by the order itself: its own workers come out and knock it down, before any other job. Each use of a worker's repair work takes off the health it would have put back, whatever the building's resistances: 10 a second for a human `worker` or a Drauga `laborer`, 15 for a Gauri `forge`. So razing goes as fast as repairing would, faster with more workers and quicker for a damaged building.
+- They come out for it even under siege, unless enemies are within the building's guard range ([workers-under-siege](settlements.toml#workers-under-siege)).
+- Haroun buildings have no workers. While one is being razed it stops [healing by itself](#siege-effects) and loses 50 melee damage a second instead (`actor_state_razing`, for anything with `haroun_autoheal`).
+- A building with neither, such as a monsters' camp, stays as it is until it's damaged some other way or the razing is cancelled.
+'''
+
+[[topic.rule]]
+id = "raze-ends"
+tags = ["code"]
+text = '''Brought to no health by its workers, the building is destroyed like any other. So it is by any other hit that would have left a building that can be captured at 1 health ([not-captured-at-no-health](#not-captured-at-no-health)). An enemy's attack that lands the last blow still [captures](#captured-at-no-health) it, though, and the razing ends there: a player denies a town to the enemy only by finishing first. Nothing is paid back for the building; a settlement's structures are sold and its sites refunded as its centre dies ([structures-cleared](settlements.toml#structures-cleared)).'''
+
+[[topic.rule]]
+id = "raze-cancelled"
+tags = ["code"]
+text = '''Cancel (`construction_cancel`) stops the razing at once: the building is back to normal, with the health it has left. Changing owner in any way, by capture or as a gift to an ally, stops it too.'''
+
+[[topic]]
+title = "Upgrading"
+only = ["k2"]
+checked = ["k2"]
+intro = '''Kohan II only: no AA building lists an `[Upgrade]`.'''
+
+[[topic.rule]]
+id = "upgrade-paths"
+tags = ["data"]
+text = '''
+What a building can be upgraded to is its `[ConstructionComponent]` `Upgrade` list. In the shipped data:
+- settlement centres: village to town to city to citadel;
+- an outpost to its nation's fort;
+- each mine to its improved form (`<mine>_upgrade`);
+- many of a settlement's structures, some with a choice of two (a quarry, for one);
+- wall pieces: level 1 to 2 to 3, by the workers alone ([worker-jobs](settlements.toml#worker-jobs)), never by an order, and free. Shadow walls have the one level.
+'''
+
+[[topic.rule]]
+id = "upgrade-offered"
+tags = ["code", "data"]
+text = '''
+Upgrade (slot 2) is offered by a finished building with something to upgrade to, in its normal state. It's missing while the building is under siege, is being razed or upgraded, or has something in its queue, and for a settlement's structure while the centre is being razed.
+
+A settlement's centre has one more condition: the settlement must be full, with as many structures as its level allows ([max-structures](settlements.toml#max-structures)) and none of them still a site. Until then its Upgrade is greyed ("All structure slots must be filled before upgrading.").
+'''
+
+[[topic.rule]]
+id = "upgrade-order"
+tags = ["code"]
+text = '''The order is judged again as it's carried out: the building must still offer it, and the map's restrictions must allow the new one, or it's dropped without a word. A side that can't pay gets "Insufficient funds for %s. Requires %s." (`construct_error_affording_upgrade`). Otherwise the cost, which is the new template's own `[Cost]` with the side's cost adjustments, is paid whole at once. A human town costs 120 gold, a city 240, a citadel 360; a fort 80 or 100 by nation.'''
+
+[[topic.rule]]
+id = "upgrade-work"
+tags = ["code", "data"]
+text = '''
+The building stays the old one while the upgrade is under way, but its full health becomes the new one's at once, its health staying where it was. The upgrade is done when it's back at full health, so it takes as long as mending the difference: a human village (1300) going to town (2600) needs 1300 health put on, more if it was damaged.
+- The building's own workers do it, as they raise a site ([worker-jobs](settlements.toml#worker-jobs)), or the settlement's for its structures and walls. Haroun buildings heal their own way up, 15 health a second.
+- Under siege it stands still, and any damage has to be made good too.
+- Being short of a resource doesn't stop it.
+- Everything the busy state takes away is gone meanwhile ([commands](commands.toml#busy-states)); the building still gives supply, claims its zone and fights.
+'''
+
+[[topic.rule]]
+id = "upgrade-finished"
+tags = ["code"]
+text = '''At full health the new building takes the old one's place, at full health, in the same spot and facing. It's the same thing to everything that knew it: its id, its name, groups, the settlement it belongs to, its marker, its denizens ([denizens-upgraded](settlements.toml#denizens-upgraded)) and properties it was given all carry over. Its worth is then the price of both ([building-worth](#building-worth)). No line is posted. If the new building can't stand there, the upgrade is cancelled and refunded, with "Could not create %s" (`construct_error_creating`).'''
+
+[[topic.rule]]
+id = "upgrade-cancelled"
+tags = ["code"]
+text = '''Cancel gives back all that was paid for the upgrade, at once, and the building is as it was, with no more health than its old full health. The same happens, the refund going to the side that paid, when the building is destroyed, sold with its settlement, captured or otherwise changes owner during the upgrade. One destroyed while being upgraded posts no destroyed or lost line.'''
 
 [[open]]
 q = '''What a regiment whose building is packing offers on the grid, and whether orders reach it then.'''
