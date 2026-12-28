@@ -88,7 +88,8 @@ impl World {
         let given = group
             .filter(|g| !g.orders.is_empty())
             .and_then(|g| g.given.as_ref());
-        Some(given.and_then(marked).map_or(current.at, |m| m.at))
+        let given = given.and_then(|o| marked(&self.under_flare(o)?));
+        Some(given.map_or(current.at, |m| m.at))
     }
 
     /// How the order the regiment at `r` is carrying out is marked, if
@@ -235,7 +236,6 @@ impl World {
     ///
     /// [movement#order-first-look]: ../../../docs/spec/movement.toml
     pub(crate) fn take_queued(&mut self) {
-        self.take_group_queued();
         for r in 0..self.organizations.len() {
             if self.organizations[r].queue.is_empty() || !self.takes_queued(r) {
                 continue;
@@ -256,28 +256,22 @@ impl World {
         }
     }
 
-    /// Has each group done with its order take up the next it has queued
-    /// at its next look, carried out together and timed as one; what's
-    /// left queued stays the group's.
-    fn take_group_queued(&mut self) {
-        for g in 0..self.groups.len() {
-            let group = &self.groups[g];
-            let look = self.on_beat(group.id as usize);
-            if group.queue.is_empty() || !group.orders.is_empty() || !look || self.group_locked(g) {
-                continue;
-            }
-            let (id, members) = (group.id, group.organizations.clone());
-            // Tried from the group's own queue, so one none can take
-            // doesn't send them to their places while more wait.
-            while let Some(g) = self.groups.iter().position(|g| g.id == id)
-                && !self.groups[g].queue.is_empty()
-            {
-                let orders: Vec<Command> = (self.groups[g].queue.remove(0).into_iter())
-                    .filter(|o| queued_for(o).is_some_and(|r| members.contains(&r)))
-                    .collect();
-                if self.take_up_queued(id, orders).is_ok() {
-                    break;
-                }
+    /// Has the group `id`, done with its order, take up the next it has
+    /// queued, carried out together and timed as one; what's left queued
+    /// stays the group's.
+    pub(crate) fn take_group_queued(&mut self, id: u32) {
+        let members = self.group(id).organizations.clone();
+        // Tried from the group's own queue, so one none can take
+        // doesn't send them to their places while more wait.
+        while let Some(g) = self.groups.iter().position(|g| g.id == id)
+            && !self.groups[g].queue.is_empty()
+            && !self.group_locked(g)
+        {
+            let orders: Vec<Command> = (self.groups[g].queue.remove(0).into_iter())
+                .filter(|o| queued_for(o).is_some_and(|r| members.contains(&r)))
+                .collect();
+            if self.take_up_queued(id, orders).is_ok() {
+                break;
             }
         }
     }

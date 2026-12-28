@@ -24,6 +24,7 @@ use bevy::ui_widgets::Button;
 mod abilities;
 mod bars;
 mod chat;
+mod company_editor;
 mod confirm;
 mod connection;
 mod experience;
@@ -75,6 +76,7 @@ impl Plugin for OriginalHudPlugin {
                 confirm::read,
                 game_menu::read,
                 resign::read,
+                company_editor::read,
                 // What either interface drew before is drawn again in ours.
                 crate::confirm::redraw,
                 crate::pause::redraw,
@@ -94,6 +96,7 @@ impl Plugin for OriginalHudPlugin {
                 confirm::leave,
                 game_menu::leave,
                 resign::leave,
+                company_editor::leave,
                 crate::confirm::redraw,
                 crate::pause::redraw,
                 crate::drawn::redraw::<crate::connection::Shown>,
@@ -143,7 +146,11 @@ impl Plugin for OriginalHudPlugin {
                     (groups::open, groups::show),
                     experience::refresh,
                     shortage::show,
-                    (crate::favourites::show, favourites::show),
+                    (crate::favourites::show, favourites::show, favourites::flash),
+                    (company_editor::frame, company_editor::fill)
+                        .chain()
+                        .before(tips::show)
+                        .run_if(resource_exists::<company_editor::Look>),
                     crate::idle::show,
                     times::show,
                     politics::show,
@@ -167,6 +174,7 @@ impl Plugin for OriginalHudPlugin {
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
                     (
                         laid::show_buttons,
+                        laid::push,
                         (laid::whole_rows, laid::show_bars).chain(),
                         laid::let_go,
                     ),
@@ -694,9 +702,7 @@ pub fn spawn(
             width: at.right - at.left,
         },
     ));
-    let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, Color::srgb_from_array);
-    let short = colour(game.invalid_colour(), Color::srgb(1.0, 0.0, 0.0));
-    let key = colour(game.highlight_colour(), Color::srgb(1.0, 1.0, 0.0));
+    let (short, key) = (short_colour(game), key_colour(game));
     let shortage = named(shortage::WIDGET).map(|w| shortage::build(w, &mut drawer));
     let politics = politics::build(&widgets, &mut drawer, (&mut letters, &mut *faces));
     let times: Vec<_> = (times::WIDGETS.iter())
@@ -802,6 +808,16 @@ fn picture(chain: &[Step], image: Handle<Image>) -> impl Bundle {
         Blocks,
         RelativeCursorPosition::default(),
     )
+}
+
+/// The colour of what the player's short of or can't do.
+fn short_colour(game: &tgdata::GameData) -> Color {
+    (game.invalid_colour()).map_or(Color::srgb(1.0, 0.0, 0.0), Color::srgb_from_array)
+}
+
+/// The colour of the key marked in a name.
+fn key_colour(game: &tgdata::GameData) -> Color {
+    (game.highlight_colour()).map_or(Color::srgb(1.0, 1.0, 0.0), Color::srgb_from_array)
 }
 
 /// Where on the layouts' screen the steps from it lead.

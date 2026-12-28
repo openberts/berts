@@ -185,7 +185,7 @@ impl World {
 
     /// The technologies `owner`'s side holds that the kind of any of
     /// `templates` meets the needs of, the first's kind being known.
-    fn technologies_fitting(&self, owner: u32, templates: &[&Id]) -> Vec<(&Id, Source)> {
+    pub(crate) fn technologies_fitting(&self, owner: u32, templates: &[&Id]) -> Vec<(&Id, Source)> {
         let playing = self.contends(owner);
         let grants = match playing {
             true => self.technologies.get(&owner).map_or(&[][..], Vec::as_slice),
@@ -327,13 +327,31 @@ impl World {
         recruiter: crate::Target,
         organization: &tgmap::Organization,
     ) -> Lacking {
-        let mut out = Lacking::default();
         let members = organization.members.iter().map(|m| &m.template);
-        let mut templates = std::iter::once(&organization.template).chain(members);
-        out.barred = templates.any(|t| self.barred(player, t));
+        let barred = self.barred(player, &organization.template);
+        self.members_lack(player, recruiter, barred, members)
+    }
+
+    /// As [`World::lacks`], for `unit` alone.
+    pub fn unit_lacks(&self, player: u32, building: usize, unit: &Id) -> Lacking {
+        let at = crate::Target::Building(building);
+        self.members_lack(player, at, false, std::iter::once(unit))
+    }
+
+    /// What `recruiter` would need to raise `members` for `player`, whose
+    /// organization's template is `barred` to it or not.
+    fn members_lack<'a>(
+        &self,
+        player: u32,
+        recruiter: crate::Target,
+        barred: bool,
+        members: impl Iterator<Item = &'a Id> + Clone,
+    ) -> Lacking {
+        let mut out = Lacking::default();
+        out.barred = barred || members.clone().any(|t| self.barred(player, t));
         out.hidden = out.barred;
-        for m in &organization.members {
-            let Some(r) = self.rules.requires.get(&m.template) else {
+        for member in members {
+            let Some(r) = self.rules.requires.get(member) else {
                 continue;
             };
             let building = match recruiter {

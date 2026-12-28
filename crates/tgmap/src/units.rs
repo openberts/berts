@@ -456,6 +456,10 @@ impl Blueprint {
         &self.units
     }
 
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
     /// The property a unit needs to fill each slot, such as `front`.
     pub fn kinds(&self) -> &[Id] {
         &self.layout.kinds
@@ -468,13 +472,12 @@ impl Blueprint {
 
     /// How many members each slot of the layout holds once it's filled.
     pub fn numbers(&self) -> Vec<usize> {
-        let start = &self.layout.formations[self.layout.default];
-        start.slots.iter().map(Vec::len).collect()
+        self.layout.numbers()
     }
 
     /// The first locked slot, whose unit a design is known by.
     pub fn front(&self) -> Option<usize> {
-        self.layout.locked.iter().position(|&l| l)
+        self.layout.front()
     }
 
     /// Whether `units`, one for each slot, are a complete design: locked
@@ -1521,6 +1524,7 @@ mod tests {
             locked: Vec::new(),
             required: Vec::new(),
             kinds: Vec::new(),
+            names: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),
         }

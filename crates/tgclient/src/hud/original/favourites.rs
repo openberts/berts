@@ -12,8 +12,9 @@ use tgdata::widgets::{Rect, ViewElement, Widget};
 
 use super::{Drawer, Step, holding, moved, object, on_screen, placed_in, reach};
 use crate::actions::Shown;
+use crate::company_editor;
 use crate::favourites::{self, Bar, FavouriteButton, Looks, Picture};
-use crate::intent::Asks;
+use crate::intent::{Asks, LeftOnly};
 use crate::ui::Blocks;
 
 /// The bar, ready to spawn: its place on the layouts' screen, and its
@@ -21,6 +22,8 @@ use crate::ui::Blocks;
 pub(super) struct Built {
     at: Rect,
     buttons: Vec<Rect>,
+    /// Its highlight's picture, for slicing into nine, and its border.
+    highlight: Option<(Handle<Image>, f32)>,
     /// A button's frame, each picture with where it goes from the button's
     /// corner and when it's drawn.
     frame: Vec<(Rect, ViewElement, Handle<Image>)>,
@@ -88,10 +91,14 @@ impl Built {
             let top = at.top + (slot / columns) as f32 * cell.y + gap.y;
             moved(own, left, top)
         });
+        let highlight = (widget.view.iter().flat_map(|v| &v.children))
+            .filter(|e| e.when.iter().any(|w| w == "TARGETED"))
+            .find_map(|e| super::tips::framed(&mut drawer.pictures, e.tiles.as_ref()?));
         let by = |key: &str| button.fields.number::<f32>(key).unwrap_or(0.0);
         Some(Built {
             at,
             buttons: buttons.collect(),
+            highlight,
             frame,
             icon,
             roles: roles.collect(),
@@ -107,11 +114,21 @@ impl Built {
             RelativeCursorPosition::default(),
         );
         screen.spawn(bar).with_children(|bar| {
+            if let Some((image, border)) = &self.highlight {
+                bar.spawn((
+                    Highlight,
+                    placed_in(self.at, self.at),
+                    super::tips::sliced(image.clone(), *border),
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ));
+            }
             for (slot, &at) in self.buttons.iter().enumerate() {
                 let own = moved(at, -at.left, -at.top);
                 bar.spawn((
                     FavouriteButton(slot),
                     Asks::new(favourites::asks(slot)),
+                    LeftOnly,
                     placed_in(at, self.at),
                     Button,
                     Hovered::default(),
@@ -159,6 +176,23 @@ pub(super) struct Held {
 /// A picture of the frame of the button in this slot, with when it's drawn.
 #[derive(Component)]
 pub(super) struct Frame(usize, ViewElement);
+
+/// The bar's highlight, which flashes while the company editor waits for a
+/// slot to keep its design in.
+#[derive(Component)]
+pub(super) struct Highlight;
+
+pub(super) fn flash(
+    editor: Res<company_editor::Editor>,
+    looks: Option<Res<company_editor::Looks>>,
+    time: Res<Time<Real>>,
+    mut highlights: Query<&mut Visibility, With<Highlight>>,
+) {
+    let lit = company_editor::bar_lit(&editor, looks.as_deref(), time.elapsed_secs());
+    for mut highlight in &mut highlights {
+        highlight.set_if_neq(crate::ui::visible(lit));
+    }
+}
 
 /// Draws each button's frame for the state the mouse puts it in, and hides
 /// the object display's content while the bar is in its place.

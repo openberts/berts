@@ -171,6 +171,51 @@ Text in a Windows face the data names but doesn't hold, such as Arial, is drawn 
 '''
 see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
 
+[[group.divergence]]
+id = "company-editor-captain"
+title = "The captain in the company editor"
+kind = "fix"
+plays-out = "same"
+rules = ["recruiting#editor-captain-not-drawn"]
+text = '''The first front-line unit chosen in K2's company editor shows the captain its template brings at once, where the original's captain panel goes on looking empty until something else redraws it.'''
+see = ["crates/tgclient/src/company_editor.rs"]
+
+[[group.divergence]]
+id = "company-editor-scrolling"
+title = "Scrolling the company editor's units"
+kind = "fix"
+plays-out = "same"
+rules = ["recruiting#editor-scrolling"]
+text = '''The down arrow by a position's units in K2's company editor shows whenever more units follow, builders included, and the mouse wheel stops where the arrows do. The original's doesn't show for builders alone, and its wheel scrolls a list that already fits.'''
+see = ["crates/tgclient/src/company_editor.rs"]
+
+[[group.divergence]]
+id = "company-editor-saving"
+title = "Closing the company editor while it's saving"
+kind = "fix"
+plays-out = "same"
+rules = ["recruiting#save-wait-outlives-editor"]
+text = '''Closing K2's company editor ends its Save button's wait for a favourite's slot, where the original keeps waiting, and uses up the next click on the map or a favourite.'''
+see = ["crates/tgclient/src/company_editor.rs"]
+
+[[group.divergence]]
+id = "favourite-emptied-positions"
+title = "Favourites with positions emptied"
+kind = "fix"
+plays-out = "same"
+rules = ["recruiting#favourite-emptied-position"]
+text = '''A position emptied in a favourite K2 company is still empty the next time the game's started, where the original brings back the unit its template has there.'''
+see = ["crates/tgclient/src/favourites.rs"]
+
+[[group.divergence]]
+id = "favourite-without-front-line"
+title = "Favourites saved with no front line"
+kind = "fix"
+plays-out = "same"
+rules = ["recruiting#save-without-front-line"]
+text = '''Saving a K2 company design with no front-line unit leaves the favourite's slot plainly empty, where the original's goes on showing the design's role icons and cost until the game's next started.'''
+see = ["crates/tgclient/src/favourites.rs"]
+
 [[group]]
 title = "View"
 

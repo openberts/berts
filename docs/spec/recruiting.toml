@@ -141,6 +141,17 @@ tags = ["code", "data"]
 text = '''The editor (`GameOrganizationEditor` in `UI/Game/organization_editor.tgi`) is a panel over the match, not a window that stops it: the game carries on, and the map, control panel and favourites bar beside it work as usual. It covers 798 × 579 from 226, 0, the right of the screen down to y 579, and takes the pointer there as [any widget](interface.toml#widget-pointer-capture) does.'''
 
 [[topic.rule]]
+id = "editor-overlaps"
+tags = ["code", "data"]
+text = '''
+Nothing moves or hides to make room for the editor. Where it overlaps the rest of the match screen ([always-in-front](interface.toml#always-in-front)):
+- The resource bar (605, 0 to the screen's right edge, 25 high) and the [preview bar](economy.toml#preview-bar) directly below it, to y 50, are drawn over the editor's top right corner. `DisplayBannerPanel`, when it shows, is over the editor too.
+- The editor is drawn over everything else it overlaps: the group strip along the top and the message log, from x 226 on, the time message, the upkeep shortage icon, the side panel, and the top of the control panel (to y 579).
+
+What's under the editor shows only faintly: its background is black at 85% opacity (217 of 255).
+'''
+
+[[topic.rule]]
 id = "editor-closes"
 tags = ["code", "data"]
 text = '''The editor's Cancel button, Escape and Backspace each close it and the Recruit menu with it, dropping the design. While it's open Escape does only that, and doesn't bring up the game menu. Anything else that [closes the Recruit menu](#recruit-menu-closes) closes the editor too. The settlement coming under siege closes neither. No key is mapped to its Recruit or Save button.'''
@@ -373,24 +384,58 @@ Templates with a builder unit come first, then the rest, until the 20 slots are 
 '''
 
 [[topic.rule]]
+id = "load-last-company"
+tags = ["code"]
+text = '''The game remembers the last design the player recruited in this match, whether from a favourite or the editor and at whichever settlement, with its hero if it named one. An order refused for gold or the unit limit counts too. Load Last Company would recruit it again at the selected settlement if it's offered there, but nothing in the shipped game gives that command ([recruit-menu](#recruit-menu)).'''
+
+[[topic]]
+title = "Saving a favourite"
+under = "Favourites"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
 id = "save-to-favorites"
 tags = ["code", "data"]
 text = '''
 Only the company editor's design can be stored, so only while the editor is open. Whatever was in the slot is replaced. There are three ways:
-- the editor's Save button, then a click on a slot. Until then the cursor is `save_to_favorite` and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
+- the editor's Save button, then a click on a slot or its recruit key. Until then the [cursor changes](#save-wait-cursor) and the favourites bar's highlight flashes, changing every `UIFlashToggleSeconds` (0.5);
 - a right click on a slot;
 - the slot's `SaveToFavorite` key (Ctrl, or Ctrl and Shift, with the digit), which stores it at once.
 '''
 
 [[topic.rule]]
 id = "save-wait-ends"
-tags = ["code"]
-text = '''The Save button's wait ends on a left click on a slot, which stores the design there, or, storing nothing, on a left or right click on the map. Clicks on other buttons don't end it, and nor does a right click on a slot, though that stores the design too.'''
+tags = ["code", "data"]
+text = '''
+The Save button's wait ends on:
+- a left click on a slot, or the slot's [recruit key](#favourite-click), which stores the design there;
+- a left click on the map, or a right click on the map, the minimap or a blank part of the interface. These store nothing, and ending the wait is all they do: nothing is selected, deselected or ordered and no rally point is set, so the editor stays open;
+- another command that asks for a target being armed, or a dialog opening or closing over the match.
+
+The rest of the interface works as usual meanwhile, and using it doesn't end the wait: clicks on buttons, the editor's included, a left click on the minimap, and a right click on a slot, though that stores the design too.
+'''
 
 [[topic.rule]]
-id = "load-last-company"
+id = "save-wait-cursor"
+tags = ["code", "data"]
+text = '''During the wait the cursor is `save_to_favorite` everywhere, over the interface as well as the map, whatever it points at.'''
+
+[[topic.rule]]
+id = "save-wait-outlives-editor"
 tags = ["code"]
-text = '''The game remembers the last design the player recruited in this match, whether from a favourite or the editor and at whichever settlement, with its hero if it named one. An order refused for gold or the unit limit counts too. Load Last Company would recruit it again at the selected settlement if it's offered there, but nothing in the shipped game gives that command ([recruit-menu](#recruit-menu)).'''
+text = '''Closing the editor, by Escape, Cancel or Recruit, doesn't end the wait: the cursor stays, and the next click on the map is used up ending it. If the Recruit menu is opened again first, a left click on a slot, or its key, ends the wait without recruiting, or stores the design if the editor is open again.'''
+quirk = '''There's nothing left to save once the editor has gone, so closing it was evidently meant to end the wait.'''
+
+[[topic.rule]]
+id = "save-without-front-line"
+tags = ["code"]
+text = '''
+Saving a design before its front-line unit is chosen empties the slot, whatever it held, and the units placed so far can't be got back from it. Clicked, or opened in the editor, it's an [empty slot](#favourite-empty), and it has an empty slot's tooltip. Until the game is next started, though, two traces of the design show:
+- its role icons, for the flank and support units placed;
+- what those units would cost, on the [preview bar](#favourite-preview), while it's pointed at.
+'''
+quirk = '''The slot keeps the units without a company template, which nothing can use and which isn't kept from one run to the next. It was evidently meant to be refused, or to leave the slot plainly empty.'''
 
 [[topic]]
 title = "Cost, limit and time"
@@ -614,16 +659,6 @@ by = "analysis"
 asked = 2026-11-16
 
 [[open]]
-q = '''Whether closing the company editor with Escape while its Save button waits for a slot also ends the wait, or leaves the cursor as it was until the next click.'''
-by = "implementer"
-asked = 2026-12-28
-
-[[open]]
 q = '''What company the order makes when a favourite saved with its captain (a required position) taken out is clicked. The editor lets it be saved, and the bar shows it as offered.'''
-by = "analysis"
-asked = 2026-12-28
-
-[[open]]
-q = '''What a favourite slot holds after the company editor saves a design to it before any front-line unit is chosen: presumably it's emptied.'''
 by = "analysis"
 asked = 2026-12-28

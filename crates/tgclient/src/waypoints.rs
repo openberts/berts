@@ -38,6 +38,9 @@ pub struct Looks {
     /// Those shown instead over where an order can't be given, for the
     /// commands that name one.
     invalid_cursors: HashMap<CommandId, Frames>,
+    /// The one shown everywhere while the company editor's design waits for
+    /// a favourite's slot.
+    keeping: Option<Frames>,
     /// The archive path of each command's order marker's model, by the
     /// command's id.
     markers: HashMap<CommandId, String>,
@@ -151,6 +154,7 @@ pub fn load(
         read.insert(id.clone(), frames.clone());
         frames
     };
+    looks.keeping = frames_of(Some(&Id::from("save_to_favorite")));
     for (id, c) in &by_id {
         if let Some(frames) = frames_of(c.cursor.as_ref()) {
             looks.cursors.insert(id.clone(), frames);
@@ -180,7 +184,11 @@ pub fn load(
 #[allow(clippy::too_many_arguments)]
 pub fn cursor(
     mut commands: Commands,
-    (page, armed): (Res<Page>, Res<crate::special_ops::Armed>),
+    (page, armed, editor): (
+        Res<Page>,
+        Res<crate::special_ops::Armed>,
+        Res<crate::company_editor::Editor>,
+    ),
     looks: Res<Looks>,
     time: Res<Time>,
     pointer: Pointer,
@@ -211,6 +219,11 @@ pub fn cursor(
         (invalid.then(|| looks.invalid_cursors.get(&id)).flatten())
             .or_else(|| looks.cursors.get(&id))
     });
+    let keeping = looks
+        .keeping
+        .as_ref()
+        .filter(|_| crate::company_editor::saving(editor));
+    let frames = keeping.or(frames);
     let icon = match frames {
         Some(f) => {
             let n = f.images.len();

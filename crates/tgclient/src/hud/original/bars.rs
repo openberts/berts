@@ -57,12 +57,6 @@ impl Drawer<'_> {
         (letters, faces): (&mut Letters, &mut Assets<Face>),
     ) -> Bar {
         let number = |key: &str| widget.fields.number::<f32>(key);
-        let flag = |key: &str| {
-            widget
-                .fields
-                .value(key)
-                .is_some_and(|v| v.eq_ignore_ascii_case("true"))
-        };
         let slide = Slide {
             hidden: widget
                 .fields
@@ -70,7 +64,7 @@ impl Drawer<'_> {
                 .and_then(point2)
                 .unwrap_or_default(),
             time: number("slide_time").unwrap_or(0.0),
-            preview: flag("slide_economy_bar"),
+            preview: widget.name == BARS[0],
             out: 0.0,
         };
         let kept = std::mem::take(&mut self.drawn);
@@ -124,6 +118,12 @@ impl Bar {
         short: Color,
     ) {
         let preview = self.slide.preview;
+        // [interface#always-in-front]: ../../../../../docs/spec/interface.toml
+        let layer = if preview {
+            crate::ui::layer::PREVIEW
+        } else {
+            crate::ui::layer::IN_FRONT
+        };
         screen
             .spawn((
                 Node {
@@ -133,6 +133,7 @@ impl Bar {
                     ..default()
                 },
                 self.slide,
+                GlobalZIndex(layer),
                 Pickable::IGNORE,
                 crate::ui::visible(!preview),
             ))
@@ -190,9 +191,10 @@ impl Bar {
     }
 }
 
-/// Slides the bar away while a preview's shown, and shows the preview.
+/// Slides the bar away while a preview's shown, and shows the preview, the
+/// match paused or not.
 pub fn slide(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     previewing: Res<Previewing>,
     mut bars: Query<(&mut Slide, &mut Node, &mut Visibility)>,
 ) {
@@ -220,7 +222,8 @@ pub fn slide(
             node.top = top;
         }
         if slide.preview {
-            visibility.set_if_neq(crate::ui::visible(previewing));
+            // Until it's back behind the bar, where it slides.
+            visibility.set_if_neq(crate::ui::visible(slide.out > 0.0));
         }
     }
 }
@@ -232,7 +235,7 @@ mod tests {
     #[test]
     fn the_bar_slides_to_its_bounds_while_a_preview_shows() {
         let mut app = App::new();
-        app.init_resource::<Time>()
+        app.init_resource::<Time<Real>>()
             .init_resource::<Previewing>()
             .add_systems(Update, slide);
         let still = Slide {

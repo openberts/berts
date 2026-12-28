@@ -1080,6 +1080,66 @@ pub(crate) fn saying<'a>(
     commands.entity(id)
 }
 
+/// Draws each picture among `element`'s children over `at` in `parent`
+/// while the states `parent` is in, as a button is, are those it's for.
+pub(crate) fn lit(
+    commands: &mut Commands,
+    parent: Entity,
+    element: &ViewElement,
+    at: Rect,
+    kit: &mut Kit,
+) {
+    for child in &element.children {
+        let texture = child.texture.as_deref();
+        let Some((image, _)) = texture.and_then(|t| kit.pictures.sized(t)) else {
+            continue;
+        };
+        commands.spawn((
+            Laid::over(child.bounds.place(at), Vec2::ZERO),
+            Node::default(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            Look(vec![child.clone()]),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ));
+    }
+}
+
+/// Something on a button that moves while the button's held down: where it
+/// is, and where it goes.
+#[derive(Component)]
+pub(crate) struct Pushed {
+    pub rest: Vec2,
+    pub held: Vec2,
+}
+
+impl Pushed {
+    /// What's at `at` on the button `widget` lays out.
+    pub fn on(widget: &Widget, at: Rect) -> Pushed {
+        let by = |key: &str| widget.fields.number::<f32>(key).unwrap_or(0.0);
+        let rest = Vec2::new(at.left, at.top);
+        Pushed {
+            rest,
+            held: rest + Vec2::new(by("pressed_client_L"), by("pressed_client_T")),
+        }
+    }
+}
+
+/// Moves what's [`Pushed`] with its button.
+pub(crate) fn push(
+    buttons: Query<Has<bevy::ui::Pressed>>,
+    mut pushed: Query<(&Pushed, &ChildOf, &mut Laid)>,
+) {
+    for (pushed, button, mut laid) in &mut pushed {
+        let held = buttons.get(button.parent()).unwrap_or(false);
+        let at = Some(if held { pushed.held } else { pushed.rest });
+        if laid.at != at {
+            laid.at = at;
+        }
+    }
+}
+
 /// Keeps [`Laid`] nodes and [`Tiling`] pictures to the [`LayoutScale`].
 pub(crate) fn lay(
     scale: Res<LayoutScale>,

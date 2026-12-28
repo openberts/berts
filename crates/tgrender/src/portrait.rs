@@ -17,7 +17,8 @@ use crate::shot;
 use crate::space::{bevy_transform, column, world};
 
 /// The layer sitters are drawn in, which the map's camera and lights
-/// leave alone; a stage [apart](Stage::apart) has the one after.
+/// leave alone; a stage [apart](Stage::apart) has the one after, and a
+/// [third](Stage::third) the one after that.
 const LAYER: usize = 1;
 
 /// Where sitters stand, well under any map, so that nothing of theirs that
@@ -93,6 +94,11 @@ impl Stage {
     /// one that makes, for a second portrait on screen at once.
     pub fn apart(commands: &mut Commands, images: &mut Assets<Image>, width: u32) -> Stage {
         Stage::on_layer(commands, images, width, LAYER + 1)
+    }
+
+    /// A stage apart from both the others.
+    pub fn third(commands: &mut Commands, images: &mut Assets<Image>, width: u32) -> Stage {
+        Stage::on_layer(commands, images, width, LAYER + 2)
     }
 
     fn on_layer(

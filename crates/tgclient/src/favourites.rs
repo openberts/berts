@@ -11,7 +11,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use tgdata::Id;
-use tgsim::Lacking;
+use tgsim::{Design, Lacking};
 
 use crate::actions::Shown;
 use crate::ui::Shade;
@@ -21,13 +21,19 @@ use crate::{Drawn, Loaded};
 pub(crate) const WIDGET: &str = "FavoritesDisplay";
 /// What a favourite's button and key ask for, before its slot.
 const RECRUIT: &str = "RecruitFavorite";
+/// What the key that keeps the company editor's design in a slot asks for,
+/// before the slot.
+const SAVE: &str = "SaveToFavorite";
+/// What a right click on a favourite asks for, before its slot.
+const EDIT: &str = "EditFavorite";
 /// The button that puts the defaults back.
 pub(crate) const RESET: &str = "ResetFavorites";
 /// The button that opens the company editor.
 pub(crate) const CUSTOM: &str = "CustomCompany";
 
-/// A design as it's kept: its template, and the unit in each filled slot
-/// of its layout, by the slot's index.
+/// A design as it's kept: its template, and the unit in each slot of its
+/// layout that's told apart from the template's, by the slot's index, an
+/// emptied one's having no name.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Saved {
@@ -68,6 +74,46 @@ impl Favourites {
         let slots = looks.default(settlement);
         self.0.insert(settlement.to_string(), slots);
     }
+
+    /// Keeps `design` in `settlement`'s `slot`, in place of what's there.
+    /// One with no template yet leaves the slot empty.
+    pub(crate) fn store(&mut self, looks: &Looks, settlement: &Id, slot: usize, design: &Design) {
+        let kept =
+            (self.0.entry(settlement.to_string())).or_insert_with(|| looks.default(settlement));
+        match Saved::of(design) {
+            Some(saved) => kept.insert(slot.to_string(), saved),
+            None => kept.remove(&slot.to_string()),
+        };
+    }
+}
+
+impl Saved {
+    /// `design` as it's kept; none for one with no template.
+    fn of(design: &Design) -> Option<Saved> {
+        let units = design.units.iter().enumerate().map(|(slot, unit)| {
+            let unit = unit.as_ref().map(Id::to_string);
+            (slot.to_string(), unit.unwrap_or_default())
+        });
+        Some(Saved {
+            template: design.template.as_ref()?.to_string(),
+            units: units.collect(),
+        })
+    }
+
+    /// The design this keeps, a slot it says nothing of having the
+    /// template's own unit; none where the template has no such slot.
+    fn design(&self, sim: &tgsim::World) -> Option<Design> {
+        let template = Id::from(self.template.as_str());
+        let mut units = sim.rules().blueprints.get(&template)?.units().to_vec();
+        for (slot, unit) in &self.units {
+            let unit = (!unit.is_empty()).then(|| Id::from(unit.as_str()));
+            *units.get_mut(slot.parse::<usize>().ok()?)? = unit;
+        }
+        Some(Design {
+            template: Some(template),
+            units,
+        })
+    }
 }
 
 /// What the game's data says of favourites, loaded with the match.
@@ -85,6 +131,8 @@ pub struct Looks {
     /// The picture for each part a unit plays, by its property, and for no
     /// unit.
     glyphs: HashMap<Id, String>,
+    /// What each of those parts is called.
+    pub(crate) role_names: HashMap<Id, String>,
     empty: Option<String>,
     /// Each unit's icon.
     icons: HashMap<Id, String>,
@@ -94,6 +142,8 @@ pub struct Looks {
     number: String,
     /// What's asked before a reset.
     pub(crate) reset: String,
+    /// What's said of the key that keeps a design, given the key.
+    pub(crate) save: String,
 }
 
 impl Looks {
@@ -122,6 +172,11 @@ impl Looks {
         self.slots
     }
 
+    /// The icon of `unit`.
+    pub(crate) fn icon(&self, unit: &Id) -> Option<&String> {
+        self.icons.get(unit)
+    }
+
     /// How many small pictures each button has.
     pub(crate) fn roles(&self) -> usize {
         self.kinds.len()
@@ -139,9 +194,7 @@ impl Looks {
 /// A design on the bar.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Favourite {
-    pub(crate) template: Id,
-    /// The unit in each slot of its layout.
-    pub(crate) units: Vec<Option<Id>>,
+    pub(crate) design: Design,
     /// What scripts call its button.
     pub(crate) called: String,
     pub(crate) title: String,
@@ -153,13 +206,26 @@ pub(crate) struct Favourite {
     pub(crate) lines: Vec<Line>,
 }
 
-/// A tooltip's line for what fills a slot.
+/// A line of a tooltip, such as for what fills a slot, its number in a
+/// column of its own.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Line {
     pub(crate) name: String,
-    /// How many there are, where that's several, as the game writes it.
+    /// How many there are, where that's several, as the game writes it, or
+    /// what else is said of what's named.
     pub(crate) number: Option<String>,
     pub(crate) offered: bool,
+}
+
+impl Line {
+    /// A line of what's there to be had.
+    pub(crate) fn new(name: String, number: Option<String>) -> Line {
+        Line {
+            name,
+            number,
+            offered: true,
+        }
+    }
 }
 
 impl Favourite {
@@ -168,7 +234,7 @@ impl Favourite {
     ///
     /// [recruiting#favourite-disabled]: ../../../docs/spec/recruiting.toml
     pub(crate) fn offered(&self) -> bool {
-        self.lacks.is_empty()
+        self.lines.iter().all(|l| l.offered) && self.lacks.is_empty()
     }
 }
 
@@ -203,9 +269,10 @@ pub(crate) fn bar(
     let mut seen: HashMap<Id, usize> = HashMap::new();
     let slots = (0..looks.slots).map(|i| {
         let saved = saved.get(&i.to_string())?;
-        let mut favourite = favourite(sim, looks, names, saved, (building, settlement), player)?;
+        let design = saved.design(sim)?;
+        let mut favourite = favourite(sim, looks, names, design, (building, settlement), player)?;
         // Those of one template are told apart by their order.
-        let nth = seen.entry(favourite.template.clone()).or_default();
+        let nth = seen.entry(Id::from(saved.template.as_str())).or_default();
         *nth += 1;
         if *nth > 1 {
             favourite.called += &format!("-{nth}");
@@ -215,33 +282,21 @@ pub(crate) fn bar(
     Some(slots.collect())
 }
 
-/// The design `saved` keeps, a slot it names no unit for having the
-/// template's own ([recruiting#favourite-emptied-position]); none for one
-/// that can't be made.
-///
-/// [recruiting#favourite-emptied-position]: ../../../docs/spec/recruiting.toml
-fn favourite(
+/// `design` as the bar shows it; none for one with no template, or that
+/// can't be made.
+pub(crate) fn favourite(
     sim: &tgsim::World,
     looks: &Looks,
     names: &HashMap<Id, String>,
-    saved: &Saved,
+    design: Design,
     (building, settlement): (usize, usize),
     player: u32,
 ) -> Option<Favourite> {
-    let template = Id::from(saved.template.as_str());
-    let blueprint = sim.rules().blueprints.get(&template)?;
-    let mut units = blueprint.units().to_vec();
-    for (slot, unit) in &saved.units {
-        *units.get_mut(slot.parse::<usize>().ok()?)? = Some(Id::from(unit.as_str()));
-    }
-    let organization = sim.design(settlement, &template, &units)?;
+    let template = design.template.as_ref()?;
+    let blueprint = sim.rules().blueprints.get(template)?;
+    let organization = sim.design(settlement, &design)?;
     let lacks = sim.lacks(player, building, &organization);
-    // Whether each unit is offered is judged by a company of it alone.
-    let offered = |unit: &Id| {
-        let mut alone = organization.clone();
-        alone.members.retain(|m| m.template == *unit);
-        sim.lacks(player, building, &alone).is_empty()
-    };
+    let units = &design.units;
     let name = |unit: &Id| names.get(unit).map_or(unit.to_string(), Clone::clone);
     let glyph = |unit: &Id| {
         let properties = &sim.rules().kinds.get(unit)?.properties;
@@ -254,7 +309,7 @@ fn favourite(
             Some(Line {
                 name: name(unit),
                 number: (number > 1).then(|| looks.number.replace("%d", &number.to_string())),
-                offered: offered(unit),
+                offered: sim.unit_offered(player, building, unit).1,
             })
         })
         .collect();
@@ -266,11 +321,10 @@ fn favourite(
         called: format!("action.recruit.{}", crate::ui::slug(template.as_str())),
         title,
         icon: front.and_then(|u| looks.icons.get(u).cloned()),
-        roles: roles(looks, blueprint.kinds(), &units, glyph),
+        roles: roles(looks, blueprint.kinds(), units, glyph),
         lacks,
         lines,
-        template,
-        units,
+        design,
     })
 }
 
@@ -317,7 +371,8 @@ fn read(game: &tgdata::GameData, icon: impl Fn(&str) -> Option<String>) -> Looks
     let panel = button.and_then(|b| b.find("RolePanel"));
     let most = button.and_then(|b| b.fields.number("max_roles"));
     let kinds = panel.and_then(|p| p.fields.value("role_property"));
-    let units = game.settlement_units().into_values().flatten();
+    let heroes = game.heroes().into_iter().map(|h| h.id);
+    let units = (game.settlement_units().into_values().flatten()).chain(heroes);
     Looks {
         defaults: game.default_favourites(),
         // None where nothing would show them.
@@ -330,6 +385,7 @@ fn read(game: &tgdata::GameData, icon: impl Fn(&str) -> Option<String>) -> Looks
             .collect(),
         role_rows: (button.and_then(|b| b.fields.number("lines"))).unwrap_or(1),
         glyphs: game.role_glyphs(),
+        role_names: game.role_names(),
         empty: button.and_then(|b| b.fields.image("empty_role_texture")),
         icons: units
             .filter_map(|u| Some((u.clone(), icon(u.as_str())?)))
@@ -337,6 +393,7 @@ fn read(game: &tgdata::GameData, icon: impl Fn(&str) -> Option<String>) -> Looks
         title: said("ui_tooltip_organization_title|s", "%s Company"),
         number: said("ui_tooltip_elements_number|d", "x%d"),
         reset: said("ui_game_confirm_reset_favorites", "Reset Favorites?"),
+        save: said("hotkey_save_to_slot|s", "%s Save to Favorite"),
     }
 }
 
@@ -361,6 +418,38 @@ type Coloured = (String, Option<[u8; 3]>, bool);
 /// The buttons' pictures drawn so far this match.
 #[derive(Resource, Default)]
 pub(crate) struct Drawings(HashMap<Coloured, Option<Handle<Image>>>);
+
+impl Drawings {
+    /// The picture at `path`, its patches filled with `colour` where it's
+    /// given one, and greyed as the original greys a command if it's to be.
+    pub(crate) fn get(
+        &mut self,
+        (game, formats): (&tgdata::GameData, bevy::image::CompressedImageFormats),
+        images: &mut Assets<Image>,
+        path: &str,
+        colour: Option<[u8; 3]>,
+        grey: bool,
+    ) -> Option<Handle<Image>> {
+        let drawn = self.0.entry((path.to_string(), colour, grey));
+        let drawn = drawn.or_insert_with(|| {
+            let mut image = crate::ui::read_image(game, path, formats)?;
+            if let Some(colour) = colour {
+                image = filled(&image, colour)?;
+            }
+            if grey {
+                image = crate::hud::original::grey(&image)?;
+            }
+            Some(images.add(image))
+        });
+        drawn.clone()
+    }
+}
+
+/// The colour that fills the patches of `player`'s units' icons.
+pub(crate) fn patches(sim: &tgsim::World, player: Option<u32>) -> Option<[u8; 3]> {
+    let player = player.and_then(|p| sim.sides.player(p))?;
+    Some(player.rgb.map(|c| (c * 255.0).round() as u8))
+}
 
 /// Where a picture's alpha is low, `colour` in its place, the whole solid.
 fn filled(image: &Image, colour: [u8; 3]) -> Option<Image> {
@@ -402,8 +491,7 @@ pub(crate) fn show(
     let (Some(looks), true) = (looks, shown.favourites.is_some()) else {
         return;
     };
-    let player = local.0.and_then(|p| sim.0.sides.player(p));
-    let colour = player.map(|p| p.rgb.map(|c| (c * 255.0).round() as u8));
+    let colour = patches(&sim.0, local.0);
     for (picture, mut image, mut visibility, shade) in &mut pictures {
         let favourite = shown.favourite(picture.slot);
         let path = match (picture.role, favourite) {
@@ -415,18 +503,8 @@ pub(crate) fn show(
         let handle = path.and_then(|path| {
             let colour = colour.filter(|_| picture.role.is_none());
             let grey = !offered && shade.is_none();
-            let drawn = drawings.0.entry((path.clone(), colour, grey));
-            let drawn = drawn.or_insert_with(|| {
-                let mut image = crate::ui::read_image(&loaded.game, path, formats.0)?;
-                if let Some(colour) = colour {
-                    image = filled(&image, colour)?;
-                }
-                if grey {
-                    image = crate::hud::original::grey(&image)?;
-                }
-                Some(images.add(image))
-            });
-            drawn.clone()
+            let from = (&*loaded.game, formats.0);
+            drawings.get(from, &mut images, path, colour, grey)
         });
         visibility.set_if_neq(crate::ui::visible(handle.is_some()));
         if let Some(handle) = handle
@@ -450,6 +528,21 @@ pub(crate) struct FavouriteButton(pub(crate) usize);
 /// What the button in `slot` asks for.
 pub(crate) fn asks(slot: usize) -> String {
     format!("{RECRUIT} {slot}")
+}
+
+/// What keeping the company editor's design in `slot` is asked by.
+pub(crate) fn saves_in(slot: usize) -> String {
+    format!("{SAVE} {slot}")
+}
+
+/// What a right click on the button in `slot` asks for.
+pub(crate) fn edits(slot: usize) -> String {
+    format!("{EDIT} {slot}")
+}
+
+/// Whether `action`, a key's, keeps the company editor's design.
+pub(crate) fn saves(action: &str) -> bool {
+    action.split(' ').next() == Some(SAVE)
 }
 
 /// Whether `action`, a key's, recruits a favourite.
@@ -495,6 +588,12 @@ pub(crate) fn hovered(buttons: &Query<(&FavouriteButton, &Hovered)>) -> Option<u
     (buttons.iter())
         .find(|(_, hovered)| hovered.get())
         .map(|(button, _)| button.0)
+}
+
+/// `design` as it comes back once it's been kept.
+#[cfg(test)]
+pub(crate) fn kept_and_read(sim: &tgsim::World, design: &Design) -> Option<Design> {
+    Saved::of(design)?.design(sim)
 }
 
 #[cfg(test)]

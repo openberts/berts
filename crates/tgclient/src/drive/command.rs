@@ -23,6 +23,8 @@ use crate::ui::slug;
 /// The button that shows the formation buttons, where they're kept behind
 /// one.
 const PICKER: &str = "formation.picker";
+/// The button of a building's Recruit menu.
+const RECRUIT: &str = "action.recruit";
 
 /// A thing by its id, or the player's first of a template.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -449,7 +451,7 @@ impl Player<'_> {
         };
         match act.as_str() {
             "recruit" if command.at.is_some() => entry("action.recruit-location"),
-            "recruit" => entry("action.recruit"),
+            "recruit" => entry(RECRUIT),
             "research" => entry("action.research"),
             "build" => entry("action.construct"),
             "formation" => self.formations_shown(&what()?),
@@ -510,6 +512,12 @@ impl Player<'_> {
         let selected = self.select(things)?;
         let button = format!("action.{}", slug(action));
         self.back_out(&button)?;
+        // Some of a settlement's are in its Recruit menu.
+        let buttons = self.buttons()?;
+        let shown = |name: &str| buttons.iter().any(|b| b == name);
+        if !shown(&button) && shown(RECRUIT) {
+            self.press(RECRUIT, Mouse::Left)?;
+        }
         self.press(&button, Mouse::Left)?;
         let aiming = self.look()?["aiming"] == true;
         match target {

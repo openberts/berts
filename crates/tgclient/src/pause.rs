@@ -344,6 +344,7 @@ fn toggle(
     sim: Option<Res<Sim>>,
     local: Option<Res<Local>>,
     opposed: Option<Res<crate::leaving::PeopleOpposed>>,
+    editor: Option<Res<crate::company_editor::Editor>>,
 ) {
     let escape = keys.just_pressed(KeyCode::Escape);
     let button = button.0;
@@ -360,6 +361,9 @@ fn toggle(
         }
         return;
     }
+    // Escape closes the company editor, by which the page may be back to the
+    // orders already, and nothing more.
+    let editing = editor.is_some_and(|editor| editor.0.is_some());
     if menu.open {
         // The menu covers its button.
         if escape {
@@ -367,7 +371,7 @@ fn toggle(
         }
     } else if escape && armed.0.is_some() {
         armed.0 = None;
-    } else if button || *page == Page::Orders {
+    } else if button || (*page == Page::Orders && !editing) {
         // What the map was showing of the cursor would otherwise stay up
         // under the menu, as nothing updates it while it's open.
         focus.set_if_neq(Focus::Nothing);
@@ -744,6 +748,19 @@ mod tests {
         escape(&mut app);
         escape(&mut app);
         assert!(!open(&app) && paused(&app));
+    }
+
+    #[test]
+    fn escape_closes_it_over_the_company_editor_but_never_opens_it_there() {
+        let mut app = app();
+        app.insert_resource(crate::company_editor::paging(&[]));
+        escape(&mut app);
+        assert!(!open(&app));
+        app.world_mut().write_message(Intent::from(MENU));
+        app.update();
+        assert!(open(&app));
+        escape(&mut app);
+        assert!(!open(&app));
     }
 
     #[test]

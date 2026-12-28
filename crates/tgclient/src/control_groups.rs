@@ -60,6 +60,23 @@ impl Saved {
         self.organizations.is_empty() && self.building.is_none() && self.flare.is_none()
     }
 
+    /// Whether it holds anything that's gone.
+    fn stale(&self, sim: &World) -> bool {
+        self.organizations.iter().any(|&r| sim.destroyed(r))
+            || self.building.is_some_and(|b| !sim.buildings[b].standing())
+            || self.flare.is_some_and(|id| sim.flare(id).is_none())
+    }
+
+    /// Lets go of what's gone, all of it going with nothing left.
+    fn keep(&mut self, sim: &World) {
+        self.organizations.retain(|&r| !sim.destroyed(r));
+        self.building = self.building.filter(|&b| sim.buildings[b].standing());
+        self.flare = self.flare.filter(|&id| sim.flare(id).is_some());
+        if self.is_empty() {
+            *self = Saved::default();
+        }
+    }
+
     /// It as a selection.
     fn selection(&self) -> Selection {
         match (self.building, self.flare) {
@@ -147,7 +164,7 @@ impl ControlGroups {
     /// as group `n`: whatever it held goes, and what's saved leaves any
     /// other group, a group left empty going. It takes the switch of the
     /// group it was saved from.
-    fn save(&mut self, n: usize, organizations: Vec<usize>, building: Option<usize>) {
+    pub(crate) fn save(&mut self, n: usize, organizations: Vec<usize>, building: Option<usize>) {
         let behavior = self.behavior(&organizations).unwrap_or(false);
         let building = building.filter(|_| organizations.is_empty());
         for g in &mut self.saved {
@@ -179,6 +196,23 @@ impl ControlGroups {
             flare: Some(id),
             ..Saved::default()
         };
+    }
+
+    /// Takes what's gone out of the saved groups, as it goes from the
+    /// selection, so that what's left of a group selected is still that
+    /// group.
+    pub fn keep(&mut self, sim: &World) {
+        for group in &mut self.saved {
+            group.keep(sim);
+        }
+    }
+}
+
+/// Has the saved groups [`keep`](ControlGroups::keep) to what's left after
+/// each tick.
+pub fn keep(sim: Res<Sim>, mut groups: ResMut<ControlGroups>) {
+    if groups.saved.iter().any(|g| g.stale(&sim.0)) {
+        groups.keep(&sim.0);
     }
 }
 
@@ -237,13 +271,7 @@ impl Recall<'_, '_> {
         let sim = &self.sim.0;
         let now = self.time.elapsed_secs_f64();
         let group = &mut self.groups.saved[n];
-        group.organizations.retain(|&r| !sim.destroyed(r));
-        if group.building.is_some_and(|b| !sim.buildings[b].standing()) {
-            group.building = None;
-        }
-        if group.flare.is_some_and(|id| sim.flare(id).is_none()) {
-            group.flare = None;
-        }
+        group.keep(sim);
         if group.is_empty() {
             return;
         }
@@ -571,5 +599,25 @@ mod tests {
             sim.units[u].died = Some(0.0);
         }
         assert_eq!(groups.left(&sim, 0), None);
+    }
+
+    #[test]
+    fn a_saved_group_that_loses_a_regiment_keeps_its_switch() {
+        // `movement#group-behavior-switch`
+        let mut sim = crate::orders::testing::fresh_of(Default::default(), &[1, 1, 1]);
+        let mut groups = ControlGroups::default();
+        groups.save(0, vec![0, 1, 2], None);
+        groups.toggle(&[0, 1, 2]);
+        for u in sim.organizations[1].units.clone() {
+            sim.units[u].died = Some(0.0);
+        }
+        let mut app = App::new();
+        app.insert_resource(groups)
+            .insert_resource(Sim(sim))
+            .add_systems(Update, keep);
+        app.update();
+        let groups = app.world().resource::<ControlGroups>();
+        assert!(groups.grouping(&[0, 2]));
+        assert_eq!(groups.selection(&[0, 2]), Some(0));
     }
 }

@@ -91,7 +91,7 @@ pub enum Lone {
 type Alone = Option<(Lone, usize)>;
 
 /// The match's sun: not the menu backdrop's, still up as the match starts.
-type MatchSun = (
+pub(crate) type MatchSun = (
     With<tgrender::light::MapSun>,
     Without<crate::backdrop::Backdrop>,
 );
