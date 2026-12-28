@@ -1,6 +1,7 @@
 subject = "Research"
 summary = '''How a building researches technologies, who gets them, how they're lost, and how they unlock what a side can recruit.'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "What a building researches"
@@ -17,18 +18,18 @@ text = '''
 `type` says who receives the property when the research completes:
 - `GLOBAL`: the side. Every shipped item is `GLOBAL`.
 - `LOCAL`: the building that researched it.
-- `SUPPORT`: the settlement the building belongs to. Settlements are a grouping of buildings AA never uses: belonging to a city doesn't count, so no AA building has one (see "Who keeps what research gives" for what happens then).
+- `SUPPORT`: the settlement the building belongs to. AA has no settlements, and belonging to a city doesn't count (see "Who keeps what research gives" for what happens then).
 '''
 
 [[topic.rule]]
 id = "list-follows-template"
 tags = ["code"]
-text = '''The list belongs to the building's template, not its owner. A side that captures another nation's research building gets that building's whole list, nation technologies included (the King Tiger on a German motor pool, say), offered and judged by the same rules against the new owner's own technologies. A `GLOBAL` item it finishes is its own for good, even if it loses the building again.'''
+text = '''The list belongs to the building's template, not its owner. A side that captures another nation's research building gets that building's whole list, nation technologies included (the King Tiger on a German motor pool, say), offered and judged by the same rules against the new owner's own technologies. In Kohan II that goes for a captured settlement's structures: a Royalist side holding a Drauga sawmill researches its Royalist items. A `GLOBAL` item it finishes is its own for good, even if it loses the building again.'''
 
 [[topic.rule]]
 id = "required-structures"
 tags = ["code"]
-text = '''`required_structures` is met by a structure of the side's that is finished and of that template, or upgraded from it however many times. Which of the side's structures count follows the researching building: those in its settlement (the centre included) and those belonging to no settlement, but not those in the side's other settlements. AA has no settlements, so there any of the side's finished structures counts, wherever it stands. A structure still being built doesn't count, nor one that's been destroyed, nor one that has left the side (captured, sold, packed up). It's the same test recruiting uses for its `required_structures` ([recruiting](recruiting.toml#offered-greyed-or-hidden)).'''
+text = '''`required_structures` is met by a structure of the side's that is finished and of that template, or upgraded from it however many times. Which of the side's structures count follows the researching building: those in its settlement (the centre included) and those belonging to no settlement, but not those in the side's other settlements. AA has no settlements, so there any of the side's finished structures counts, wherever it stands. A structure still being built doesn't count, nor one that's been destroyed, nor one that has left the side (captured, sold, packed up). No Kohan II item has `required_structures`, so there it only gates recruits. It's the same test recruiting uses for its `required_structures` ([recruiting](recruiting.toml#offered-greyed-or-hidden)).'''
 
 [[topic.rule]]
 id = "downgraded-structures"
@@ -39,12 +40,24 @@ text = '''A structure downgraded below the named template no longer meets it, un
 [[topic.rule]]
 id = "shipped-items"
 tags = ["data"]
-text = '''In shipped data every item takes 60 s and costs only money (50 to 150). The one item with a prerequisite is Germany's King Tiger, which needs `tech_heavy_tank`.'''
+text = '''In AA every item takes 60 s and costs only money (50 to 150). The one item with a prerequisite is Germany's King Tiger, which needs `tech_heavy_tank`. Kohan II's are under [kohan-ii-items](#kohan-ii-items).'''
+
+[[topic.rule]]
+id = "kohan-ii-items"
+tags = ["data"]
+only = ["k2"]
+text = '''
+Every Kohan II item is `GLOBAL`, takes 30 s and costs only gold, 125 to 500 by item and nation. They're researched at a settlement's structures, never at its centre, and each needs the side's faction (`required_properties = faction_council`, say).
+
+- A barracks, blacksmith's foundry or iron exporter, sawmill or wood exporter, and mining post or stone exporter (and the Undead's, Haroun's and Shadow's equivalents) offers a side five technologies: three from the start and two more once it has two particular ones of the three. Until then those two are hidden, not greyed, and then they join the end of the menu.
+- A temple or mage college offers two, both from the start.
+- The two structures a building can be upgraded into have the same list, so what's researched at one is done at the other.
+'''
 
 [[topic.rule]]
 id = "technology-required-properties"
 tags = ["code", "data"]
-text = '''A technology's own `required_properties`, in `properties_technologies.tgi` (for example `tech_mechanized_production` has `mechhq`), aren't a research prerequisite. They pick which of the side's actors the technology applies to (see [economy](economy.toml#what-changes-the-rates)).'''
+text = '''A technology's own `required_properties`, in `properties_technologies.tgi` (for example `tech_mechanized_production` has `mechhq`, and Kohan II's `composite_bows` has `role_archer`), aren't a research prerequisite. They pick which of the side's actors the technology applies to (see [economy](economy.toml#what-changes-the-rates)).'''
 
 [[topic]]
 title = "The Research menu"
@@ -52,7 +65,7 @@ title = "The Research menu"
 [[topic.rule]]
 id = "research-command"
 tags = ["code", "game", "data"]
-text = '''A building with a research list has the `research` command ("Research", `preferred_position` 6) only while at least one of its items is available ([item states](#the-research-menu)). Items that are greyed, hidden or done or under way don't count, so the button goes once everything is researched or queued, and a building whose every item is barred by the map never has one: Tutorial 2's airfield, whose four technologies the map bars, shows only Air Attack, Air Recon and Escort. Pressing it opens the research menu in the grid, like the Deploy menus in [commands](commands.toml#deploy-menus).'''
+text = '''A building with a research list has the `research` command ("Research", `preferred_position` 6, or 0 in Kohan II) only while at least one of its items is available ([item states](#the-research-menu)). Items that are greyed, hidden or done or under way don't count, so the button goes once everything is researched or queued, and a building whose every item is barred by the map never has one: AA's Tutorial 2's airfield, whose four technologies the map bars, shows only Air Attack, Air Recon and Escort. Pressing it opens the research menu in the grid, like the Deploy menus in [commands](commands.toml#deploy-menus).'''
 
 [[topic.rule]]
 id = "menu-layout"
@@ -65,7 +78,7 @@ tags = ["code"]
 text = '''
 Each item is in one of four states:
 - available: a button.
-- greyed: a greyed button, when a prerequisite building is missing. The menu is judged afresh each time it's shown, so losing the last such building greys an item that was available, and getting one back makes it available again.
+- greyed: a greyed button, when a prerequisite building is missing (no Kohan II item has one, so none is ever greyed there). The menu is judged afresh each time it's shown, so losing the last such building greys an item that was available, and getting one back makes it available again.
 - done or under way: the slot stays empty, and the items after it don't move up. That covers an item already researched (for `GLOBAL`, the side has the technology; for `LOCAL`, this building researched it; for `SUPPORT`, the settlement has it), one in this building's queue, and a `GLOBAL` item being researched in any building of the same player. Only that player's own buildings and technologies count: an ally's or teammate's research, finished or under way, doesn't empty the slot, so allies can each research the same technology, at the same time if they like.
 - hidden: no button and no slot, so the items after it move up. That covers a missing prerequisite property, and a technology the side is barred from (see Scenario restrictions).
 '''
@@ -127,7 +140,7 @@ text = '''Prerequisites are judged only when research is ordered. Research under
 [[topic.rule]]
 id = "shared-queue"
 tags = ["code"]
-text = '''Research shares the building's one queue with its recruits, in order. It waits behind them and they wait behind it.'''
+text = '''Research shares the building's one queue with its recruits, in order. (No Kohan II building does both: centres recruit and structures research.) It waits behind them and they wait behind it.'''
 
 [[topic.rule]]
 id = "researching-state"
@@ -177,8 +190,8 @@ text = '''
 A side gets a technology:
 - by finishing `GLOBAL` research;
 - from the scenario: each side's start technologies in the map, and the `kingdom_gains_technology` trigger effect ([triggers](triggers.toml#technologies));
-- from its handicap's property (see [players](players.toml#handicaps)), and from its general's `properties` (none set in shipped data).
-- while it holds a building whose `[StructureComponent]` lists `[TechnologyProperty]` entries (the special operations' supply drops, such as assembly parts, infantry supplies and deployment crates).
+- from its handicap's property (see [players](players.toml#handicaps)), and from its general's `properties` (none set in AA). In Kohan II each faction names one, such as `faction_council`: the side holds it for the whole match, and it's what research and recruits that name a faction ask for;
+- while it holds a building whose `[StructureComponent]` lists `[TechnologyProperty]` entries (AA's special operations' supply drops, such as assembly parts, infantry supplies and deployment crates; Kohan II's [lairs](#lair-technologies)).
 '''
 
 [[topic.rule]]
@@ -197,7 +210,7 @@ tags = ["code"]
 text = '''
 What takes a grant away:
 - a building's grant goes when the building leaves the side (below);
-- start technologies, the handicap's and the general's are never taken away;
+- start technologies, the handicap's and the general's or faction's are never taken away;
 - research's and the trigger's grants are taken away only by the `kingdom_loses_technology` trigger effect, one grant at a time ([triggers](triggers.toml#technologies)). Losing the building that did the research takes nothing away. A researched technology taken away this way is offered in the research menu again, since the side no longer has it.
 '''
 
@@ -208,9 +221,19 @@ text = '''
 A building's grant:
 - It starts the moment the building joins a side: as it appears (made, placed by the map, unpacked or dropped in; a falling crate already counts), or as it changes hands. Being under construction or disabled makes no difference: a building site already grants.
 - A building of an independent side grants nothing.
-- It ends when the building leaves the side: when it changes hands, is sold or packed up, or its remains are taken off the map. A destroyed building keeps granting while its remains stand, `rot_time` + `sink_time` after it's destroyed ([combat](combat.toml#death)); for the supply drops that's 2 seconds, the default.
+- It ends when the building leaves the side: when it changes hands, is sold or packed up, or its remains are taken off the map. A destroyed building keeps granting while its remains stand, `rot_time` + `sink_time` after it's destroyed ([combat](combat.toml#death)); for AA's supply drops that's 2 seconds, the default.
 - On a change of hands the old side's grant goes first (with "technology lost" if it was its last), then the new side's starts (with "technology gained" if it's new to it), at the same moment.
 - Gaining and losing take effect in the tick the building joins or leaves, and units' health and other effects change with it.
+'''
+
+[[topic.rule]]
+id = "lair-technologies"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+Kohan II's technology lairs (`Buildings/LairsTech`) and artifact shrines (`artifact_unit_health` and the like, `Buildings/LairsArtifact`) are how a side comes by technologies nobody researches. While a side holds one, captured from the independents that guard it, it has what the building grants: a lair unlocks one or two kinds of unit (`jotun_temple` grants `tech_jotun`, `mage_tower` both `tech_archmage` and `tech_shadow_knight`), a shrine gives a bonus (`leilas_staff`).
+
+Losing the last such building takes the technology back, so its units can't be recruited any more; companies that already have them keep them. Neither kind can be razed or sold.
 '''
 
 [[topic.rule]]
@@ -253,17 +276,19 @@ A barred technology:
 [[topic.rule]]
 id = "barred-recruits"
 tags = ["code"]
-text = '''A barred unit or truck is hidden in its Deploy menu, keeping its slot empty, as an entry hidden for missing properties does (see [commands](commands.toml#deploy-menus)), and can't be ordered. A barred building can't be built by a unit that builds things.'''
+text = '''A barred unit or truck is hidden in its Deploy menu, keeping its slot empty, as an entry hidden for missing properties does (see [commands](commands.toml#deploy-menus)), and can't be ordered. In Kohan II a barred unit is hidden from company designs the same way ([recruiting](recruiting.toml#type-allowance)). A barred building can't be built by a unit that builds things, nor, in Kohan II, be built as a settlement's structure or [upgraded](buildings.toml#upgrade-order) to.'''
 
 [[topic.rule]]
 id = "unpacking-ignores-restrictions"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Unpacking doesn't look at restrictions: a truck the side already has (placed by the map, given by a trigger, or bought before) unpacks into its building even when that building is barred, and packing back up isn't checked either. Only ordering the truck is barred.'''
 
 [[topic.rule]]
 id = "shipped-restrictions"
 tags = ["data"]
-text = '''Shipped maps use them. 15 of the maps carry groups, mostly campaign missions and the tutorials (the tutorials bar the advanced units and technologies; the Saint-Lô and Normandy missions, and the `(3v3)Saint_lo` skirmish map, bar the King Tiger and its technology for one side, and on two of the three Napalm for the other), plus two developer maps (`DeveloperMaps/(1v1)BorealForest`, `(4FFA)TropicalCruise`) whose group bars a long list of other nations' units and technologies.'''
+text = '''Shipped maps use them. 15 of AA's maps carry groups, mostly campaign missions and the tutorials (the tutorials bar the advanced units and technologies; the Saint-Lô and Normandy missions, and the `(3v3)Saint_lo` skirmish map, bar the King Tiger and its technology for one side, and on two of the three Napalm for the other), plus two developer maps (`DeveloperMaps/(1v1)BorealForest`, `(4FFA)TropicalCruise`) whose group bars a long list of other nations' units and technologies. In Kohan II 13 campaign missions and both tutorials carry groups, and no other map does. They bar units, structures, upgrades of mines and centres and the building of settlements (`settler`, `human_center_citadel`); the only technology any bars is `magic_weapons`, in mission 20 (`kow_c4m20`). Some bar nothing.'''
 
 [[topic]]
 title = "Gating recruits"
@@ -276,7 +301,7 @@ text = '''A recruit is gated on its members: `required_properties` and `required
 [[topic.rule]]
 id = "recruit-property-requirements"
 tags = ["code"]
-text = '''A property requirement is met by the recruiter's own properties or, for a technology, by the side's. Hidden or greyed follows the member's `hide_if_missing_properties` (default true: hidden). A missing building only greys. The details are under [recruiting](recruiting.toml#offered-greyed-or-hidden).'''
+text = '''A property requirement is met by the recruiter's own properties or by the side's (a technology, or in Kohan II its faction's). Hidden or greyed follows the member's `hide_if_missing_properties` (default true: hidden). A missing building only greys. The details are under [recruiting](recruiting.toml#offered-greyed-or-hidden).'''
 
 [[topic.rule]]
 id = "greyed-recruit-tooltip"
@@ -286,9 +311,13 @@ text = '''A greyed recruit's tooltip carries a "Requires" section listing what's
 [[topic.rule]]
 id = "corps-hq-commissioning"
 tags = ["code", "game", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''Commissioning at the Corps HQ is the same recruiting, with the same rules: the trucks are its recruits. For example a Mechanized Division HQ truck needs `mechhqproduction` (which the Corps HQ carries itself) and an Infantry Division HQ (`required_structures`). So it's greyed until one stands.'''
 
 [[topic.rule]]
 id = "corps-hq-research"
 tags = ["data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''No shipped Corps HQ research unlocks a truck. Corps HQ technologies change units and the economy instead.'''
