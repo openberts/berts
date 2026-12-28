@@ -141,6 +141,17 @@ tags = ["code", "data"]
 text = '''The editor (`GameOrganizationEditor` in `UI/Game/organization_editor.tgi`) is a panel over the match, not a window that stops it: the game carries on, and the map, control panel and favourites bar beside it work as usual. It covers 798 × 579 from 226, 0, the right of the screen down to y 579, and takes the pointer there as [any widget](interface.toml#widget-pointer-capture) does.'''
 
 [[topic.rule]]
+id = "editor-overlaps"
+tags = ["code", "data"]
+text = '''
+Nothing moves or hides to make room for the editor. Where it overlaps the rest of the match screen ([always-in-front](interface.toml#always-in-front)):
+- The resource bar (605, 0 to the screen's right edge, 25 high) and the [preview bar](economy.toml#preview-bar) directly below it, to y 50, are drawn over the editor's top right corner. `DisplayBannerPanel`, when it shows, is over the editor too.
+- The editor is drawn over everything else it overlaps: the group strip along the top and the message log, from x 226 on, the time message, the upkeep shortage icon, the side panel, and the top of the control panel (to y 579).
+
+What's under the editor shows only faintly: its background is black at 85% opacity (217 of 255).
+'''
+
+[[topic.rule]]
 id = "editor-closes"
 tags = ["code", "data"]
 text = '''The editor's Cancel button, Escape and Backspace each close it and the Recruit menu with it, dropping the design. While it's open Escape does only that, and doesn't bring up the game menu. Anything else that [closes the Recruit menu](#recruit-menu-closes) closes the editor too. The settlement coming under siege closes neither. No key is mapped to its Recruit or Save button.'''
