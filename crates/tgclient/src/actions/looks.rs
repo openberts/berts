@@ -90,6 +90,35 @@ impl RecruitWords {
     }
 }
 
+/// What the game says of a company that won't let go of its hero, given the
+/// company's name ([companies#attach-detach-refusals]).
+///
+/// [companies#attach-detach-refusals]: ../../../../docs/spec/companies.toml
+#[derive(Clone, Debug)]
+#[cfg_attr(test, derive(Default))]
+pub(crate) struct HeroWords {
+    /// For one marked out of supply.
+    pub(crate) state: String,
+    /// For one that isn't in supply.
+    pub(crate) supply: String,
+    /// For one too small.
+    pub(crate) size: String,
+}
+
+impl HeroWords {
+    /// What's said of the company `name` refused for `refused`; nothing
+    /// where the game says nothing.
+    pub(crate) fn refused(&self, refused: tgsim::Refused, name: &str) -> Option<String> {
+        let said = match refused {
+            tgsim::Refused::Unsettled => &self.state,
+            tgsim::Refused::OutOfSupply => &self.supply,
+            tgsim::Refused::Understrength => &self.size,
+            _ => return None,
+        };
+        Some(super::tips::fill(said, &[name]))
+    }
+}
+
 /// One of the buildings a regiment can put up, as its button shows.
 pub(crate) struct Buildable {
     look: Look,
@@ -169,6 +198,8 @@ pub struct Looks {
     pub(crate) research_requires: String,
     /// What Attach Hero says pressed with no hero chosen.
     pub(crate) choose_hero: String,
+    /// What Detach Hero says refused.
+    pub(crate) hero: HeroWords,
     /// What an order given only on things says given on the ground, with
     /// the order's name.
     pub(crate) no_target: String,
@@ -579,6 +610,17 @@ pub fn setup(
         "ui_error_missing_single_recruit_item",
         "Must select a hero to attach",
     );
+    let hero = HeroWords {
+        state: title(
+            "organization_error_hero_state|s",
+            "%s cannot currently attach or detach heroes",
+        ),
+        supply: title("organization_error_hero_supply|s", "%s out of supply"),
+        size: title(
+            "organization_error_hero_size|s",
+            "%s needs at least two units",
+        ),
+    };
     let kinds = &sim.0.rules().economy.resources;
     let resources = game.resources();
     let ledger = Ledger {
@@ -764,6 +806,7 @@ pub fn setup(
         research_affording,
         research_refused,
         choose_hero,
+        hero,
         no_target,
         no_bombard,
         has,
@@ -903,6 +946,30 @@ mod tests {
         );
         // Where the game says nothing.
         assert_eq!(said(tgsim::Refused::Lacking), None);
+    }
+
+    #[test]
+    fn a_company_that_keeps_its_hero_is_named_in_the_games_words() {
+        let words = HeroWords {
+            state: "%s cannot currently attach or detach heroes".into(),
+            supply: "%s out of supply".into(),
+            size: "%s needs at least two units".into(),
+        };
+        let said = |refused| words.refused(refused, "Pikemen");
+        assert_eq!(
+            said(tgsim::Refused::Unsettled).as_deref(),
+            Some("Pikemen cannot currently attach or detach heroes")
+        );
+        assert_eq!(
+            said(tgsim::Refused::OutOfSupply).as_deref(),
+            Some("Pikemen out of supply")
+        );
+        assert_eq!(
+            said(tgsim::Refused::Understrength).as_deref(),
+            Some("Pikemen needs at least two units")
+        );
+        // Where the game says nothing, as for a company no hero leads.
+        assert_eq!(said(tgsim::Refused::Unable), None);
     }
 
     #[test]

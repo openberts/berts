@@ -237,6 +237,28 @@ pub(crate) fn can(sim: &tgsim::World, player: Option<u32>, give: Give, r: usize)
     player.is_some_and(|p| command().is_some_and(|c| sim.check(p, &c).is_ok()))
 }
 
+/// Why `player`'s organization at `r` refuses `give`, where that's
+/// something the player is told: its button is pressed all the same.
+pub(crate) fn told_refused(
+    sim: &tgsim::World,
+    player: u32,
+    give: Give,
+    r: usize,
+) -> Option<tgsim::Refused> {
+    use tgsim::Refused::{OutOfSupply, Unaffordable, Understrength, Unsettled};
+    let refused = sim.check(player, &give.command(r)?).err()?;
+    let told = match give {
+        Give::Attach => refused == Unaffordable,
+        // A company no hero leads has none to let go of, whatever else
+        // stands in the way.
+        Give::DetachHero => {
+            matches!(refused, Unsettled | OutOfSupply | Understrength) && sim.led_by(r).is_some()
+        }
+        _ => false,
+    };
+    told.then_some(refused)
+}
+
 /// What the game's data has that some orders need, which a match can't
 /// change.
 #[derive(Clone, Copy, Debug, Default)]
@@ -520,13 +542,7 @@ pub(crate) fn ready(
                     _ => selected,
                 };
                 given.iter().any(|&r| {
-                    // What only money stands in the way of is pressed, and refused
-                    // with word of what it costs.
-                    let short = give == Give::Attach
-                        && give.command(r).is_some_and(|c| {
-                            sim.check(player, &c) == Err(tgsim::Refused::Unaffordable)
-                        });
-                    short || can(sim, Some(player), give, r)
+                    told_refused(sim, player, give, r).is_some() || can(sim, Some(player), give, r)
                 })
             }
             (give, _) => give.is_some(),
@@ -899,6 +915,57 @@ mod tests {
             .unwrap();
         assert!(offered(&w, Some(1), &[0], GameHas::default(), None)[i]);
         assert!(!can(&w, Some(1), Give::Attach, 0));
+    }
+
+    #[test]
+    fn a_company_that_cant_let_go_of_its_hero_says_why() {
+        // `companies#attach-detach-refusals`
+        use crate::orders::testing::{fresh_with, squad};
+        use tgsim::Refused;
+        let andyr = Id::from("andyr");
+        let mut rules = tgsim::Rules::default();
+        let mut alone = squad(1, 1);
+        alone.members[0].template = andyr.clone();
+        rules.raisable.insert(andyr.clone(), alone);
+        rules.heroes = vec![tgdata::Hero {
+            id: andyr.clone(),
+            random: true,
+            group: None,
+        }];
+        let logistics = tgdata::Logistics {
+            supply_used: true,
+            detached: false,
+            shortfall_damage: 0.0,
+            attachments: None,
+            recruit_full: false,
+        };
+        rules.logistics.insert("squad".into(), logistics);
+        let mut company = squad(0, 1);
+        let mut second = company.members[0].clone();
+        second.id = 90;
+        company.members.push(second);
+        company.formations[0].offsets.push([1.0, 0.0]);
+        let mut w = fresh_with(rules, &[company]);
+        w.organizations[0].leader = Some(0);
+        w.gain_hero(1, &andyr);
+        let told = |w: &tgsim::World| told_refused(w, 1, Give::DetachHero, 0);
+        // With no hero to let go of, it's only greyed.
+        w.organizations[0].in_supply = false;
+        assert_eq!(told(&w), None);
+        w.organizations[0].in_supply = true;
+        let attach = tgsim::Command::AttachHero {
+            organization: 0,
+            hero: andyr,
+        };
+        w.apply(1, attach).unwrap();
+        assert!(can(&w, Some(1), Give::DetachHero, 0));
+        assert_eq!(told(&w), None);
+        w.organizations[0].in_supply = false;
+        assert_eq!(told(&w), Some(Refused::Unsettled));
+        w.organizations[0].arriving = true;
+        assert_eq!(told(&w), Some(Refused::OutOfSupply));
+        // Another side's is refused without a word.
+        assert_eq!(told_refused(&w, 2, Give::DetachHero, 0), None);
     }
 
     #[test]
