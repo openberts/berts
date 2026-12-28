@@ -137,7 +137,7 @@ A design's tooltip (on a favourite, and on the editor's Recruit button) reads, f
 - on a favourite while the company editor is open, a line with the key that saves to that slot: "%s Save to Favorite" (`hotkey_save_to_slot`), the key in brackets and yellow;
 - the title, "%s Company" (`ui_tooltip_organization_title`) with the name of the front-line unit, in the `ToolTipName` font; the rest is in the default one. A favourite's title has the key that recruits it in front, as [key-in-brackets](commands.toml#key-in-brackets) does: "(1)Bowman Company";
 - after a blank line, "Cost" and "Upkeep" when the design is offered, the template's own plus every position's unit's, as the company will pay them (below). When it isn't, "Requires" and what's missing instead, left out when there's nothing to name, as for a hero who isn't available;
-- after another blank line, a line for each filled position in the layout's order: the unit's name, with "x" and the number (`ui_tooltip_elements_number`) when the position holds more than one. A unit that isn't offered has its line in the colour of the "Requires" heading.
+- after another blank line, a line for each filled position in the layout's order: the unit's name, with "x" and the number (`ui_tooltip_elements_number`) when the position holds more than one. The number isn't written straight after the name but in a column of its own ("Bowman", a gap, then "x4"): it starts `UITabWidth` (`AVars_Locale.tgi`, 100) layout units from the text's left edge, or one space after the name when the name reaches past that. A unit that isn't offered has its line in the colour of the "Requires" heading.
 '''
 
 [[topic]]
