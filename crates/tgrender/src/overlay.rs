@@ -143,9 +143,6 @@ pub struct BannerLayers {
 /// image drawn the same size, one over another.
 #[derive(Resource)]
 pub struct BannerImages {
-    /// Corner brackets around it while the cursor is on the organization, white
-    /// to be tinted.
-    pub focus: Option<Handle<Image>>,
     /// The archive path of each organization template's icon.
     icon_paths: HashMap<Id, String>,
     /// Which banner each organization template flies, each banner's
@@ -154,6 +151,9 @@ pub struct BannerImages {
     /// Each banner plate, by its model's archive path and its shape's
     /// name, once the model's been read.
     plates: HashMap<(String, String), Plate>,
+    /// The square of each model that marks a banner in focus, by its archive
+    /// path, once it's been read.
+    marks: HashMap<String, Plate>,
     /// Images loaded so far, by path.
     loaded: HashMap<String, Option<Handle<Image>>>,
     formats: CompressedImageFormats,
@@ -165,19 +165,12 @@ pub struct BannerImages {
 impl BannerImages {
     /// Banner images for the interface to draw if `srgb`, else for the
     /// world.
-    pub fn load(
-        game: &GameData,
-        images: &mut Assets<Image>,
-        formats: CompressedImageFormats,
-        srgb: bool,
-    ) -> Self {
-        let focus = textures::read(game, "Effects/Selection/BannerFocusBase.tga", formats, srgb)
-            .map(|i| images.add(i));
+    pub fn load(game: &GameData, formats: CompressedImageFormats, srgb: bool) -> Self {
         BannerImages {
-            focus,
             icon_paths: game.banner_icons(),
             banners: game.banners(),
             plates: HashMap::new(),
+            marks: HashMap::new(),
             loaded: HashMap::new(),
             formats,
             srgb,
@@ -251,6 +244,26 @@ impl BannerImages {
     ) -> Option<BannerBuild> {
         let banner = self.banners.banner(&Id::from(template), faction)?.clone();
         self.plate(game, &banner)?.build
+    }
+
+    /// The brackets round the banner of an organization of `template` while
+    /// it's in focus; none where the data gives it no model to draw.
+    pub fn brackets(
+        &mut self,
+        game: &GameData,
+        images: &mut Assets<Image>,
+        template: &str,
+    ) -> Option<Brackets> {
+        let model = self.banners.focused.get(&Id::from(template))?;
+        let mark = match self.marks.get(model) {
+            Some(mark) => mark,
+            None => (self.marks.entry(model.clone())).or_insert(Plate::first(game, model)),
+        };
+        let (path, build) = (mark.image.clone()?, mark.build?);
+        Some(Brackets {
+            image: self.image(game, images, path)?,
+            across: build.across,
+        })
     }
 
     /// How far over the ground the banner of an organization of `template`
@@ -330,6 +343,14 @@ impl BannerImages {
     }
 }
 
+/// The brackets round a banner in focus, white to be tinted.
+#[derive(Clone, Debug)]
+pub struct Brackets {
+    pub image: Handle<Image>,
+    /// How far across their square is, in the units a banner's model is in.
+    pub across: f32,
+}
+
 /// How a banner's model is built, in its own units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BannerBuild {
@@ -354,10 +375,23 @@ impl Plate {
     /// The plate that's the shape named `shape` in the model at `model`.
     fn read(game: &GameData, model: &str, shape: &str) -> Plate {
         let nif = game.read(model).and_then(|b| parse_nif(&b, model));
+        Plate::of(game, nif.as_ref(), model, shape)
+    }
+
+    /// The first shape in the model at `model`, all there is of one that
+    /// marks a banner.
+    fn first(game: &GameData, model: &str) -> Plate {
+        let nif = game.read(model).and_then(|b| parse_nif(&b, model));
+        let shapes = nif.as_ref().map(Nif::shapes).unwrap_or_default();
+        let shape = shapes.first().map_or("", |p| p.shape.av.name.as_str());
+        Plate::of(game, nif.as_ref(), model, shape)
+    }
+
+    fn of(game: &GameData, nif: Option<&Nif>, model: &str, shape: &str) -> Plate {
         Plate {
-            image: plate_image(game, nif.as_ref(), model, shape),
-            framing: nif.as_ref().and_then(|nif| plate_framing(nif, shape)),
-            build: nif.as_ref().and_then(|nif| banner_build(nif, shape)),
+            image: plate_image(game, nif, model, shape),
+            framing: nif.and_then(|nif| plate_framing(nif, shape)),
+            build: nif.and_then(|nif| banner_build(nif, shape)),
         }
     }
 }

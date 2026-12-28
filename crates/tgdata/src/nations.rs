@@ -143,6 +143,9 @@ pub struct Banners {
     /// How far over the ground each template's organizations' banners
     /// stand at rest, by template id.
     pub stands: HashMap<Id, f32>,
+    /// The archive path of the model that marks each template's
+    /// organizations' banners in focus, by template id.
+    pub focused: HashMap<Id, String>,
     /// How much higher banners stand on the move, and the seconds they take
     /// to rise or sink that far.
     pub raise: (f32, f32),
@@ -316,14 +319,21 @@ impl GameData {
             let view = t.view.as_ref()?;
             let banner = not_null(view.banner_ids.clone())?;
             let stands = view.z_offset.unwrap_or(0.0);
-            Some((banner, view.use_faction_banner == Some(true), stands))
+            let focused = not_null(view.focused_vfx.clone());
+            let follows = view.use_faction_banner == Some(true);
+            Some((banner, follows, stands, focused))
         });
         out.raise = (
             self.avar(|v| v.banner_raise_height).unwrap_or(2.0),
             self.avar(|v| v.banner_raise_speed).unwrap_or(0.5),
         );
-        for (template, (banner, follows, stands)) in flies {
+        let vfx = self.vfx();
+        for (template, (banner, follows, stands, focused)) in flies {
             out.stands.insert(template.clone(), stands);
+            let focused = focused.and_then(|id| vfx.get(&id)?.model.clone());
+            if let Some(model) = focused {
+                out.focused.insert(template.clone(), model);
+            }
             if follows {
                 out.follow_faction.insert(template.clone());
             }
@@ -707,20 +717,29 @@ mod tests {
     }
 
     #[test]
-    fn a_banner_stands_at_the_height_its_template_gives_or_inherits() {
+    fn a_banner_has_the_height_and_focus_mark_its_template_gives_or_inherits() {
         let dir = crate::tests::folder(
             "banner-heights",
             &[
-                ("index.lst", "AVars.tgi\nOrganizations/o.tgi\n"),
+                (
+                    "index.lst",
+                    "AVars.tgi\nEffects/e.tgi\nEffects/Mark.nif\nOrganizations/o.tgi\n",
+                ),
                 (
                     "AVars.tgi",
                     "[Vars]\n{\n\tfloat BannerRaiseHeight = 3\n\tfloat BannerRaiseSpeed = 0.25\n}\n",
                 ),
                 (
+                    "Effects/e.tgi",
+                    "[VFX]\n{\n\tcategory = VFXMODEL\n\tids = mark\n\tmodel = Mark.nif\n}\n",
+                ),
+                ("Effects/Mark.nif", ""),
+                (
                     "Organizations/o.tgi",
-                    "[Template Organization]\n{\n\t[View]\n\t\tz_offset = 5\n\t\tbanner_ids = b\n}\n\
+                    "[Template Organization]\n{\n\t[View]\n\t\tz_offset = 5\n\t\tbanner_ids = b\n\
+                     \t\tfocused_vfx = mark\n}\n\
                      [Thing Template=Organization]\n{\n\tIDS = infantry\n}\n\
-                     [Thing Template=Organization]\n{\n\tIDS = drake\n\t[View]\n\t\tz_offset = 8\n}\n",
+                     [Thing Template=Organization]\n{\n\tIDS = drake\n\t[View]\n\t\tz_offset = 8\n\t\tfocused_vfx = NULL\n}\n",
                 ),
             ],
         );
@@ -730,6 +749,10 @@ mod tests {
         let stands = |t: &str| banners.stands.get(&Id::from(t)).copied();
         assert_eq!(stands("infantry"), Some(5.0));
         assert_eq!(stands("drake"), Some(8.0));
+        let focused = |t: &str| banners.focused.get(&Id::from(t)).cloned();
+        let mark = focused("infantry").unwrap();
+        assert!(mark.eq_ignore_ascii_case("Effects/Mark.nif"), "{mark}");
+        assert_eq!(focused("drake"), None);
         assert_eq!(banners.raise, (3.0, 0.25));
         let _ = std::fs::remove_dir_all(dir);
     }

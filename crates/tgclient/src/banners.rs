@@ -13,7 +13,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use tgdata::{GameData, Id};
 use tgrender::camera::RtsCamera;
-use tgrender::overlay::{BannerBuild, BannerImages, mark_material};
+use tgrender::overlay::{BannerBuild, BannerImages, Brackets, mark_material};
 use tgrender::space::world;
 use tgrender::stored::stored;
 use tgsim::Moved;
@@ -61,6 +61,8 @@ pub struct Banner {
     stands: f32,
     /// How its model is built, where it has one to measure.
     build: Option<BannerBuild>,
+    /// How far across its brackets are, in its model's units.
+    brackets: f32,
 }
 
 /// Whether an organization's banner was raised when last looked at, and the
@@ -181,14 +183,13 @@ pub struct MapBanners {
 pub fn setup_banners(
     mut commands: Commands,
     loaded: Res<Loaded>,
-    mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let game = &loaded.game;
-    commands.insert_resource(BannerImages::load(game, &mut images, formats.0, true));
+    commands.insert_resource(BannerImages::load(game, formats.0, true));
     commands.insert_resource(MapBanners {
-        images: BannerImages::load(game, &mut images, formats.0, false),
+        images: BannerImages::load(game, formats.0, false),
         square: meshes.add(Rectangle::new(1.0, 1.0)),
     });
     commands.insert_resource(Scenery(game.scenery()));
@@ -227,6 +228,25 @@ impl Layers<'_, '_, '_> {
         self.spawned.push(layer);
         layer
     }
+
+    /// The layer showing `brackets` round a banner built as `build`, hidden
+    /// until it's in focus.
+    fn add_brackets(&mut self, brackets: Option<Brackets>, build: Option<BannerBuild>) -> Entity {
+        let across = brackets.as_ref().map_or(0.0, |b| b.across);
+        let layer = self.add(&brackets.map(|b| b.image), Color::WHITE, false);
+        let gap = (self.spawned.len() - 1) as f32 * LAYER_GAP;
+        let size = bracket_size(across, build);
+        (self.commands.entity(layer)).insert(Transform::from_xyz(0.0, 0.0, gap).with_scale(size));
+        layer
+    }
+}
+
+/// How big brackets `across` wide are drawn on a banner built as `build`,
+/// as a share of its square
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-decals-brackets)).
+fn bracket_size(across: f32, build: Option<BannerBuild>) -> Vec3 {
+    let share = across / build.unwrap_or(USUAL).across;
+    Vec3::new(share, share, 1.0)
 }
 
 /// A banner, hidden until it's placed, to hold its layers.
@@ -418,6 +438,7 @@ pub fn add_hq_banners(
         let build = banners.build(&loaded.game, template, leaders.banner(owner));
         let stands = banners.stands(template);
         let badge = badge(&sim.0, banners, &loaded.game, assets, template, hq);
+        let brackets = banners.brackets(&loaded.game, assets, template);
         // Its template names none, and never will.
         if icon.is_none() {
             bare.insert(b);
@@ -435,7 +456,7 @@ pub fn add_hq_banners(
         layers.add(&looks.frame, Color::WHITE, true);
         layers.add(&badge, Color::WHITE, true);
         let shortage = layers.add(&looks.shortage, Color::WHITE, false);
-        let focus = layers.add(&drawn.0.images.focus, Color::WHITE, false);
+        let focus = layers.add_brackets(brackets, build);
         let spawned = layers.spawned;
         commands
             .entity(root)
@@ -463,7 +484,6 @@ pub fn show_hq_banners(
     loaded: Res<Loaded>,
     local: Res<Local>,
     focus: InFocus,
-    fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
     cameras: Query<(&Camera, &Transform, &RtsCamera)>,
     mut banners: Query<
@@ -485,6 +505,7 @@ pub fn show_hq_banners(
         return;
     };
     let zoom = rts.zoomed();
+    let letterboxed = crate::curtains::hides_banners(&sim);
     // Whether each owner met since the sim last changed can't pay its
     // upkeep.
     if sim.is_changed() {
@@ -500,10 +521,7 @@ pub fn show_hq_banners(
         }
         let [x, y] = building.position;
         let over = world(x, y, loaded.map.ground.height_at([x, y]) + banner.stands);
-        // The letterbox hides them with the interface, as it does
-        // regiments' banners.
-        let seen = fog.building(b) == crate::fog::Look::Shown
-            && !crate::curtains::hides_interface(&sim, &fixed);
+        let seen = fog.building(b) == crate::fog::Look::Shown && !letterboxed;
         let Some((placed, shown)) = seen
             .then_some(over)
             .and_then(|over| place(camera, view, zoom, banner.build, over))
@@ -563,6 +581,8 @@ pub fn add_banners(
         let looks = banners.layers(&loaded.game, &mut images, template, faction);
         let build = banners.build(&loaded.game, template, faction);
         let stands = banners.stands(template);
+        let brackets = banners.brackets(&loaded.game, &mut images, template);
+        let across = brackets.as_ref().map_or(0.0, |b| b.across);
         // Only organization templates name a banner icon, so a unit outside
         // one, such as a supply truck, flies no banner.
         if icon.is_none() {
@@ -587,7 +607,7 @@ pub fn add_banners(
         let rank = layers.add(&None, white, false);
         // Over the frame's lower edge.
         let badge = layers.add(&None, white, false);
-        let focus = layers.add(&drawn.images.focus, white, false);
+        let focus = layers.add_brackets(brackets, build);
         let spawned = layers.spawned;
         let banner = Banner {
             organization: r,
@@ -605,6 +625,7 @@ pub fn add_banners(
             owner: organization.owner,
             stands,
             build,
+            brackets: across,
         };
         (commands.entity(root).add_children(&spawned)).insert((banner, Rise::default()));
     }
@@ -652,8 +673,7 @@ pub fn show_banners(
     let now = sim.time_at(t);
     let raise = images.images.raise();
     let ground = &loaded.map.ground;
-    // The letterbox hides them with the interface.
-    let letterboxed = crate::curtains::hides_interface(&sim, &fixed);
+    let letterboxed = crate::curtains::hides_banners(&sim);
     // Whether each owner met since the sim last changed can't pay its
     // upkeep.
     if sim.is_changed() {
@@ -740,6 +760,7 @@ pub fn show_banners(
 
 /// Shows on each banner the badge of the HQ its organization is attached
 /// to, or is, and the banner of the faction of the side it's now on.
+#[allow(clippy::too_many_arguments)]
 pub fn badge_banners(
     loaded: Res<Loaded>,
     sim: Res<Sim>,
@@ -747,6 +768,7 @@ pub fn badge_banners(
     mut images: (ResMut<MapBanners>, ResMut<Assets<Image>>),
     mut banners: Query<&mut Banner>,
     mut layers: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<Banner>>,
+    mut sizes: Query<&mut Transform, Without<Banner>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     // Attachments and HQs change only as the sim does, and a banner raised
@@ -765,6 +787,9 @@ pub fn badge_banners(
             let template = organization.template.as_str();
             let looks = banners.layers(&loaded.game, assets, template, faction);
             banner.build = banners.build(&loaded.game, template, faction);
+            if let Ok(mut transform) = sizes.get_mut(banner.focus) {
+                transform.scale = bracket_size(banner.brackets, banner.build);
+            }
             let drawn = [
                 (
                     banner.plate,
@@ -948,6 +973,22 @@ mod tests {
     }
 
     #[test]
+    fn brackets_keep_their_own_size_on_any_banner() {
+        let built = |across| {
+            Some(BannerBuild {
+                across,
+                middle: 0.0,
+                top: 1.0,
+            })
+        };
+        for across in [2.0, 4.0] {
+            let size = bracket_size(3.0, built(across));
+            assert_eq!(size * across, Vec3::new(3.0, 3.0, across));
+        }
+        assert_eq!(bracket_size(USUAL.across, None), Vec3::ONE);
+    }
+
+    #[test]
     fn nearest_banner_wins() {
         let (organization, building) = (Focus::Organization(3), Focus::Building(1));
         assert_eq!(nearest([].into_iter()), None);
@@ -1011,6 +1052,7 @@ mod tests {
             owner: 0,
             stands: 0.0,
             build: None,
+            brackets: 0.0,
         };
         let hq = |building: usize| HqBanner {
             building,
