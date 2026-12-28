@@ -138,7 +138,7 @@ fn build_orders(
     (at, facing): ([f32; 2], [f32; 2]),
     size: f32,
 ) -> Vec<tgsim::Command> {
-    let spots = crate::commanding::spread(sim, selected, at, size);
+    let spots = crate::commanding::spread(sim, (selected, selected), at, size);
     (selected.iter().copied().zip(spots))
         .filter(|&(r, _)| sim.organizations[r].unpacks.is_none())
         .filter(|&(r, _)| sim.buildable(r).contains(template))

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
 
+use crate::control_groups::ControlGroups;
 use crate::{Local, Orders, Raising, Selection, Sim};
 use tgdata::Id;
 use tgsim::Action;
@@ -303,6 +304,10 @@ pub(super) fn play_for(world: &mut World, seconds: f32) -> Result<f32, String> {
     }
     world.insert_resource(orders);
     world.resource_mut::<Selection>().set_if_neq(selection);
+    if let Some(mut groups) = world.remove_resource::<ControlGroups>() {
+        groups.keep(&world.resource::<Sim>().0);
+        world.insert_resource(groups);
+    }
     // However long those took, the match has been played on already.
     crate::ticking::excuse(world);
     // A frame for the screen to catch up with the ticks, such as camera
@@ -378,6 +383,23 @@ mod tests {
         play_for(&mut world, 1.0).unwrap();
         let driver = world.resource::<super::super::Driver>();
         assert!(driver.waiting(), "the next request waits a frame");
+    }
+
+    #[test]
+    fn advance_takes_the_dead_out_of_saved_groups() {
+        // `movement#group-behavior-switch`
+        let mut world = playing_on();
+        let mut sim = crate::orders::testing::fresh_of(Default::default(), &[1, 1, 1]);
+        for u in sim.organizations[1].units.clone() {
+            sim.units[u].died = Some(0.0);
+        }
+        world.insert_resource(Sim(sim));
+        let mut groups = ControlGroups::default();
+        groups.save(0, vec![0, 1, 2], None);
+        groups.toggle(&[0, 1, 2]);
+        world.insert_resource(groups);
+        play_for(&mut world, 1.0).unwrap();
+        assert!(world.resource::<ControlGroups>().grouping(&[0, 2]));
     }
 
     #[test]

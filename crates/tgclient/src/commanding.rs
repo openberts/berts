@@ -401,24 +401,19 @@ pub(crate) fn acknowledge(
 
 /// Where each of `organizations` goes for an order at `[px, py]` on a map
 /// `size` across: the point plus its own position's offset from the
-/// average of theirs, cut to the rules' group zone range at most, so they
-/// keep roughly how they stood.
+/// [centre](World::group_centre) of all those `selected`, cut to the
+/// rules' group zone range at most, so they keep roughly how they stood.
 pub(crate) fn spread(
     sim: &World,
-    organizations: &[usize],
+    (organizations, selected): (&[usize], &[usize]),
     [px, py]: [f32; 2],
     size: f32,
 ) -> Vec<[f32; 2]> {
-    let centres: Vec<[f32; 2]> = (organizations.iter())
-        .map(|&r| sim.regiment_position(r))
-        .collect();
-    let n = centres.len() as f32;
-    let [cx, cy] = centres
-        .iter()
-        .fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n]);
+    let [cx, cy] = sim.group_centre(selected);
     let most = sim.group_zone_range_min();
-    (centres.into_iter())
-        .map(|[x, y]| {
+    (organizations.iter())
+        .map(|&r| {
+            let [x, y] = sim.regiment_position(r);
             let [dx, dy] = [x - cx, y - cy];
             let length = dx.hypot(dy);
             let cut = match length > most {
@@ -434,14 +429,14 @@ pub(crate) fn spread(
 }
 
 /// Gives organizations an order at a point, each keeping its place relative to
-/// the rest within a map `size` across, unless they all go `together` to
-/// the point itself, as a group's do; an order that takes a facing turns
-/// to `facing` once there.
+/// the rest of the player's `selected` within a map `size` across, unless
+/// they all go `together` to the point itself, as a group's do; an order
+/// that takes a facing turns to `facing` once there.
 pub(crate) fn send(
     sim: &World,
     orders: &mut Orders,
     player: u32,
-    organizations: &[usize],
+    (organizations, selected): (&[usize], &[usize]),
     ([px, py], facing): ([f32; 2], Option<[f32; 2]>),
     (aim, together): (actions::Aim, bool),
     size: f32,
@@ -451,7 +446,12 @@ pub(crate) fn send(
     // An unpack has no place round its point, each truck needing its own spot.
     let targets = match together || (orders.gathering() && aim != actions::Aim::Unpack) {
         true => vec![[px, py]; organizations.len()],
-        false => spread(sim, organizations, [px, py], size),
+        false => {
+            let own: Vec<usize> = (selected.iter().copied())
+                .filter(|&r| sim.organizations[r].owner == player)
+                .collect();
+            spread(sim, (organizations, &own), [px, py], size)
+        }
     };
     for (&organization, to) in organizations.iter().zip(targets) {
         let command = match aim {
@@ -582,10 +582,10 @@ mod tests {
     fn organizations_spread_round_a_point_as_they_stand_round_their_centre() {
         let sim = crate::orders::testing::fresh();
         // At 10,10 and 10,20.
-        let spots = spread(&sim, &[0, 1], [30.0, 30.0], 100.0);
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
         assert_eq!(spots, [[30.0, 25.0], [30.0, 35.0]]);
         // Kept on the map.
-        let spots = spread(&sim, &[0, 1], [30.0, 2.0], 100.0);
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 2.0], 100.0);
         assert_eq!(spots, [[30.0, 0.0], [30.0, 7.0]]);
     }
 
@@ -596,7 +596,7 @@ mod tests {
         for u in sim.organizations[0].units.clone() {
             sim.units[u].position[0] += 5.0;
         }
-        let spots = spread(&sim, &[0, 1], [30.0, 30.0], 100.0);
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
         assert_eq!(spots, [[30.0, 25.0], [30.0, 35.0]]);
     }
 
@@ -606,8 +606,19 @@ mod tests {
             group_zone_range_min: 3.0,
             ..Default::default()
         });
-        // 10 apart, so 5 each from their centre: cut to 3.
-        let spots = spread(&sim, &[0, 1], [30.0, 30.0], 100.0);
-        assert_eq!(spots, [[30.0, 27.0], [30.0, 33.0]]);
+        // 10 apart, so 5 each from their average: the later is left out of
+        // it, and cut to 3 from the first.
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 30.0], [30.0, 33.0]]);
+        let spots = spread(&sim, (&[1, 0], &[1, 0]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 30.0], [30.0, 27.0]]);
+    }
+
+    #[test]
+    fn those_selected_that_dont_take_an_order_still_count_towards_the_centre() {
+        // `movement#spread-from-selection-centre`
+        let sim = crate::orders::testing::fresh();
+        let spots = spread(&sim, (&[0], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 25.0]]);
     }
 }
