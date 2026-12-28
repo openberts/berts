@@ -2642,6 +2642,24 @@ fn an_explore_goal_takes_a_unit_that_moves_and_sees() {
     assert!(!explores(&p.thought(&fogged_allies(), 1)));
 }
 
+// computer-players#explore-orders
+#[test]
+fn an_explorer_kept_is_sent_on_at_every_plan() {
+    let mut w = fogged_allies();
+    let mut p = planner(vec![exploring_mood()]);
+    let sent = Command::Explore {
+        organization: 0,
+        to: w.regions.regions[1].centre,
+    };
+    assert!(p.thought(&w, 1).contains(&sent));
+    w.apply(1, sent.clone()).unwrap();
+    // Already on its way there, it's sent again.
+    w.time += 30.0;
+    let orders = p.thought(&w, 1);
+    assert_eq!(p.served(Member::Organization(0)), Some(&Key::Explore(0)));
+    assert!(orders.contains(&sent), "{orders:?}");
+}
+
 // computer-players#explore-worth
 #[test]
 fn an_explorer_counts_by_its_speed_and_sight_as_they_are_now() {
@@ -5918,14 +5936,16 @@ fn a_marked_regiment_made_up_to_strength_is_unmarked_and_given_its_goals_orders(
     // With no new member, it stays marked.
     let orders = super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.retreating(0) && !explores(&orders), "{orders:?}");
+    // It's sent even from where it's already headed for the region.
     let mut w = w;
-    replaced(&mut w, 0);
-    let orders = super::fighting::react(&mut p, &w, 1);
-    assert!(!p.fighting.retreating(0));
     let explore = Command::Explore {
         organization: 0,
         to,
     };
+    w.apply(1, explore.clone()).unwrap();
+    replaced(&mut w, 0);
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(0));
     assert!(orders.contains(&explore), "{orders:?}");
 }
 
