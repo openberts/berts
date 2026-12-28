@@ -807,7 +807,7 @@ impl World {
     /// Sends an organization after `enemy`, or its `unit`; onto one it
     /// has nothing to attack with, or that's no enemy of its, it moves
     /// instead.
-    fn order_pursue(&mut self, organization: usize, enemy: Piece, unit: Option<usize>) {
+    pub(crate) fn order_pursue(&mut self, organization: usize, enemy: Piece, unit: Option<usize>) {
         match self.attacks_as_ordered(organization, enemy, unit) {
             true => self.begin_pursuit(organization, enemy, unit, false),
             false => self.follow(organization, enemy),

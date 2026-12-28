@@ -9,7 +9,7 @@ use tgmap::pathing::CELL_SIZE;
 use tgmap::{Domain, Obstacle, Tile};
 
 use crate::delivery::{Cargo, spot};
-use crate::{Notice, Piece, Refused, World, bounding_radius};
+use crate::{Notice, Piece, Refused, Target, World, bounding_radius};
 
 /// The way what's summoned faces.
 pub(crate) const FACING: [f32; 2] = [0.0, -1.0];
@@ -247,13 +247,15 @@ impl World {
     }
 
     /// Puts down what `operation` summons for `player` at the clear spot
-    /// nearest `at`, telling the side if there's none.
+    /// nearest `at`, telling the side if there's none. Given on `on`, what
+    /// can move sets off to attack.
     pub(crate) fn summon(
         &mut self,
         player: u32,
         operation: &Id,
         summon: &Summon,
         at: [f32; 2],
+        on: Option<Piece>,
     ) -> Result<(), Refused> {
         if !self.summons_to(summon, at) {
             return Err(Refused::Misplaced);
@@ -298,6 +300,9 @@ impl World {
                     operation: operation.clone(),
                     piece: Piece::Organization(r),
                 });
+                if let Some(on) = on {
+                    self.set_on(r, on);
+                }
             }
             None => self.notices.push(Notice::SummonFailed {
                 player,
@@ -305,6 +310,30 @@ impl World {
             }),
         }
         Ok(())
+    }
+
+    /// Orders the organization at `r`, just summoned by an operation given
+    /// on `on`, to attack it if it's an enemy, else whatever last damaged
+    /// it, if that's still there ([special-ops#summon-first-target]).
+    ///
+    /// [special-ops#summon-first-target]: ../../../docs/spec/special-ops.toml
+    fn set_on(&mut self, r: usize, on: Piece) {
+        if self.hostile(r, on) {
+            return self.order_pursue(r, on, None);
+        }
+        let struck = match on {
+            Piece::Organization(o) => self.organizations[o].struck,
+            Piece::Building(b) => self.buildings[b].struck,
+        };
+        let from = struck.and_then(|s| s.from);
+        let Some(from) = from.filter(|&t| self.fighter(t).is_some()) else {
+            return;
+        };
+        let unit = match from {
+            Target::Unit(u) => Some(u),
+            Target::Building(_) => None,
+        };
+        self.order_pursue(r, self.piece(from), unit);
     }
 
     /// As [`World::summon`], for something that can't move, such as a crate.
@@ -461,8 +490,11 @@ mod tests {
     use tgmap::{Domain, Pathing};
 
     use super::*;
-    use crate::testing::{airlift, building, building_of, kind, truck, with_buildings};
-    use crate::{Command, SpecialOp};
+    use crate::testing::{
+        airlift, at_war, battle, building, building_of, kind, rifle, soldier, struck, truck,
+        with_buildings,
+    };
+    use crate::{Command, Order, SpecialOp};
 
     const AT: [f32; 2] = [30.0, 30.0];
 
@@ -578,6 +610,87 @@ mod tests {
             for &v in &units[i + 1..] {
                 assert!(crate::distance(w.units[u].position, w.units[v].position) >= 2.0);
             }
+        }
+    }
+
+    /// Player 1, at war with player 2, with an operation that summons
+    /// riflemen on anything, and a rifleman of each side's by a building
+    /// of each's.
+    fn decoying() -> World {
+        let rifles = || soldier(vec![rifle(12.0, 1.0)]);
+        let mut w = battle(&[1, 2], vec![rifles(), rifles()], at_war());
+        let id = Id::from("decoys");
+        let mut decoys = truck();
+        decoys.template = Id::from("decoys");
+        decoys.unpacks = None;
+        decoys.members[0].fighter = Some(rifles());
+        w.rules.raisable.insert(id.clone(), decoys);
+        (w.rules.operations).insert(id.clone(), crate::testing::summoning("decoys"));
+        let anything = tgdata::Targets {
+            required: vec![Id::from("body")],
+            excluded: vec![Id::from("invulnerable")],
+        };
+        w.rules.operation_targets.insert(id.clone(), anything);
+        w.lead(1, 1000.0, None, vec![SpecialOp::new(id, 100.0, 0.0)]);
+        with_buildings(w, &[building(20, 1, AT), building(21, 2, [60.0, 60.0])])
+    }
+
+    /// Has player 1 summon on `on`, returning the order what comes has
+    /// and the one unit it's after.
+    fn first_order(w: &mut World, on: Option<Piece>) -> (Order, Option<usize>) {
+        let at = [45.0, 45.0];
+        let operation = 0;
+        w.apply(1, Command::Operate { operation, at, on }).unwrap();
+        let o = w.organizations.last().unwrap();
+        (o.order, o.task.quarry)
+    }
+
+    #[test]
+    fn a_summon_attacks_the_enemy_its_operation_was_given_on() {
+        // `special-ops#summon-first-target`
+        let mut w = decoying();
+        let theirs = Piece::Building(1);
+        // Even if something's damaged it.
+        w.buildings[1].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
+        let after = (Order::Pursue(theirs), None);
+        assert_eq!(first_order(&mut w, Some(theirs)), after);
+    }
+
+    #[test]
+    fn a_summon_given_on_anything_else_attacks_what_last_damaged_it() {
+        // `special-ops#summon-first-target`
+        let mut w = decoying();
+        let ours = Some(Piece::Building(0));
+        let (idle, _) = first_order(&mut w, None);
+        assert!(!matches!(idle, Order::Pursue(_)));
+        assert_eq!(first_order(&mut w, ours), (idle, None));
+        w.buildings[0].struck = Some(struck(2, Some(Target::Unit(1)), w.time));
+        let after = (Order::Pursue(Piece::Organization(1)), Some(1));
+        assert_eq!(first_order(&mut w, ours), after);
+        // Aimed at the ground beside it, it's given no order.
+        assert_eq!(first_order(&mut w, None), (idle, None));
+        // Nor is it once what did it is gone, or for a strike's damage.
+        w.units[1].die(w.time);
+        assert_eq!(first_order(&mut w, ours), (idle, None));
+        w.buildings[0].struck = Some(struck(2, None, w.time));
+        assert_eq!(first_order(&mut w, ours), (idle, None));
+    }
+
+    #[test]
+    fn a_summon_given_on_what_can_no_longer_be_targeted_is_called_off() {
+        // `special-ops#clicked-thing-refused`
+        let mut w = decoying();
+        w.buildings[1].fighter.targetable = false;
+        for on in [Piece::Building(1), Piece::Building(9)] {
+            let spent = w.experience(1);
+            let operate = Command::Operate {
+                operation: 0,
+                at: AT,
+                on: Some(on),
+            };
+            assert_eq!(w.apply(1, operate), Err(Refused::Unable));
+            assert_eq!(w.experience(1), spent);
+            assert!(w.summoned.is_empty());
         }
     }
 
