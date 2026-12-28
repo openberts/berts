@@ -1693,16 +1693,17 @@ pub(super) fn unit_orders(
             };
             (!(headed && served)).then_some(order)
         }
-        Work::Explore { .. } => match explore {
-            Some(to) => {
-                let again = served && crate::within(world.destination(r), to, STILL_HEADED * 4.0);
-                (!again).then_some(Command::Explore {
-                    organization: r,
-                    to,
-                })
-            }
-            None => Some(Command::Stop { organization: r }),
-        },
+        // Given even to one already exploring there, which starts over from
+        // the region's centre ([computer-players#explore-orders]).
+        //
+        // [computer-players#explore-orders]: ../../../../docs/spec/computer-players.toml
+        Work::Explore { .. } => Some(match explore {
+            Some(to) => Command::Explore {
+                organization: r,
+                to,
+            },
+            None => Command::Stop { organization: r },
+        }),
         Work::Bombard { target } => {
             // A building out of sight is shelled where it stood by the order
             // itself.
