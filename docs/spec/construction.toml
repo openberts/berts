@@ -1,6 +1,7 @@
 subject = "Construction and repair"
 summary = '''How regiments put up new buildings (AA's engineers and their bunkers), how a building site grows to a finished building, cancelling a site, and how buildings are repaired. The buttons and the Build menu are in [commands](commands.toml#build-menu).'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs. What its engineer companies build is under [kohan-ii-builders](#kohan-ii-builders); a settlement's structures and walls go up by its own workers instead ([settlements](settlements.toml#building-structures)).'''
 
 [[topic]]
 title = "Who builds and what"
@@ -16,6 +17,18 @@ tags = ["code", "data"]
 text = '''A regiment offers what its members can build: the union of their lists, each template once. The first member's entries come in its list order; an entry only a later member lists goes before them. An engineer regiment's six engineers list the same three, so its menu is those three in that order. Its captain lists nothing and adds nothing.'''
 
 [[topic.rule]]
+id = "kohan-ii-builders"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+What Kohan II's companies build, each unit from its nation's own list:
+- Engineers (human `engineer`, Drauga `crafter`, Gauri `forge`, Haroun `caretaker`, Undead `boneweaver`, Shadow `nightbringer`): the nation's outpost and its five mines (gold, stone, wood, iron, mana). A fort is only ever an outpost [upgraded](buildings.toml#upgrade-paths).
+- Settlers (human `pioneer`, Drauga `settler`, Gauri `founder`, Haroun `pilgrim`): the nation's village centre. The Undead's and the Shadow's engineers are their settlers as well, so they build all seven.
+- A centre goes only on a free `marker_settlement` ([centre-on-marker](settlements.toml#centre-on-marker)) and a mine on a free marker of its resource, in the same way. An outpost needs no marker.
+- To build, an outpost costs 80 or 100 gold by nation, a village 80 to 125, a mine 45 to 120 by its resource and nation.
+'''
+
+[[topic.rule]]
 id = "members-on-the-map"
 tags = ["code"]
 text = '''Only members on the map count, wherever they stand: a position still empty, waiting for its member to be recruited or replaced, adds nothing, unlike technologies, where an empty place counts by its unit ([object display](object-display.toml)). The regiment's list is made again each time a member joins it or dies, so it grows as builders arrive and shrinks as they're lost.'''
@@ -23,7 +36,7 @@ text = '''Only members on the map count, wherever they stand: a position still e
 [[topic.rule]]
 id = "filling-regiment"
 tags = ["code", "data"]
-text = '''So a newly recruited engineer regiment, which arrives as its captain alone and fills its places one by one ([supply](supply.toml#recruits-fill-by-resupply)), can't build until its first engineer has joined: until then it has no Build button and the Build key does nothing, and when it's selected with other regiments it ignores their Build order. The button appears, with all three entries, the moment the first engineer joins. Engineer regiments keep the default `recruit_full = false`.'''
+text = '''So a newly recruited engineer regiment, which arrives as its captain alone and fills its places one by one ([supply](supply.toml#recruits-fill-by-resupply)), can't build until its first engineer has joined: until then it has no Build button and the Build key does nothing, and when it's selected with other regiments it ignores their Build order. The button appears, with all three entries, the moment the first engineer joins. Engineer regiments keep the default `recruit_full = false`, as every Kohan II company does.'''
 
 [[topic.rule]]
 id = "when-regiment-can-build"
@@ -47,7 +60,7 @@ text = '''
 Choosing an entry in the Build menu closes the menu and starts aiming the building, in the same way as aiming a Deploy to Location ([deliveries](deliveries.toml#aiming)), with these differences:
 - the cursor is `construct` ("Build Cursor", frames `Cursors/Build_%d.tga`, looping each second);
 - the preview is the one building, at the mouse's place, and the resource bar previews its cost;
-- the building can be turned: pressing on the map and dragging before letting go sets its facing along the drag, unless its template is `axis_locked`. Without a drag it faces the map's default direction (0, −1). No shipped bunker is `axis_locked`.
+- the building can be turned: pressing on the map and dragging before letting go sets its facing along the drag, unless its template is `axis_locked`. Without a drag it faces the map's default direction (0, −1). No shipped bunker is `axis_locked`; every building in Kohan II but the walls is, so nothing a company builds there can be turned.
 '''
 
 [[topic.rule]]
@@ -55,7 +68,7 @@ id = "preview-snap"
 tags = ["code", "data"]
 text = '''
 A `tile_locked` template's preview doesn't follow the mouse freely: it jumps from place to place on the tile grid, so that its blocking shape covers whole tiles. Each of x and y is taken to the nearest whole tile (`round(x ÷ tile) × tile`) when the shape spans an even number of tiles that way, and to the nearest tile centre (half a tile off the grid) when it spans an odd number. The span is the shape's width (x) or depth (y) in tiles, rounded to the nearest whole number, as the template gives it, unturned: a `SQUARE`'s `square_size`, a `RECT`'s `rect_width` and `rect_height`, a `CIRCLE`'s diameter, a `POINT` 0.
-- Every building but the villages is `tile_locked` (`template_building.tgi`), so Build and Unpack previews snap. With 2-unit tiles a Corps HQ (`SQUARE` 10, five tiles) sits on tile centres, an artillery brigade (`SQUARE` 8, four tiles) and a bunker (`CIRCLE` of radius 2, two tiles) on tile corners.
+- Every building but AA's villages and Kohan II's walls is `tile_locked` (`template_building.tgi`), so Build and Unpack previews snap. With 2-unit tiles a Corps HQ (`SQUARE` 10, five tiles) sits on tile centres, an artillery brigade (`SQUARE` 8, four tiles) and a bunker (`CIRCLE` of radius 2, two tiles) on tile corners.
 - While a drag turns the preview, the pressed place is snapped the same way.
 - The place tested, shown and given with the order is the snapped one, so the building is made exactly where the preview stood (the half-tile snap of [objects](objects.toml#tile-locked) then moves nothing).
 - A preview of a regiment (Deploy to Location) snaps only if a member's template is `tile_locked`, by the first such member's shape. No stock regiment has one.
@@ -74,7 +87,6 @@ text = '''Room to stand is tested with the building's shape padded by `BuildingP
 [[topic.rule]]
 id = "placement-click"
 tags = ["code"]
-checked = ["aa", "k2"]
 text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing: no sound plays and no message is posted. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered. The minimap is as for Deploy to Location, in both games: a click there moves the view and aiming carries on ([deliveries](deliveries.toml#map-view-only)).'''
 
 [[topic.rule]]
@@ -98,7 +110,7 @@ title = "Going to the site"
 [[topic.rule]]
 id = "walk-to-site"
 tags = ["code", "data"]
-text = '''The regiment walks to the place as on a move to that spot (there's no thing there yet to move to). At each of its looks at the order it checks the place's tile, and it starts building ([arrival-checks](#arrival-checks)) as soon as that tile lies inside its control zone ([objects](objects.toml#zones)), wherever it is on its route. It never has to reach the place: with the stock `control_range` of 18 every AA regiment has (modifiers can change it), it starts once the place is within about 18 of the regiment's own position ([movement](movement.toml#regiment-position)), by the zone's walk over tiles, which buildings don't block. So builders sent past buildings start as soon as they're near enough, whichever side they come from, and close in from there as the work has it ([closing-in](#closing-in)).'''
+text = '''The regiment walks to the place as on a move to that spot (there's no thing there yet to move to). At each of its looks at the order it checks the place's tile, and it starts building ([arrival-checks](#arrival-checks)) as soon as that tile lies inside its control zone ([objects](objects.toml#zones)), wherever it is on its route. It never has to reach the place: with the stock `control_range` of 18 every AA regiment has, or 14 for a Kohan II company (modifiers can change it), it starts once the place is within about that far of the regiment's own position ([movement](movement.toml#regiment-position)), by the zone's walk over tiles, which buildings don't block. So builders sent past buildings start as soon as they're near enough, whichever side they come from, and close in from there as the work has it ([closing-in](#closing-in)).'''
 
 [[topic.rule]]
 id = "walk-given-up"
@@ -143,7 +155,7 @@ title = "The site"
 [[topic.rule]]
 id = "site-health"
 tags = ["code", "data"]
-text = '''A site starts with 1 health, against the template's full health (1250 for a bunker, 1000 for the AA and artillery batteries). It's finished the moment its health reaches full.'''
+text = '''A site starts with 1 health, against the template's full health (1250 for a bunker, 1000 for the AA and artillery batteries; in Kohan II 1200 to 1500 for a village, 700 to 1500 for an outpost, 250 to 750 for a mine). It's finished the moment its health reaches full.'''
 
 [[topic.rule]]
 id = "under-construction"
@@ -154,7 +166,8 @@ While under construction (the data's `construction` state, "Under Construction")
 - has no weapons, so a bunker doesn't fire, and provides no supply, recruiting or research, and produces nothing;
 - pays its upkeep from the start (3 ammo for a bunker, 5 and 7 for the batteries); bunkers use no building limit;
 - offers only Cancel (`construction_cancel`): no Sell, Raze or Upgrade;
-- doesn't count towards keeping its side in the match, even where the finished building would ([outcome](outcome.toml); bunkers never do).
+- doesn't count towards keeping its side in the match, even where the finished building would ([outcome](outcome.toml); bunkers never do);
+- in Kohan II has no denizens yet, so no militia comes out for it, nor any worker.
 '''
 
 [[topic.rule]]
@@ -162,16 +175,18 @@ id = "site-appearance"
 tags = ["code", "game", "data"]
 text = '''
 How a site looks while it goes up:
-- The building's own model, whole, sunk into the ground by the model's height times the share of health missing (1 − health / full health): `construction_raise_vfx`, a `VFXConstructionRaiseModifier` started on entering the `construction` state at `BASE`. So a new site is all but buried and rises smoothly with its health, standing at full height when finished. Shaking and swaying (`apply_shaking`, `apply_swaying`) are off in the stock effect. Parts the effect doesn't move, such as a bunker's gun turret, show at their full height over the footing from the start.
+- The building's own model, whole, sunk into the ground by the model's height times the share of health missing (1 − health / full health): `construction_raise_vfx`, a `VFXConstructionRaiseModifier` started on entering the `construction` state at `BASE`. So a new site is all but buried and rises smoothly with its health, standing at full height when finished. Shaking and swaying (`apply_shaking`, `apply_swaying`) are off in AA's effect; Kohan II's sites shake. Parts the effect doesn't move, such as a bunker's gun turret, show at their full height over the footing from the start.
 - The `Stage<n>` and `Final` nodes the templates name (`construction_node_name_prefix`, `finished_node_name`) are loaded but never used: there are no stages.
-- Over it, the scaffold `bunker_construction` (`Effects/Construction/Construction.nif`, timber beams and scaffolding): it rises out of the ground into place over its 1.33 second animation as the site appears, then holds there.
-- Dust, `building_pack` (`Construction/Pack.nif`), while the site is in `active_construction` ("Active Construction"). Once a second, a site (or a building being upgraded) is put in that state if its health changed, by healing or by damage, within the last `ActiveConstructionTimeout` (2.5) seconds, and taken out of it otherwise. Entering it starts the dust, which puffs for its model's 4 seconds of emission, and leaving it stops the dust at once, cut off mid-puff if need be ([effects](effects.toml#how-long)). Builders healing once a second keep the state on, so a site at work shows one 4-second burst as work begins, then none until work stops for over 2.5 seconds and starts again; the state ends 2.5 to 3.5 seconds after the last heal, finishing included.
+- Over it, in AA, the scaffold `bunker_construction` (`Effects/Construction/Construction.nif`, timber beams and scaffolding): it rises out of the ground into place over its 1.33 second animation as the site appears, then holds there.
+- Dust, in AA `building_pack` (`Construction/Pack.nif`), while the site is in `active_construction` ("Active Construction"). Once a second, a site (or a building being upgraded) is put in that state if its health changed, by healing or by damage, within the last `ActiveConstructionTimeout` (2.5) seconds, and taken out of it otherwise. Entering it starts the dust, which puffs for its model's 4 seconds of emission, and leaving it stops the dust at once, cut off mid-puff if need be ([effects](effects.toml#how-long)). Builders healing once a second keep the state on, so a site at work shows one 4-second burst as work begins, then none until work stops for over 2.5 seconds and starts again; the state ends 2.5 to 3.5 seconds after the last heal, finishing included.
+
+Kohan II's scaffolds and smoke are its races' own ([effects](effects.toml)).
 '''
 
 [[topic.rule]]
 id = "site-object-display"
 tags = ["code", "data"]
-text = '''What the object display shows for a site: its state line reads "Under Construction" (`actor_states_construction_name`), the highest-priority state it holds (`construction` has priority 10, `active_construction` 2). It has no weapons, so no attack values, only the shield. Nothing else is drawn for a site: the area right of the portrait shows the control panel's background, which is where the large nation emblem comes from ([object display](object-display.toml#object-display-a-lone-things-panel)). In the several-thing display its card's picture is greyed while it's under construction or being upgraded.'''
+text = '''What the object display shows for a site: its state line reads "Under Construction" (`actor_states_construction_name`), the highest-priority state it holds (`construction` has priority 10, `active_construction` 2). It has no weapons, so no attack values, only the shield. In AA nothing else is drawn for a site: the area right of the portrait shows the control panel's background, which is where the large nation emblem comes from ([object display](object-display.toml#object-display-a-lone-things-panel)). In the several-thing display its card's picture is greyed while it's under construction or being upgraded.'''
 
 [[topic.rule]]
 id = "finishing"
@@ -180,18 +195,22 @@ text = '''
 On finishing:
 - it gets everything a finished building has (its guns start working) and its full set of commands;
 - it starts counting towards keeping its side in the match, if its template is one that counts;
-- its owner gets "%s construction complete" (`building_construction_complete`, the building's name, with `building_construction_complete_sfx`) ([messages](messages.toml)); seen as "Bunker construction complete";
+- its owner gets "%s construction complete" (`building_construction_complete`, the building's name, with `building_construction_complete_sfx`) ([messages](messages.toml)); seen as "Bunker construction complete". A wall piece posts nothing;
 - its `WhenConstructed` effects play (for a bunker, the ground decal for the terrain: `ground_bunker_dirt`, `_desert` or `_snow`), and its `WhenLeave` `construction` sound plays (a bunker's `bunker_construction_complete`, BuildBunkerComplete.wav, to its owner);
 - the effects its entering construction started end with the state, by the game's rule for permanent attached effects ([effects](effects.toml#how-long)): the scaffold goes and the model is no longer lowered. Leaving the state starts `bunker_deconstruction` (`Deconstruction.nif`), the scaffold sinking back into the ground over 1.33 seconds.
-- So a finished building never sinks, however damaged: only a site under construction (or a building being upgraded, which also starts from part health) is drawn lowered.
+- So a finished building never sinks, however damaged: only a site under construction is drawn lowered, not even one being [upgraded](buildings.toml#upgrade-work), though that starts from part health.
 '''
 
 [[topic.rule]]
 id = "settlement-founded"
-tags = ["code"]
+tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
-text = '''A finished settlement centre founds its settlement.'''
+text = '''
+A finished settlement centre founds its settlement, and the company that finished it goes in to stay: the one whose unit did the last use of work, unless it already has a home. It drops its orders, walks to the centre and leaves the map there, and that's the end of it. The village doesn't gain workers by it, as its own are there from the start ([denizen-inventory](settlements.toml#denizen-inventory)). Other companies that helped stay out.
+
+A Haroun village grows by itself, so no company finished it, and the pilgrims stay on the map, free to found another.
+'''
 
 [[topic]]
 title = "Building and repairing work"
@@ -200,7 +219,22 @@ intro = '''The same work raises a site and mends a damaged building: each use of
 [[topic.rule]]
 id = "construct-and-repair"
 tags = ["code", "data"]
-text = '''An engineer has two such abilities, both healing 5 per use (`RepairEffect amount = 5`), with range 1: "Construct" (`AAConstructAction`) for a site, and "Repair" (`AARepairAction`) for a finished building. Each plays `hammer` and the `build1` animation.'''
+text = '''
+A builder has two such abilities, "Construct" for a site and "Repair" for a finished building, both with range 1.
+- AA's engineer heals 5 per use with either (`RepairEffect amount = 5`; `AAConstructAction`, `AARepairAction`). Each plays `hammer` and the `build1` animation.
+- Kohan II's units heal by these amounts (`HealEffect`), playing `build1` or `build2`:
+
+| Unit | Construct | Repair |
+| --- | --- | --- |
+| human `engineer`, Drauga `crafter`, Undead `boneweaver` | 5 | 10 |
+| Gauri `forge` | 8 | 16 |
+| Shadow `nightbringer` | 8 | 12 |
+| Haroun `caretaker` | 1 | 10 |
+| human `pioneer`, Drauga `settler`, Gauri `founder` (centres) | 20 | none |
+| Haroun `pilgrim` | none | none |
+
+Haroun sites also [heal by themselves](buildings.toml#siege-effects), a village 5 a second (`haroun_village_autoheal`) and anything else 15 (`haroun_autoheal`), so a pilgrim company's village rises with nobody working on it. A settlement's or outpost's own workers have a third ability, for both jobs ([structure-raising](settlements.toml#structure-raising)).
+'''
 
 [[topic.rule]]
 id = "heals-at-key-point"
@@ -208,7 +242,7 @@ tags = ["code", "data"]
 text = '''
 A use of either works as an attack's does ([combat](combat.toml#firing-and-moving)):
 - The engineer stops, faces the building at once and stands still until the use ends.
-- The health is added at the key point of `build1`, 0.1 seconds into its 1 second, not at the start or the end ([combat](combat.toml#shot-at-key-point)).
+- The health is added at the key point of `build1`, 0.1 seconds into its 1 second (0.4 to 0.6 by unit in Kohan II), not at the start or the end ([combat](combat.toml#shot-at-key-point)).
 - The building is tested again then ([combat](combat.toml#target-gone-while-turning)): it gets nothing if it's gone, at full health, or no longer something that ability works on ([work-targets](#work-targets)), such as a site finished by another engineer a moment before. Its distance isn't tested again.
 - If the engineer sets off before the key point, the heal is lost; if he sets off after it, the health already added stays ([combat](combat.toml#use-cut-short)).
 '''
@@ -220,31 +254,37 @@ then = { first_heal_at_seconds = 0.1, next_heal_at_seconds = 1.1 }
 [[topic.rule]]
 id = "heal-rate"
 tags = ["code", "game", "data"]
-text = '''How often each engineer heals: once a second. Both abilities' own definitions set `recharge_time = 0.0` (`AARepairLocal`, `AAConstructLocal`), and that's what applies, not the 1.5 of `AARepairAllAction` their templates inherit ([data](data.toml#templates)). So the recharge is the length of the `build1` animation, exactly 1 second, counted from the animation's start ([combat](combat.toml#recharge-time)): it runs out as the animation ends, and the engineer starts the next use then.'''
+text = '''How often each engineer heals: once a second, in both games. The abilities' own definitions set `recharge_time = 0.0`, and in AA (`AARepairLocal`, `AAConstructLocal`) that's what applies, not the 1.5 of `AARepairAllAction` their templates inherit ([data](data.toml#templates)). So the recharge is the length of the `build1` animation (in Kohan II `build1` or `build2`, for every unit), exactly 1 second, counted from the animation's start ([combat](combat.toml#recharge-time)): it runs out as the animation ends, and the engineer starts the next use then.'''
 
 [[topic.rule]]
 id = "recharge-time-multipliers"
 tags = ["code", "data"]
-text = '''A `RECHARGE_TIME` multiplier above 1 doesn't speed up building or repairing, since each use still lasts its 1-second animation; only a change to the amount (`ABILITY_HEAL`) does. One below 1 slows it, stretching the 1-second recharge: under a Smoke Barrage (0.5) it's 2 seconds. An engineer whose use has ended but who isn't recharged stands and tries again every 0.6 seconds, so he then heals about every 2.2 seconds.'''
+text = '''A `RECHARGE_TIME` multiplier above 1 doesn't speed up building or repairing, since each use still lasts its 1-second animation; only a change to the amount (`ABILITY_HEAL`) does. One below 1 slows it, stretching the 1-second recharge: under a Smoke Barrage (0.5) it's 2 seconds. An engineer whose use has ended but who isn't recharged stands and tries again every 0.6 seconds, so he then heals about every 2.2 seconds. Kohan II's only one, `opal_rings` (+0.2), so changes nothing here.'''
 
 [[topic.rule]]
 id = "observed-build-times"
 tags = ["game"]
+only = ["aa"]
+checked = ["aa"]
 text = '''In the game a Soviet engineer regiment (5 a use) took about 40 seconds over a 1250-health bunker, and a USA one with Construction Battalions (8 a use) under 30, against about 42 and 26 by this rule (a 1.5-second recharge would give 62 and 39). The game clock under Wine kept to the wall clock in these runs.'''
 
 [[topic.rule]]
 id = "work-targets"
 tags = ["data"]
 text = '''
-What each may work on (`targets`):
+What each may work on (`targets`), in AA:
 - Construct: a thing with a `ConstructionComponent` (`constructable`), under construction, of a template in the unit's own build list (not `cannot_build`), owned by its side or an ally (`friend`);
 - Repair: a `constructable` thing not under construction, own or an ally's. `constructable` things are every building and the battleships, which carry a `ConstructionComponent`; units, trucks and the like can't be repaired.
+
+In Kohan II:
+- Construct is the same, but an engineer can't work on a settlement centre, and a settler (or a Shadow or Undead engineer raising a village) only on his own side's;
+- Repair takes any `constructable` thing not under construction that isn't an enemy's: own, allied, neutral or nobody's. A building being [upgraded](buildings.toml#upgrade-work) counts, so engineers told to repair it speed the upgrade.
 '''
 
 [[topic.rule]]
 id = "heal-amount"
 tags = ["code", "data"]
-text = '''Each use adds `amount` plus the unit's `ABILITY_HEAL` additions (none below 0). Construction Battalions research (`tech_construction_battalions`, `+3` for `engineer`) makes it 8.'''
+text = '''Each use adds `amount` plus the unit's `ABILITY_HEAL` additions (none below 0). Construction Battalions research (`tech_construction_battalions`, `+3` for `engineer`) makes it 8. Kohan II has no such modifier.'''
 
 [[topic.rule]]
 id = "full-health-cap"
@@ -258,13 +298,13 @@ text = '''
 When a regiment works on a building:
 - it closes in as on an attack order, until it's within reach of the building ([closing-in-reach](#closing-in-reach));
 - then every member with the regiment ([supply](supply.toml#member-with-regiment)) that can work on it does, each moving until it's within its ability's range ([movement](movement.toml#stopping-in-range)) and using it again as each use ends; members that can't (an engineer regiment's captain) move up to the building and stop against it, never on it ([movement](movement.toml#already-overlapping-ignored)). The members are given their work afresh each time the regiment looks at the building, so an engineer that joins while it builds, or comes back from straying, walks to the building and joins in once it's with the regiment; one still away from it doesn't help;
-- stacking is plain addition: every member of every regiment on the building heals it; the captain doesn't. An engineer regiment has six engineers (its layout's first slot, `front`, holds 3, then three more single slots) and its captain, so it adds 30 health a second, 48 with Construction Battalions: a bunker takes about 42 seconds from 1 health, or 26.
+- stacking is plain addition: every member of every regiment on the building heals it; the captain doesn't, unless he's a builder himself. An AA engineer regiment has six engineers (its layout's first slot, `front`, holds 3, then three more single slots) and its captain, so it adds 30 health a second, 48 with Construction Battalions: a bunker takes about 42 seconds from 1 health, or 26.
 '''
 
 [[topic.rule]]
 id = "closing-in-reach"
 tags = ["code", "data"]
-text = '''A regiment is within reach of a building it works on when its position (its own, [movement](movement.toml#regiment-position), not its members' average) is within `CAITargetInRangeZOCMultiplier` (0.6) times its control range of the building's centre (10.8 at AA's stock range of 18), and the building is inside its control zone, as for an attack ([combat](combat.toml#attack-thing)). It's tested at each of the regiment's looks before it moves, so a regiment already that near starts work at once, wherever its members stand. Further off, it moves towards the building's centre (the building is no obstacle to its planning, [movement](movement.toml#destination-made-standable)) and starts as soon as it's within reach on the way; it never starts work out of reach. If that move is given up first, as any regiment's move to a thing can be ([movement](movement.toml#regiment-arrival)), the work ends with it and the regiment rests where it stopped.'''
+text = '''A regiment is within reach of a building it works on when its position (its own, [movement](movement.toml#regiment-position), not its members' average) is within `CAITargetInRangeZOCMultiplier` (0.6 in AA, 1 in Kohan II) times its control range of the building's centre (10.8 at AA's stock range of 18, 14 at Kohan II's of 14), and the building is inside its control zone, as for an attack ([combat](combat.toml#attack-thing)). It's tested at each of the regiment's looks before it moves, so a regiment already that near starts work at once, wherever its members stand. Further off, it moves towards the building's centre (the building is no obstacle to its planning, [movement](movement.toml#destination-made-standable)) and starts as soon as it's within reach on the way; it never starts work out of reach. If that move is given up first, as any regiment's move to a thing can be ([movement](movement.toml#regiment-arrival)), the work ends with it and the regiment rests where it stopped.'''
 
 [[topic.rule]]
 id = "building-ends"
@@ -274,17 +314,19 @@ text = '''Building a site goes on until it's finished, the site is gone, or the 
 [[topic.rule]]
 id = "repair-ends"
 tags = ["code"]
-text = '''Repairing a finished building ends when it's at full health, when it's gone, or as soon as the regiment's side is in an upkeep shortage ([economy](economy.toml)): finished buildings aren't repaired while the side's production falls short of its costs. Building sites carry on in a shortage. Being under siege doesn't stop it. If the building passes to a side that isn't the regiment's or an ally's, the healing stops but the order stands, as in [repair-neutral](#repair-neutral).'''
+text = '''Repairing a finished building ends when it's at full health, when it's gone, or as soon as the regiment's side is in an upkeep shortage ([economy](economy.toml)): finished buildings aren't repaired while the side's production falls short of its costs. Building sites carry on in a shortage. Being under siege doesn't stop it. If the building passes to a side whose buildings the engineers can't mend ([work-targets](#work-targets)), the healing stops but the order stands, as in [repair-neutral](#repair-neutral).'''
 
 [[topic.rule]]
 id = "repairing-regiment"
 tags = ["code"]
-text = '''A Repair aimed at a regiment works on that regiment's damaged member nearest the repairing regiment, chosen afresh as it goes.'''
+only = ["aa"]
+checked = ["aa"]
+text = '''In AA a Repair aimed at a regiment works on that regiment's damaged member nearest the repairing regiment, chosen afresh as it goes.'''
 
 [[topic.rule]]
 id = "repair-complete"
 tags = ["code"]
-text = '''When a damaged building (not a site) reaches full health from below, by any healing, its owner gets "%s repair complete" (`building_repair_complete`, with `building_repair_complete_sfx`).'''
+text = '''When a damaged building (not a site) reaches full health from below, by any healing, its owner gets "%s repair complete" (`building_repair_complete`, with `building_repair_complete_sfx`). In Kohan II a wall piece, or a centre or structure that belongs to a settlement, posts nothing.'''
 
 [[topic]]
 title = "Ordering a repair"
@@ -292,13 +334,15 @@ title = "Ordering a repair"
 [[topic.rule]]
 id = "repair-command"
 tags = ["code", "data"]
-text = '''Repair (`repair`) is offered by a regiment with a member that has a repair ability. Its button ("Repair", "Commands selection to repair target object.", slot 5, key I) arms the `repair` cursor ("Repair", frames `Cursors/Repair_%d.tga`, looping each second); a click on a building gives the order. A right click can give it too ([commands](commands.toml#right-click-repair)). Which targets it takes, and the message when it refuses one: [commands](commands.toml#targeted-commands).'''
+text = '''Repair (`repair`) is offered by a regiment with a member that has an ability to heal a `constructable` thing. A site's Construct counts, so Kohan II's settlers have the command too, though a finished building is beyond them. Its button ("Repair", "Commands selection to repair target object.", slot 5, key I) arms the `repair` cursor ("Repair", frames `Cursors/Repair_%d.tga`, looping each second); a click on a building gives the order. A right click can give it too ([commands](commands.toml#right-click-repair)). Which targets it takes, and the message when it refuses one: [commands](commands.toml#targeted-commands).'''
 
 [[topic.rule]]
 id = "repair-neutral"
 tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
 text = '''
-The Repair cursor takes a neutral's damaged building ([commands](commands.toml#repair-targets)), but engineers can't mend it, since their ability works only on `friend` things ([work-targets](#work-targets)):
+In AA the Repair cursor takes a neutral's damaged building ([commands](commands.toml#repair-targets)), but engineers can't mend it, since their ability works only on `friend` things ([work-targets](#work-targets)). So:
 - The regiment sets off and closes in as for any repair ([closing-in](#closing-in)).
 - Once it's within reach, the engineers stop where they are, turned to the regiment's facing, and never start work: no hammering, no healing. The captain, who has no repair ability, still walks up to the building.
 - No message or sound says why. The regiment's activity is "Moving" on the way, then `mind_repairing`, and it stays so until it's given another order, or something else that ends a repair happens ([repair-ends](#repair-ends)).
@@ -324,4 +368,4 @@ text = '''Cancel (`construction_cancel`: "Cancel", "Cancels the current action."
 [[topic.rule]]
 id = "site-destroyed"
 tags = ["code", "data"]
-text = '''A site destroyed before it's finished pays its owner the template's sale value, as any destroyed building whose template has `can_sell` true does ([buildings](buildings.toml#disbanding-and-selling)); bunkers inherit `can_sell = true`.'''
+text = '''A site destroyed before it's finished pays its owner the template's sale value, as any destroyed building whose template has `can_sell` true does ([buildings](buildings.toml#disbanding-and-selling)); bunkers inherit `can_sell = true`. In Kohan II only a settlement's structures do, so an outpost, mine or village lost as a site is a dead loss.'''
