@@ -75,6 +75,13 @@ pub(crate) fn hides_interface(sim: &Sim, fixed: &Time<Fixed>) -> bool {
     letterboxed(sim.0.triggers.letterbox, now(sim, fixed))
 }
 
+/// Whether the letterbox hides the banners over the map: only while it's
+/// on, so they're back before the interface is
+/// ([object-display](../../../docs/spec/object-display.toml#banners-in-scenes)).
+pub(crate) fn hides_banners(sim: &Sim) -> bool {
+    sim.0.triggers.letterbox.is_some_and(|s| s.on)
+}
+
 /// Whether the player's clicks on the map and hotkeys are heard: not
 /// while the letterbox hides the interface, nor while a scripted scene
 /// plays.
@@ -241,6 +248,22 @@ mod tests {
         );
         assert!(!letterboxed(Some(slide(false)), gone));
         assert_eq!(shown(None, 0.0), 0.0);
+    }
+
+    #[test]
+    fn banners_are_back_as_soon_as_the_letterbox_is_switched_off() {
+        let mut sim = Sim(crate::orders::testing::fresh());
+        assert!(!hides_banners(&sim));
+        let at = sim.0.time;
+        for on in [true, false] {
+            sim.0.triggers.letterbox = Some(Slide {
+                on,
+                at,
+                seconds: 2.0,
+            });
+            assert_eq!(hides_banners(&sim), on);
+        }
+        assert!(letterboxed(sim.0.triggers.letterbox, at), "bars still up");
     }
 
     #[test]
