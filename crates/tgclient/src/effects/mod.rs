@@ -209,6 +209,31 @@ struct NotInFilm;
 #[derive(Component)]
 struct InSight(Subject);
 
+/// A temporary effect placed on its own, which plays only while its spot is
+/// in the player's sight
+/// ([effects](../../../../docs/spec/effects.toml#fog-culling)).
+#[derive(Component, Clone, Copy)]
+struct Lone {
+    at: Vec3,
+    /// Out of sight it's hidden until its spot is seen again, rather than
+    /// dropped.
+    kept: bool,
+}
+
+impl Lone {
+    /// What `vfx` playing `at` a spot is held to, if it's on its own there
+    /// rather than on `anchor`, ends by itself and goes by the fog at all.
+    fn of(vfx: &Vfx, at: Vec3, anchor: Option<Entity>, lasts: Option<f32>) -> Option<Lone> {
+        let held = anchor.is_none() && lasts.is_some() && !vfx.real_time;
+        let kept = vfx.never_discard;
+        held.then_some(Lone { at, kept })
+    }
+
+    fn in_sight(&self, fog: &crate::fog::Fog) -> bool {
+        fog.at(tgrender::space::map_point(self.at)) == tgsim::Seen::Visible
+    }
+}
+
 /// An effect a command stopped that's still to go as it does.
 #[derive(Component)]
 struct Stopped;
@@ -1728,6 +1753,66 @@ mod tests {
         app.update();
         assert_eq!(shown(&app, building), [true, true]);
         assert_eq!(shown(&app, scenery), [true, true]);
+    }
+
+    #[test]
+    fn effects_on_their_own_go_or_hide_as_their_spot_drops_out_of_sight() {
+        use crate::fog::{Fog, Look};
+        use tgsim::Seen;
+        let mut app = App::new();
+        app.insert_resource(effects(HashMap::new()))
+            .insert_resource(crate::Sim(crate::orders::testing::fresh()))
+            .insert_resource(Fog::of(Seen::Visible, Look::Shown))
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Time<Fixed>>()
+            .add_systems(Update, (follow, show_by_time).chain());
+        let world = app.world_mut();
+        let mut play = |never_discard, real_time| {
+            let vfx = Vfx {
+                never_discard,
+                real_time,
+                ..vfx(false, Some(5.0))
+            };
+            let effect = Effect {
+                vfx: Id::from("explosion"),
+                by: None,
+                cause: None,
+                ends: Some(5.0),
+                real: real_time,
+                discard: !never_discard,
+            };
+            let spot = (Transform::default(), visible(true));
+            let e = world.spawn((effect, NotInFilm, spot)).id();
+            if let Some(lone) = Lone::of(&vfx, Vec3::ZERO, None, Some(5.0)) {
+                world.entity_mut(e).insert(lone);
+            }
+            e
+        };
+        let all = [play(false, false), play(true, false), play(false, true)];
+        let shown = |app: &App| {
+            all.map(|e| {
+                let shown = app.world().get::<Visibility>(e);
+                shown.map(|v| *v != Visibility::Hidden)
+            })
+        };
+        app.update();
+        assert_eq!(shown(&app), [Some(true); 3]);
+        app.insert_resource(Fog::of(Seen::Explored, Look::Remembered));
+        app.update();
+        assert_eq!(shown(&app), [None, Some(false), Some(true)]);
+        app.insert_resource(Fog::of(Seen::Visible, Look::Shown));
+        app.update();
+        assert_eq!(shown(&app), [None, Some(true), Some(true)]);
+    }
+
+    #[test]
+    fn only_temporary_effects_on_their_own_go_by_their_spot() {
+        let thing = Some(Entity::PLACEHOLDER);
+        let vfx = vfx(false, None);
+        assert!(Lone::of(&vfx, Vec3::ZERO, None, Some(1.0)).is_some());
+        assert!(Lone::of(&vfx, Vec3::ZERO, None, None).is_none());
+        assert!(Lone::of(&vfx, Vec3::ZERO, thing, Some(1.0)).is_none());
     }
 
     #[test]
