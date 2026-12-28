@@ -1,6 +1,7 @@
 subject = "Selection"
 summary = '''What the player can select, which things can be selected together, and how clicks, Shift and Ctrl, box-dragging and double-clicks change the selection.'''
-checked = ["aa"]
+checked = ["aa", "k2"]
+games = '''What's said of a regiment goes for a Kohan II company, and a value or example naming a thing only AA has is AA's.'''
 
 [[topic]]
 title = "Selection"
@@ -31,7 +32,7 @@ tags = ["code"]
 text = '''
 What gets selected for what was clicked:
 - A member of a regiment selects the regiment, whichever member is clicked: a unit, or a Division HQ's truck or building, one a map stores included ([buildings](buildings.toml#map-stored-hq)). If the player can't see the regiment (a remembered picture, say), the member itself is taken instead.
-- One of a city's buildings selects the city, not the building.
+- One of an AA city's buildings selects the city, not the building. In Kohan II each part of a settlement (its centre, each structure, each piece of wall) is selected as itself, and it's the centre that gives the settlement's orders ([commands](commands.toml#kohan-ii-building-commands)).
 - Anything else selects itself, a building in no regiment (a Corps HQ, a bunker) included.
 '''
 
@@ -79,6 +80,7 @@ Kinds within one standing, highest first, the first two holding only things play
 1. Regiments that can move, and lone things that can move and pass the test below. Many can be selected together, regiments and lone things mixed.
 2. Things that can't move: a building, a city, an unpacked HQ, an emplacement. Only one at a time.
 3. Things no player commands ([uncommanded-things](#uncommanded-things)), whether they can move or not. Many together.
+4. A piece of a Kohan II settlement's wall or a gate. Only one at a time, and only where a box or click finds nothing better.
 
 A lone thing is one in no regiment. It passes the test when its template, what it inherits included, has at least one of `[MobileDeploymentComponent]`, `[RecruitComponent]` and `[DenizenComponent]`, and it isn't marked as uncommanded. A regiment, a one-unit one included, needs no such component, and its members' don't matter.
 '''
@@ -107,7 +109,6 @@ So a lone supply truck and a regiment of the same side are selected together, by
 [[topic.rule]]
 id = "uncommanded-things"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''
 Some things can be selected but not commanded, by their owner or anyone else:
 - a lone thing with a `[MoverComponent]`, even one whose `speed_max` is 0, that fails the test in [kinds](#kinds);
@@ -126,6 +127,8 @@ Nothing else about them differs. Anyone who sees one can click or box it, and it
 [[topic.rule]]
 id = "kind-while-unpacking"
 tags = ["code"]
+only = ["aa"]
+checked = ["aa"]
 text = '''A truck, or a packed Division HQ, counts as able to move until it reaches its spot and starts to unpack. From then on, and all through packing up again, it's of the one-at-a-time kind. One already selected with others stays selected with them as its kind changes: a lone truck's building takes its place in the selection ([buildings](buildings.toml#id-handed-over)), counting as the newest thing there, and the selection still takes in more things of the first kind.'''
 
 [[topic.rule]]
@@ -238,7 +241,6 @@ intro = '''The marks drawn on the map at a selected thing and at the thing under
 [[topic.rule]]
 id = "selected-mark"
 tags = ["code", "game", "data"]
-checked = ["aa", "k2"]
 text = '''
 A selected thing shows its health bar ([object display](object-display.toml#health-bar-when)) or, only if it has no body and so no bar, the VFX its `[View]` names in `selected_vfx`, attached to it for as long as it stays selected. It never shows both, and no option changes that. So during a match, in both games:
 - units and buildings show the bar and no mark. Their `selected_circle_vfx` (the default, `Templates/template_object.tgi`) and `selected_square_vfx` are named by the data but never seen on them;
@@ -251,7 +253,7 @@ The World War map is the exception: there `selected_vfx` shows and health bars n
 [[topic.rule]]
 id = "focus-mark"
 tags = ["code", "game", "data"]
-text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` (default `focused_circle_vfx`; buildings `focused_square_vfx`, regiments `banner_focus_vfx`, AA's flares `flare_focus_vfx`). A regiment's units show theirs with it, and so do all of a city's buildings when one of them is pointed at. It comes on top of whatever the thing shows for being selected, so a selected unit under the pointer shows its ring and its health bar.'''
+text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` (default `focused_circle_vfx`; buildings `focused_square_vfx`, regiments `banner_focus_vfx`, AA's flares `flare_focus_vfx`). A regiment's units show theirs with it, and so do all of an AA city's buildings when one of them is pointed at. It comes on top of whatever the thing shows for being selected, so a selected unit under the pointer shows its ring and its health bar.'''
 
 [[topic.rule]]
 id = "mark-size-and-place"
@@ -339,19 +341,19 @@ intro = '''The row of group buttons along the top of the screen (`GroupFloater` 
 [[topic.rule]]
 id = "ten-group-buttons"
 tags = ["code", "data"]
-text = '''Always ten buttons, one per name in the `Groups` block's `groups_shown` (`group_1` to `group_10`, the names the keymap's digits use), in that order from left to right, each in a fixed place whether its group exists or not: nothing is packed or hidden. The ten places divide the `Groups` block's width (339) evenly, a tenth each (33.9), from its left edge, each button 32 by 32.'''
+text = '''Always ten buttons, one per name in the `Groups` block's `groups_shown` (`group_1` to `group_10`, the names the keymap's digits use), in that order from left to right, each in a fixed place whether its group exists or not: nothing is packed or hidden. The ten places divide the `Groups` block's width (339, or 366 in Kohan II) evenly, a tenth each, from its left edge, each button 32 by 32 (33 by 33 in Kohan II).'''
 
 [[topic.rule]]
 id = "empty-group-texture"
 tags = ["code", "data"]
-text = '''A button whose group doesn't exist (never saved, or emptied) shows `empty_group_texture` (`UI/Game/Floaters/ButtonGroupUnassigned.tga`).'''
+text = '''A button whose group doesn't exist (never saved, or emptied) shows `empty_group_texture` (`UI/Game/Floaters/ButtonGroupUnassigned.tga`; Kohan II's is a `.png` in the folder of the player's nation).'''
 
 [[topic.rule]]
 id = "group-button-icon"
 tags = ["code"]
 text = '''
 A group's button shows the `icon` of one of its things, chosen afresh every frame, so it follows deaths and saving over at once:
-- Each thing in the group puts forward a picture. A lone unit or a building puts forward its own template's `icon`. A regiment puts forward the `icon` of one of its unit types, taken from its layout and template rather than from whoever is alive: the unit type of its first `locked` slot, in layout order; failing that, its leader's slot (`PrimarySlot`); failing that, its first slot with a unit type. So an infantry regiment shows its riflemen, never the regiment's own `icon`.
+- Each thing in the group puts forward a picture. A lone unit or a building puts forward its own template's `icon`. A regiment puts forward the `icon` of one of its unit types, taken from its layout and template rather than from whoever is alive: the unit type of its first `locked` slot, in layout order; failing that, its leader's slot (`PrimarySlot`); failing that, its first slot with a unit type. So an infantry regiment shows its riflemen, never the regiment's own `icon`, and a company its front line's unit, not its captain or hero.
 - Going through the group's things in the group's order, the first picture put forward by at least half of them (rounded up: 2 of 3, 3 of 6) is shown. With no such picture, one of those put forward is shown. A thing with no `icon` puts nothing forward but still counts towards the half.
 '''
 
@@ -390,12 +392,28 @@ The tooltip, the same for every button bar its keys:
 [[topic.rule]]
 id = "strip-open-at-start"
 tags = ["code", "data"]
-text = '''The strip is open at the start of a match when `UIGroupFloaterIsOpen` is true, as `UVars.tgi` ships it. Its toggle on the left (`ShowButton`, tooltip "Groups" / "Opens/closes the group buttons.") shows its selected look while the strip is open; clicking it hides or shows the ten buttons, together with the tab at the strip's right end (`EndDecal`, `GroupsTab.png`, drawn because `AVars_AA.tgi` sets `UIFloatersDisplayEndCap = true`). The strip's background with the toggle (`GroupsFloater.png`) stays either way.'''
+text = '''The strip is open at the start of a match when `UIGroupFloaterIsOpen` is true, as `UVars.tgi` ships it. Its toggle on the left (`ShowButton`, tooltip "Groups" / "Opens/closes the group buttons.") shows its selected look while the strip is open; clicking it hides or shows the ten buttons, together with the tab at the strip's right end (`EndDecal`, `GroupsTab.png`, drawn because `AVars_AA.tgi` sets `UIFloatersDisplayEndCap = true`; Kohan II has neither the setting nor a tab). The strip's background with the toggle (`GroupsFloater.png`) stays either way. In Kohan II the toggle's tooltip is "Groups" / "Hide/unhide the groups menu.", and it has a picture of its own for being pointed at in each state.'''
 
 [[topic.rule]]
 id = "strip-toggle-remembered"
 tags = ["code"]
 text = '''Toggling sets `UIGroupFloaterIsOpen`, so a later match in the same run starts the strip as the player left it.'''
+
+[[topic]]
+title = "Tab"
+under = "Selection"
+
+[[topic.rule]]
+id = "tab-same-sort"
+tags = ["code", "data"]
+text = '''
+With one of the player's own things selected, Tab (`CycleSelection 0`) selects the player's next thing of the same sort instead and moves the camera to it; Shift-Tab (`CycleSelection 100`) goes to the one before. Both wrap round, in the order of the side's list of things. With two or more things selected they do nothing. The sorts are broad, not by template:
+
+- regiments: Division HQs are one sort, regiments attached to an HQ another and detached ones a third. All of Kohan II's companies are one sort;
+- Kohan II's settlements, one stop each, at the centre, whichever of its structures or walls is selected;
+- flares; building sites;
+- other buildings and lone things, by what they're for.
+'''
 
 [[topic]]
 title = "Cycling idle trucks and engineers"
@@ -412,7 +430,7 @@ tags = ["code", "data", "guess"]
 text = '''
 What counts: your own things that aren't members of a regiment, so regiments (companies in Kohan II) and lone things, never a unit inside a regiment. One counts when it's idle and it is, or has a member that is, either:
 - a builder, a template with a `BuilderComponent`: in AA the five nations' engineers, so an engineer regiment counts; in Kohan II a company holding one of its builders (engineers, settlers and the like);
-- a truck: a thing with a `MobileDeploymentComponent` that no truck packs into, i.e. the packed side of a pack pair. In AA that's every `<nation>_truck_*`: depot trucks (supply, ammo, oil), the Corps HQ truck, the airfield and motor pool trucks, the brigade trucks, and the Division HQ trucks. So a lone truck counts, and so does a packed Division HQ regiment. An unpacked building never counts, being the side a truck packs into. There may be one more condition on trucks that wasn't pinned down; it's believed to hold for any truck on the map.
+- a truck: a thing with a `MobileDeploymentComponent` that no truck packs into, i.e. the packed side of a pack pair. In AA that's every `<nation>_truck_*`: depot trucks (supply, ammo, oil), the Corps HQ truck, the airfield and motor pool trucks, the brigade trucks, and the Division HQ trucks. So a lone truck counts, and so does a packed Division HQ regiment. An unpacked building never counts, being the side a truck packs into. Nothing in Kohan II is a truck. There may be one more condition on trucks that wasn't pinned down; it's believed to hold for any truck on the map.
 - a regiment's other members (its captain, fighting units) don't matter.
 '''
 
@@ -440,8 +458,12 @@ text = '''The button shows while at least one of your things passes the test abo
 id = "k2-idle-button"
 tags = ["data"]
 only = ["k2"]
-checked = ["k2"]
-text = '''The button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and its hotkeys map only F6.'''
+text = '''The button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and no key is mapped to cycling detached companies.'''
+
+[[open]]
+q = '''What does Tab pick with nothing selected, or with someone else's thing selected, and how exactly do buildings other than settlements and sites divide into sorts ([Tab](#tab))?'''
+by = "analysis"
+asked = 2026-12-28
 
 [[open]]
 q = '''Does every idle lone truck on the map make the idle-trucks button show and get a turn in its cycle, packed Division HQs included? A check in the real game would settle the truck rule's last condition.'''
