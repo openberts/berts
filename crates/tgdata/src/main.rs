@@ -309,7 +309,7 @@ fn cues(dir: &str, filter: &str) -> Res {
             line(&format!("animation {}", anim.kind), &anim.audio)?;
         }
         for (i, w) in fighters.get(id).iter().flat_map(|f| &f.weapons).enumerate() {
-            for c in &w.sounds {
+            for c in w.effects.start_sounds.iter().chain(&w.sounds) {
                 line(&format!("weapon {i}"), &c.audio)?;
             }
         }

@@ -738,6 +738,7 @@ mod tests {
              \t\t\t\tdamage_type_IDS = gunfire\n\t\t\t\tamount = 5\n\
              \t\t\t\t[WhenDo Template=FXC_PlaySFX]\n\t\t\t\taudio_ids = shot\n\
              \t\t\t\tat = target_ground\n\t\t\t\tdelay = 0.5\n\
+             \t\t\t\t[WhenStart Template=FXC_PlaySFX]\n\t\t\t\taudio_ids = swing\n\
              \t\t\t}\n\t\t}\n\t}\n\
              \t[BodyComponent]\n\thealth = 100\n}\n",
             "Thing",
@@ -770,6 +771,10 @@ mod tests {
         assert_eq!(
             fighter.weapons[0].sounds,
             [cue("shot", "TARGET_GROUND", 0.5)]
+        );
+        assert_eq!(
+            fighter.weapons[0].effects.start_sounds,
+            [cue("swing", "SELF", 0.0)]
         );
     }
 }
