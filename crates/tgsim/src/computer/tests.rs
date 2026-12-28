@@ -458,6 +458,42 @@ fn it_recruits_a_builder_for_a_building_none_of_its_can_build() {
     assert_eq!(orders, [testing::commission(0, "company")]);
 }
 
+/// Has bunkers require a brigade.
+fn bunkers_need_a_brigade(w: &mut World) {
+    let needs = tgdata::Requires {
+        structures: vec![vec![Id::from("brigade")]],
+        ..Default::default()
+    };
+    w.rules.requires.insert(Id::from("bunker"), needs);
+}
+
+// computer-players#num-military-goals
+#[test]
+fn it_asks_for_no_builder_for_a_building_whose_requirements_arent_met() {
+    let mut w = engineers_offered();
+    bunkers_need_a_brigade(&mut w);
+    let mut ego = likes_bunkers();
+    ego.goal_engine.recruiting.num_military_goals = 0;
+    assert_eq!(planner(vec![ego.clone()]).thought(&w, 1), []);
+    w.add_buildings(&[testing::building_of("brigade", 20, 1, [35.0, 35.0])]);
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert_eq!(orders, [testing::commission(0, "company")]);
+}
+
+// computer-players#num-military-goals
+#[test]
+fn it_builds_only_buildings_whose_requirements_are_met() {
+    let mut w = builder();
+    bunkers_need_a_brigade(&mut w);
+    // An enemy's brigade doesn't count.
+    w.add_buildings(&[testing::building_of("brigade", 20, 2, [70.0, 70.0])]);
+    let orders = planner(vec![likes_bunkers()]).thought(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+    w.add_buildings(&[testing::building_of("brigade", 21, 1, [70.0, 10.0])]);
+    let orders = planner(vec![likes_bunkers()]).thought(&w, 1);
+    assert!(builds(&orders), "{orders:?}");
+}
+
 #[test]
 fn a_request_asks_for_each_thing_it_matches() {
     let mut w = base();

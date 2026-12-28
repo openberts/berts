@@ -297,6 +297,16 @@ impl World {
         }
     }
 
+    /// Whether `player`'s side meets what a building of `template` itself
+    /// requires. With nothing recruiting it, a property has to be one the
+    /// side holds.
+    pub(crate) fn meets_requirements(&self, player: u32, template: &Id) -> bool {
+        self.rules.requires.get(template).is_none_or(|r| {
+            self.missing(player, None, &r.structures, false).is_empty()
+                && r.properties.iter().all(|p| self.holds(player, p))
+        })
+    }
+
     /// What the building at `building` would need to raise `organization` for
     /// `player`, checked member by member: a member missing a property it
     /// hides for leaves the organization out, and where members differ the
