@@ -1,6 +1,6 @@
 subject = "Effects"
 summary = '''Particle effects the game plays on the map, such as dust while a building goes up and explosions when regiments fight, and the tints it lays over models: what triggers them, where they appear and how long they last. How their particles move and are drawn is in [particles](particles.toml).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 intro = '''The data files say almost all of it. A thing's definition holds lists of effect commands keyed by event (`[WhenDo template=FXC_CreateVFX]`), and the effects themselves are `[VFX]` things in `Effects/*.tgi`. The templates (`Templates/template_fx.tgi`, `template_vfx.tgi` and their `_aa` versions) document each field. The rules below are how the game acts on that data.'''
 
 [[topic]]
@@ -39,7 +39,8 @@ The events and when they happen:
   - Infantry have none.
 - `WhenEnter` / `WhenLeave` with `actor_state`: when the thing enters or leaves that state (`construction`, `structure_packing`, `falling`, `dead` and so on). Some effects a `WhenEnter` starts end by themselves when the state is left (How long, below).
 - Mover `WhenStartMoving` / `WhenStopMoving`: exhaust puffs and the dust trail.
-- Animations, dying and portals: [animation-events](#animation-events).
+- Animations and dying: [animation-events](#animation-events).
+- Portals: [portal-events](#portal-events).
 - `View` `WhenCreated` (lights, flags), `WhenConstructed` (window lights, a ship's flag: [below](#when-constructed)) and `WhenDestroyed` (building collapse).
 '''
 
@@ -78,15 +79,20 @@ note = "healed to 50% (stopped), then hit to exactly 40%: a new one starts"
 id = "animation-events"
 tags = ["code", "data"]
 text = '''
-The events of animations, dying and portals:
+The events of animations and dying:
 - Character animations' lists (an `[Animation]` of a `CharacterComponent` or of an `AspectAnimationSet`), each played with the unit as its source and target:
   - `WhenStart`: when the animation starts. An idle or move animation asked to play while it's already playing doesn't start again, so it plays nothing, and nor does going from one move animation to another. Loading a saved game plays the current animation's `WhenStart` again, which puts the unit's equipment back as it was.
   - `WhenEnd`: when the next animation takes this one's place, just before that one's `WhenStart`, not when this one's `length` runs out. So an attack's plays as the unit goes back to idle, fires again, sets off or dies, and a death animation's never plays: in AA's data the rifle every death animation hides stays hidden on the body.
   - `WhenDo`: at an ability's key point, only when the shot goes off; never on any other animation. AA's data has none.
   - `WhenDoAtTime`: each entry `time` seconds after an ability's animation started (0 isn't allowed), unless the use has been cut short by then; never on any other animation. AA's mortars and rocket launchers use them to show and hide the shell and rocket.
 - Body `WhenStartDie`: the moment the thing dies, before its death animation, just after its `View` `WhenDestroyed` (which a projectile doesn't play there), with the dying thing as source and target. AA's data never uses it; Kohan II's swaps to a death aspect.
-- Kohan II only, a portal's (`PortalComponent`) lists, as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot.
 '''
+
+[[topic.rule]]
+id = "portal-events"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''A portal's (`PortalComponent`) lists play as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot.'''
 
 [[topic.rule]]
 id = "equipment-command"
@@ -218,6 +224,7 @@ text = '''A temporary effect is not created at all when its spot (or, attached, 
 [[topic.rule]]
 id = "effects-off-screen"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius ([models](models.toml#model-radius)) as is, not scaled by the effect's size, and no height of its own, so one whose spot is higher above the ground than that radius gets the sphere from the ground up; when it's created, it is on screen if its block was in view at the last test and off screen otherwise (a spot off the map counts as out), until the next frame's test; a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)). Kohan II does the same.'''
 
 [[topic.rule]]
@@ -228,11 +235,13 @@ text = '''With fog of war on, a temporary effect isn't created where the local p
 [[topic.rule]]
 id = "hidden-with-thing"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''While a thing isn't drawn because the player neither sees nor remembers it, every effect attached to it is hidden too, permanent or temporary, models and ground pictures alike. So at night an enemy vehicle out of sight in the fog shows no headlights, no tail lights and no light pools on the ground (`headlight_projection`), even where a pool would fall on ground the player sees. The effects are hidden in the same frame as the thing and are back in the same frame it is, with no fade of their own; those that show only at night still do so only at night. What decides is whether the thing shows, not the fog at the effect's own spot: a vehicle in sight shows all its lights. Kohan II does the same.'''
 
 [[topic.rule]]
 id = "remembered-thing-effects"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 A thing shown under explored fog without being seen, as a remembered picture or as indestructible scenery ([fog](fog.toml#remembered-things)), shows only some of its attached effects:
 - Temporary ones are hidden, as is any whose command gives a `duration`.
@@ -412,6 +421,7 @@ Some permanent effects are stopped for the thing by the game, with no `FXC_StopV
 [[topic.rule]]
 id = "force-real-time"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 Effects run on game time unless `force_real_time`, which puts them on the wall clock. Game time stops while the game is paused and speeds up with it; the wall clock does neither, so a real-time effect keeps playing at the same pace while paused and whatever the game speed. For a real-time effect:
 - each animation in its model, particle systems included, reads its speed (as under the effect's clock below, `duration` stretch included) × the wall-clock seconds since the first frame it was drawn, plus the phase saved in the file, which is kept rather than replaced. Unlike a game-time effect, its clock therefore starts at the file's phase whenever it's made, at any speed;
@@ -423,6 +433,7 @@ Kohan II does the same.
 [[topic.rule]]
 id = "effect-clock"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 An effect on game time sets the clock of each animation in its model, particle systems included, to its speed × the game clock − the effect's start time, where both times are game-clock seconds since the match began and the speed is the animation's own (its frequency in the file) times any `duration` stretch. Any phase saved in the file is replaced by this.
 - At speed 1 that's the time since the effect started: it plays from its beginning whenever it's made.
@@ -744,7 +755,7 @@ text = '''A city name is made whenever its centre's `View` `WhenCreated` plays: 
 
 [[topic]]
 title = "Damage and heal numbers"
-intro = '''Traced in AA; Kohan II unchecked. Both kinds of number are text effects, so the rules above for how text rises and looks hold for them ([text-rise](#text-rise), [text-look](#text-look), [text-pass](#text-pass)).'''
+intro = '''Both kinds of number are text effects, so the rules above for how text rises and looks hold for them ([text-rise](#text-rise), [text-look](#text-look), [text-pass](#text-pass)).'''
 
 [[topic.rule]]
 id = "damage-number"

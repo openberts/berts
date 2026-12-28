@@ -1,6 +1,7 @@
 subject = "Rampaging"
 summary = '''How a regiment whose organization sets `rampages = true` wanders on its own when it has nothing else to do: AA's ambient herds and sandstorms. It covers when it rampages, how it picks where to go next, its rests, gathering its strays, and what breaks a rampage off. How its members walk each leg is [movement](movement.toml#herding-formation-routes); what a save holds mid-rampage is [saved state](saved-state.toml#rampage-saved-states).'''
-games = '''traced in AA. Kohan II's organizations carry the same fields.'''
+checked = ["aa"]
+games = '''Kohan II's organizations carry the same fields.'''
 intro = '''The fields are the `[OrganizationComponent]`'s (`Templates/Components/template_organization.tgi`): `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction` (two angles, in degrees), `rampage_distance` (two distances, in map units) and `rampage_max_detached_ratio`, `rampage_aggressive`. The `Rampaging*` game variables in `Game/SVars.tgi` are never read.'''
 
 [[topic]]
@@ -19,6 +20,7 @@ text = '''Starting from rest (at the match start, say), it starts once none of i
 [[topic.rule]]
 id = "rampaging-data"
 tags = ["data"]
+only = ["aa"]
 text = '''
 In AA's data:
 - The ambient herds rampage: every company in `Units/Ambient` (`herd_camel`, the elephants, mules, sheep, vultures and the rest) takes its `[OrganizationComponent]` from `AAOrganizationComponentAmbient` (`template_organization_aa.tgi`), which sets `rampages = true`, `rampage_wait_chance = 75%`, `rampage_points_to_try = 50`, `rampage_direction = -45,45`, `rampage_distance = .5, 4`, `rampage_max_detached_ratio = 25%`, `rampage_aggressive = false`. No player's regiment uses that block; `rampages` is false by default.

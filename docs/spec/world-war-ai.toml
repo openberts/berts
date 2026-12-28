@@ -1,6 +1,8 @@
 subject = "World War II computer player"
 summary = '''How the computer plays its sides' turns on the [World War II campaign](world-war.toml)'s map: what it values, how it shares its armies among its aims, what it buys, when it attacks and how it moves. Its play in battles is the ordinary [computer player](computer-players.toml).'''
-games = '''AA only. Traced in AA's code and data; nothing here has been watched in the running game.'''
+only = ["aa"]
+checked = ["aa"]
+games = '''Nothing here has been watched in the running game.'''
 intro = '''The computer gives the same orders a player can (move, attack, start a battle, buy, upgrade, end turn), and they're checked and carried out the same way. Every random choice draws from the campaign's random numbers. "Friendly" means not an enemy, so allies' territories and armies count on its side; but it only defends, and attacks from, territories its own side owns.'''
 
 [[topic]]

@@ -1,6 +1,6 @@
 subject = "Fog of war"
 summary = '''What each side can see of the map: the three fog states, what reveals ground and for whom, what shows of things under each state, the match setting and cheat, and what fog does and doesn't change in play.'''
-games = '''traced in AA. Kohan II runs the same code; its data has been checked only for how things look under fog.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Fog states"
@@ -90,6 +90,7 @@ Who doesn't see even with a detection component:
 [[topic.rule]]
 id = "stock-ranges"
 tags = ["data"]
+only = ["aa"]
 text = '''
 Stock ranges (`detection_range` / `remote_detection_range`, before the corrections above):
 
@@ -168,7 +169,8 @@ text = '''A side's sight comes only from its things: when they die, what they sa
 [[topic.rule]]
 id = "settlement-markers-explored"
 tags = ["code", "data", "guess"]
-text = '''Kohan II only: a settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; never in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it: explored, not seen. That this needs fog to be in play, and happens only while the side doesn't know the marker yet, is a guess.'''
+only = ["k2"]
+text = '''A settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; on nothing in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it: explored, not seen. That this needs fog to be in play, and happens only while the side doesn't know the marker yet, is a guess.'''
 
 [[topic]]
 title = "What shows under each state"
@@ -176,6 +178,7 @@ title = "What shows under each state"
 [[topic.rule]]
 id = "ground-shading"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
 Terrain, water and the sky are always drawn; fog only shades the ground. The shade multiplies the finished colour of the ground and the water:
 - **visible**: 1, so it's unchanged, even on ground never explored (a patch shown only by [remote detection](#remote-detection-range) is fully lit, and black again once it's gone);
@@ -186,6 +189,7 @@ Terrain, water and the sky are always drawn; fog only shades the ground. The sha
 [[topic.rule]]
 id = "shade-edges"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''The edge between two states is soft, and the whole of the softening lies in the brighter tile: the darker tile keeps its own shade right up to the edge. Each darker tile among the eight around a point's tile takes (1 − distance) × (1 − that tile's shade) off the shade at the point, though never taking it below that darker tile's own shade. The distance is in tiles, to the middle of the shared side, or to the shared corner for a diagonal neighbour; from about 0.95 up it takes nothing. So along a straight edge the darker shade reaches about half a tile into visible ground and is gone by the tile's far side; black reaches about three quarters of a tile into explored ground. Beyond the map counts as unexplored, so the outermost tiles darken to black at the map's edge even while they're visible. The game works this out at points just over a quarter of a tile apart, and a thing takes the shade of the point nearest it.'''
 
 [[topic.rule.example]]
@@ -200,6 +204,7 @@ note = "level with the middle of the tile's side"
 [[topic.rule]]
 id = "shade-fade"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''The shade follows a change of sight over half a second (`TerrainFogFadeTime`, 0.5, another setting the data files leave alone), evenly and in real time whatever the game's speed, both brightening and darkening. It runs separately for each patch of ground `TerrainBlockSize` (8) units square: any change in a patch starts its half second again, from the shades showing at that moment. Ground that wasn't on screen has no fade, and shows its new shade at once. This is only how it looks; the states themselves change at once ([above](#tile-to-explored)).'''
 
 [[topic.rule]]
@@ -210,6 +215,7 @@ text = '''Units and buildings of other sides show only while visible, apart from
 [[topic.rule]]
 id = "dimmed-on-explored"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''
 Whether a thing shows at all is for the other rules here; one that does is dimmed as a whole by the shade the ground shows at the thing's position: 0.5 on explored ground, the same as the ground. The rest of its footprint doesn't count. Scenery, whether or not it can be destroyed, remembered buildings and units all go by this one rule, so:
 - a building whose edge is seen but whose middle isn't is shown as it really is ([building-visibility](#building-visibility)), but dimmed, or plain black if its middle is on unexplored ground;
@@ -222,6 +228,7 @@ Markers and signal flares are never dimmed.
 [[topic.rule]]
 id = "what-dims"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''
 A thing is dimmed through its materials, not over its finished picture: the ambient, diffuse, highlight and glow colours of every shape in it are multiplied by the shade, then lit as usual ([lighting](lighting.toml)). So:
 - a surface so brightly lit that its light is capped at 1 loses less than half: daylit roofs show at about 0.6 of their seen brightness;
@@ -236,6 +243,7 @@ Models and particles attached to the thing as effects, where they [show at all](
 [[topic.rule]]
 id = "object-fog-option"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''The video option `High Quality Object Fog` (on in `UVars.tgi` and the High preset, off in Medium and Low; stored the other way round, as `UnitFogSimplified`) changes nothing in either game: on or off, everything is dimmed as a whole.'''
 quirk = '''AA's tooltip says it lets large objects be partly covered by fog. That needs `disable_unit_fog = false` in a thing's `[View]`, and no stock thing has it: AA's building template sets it outside `[View]`, where it isn't read, and Kohan II's keeps it true with a comment that the feature doesn't work.'''
 
@@ -287,6 +295,7 @@ text = '''
 [[topic.rule]]
 id = "default-explored"
 tags = ["data"]
+only = ["aa"]
 text = '''AA's world rule defaults to Explored; `SVars.tgi` alone would give Full.'''
 
 [[topic.rule]]
@@ -300,6 +309,7 @@ title = "The fog cheat"
 [[topic.rule]]
 id = "fog-cheat"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''The fog cheat (`enigma` in AA, `lasik` in Kohan II; [script commands](script-commands.toml#cheat-words)) toggles fog off and on for the screen, if cheats are allowed (`AllowCheats`) and the game is single player.'''
 
 [[topic.rule]]

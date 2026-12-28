@@ -1,6 +1,6 @@
 subject = "Match outcome"
 summary = '''How a side comes to win or lose, how that spreads to the other sides, when the match is over, and what the players are told. Objectives are in [objectives](objectives.toml); the event lines' wording, icons and sounds are in [messages](messages.toml) and [game events](game-events.toml).'''
-games = '''traced in both.'''
+checked = ["aa", "k2"]
 
 [[topic]]
 title = "Outcomes"
@@ -66,6 +66,7 @@ text = '''In the stock data that makes: every regiment; the Corps HQ, the four D
 [[topic.rule]]
 id = "kohan-ii-keep-alive-things"
 tags = ["code", "data"]
+only = ["k2"]
 text = '''
 Kohan II has the same rule; only its data differs. There, what keeps a side alive is:
 - every settlement: the `Settlement` template that all settlements are built on carries a `RecruitComponent`. It's the settlement that counts, not its centre building (see [settlements](settlements.toml) for the two and how long a settlement lasts);

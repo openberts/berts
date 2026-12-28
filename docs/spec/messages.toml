@@ -1,6 +1,6 @@
 subject = "Messages"
 summary = '''The message log: the short lines of text, each behind a round icon, that appear at the top left of the screen during play, what posts them, who sees them, how they come and go, and the history panel that keeps them.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Message kinds"
@@ -71,6 +71,8 @@ The `METAGAME_*` kinds belong to the World War II campaign map, not to battles (
 [[topic.rule]]
 id = "kohan2-tech-kinds"
 tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
 text = '''Kohan II has two kinds AA lacks, `TECH_POSITIVE` and `TECH_NEGATIVE` (both `IconGenericEvent.png`, no filter), which its `technology_gained` and `technology_lost` events use. AA's events of those names use `GENERIC_EVENT`.'''
 
 [[topic.rule]]

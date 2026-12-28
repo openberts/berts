@@ -1,6 +1,6 @@
 subject = "Minimap"
 summary = '''How the minimap's picture is made: the ground's colours, the fog shading over them, the supply border, and which things are marked, in what colour, shape and size, which mark wins where they overlap, and how a click on it moves the view.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "The picture"

@@ -1,6 +1,7 @@
 subject = "Special operations"
 summary = '''A side's commander (its general) and the experience it spends on the general's special operations: where the experience starts, how it's earned, what using an operation costs, and the in-match panel that shows it, and what each operation does. The supply operations (Supply Drop and the Resupply operations) are in [supply](supply.toml).'''
-games = '''traced in AA. Kohan II's data has no special operations.'''
+checked = ["aa"]
+games = '''Kohan II's data has no special operations. A rule here with no `only` is about something its sides or spells may share, such as an enchantment.'''
 
 [[topic]]
 title = "Which sides have a general"
@@ -130,6 +131,7 @@ text = '''Only gains add to the scoring's `EXPERIENCE_GAINED`; spending adds to 
 
 [[topic]]
 title = "Using an operation"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-ready"
@@ -165,6 +167,7 @@ text = '''An operation can also be held back by what it summoned (see [Summoning
 
 [[topic]]
 title = "Giving an operation"
+only = ["aa"]
 
 [[topic.rule]]
 id = "self-or-armed"
@@ -224,6 +227,7 @@ text = '''The checks in [Using an operation](#using-an-operation) are made again
 
 [[topic]]
 title = "What an operation reaches"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-centre"
@@ -378,6 +382,7 @@ text = '''
 [[topic]]
 title = "The operations"
 under = "Enchantments"
+only = ["aa"]
 
 [[topic.rule]]
 id = "enchantment-table"
@@ -482,6 +487,7 @@ text = '''Each operation's `WhenDo` sound and visual (Blitzkrieg's `blitzkrieg_s
 
 [[topic]]
 title = "Strikes"
+only = ["aa"]
 intro = '''
 Carpet Bomb (`gbr_carpet_bomb`, `rus_carpet_bomb`, `usa_carpet_bomb`), Kamikaze, V-Weapons and Atomic Bomb do damage over an area.
 
@@ -661,6 +667,7 @@ text = '''Everything else appears at once.'''
 [[topic.rule]]
 id = "controllable"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 `controllable` says whether a summon placed directly can be commanded. It doesn't decide whether it can be selected:
 - With `controllable = false` (the default) the summon is marked as uncommanded ([selection](selection.toml#uncommanded-things)). Rapid Deployment's and Assembly Line's pallets are `targetable`, so anyone who sees one can select it, but it has no commands. Code Breaker's tower, Lend Lease's money and the smoke grenade aren't `targetable`, so they can't stay selected ([selection](selection.toml#targetable-only)).
@@ -672,6 +679,7 @@ text = '''
 [[topic.rule]]
 id = "summon-first-target"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A summon placed directly by an ability used on a thing is ordered to attack as it appears: that thing, if it's an enemy of the summoner's side, else whatever last damaged it, if that's still there. Kohan II's spells are cast on an enemy, so the company sets off at the caster's target. AA's decoy regiments get such an order only when their operation is clicked on a building ([null-targets-accept-all](#null-targets-accept-all)): an enemy's is attacked, and for any other, whatever last damaged it. Aimed at the ground, they get none.'''
 
 [[topic.rule]]
@@ -682,6 +690,7 @@ text = '''A summon lasts as long as its data lets it: one that loses health each
 [[topic]]
 title = "Summoning more than one"
 under = "Summons"
+only = ["aa"]
 
 [[topic.rule]]
 id = "summon-multiple"
@@ -701,6 +710,7 @@ text = '''`summon_unique` (Reorganization): the operation isn't ready while the 
 [[topic]]
 title = "The operations"
 under = "Summons"
+only = ["aa"]
 
 [[topic.rule]]
 id = "summon-table"
@@ -755,6 +765,7 @@ The tower is neither a building nor a unit: a plain thing with health, sight and
 
 [[topic]]
 title = "Drops and economy"
+only = ["aa"]
 
 [[topic.rule]]
 id = "drop-table"
@@ -815,6 +826,7 @@ text = '''Industrial Sabotage, given on an enemy depot: a projectile (`industria
 
 [[topic]]
 title = "Radar Scan"
+only = ["aa"]
 
 [[topic.rule]]
 id = "radar-scan-effect"
@@ -833,6 +845,7 @@ text = '''On use, `radar_scan_sfx` plays and a blip (`IconRadarScan.tga`) blinks
 
 [[topic]]
 title = "The panel"
+only = ["aa"]
 
 [[topic.rule]]
 id = "panel-layout"
@@ -852,6 +865,7 @@ text = '''`UIShowFactionExperience` (`AVars_AA.tgi`, true) turns the experience 
 [[topic]]
 title = "Experience"
 under = "The panel"
+only = ["aa"]
 
 [[topic.rule]]
 id = "experience-text"
@@ -876,6 +890,7 @@ Its tooltip, from the top:
 [[topic]]
 title = "Operation buttons"
 under = "The panel"
+only = ["aa"]
 
 [[topic.rule]]
 id = "button-icon"

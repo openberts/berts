@@ -1,6 +1,6 @@
 subject = "Connection dialog"
 summary = '''How the multiplayer connection dialog (`ConnectionStatusDialog` in `UI/Game/connection_status_dialog.tgi`) looks: where it's drawn, how its player slots, Kick toggles, chat panel and buttons are laid out and drawn, and its slots' tooltip. When it opens and what its parts do are in [multiplayer](multiplayer.toml#the-connection-dialog).'''
-games = '''traced in AA.'''
+checked = ["aa"]
 intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)).'''
 
 [[topic]]

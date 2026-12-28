@@ -1,6 +1,6 @@
 subject = "Deliveries"
 summary = '''How something is brought onto the map by a transport instead of walking out of a building: a recruit whose template names a `transport_actor` (Deploy to Location), and the things special operations and triggers have flown in. The button and its menu are in [commands](commands.toml#deploy-menus); what a transport stores in a saved game is in [saved-state](saved-state.toml#deliveries).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 intro = '''Distances are in the units of `speed_max` and ranges; "the plane's line" is the direction the transport is facing.'''
 
 [[topic]]
@@ -609,6 +609,7 @@ title = "Special operations and triggers"
 [[topic.rule]]
 id = "special-operation-deliveries"
 tags = ["code"]
+only = ["aa"]
 text = '''
 A special operation that summons something with a `transport_actor` (Supply Drop and the other crates, the saboteur and secret agent regiments, S.A.S. Commandos) uses the same delivery as above, aimed at the operation's target point. What differs:
 - nothing is queued or paid for through a building. The transport carries no cost, only the cargo's upkeep;
@@ -698,6 +699,7 @@ text = '''Until it has unloaded the boat carries the cargo's upkeep for its side
 [[topic.rule]]
 id = "trigger-boat-maps"
 tags = ["data"]
+only = ["aa"]
 text = '''
 Shipped AA campaign maps that bring cargo by boat with this effect:
 - El Alamein (`allies01_el_alamein`): three `regiment_gbr_infantry_amphib` and a `gbr_truck_corps_amphibious`;

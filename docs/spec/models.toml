@@ -1,6 +1,6 @@
 subject = "Models"
 summary = '''How the game draws what a model file holds: where the meshes of a model end up once its nodes, bones and animations have had their say, and which of them hide which.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Skinned meshes"
@@ -281,6 +281,7 @@ text = '''Every animation in a model plays, whatever its own flags say: one swit
 [[topic.rule]]
 id = "thing-model-clock"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 A map object's, building's or unit's model plays its own animations (those in its model file, apart from a unit's separate clips, particle systems included) by the clock effects use ([effects](effects.toml#effect-clock)): each reads its speed × the game clock − the game time the thing was made, with the phase saved in the file replaced. Nothing is randomised, so things with the same model made at the same moment move in step.
 - Things on the map when the match begins are made as it loads, at game time 0, so they all read the game clock itself scaled by their speeds.
@@ -298,11 +299,13 @@ text = '''Loading a saved game makes every thing anew at the game time the save 
 [[topic.rule]]
 id = "models-off-screen"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A thing's model is updated only while it's on screen, by the test below. Because each animation reads a clock that runs regardless, one that comes back on screen shows where its clock has got to, not where it stopped. The same goes for a permanent effect's model ([effects](effects.toml#effects-off-screen)). Kohan II does the same.'''
 
 [[topic.rule]]
 id = "on-screen-test"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 Whether a thing is on screen is worked out each frame in two steps.
 1. The map is split into square blocks ([below](#terrain-blocks)), and each is found to be in view, near or out ([view of the ground](#view-of-the-ground), [view edge](#view-edge)).
@@ -314,6 +317,7 @@ The sphere is centred on the thing's position. Its radius is the larger of the m
 [[topic.rule]]
 id = "view-of-the-ground"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 The camera's view of the ground is an outline on the map of what the screen can show at any ground height the map allows, between `ElevationMin` and `ElevationMax` (`SVars.tgi`, −10 and 14 in both games). The line from the camera through each of the screen's four corners is followed to two flat levels, one at each of those heights, wherever the ground and water actually are. Six of the eight points make the outline, in order around the screen: the two bottom corners at the high level and at the low level, and the two top corners at the low level. With the camera looking down, as the game's always does, that is the whole area the screen sweeps between the two levels.
 
@@ -323,11 +327,13 @@ A corner line that points above the level isn't stopped: it is followed backward
 [[topic.rule]]
 id = "covered-blocks"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Measuring in blocks from the map's corner (a point at map x is at x ÷ `TerrainBlockSize`), each row of blocks r is tested along its low-y edge, the line y = r. Where that line crosses the outline, with xl the leftmost crossing and xr the rightmost, the blocks from ⌊xl⌋ to ⌈xr⌉ are covered: so one more block on the high-x side than the line reaches when xr isn't whole. A row whose edge line doesn't cross the outline has none covered, so the row holding the outline's lowest point is covered only through the view edge. Each side of the outline counts as reaching from its first point up to, but not including, its next.'''
 
 [[topic.rule]]
 id = "view-edge"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 Every covered block starts in view. Then the edges are settled against each block's sphere ([block spheres](#block-spheres)), within the area from one block before the outline's lowest x and y to one block past its highest (⌊min⌋ − 1 to ⌈max⌉ + 1).
 - Where a covered block has an uncovered block beside it, sharing a side, its own sphere is tested. If it doesn't reach into the view volume, the block is only near and counts as uncovered from then on, so its neighbour further in can be tested in turn.
@@ -339,16 +345,19 @@ The blocks are taken in two sweeps. First rows from low y to high, each block fr
 [[topic.rule]]
 id = "block-spheres"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A block's sphere is worked out from the map's heights at its four corners only, not the ground between them: eight points, each corner at its ground height and at its float-or-ground height (the water surface where there's water, else the ground again). It is centred on their average, reaching to the farthest of them. Things standing in the block don't count.'''
 
 [[topic.rule]]
 id = "thing-blocks"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A thing is in every block that a square around it touches: its position plus and minus its model's radius at its scale, in both x and y (the radius alone, not its height). The square is clamped to the map, so a thing off the map counts as in the edge blocks nearest it.'''
 
 [[topic.rule]]
 id = "model-radius"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''A model's radius is the one stored in its file, not one worked out from its meshes or particles: the `ppd` binary extra data on its root node holds it as a float at bytes 8–11. A model with no `ppd`, or whose stored radius is 0 or less, has a radius of 1. Kohan II does the same.'''
 
 [[topic.rule]]
@@ -359,6 +368,7 @@ text = '''The stored radius isn't how far the model reaches in three dimensions:
 [[topic.rule]]
 id = "terrain-blocks"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''The blocks are `TerrainBlockSize` map units square (`AVars.tgi`, 8 in both games), counted from the map's corner.'''
 
 [[topic.rule]]

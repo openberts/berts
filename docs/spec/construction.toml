@@ -1,6 +1,6 @@
 subject = "Construction and repair"
 summary = '''How regiments put up new buildings (AA's engineers and their bunkers), how a building site grows to a finished building, cancelling a site, and how buildings are repaired. The buttons and the Build menu are in [commands](commands.toml#build-menu).'''
-games = '''traced in AA's engine and data. Kohan II runs the same code for both, with its own builders; rules marked Kohan II were traced there, the rest are unchecked against its data.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Who builds and what"
@@ -33,7 +33,9 @@ text = '''A regiment can be ordered to build while any member on the map can, an
 [[topic.rule]]
 id = "build-structure"
 tags = ["code"]
-text = '''Kohan II only: a settlement puts up its own structures, with no regiment sent, through the separate Build Structure command: [settlements](settlements.toml#building-structures). No AA thing offers it.'''
+only = ["k2"]
+checked = ["k2"]
+text = '''A settlement puts up its own structures, with no regiment sent, through the separate Build Structure command: [settlements](settlements.toml#building-structures). No AA thing offers it.'''
 
 [[topic]]
 title = "Placing"
@@ -72,6 +74,7 @@ text = '''Room to stand is tested with the building's shape padded by `BuildingP
 [[topic.rule]]
 id = "placement-click"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''An invalid place draws the preview with the invalid-placement effect, and a click there does nothing: no sound plays and no message is posted. A valid click gives the order with the place and facing, and ends aiming. A right click, or choosing another command, ends aiming with nothing ordered. The minimap is as for Deploy to Location, in both games: a click there moves the view and aiming carries on ([deliveries](deliveries.toml#map-view-only)).'''
 
 [[topic.rule]]
@@ -125,7 +128,9 @@ text = '''The place is tested for room to stand again as the site appears, padde
 [[topic.rule]]
 id = "enemies-nearby"
 tags = ["code", "data"]
-text = '''Kohan II only: a settlement centre can't be started, nor a structure ordered, where any tile under its shape lies in an enemy's guard zone (the circle of `guard_range` round each living enemy thing with a `[DenizenComponent]`, as in [morale](morale.toml#rout-destination)): "There are enemies nearby" (`construct_error_enemies_nearby`). Enemy troops standing there don't count for this.'''
+only = ["k2"]
+checked = ["k2"]
+text = '''A settlement centre can't be started, nor a structure ordered, where any tile under its shape lies in an enemy's guard zone (the circle of `guard_range` round each living enemy thing with a `[DenizenComponent]`, as in [morale](morale.toml#rout-destination)): "There are enemies nearby" (`construct_error_enemies_nearby`). Enemy troops standing there don't count for this.'''
 
 [[topic.rule]]
 id = "starts-building"
@@ -184,7 +189,9 @@ On finishing:
 [[topic.rule]]
 id = "settlement-founded"
 tags = ["code"]
-text = '''Kohan II only: a finished settlement centre founds its settlement.'''
+only = ["k2"]
+checked = ["k2"]
+text = '''A finished settlement centre founds its settlement.'''
 
 [[topic]]
 title = "Building and repairing work"

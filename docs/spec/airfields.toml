@@ -1,6 +1,8 @@
 subject = "Airfields"
 summary = '''What an airfield does with its aircraft: the air attack, which a person gives with the Air Attack button and a trigger with `air_attack` ([triggers](triggers.toml#orders)), the escort that can go with it, air recon, and the fighters that defend the airfield. How a plane that is hit or dies behaves is in [combat](combat.toml#things-in-the-air).'''
-games = '''traced in AA. Kohan II's data turns air attacks off (`UseAirAttacks = false`, [games](games.toml)).'''
+only = ["aa"]
+checked = ["aa"]
+games = '''Kohan II's data turns air attacks off (`UseAirAttacks = false`, [games](games.toml)).'''
 
 [[topic]]
 title = "Stock and groups"

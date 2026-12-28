@@ -1,6 +1,6 @@
 subject = "Terrain"
 summary = '''How the ground's height at any point comes from a map's HEIGHT_MAP and MOUNTAIN_HEIGHT_MAP and its tiles' terrains, on land, under water and beside both, and which things sit on that height.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Grids"
@@ -132,6 +132,7 @@ title = "Closed tiles"
 [[topic.rule]]
 id = "closed-tile-flag"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''A map can mark a tile closed, in bit 0 of the tile's stored flags. A closed tile is open to neither land nor water things, whatever its terrain, as if the terrain set both `land` and `water` false. The game closes the outermost row and column on all four sides of every map it makes, new and random maps alike; a loaded map takes its stored flags instead, and every shipped map, in both games, marks that ring and no other tile. So the map's edge is closed to everything that moves on land or water.'''
 
 [[topic]]

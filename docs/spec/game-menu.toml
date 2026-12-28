@@ -1,6 +1,6 @@
 subject = "Game menu"
 summary = '''The menu Esc opens during a match (`GameMenuDialog`) and the resign dialog it can lead to (`GameMenuResignDialog`), both in `UI/Game/game_menu.tgi`: where they're drawn, which entries are greyed, what the leave entry says and does, and what opens over the menu.'''
-games = '''traced in AA.'''
+checked = ["aa"]
 intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)). What opening the menu does to the match (pausing a single-player game) is in [interface](interface.toml#windows-over-the-match).'''
 
 [[topic]]

@@ -1,6 +1,7 @@
 subject = "Saved games"
 summary = '''Saved games as files: the kinds there are, where they go, how a reader tells one from a map, what a save holds that a map doesn't and how those records are laid out, the Save and Load dialogs, and what loading a save does up to play resuming. What the less obvious values in any map or save mean is in [saved state](saved-state.toml); how a campaign's missions follow one another in [campaigns](campaigns.toml).'''
-games = '''traced in AA; the samples in tg-analysis's `resources/aa/saves` were made with the real game. Kohan II shares the format; only its settlements and walls were checked.'''
+checked = ["aa"]
+games = '''The samples in tg-analysis's `resources/aa/saves` were made with the real game.'''
 
 [[topic]]
 title = "Kinds of saved game"
@@ -99,6 +100,7 @@ text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`;
 [[topic.rule]]
 id = "layout-aircraft"
 tags = ["code", "game"]
+only = ["aa"]
 text = '''
 A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing, or on a run in, [airfields](airfields.toml#drawn-size)); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling ([airfields](airfields.toml#circling)); below version 2 an ignored u4; three sortie ids (its own, the one it flies with, the one it's escorting), which AA always writes as 0 (below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 the pieces it still has to fly, the one it's on first (count, then each piece), how far along that piece it is (f4, 0 to 1), the leg's height, the leg's speed, a length and its speed now (f4 each); what each means is under [load-plane-path](#load-plane-path). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).
 
@@ -108,6 +110,7 @@ The three sortie ids are for flying in formation with a sortie, which AA never d
 [[topic.rule]]
 id = "layout-aircraft-mind"
 tags = ["code", "game"]
+only = ["aa"]
 text = '''
 A plane's mind, taking the place of the element mind for a template that flies and isn't an organization: version (up to 3); `mind_base`, whose `target` is the plane's home (the airfield or carrier it belongs to); from version 1 its sortie's id (always 0 in AA, [layout-aircraft](#layout-aircraft)) and then one block for each of its flight states, kept whether in use or not, in this order (with the name each has in the `mind_base` list): move (`aai_move`), guard (`aai_guard`), recon (`aai_recon`), escort (`aai_escort`), attack (`aai_attack`), home (`aai_join`, flying home), take-off (`aai_takeoff`), landing (`aai_landing`), waiting for the runway (`aai_queued`), and from version 3 delivery (`aai_transport`). Each block starts with a version (0) and the state's activity (u4: 0 not in use, 1 just started, 2 running, as for any mind, [saved state](saved-state.toml#orders-and-minds)), then its own version and fields:
 - move (up to 2), a leg to fly: u1 whether it has a leg to start; the thing it's flying to (thing id, 0 for a place); the point it's flying to (vec3); the way it's to arrive pointed (vec3) and a u1 whether it asks one; the speed to fly at as a share of top speed (f4); a u1 whether it flies with its sortie (always 0 in AA); at version 1 five ignored bytes;
@@ -133,8 +136,10 @@ text = '''A flare a player has put down as a signal to allies (component bit 26)
 [[topic.rule]]
 id = "layout-settlement"
 tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
 text = '''
-Kohan II only. A settlement (component bit 14) in a map or a save: version (up to 8; every readable shipped map has 8); from 1 its `updatable`; then:
+A settlement (component bit 14) in a map or a save: version (up to 8; every readable shipped map has 8); from 1 its `updatable`; then:
 - its level (u4, 0 the first), which loading works out again;
 - at versions 2 and 3 only, a u4 (the centre's id; 0 refuses the settlement);
 - its centre, a whole actor record as in the thing lists (`thing_head` on, class 3), with no size before it, as a regiment's members are;
@@ -151,11 +156,15 @@ Wall placeholders are in no record ([settlements](settlements.toml#stored-settle
 [[topic.rule]]
 id = "settlement-parts-inside"
 tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
 text = '''A settlement's centre, structures and wall pieces are stored only inside its record, never in a thing list of their own, like a regiment's members. That holds for maps and saves alike, however the settlement came about, so one founded in play is written as a map's is. A centre that is still a site has no settlement yet: it's in DYNAMIC_THINGS by itself. Either way its marker is in USED_REQUIRED_OBJECTS, which holds every marker with a building on it; a free marker is in DYNAMIC_THINGS.'''
 
 [[topic.rule]]
 id = "layout-settlement-parts"
 tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
 text = '''
 What reading a settlement's parts needs beyond an AA building's record:
 - A wall piece (component bit 12, which no AA template has): version (up to 1); from 1 its `updatable`; its settlement's thing id (u4), which loading ignores, the settlement claiming its own pieces.
@@ -184,6 +193,7 @@ text = '''Some things aren't saved and start afresh on loading: the camera, whic
 [[topic.rule]]
 id = "load-uncommanded"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''The mark that leaves a thing uncommanded ([selection](selection.toml#uncommanded-things)) is bit 2 (value 4) of the `flags` in its `thing_head`. It's in the low byte, which loading reads back, so a marked thing is still marked after loading, and nothing gives the mark again to one saved without it. A save must set it on every marked thing: a summon placed without `controllable`, Assembly Line's and Rapid Deployment's pallets included, and for a marked regiment on the regiment's own record. A pallet saved without it plays the same, being uncommanded by its parts; a Kohan II summoned company saved without it could be commanded after loading.'''
 
 [[topic.rule]]
@@ -360,6 +370,7 @@ Leaving bit 22 out of both `components` and `template_components` also works: a 
 [[topic]]
 title = "Planes in flight after loading"
 under = "What loading keeps and what it makes again"
+only = ["aa"]
 intro = '''What happens to a plane saved away from its stock, from waiting for the runway to landing, and to its sortie and its place in the stock ([layout-aircraft](#layout-aircraft), [layout-aircraft-mind](#layout-aircraft-mind), [layout-sorties](#layout-sorties)). What a save must write for one is under [save-plane](#save-plane).'''
 
 [[topic.rule]]

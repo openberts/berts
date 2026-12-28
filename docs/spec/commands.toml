@@ -1,6 +1,6 @@
 subject = "Commands"
 summary = '''How the player gives orders: the command grid and its recruit menus, the hotkeys its tooltips show, and orders aimed at a thing or a place on the map.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Command grid"
@@ -133,6 +133,7 @@ text = '''Set Rally Point otherwise shows exactly when Deploy (or Kohan II's Rec
 [[topic.rule]]
 id = "pack-command"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''
 Pack (slot 9) on a building that packs into a truck. Every packable AA building can belong to a regiment (`AABuildingPackable` gives it an `[ElementComponent]`), and such a building's Pack is `pack_organization`; `pack` is the same button for a packable thing that can't, which AA doesn't have. The two read alike ("Pack", "Packs building.", `IconPack.png`, key P, `Game/ActorCommands/pack.tgi`) and follow the same rule:
 - It's never offered when the template's `pack_health_min` is 1 or more (every nation's airfield) or the building holds `NOT_DISPOSABLE`.
@@ -143,6 +144,7 @@ Pack (slot 9) on a building that packs into a truck. Every packable AA building 
 [[topic.rule]]
 id = "commands-aa-never-offers"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''
 Some commands in AA's data never get a button in AA, because no AA thing has what they need:
 - Upgrade (`upgrade`): a building whose `[ConstructionComponent]` lists something under `Upgrade`; no AA template lists any.
@@ -239,6 +241,7 @@ text = '''The area is cut into a 4×3 table of equal cells: a cell is a quarter 
 [[topic.rule]]
 id = "aa-grid-layout"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''With AA's area (185×138 at 831, 108 in the control panel) and 42×42 buttons, cells are 46×46 and each button sits 2 in from its cell's top left: slot 0's top left is at 2, 2 in the area (833, 619 on the screen), and slots step 46 across and 46 down. So the columns start at 2, 48, 94 and 140 and the rows at 2, 48 and 94.'''
 
 [[topic.rule]]
@@ -436,7 +439,9 @@ text = '''Pressing an entry starts placing the building: [construction](construc
 [[topic.rule]]
 id = "build-structure-menu"
 tags = ["code", "data"]
-text = '''Kohan II only: Build Structure (`build_structure`, "Opens the Build Structure menu.", slot 1) is a settlement's menu of what it can put up: when it shows and what it lists are in [settlements](settlements.toml#building-structures). AA never shows it.'''
+only = ["k2"]
+checked = ["k2"]
+text = '''Build Structure (`build_structure`, "Opens the Build Structure menu.", slot 1) is a settlement's menu of what it can put up: when it shows and what it lists are in [settlements](settlements.toml#building-structures). AA never shows it.'''
 
 [[topic.rule]]
 id = "construction-cancel"
@@ -557,6 +562,7 @@ text = '''The click ends the command whether it was accepted or refused: the cur
 [[topic.rule]]
 id = "minimap-click"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''
 What a left click on the minimap does while a command is armed:
 

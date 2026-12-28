@@ -1,6 +1,6 @@
 subject = "Objectives"
 summary = '''A side's mission goals: where a map defines them, how its triggers give, settle and take them away, the lines a side without any is shown, the Objectives window, and the debrief's list.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Where objectives come from"

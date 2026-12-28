@@ -1,6 +1,6 @@
 subject = "Campaigns"
 summary = '''AA's scripted campaigns (Tutorial, Allies, Axis), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map, which is in [World War II campaign](world-war.toml). What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
-games = '''traced in AA. Of Kohan II's campaigns, only the progress file is checked.'''
+checked = ["aa"]
 
 [[topic]]
 title = "The campaigns and their missions"
@@ -358,11 +358,13 @@ text = '''Nothing but progress: each mission starts from its map alone. No gener
 [[topic.rule]]
 id = "progress-file"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''What's kept on disk, per campaign, is each mission's lock, open or complete state, whether the campaign is complete, and its difficulty: a file `CampaignSave/<campaign id>.rcs` (e.g. `campaign_aa_allies.rcs`) in the game's user folder, beside the user preferences, screenshots and films. It isn't per player name or profile: everyone using that folder shares one progress. Nothing else of a campaign is in it: not the mission last selected, nor the campaign last chosen ([campaign-buttons](#campaign-buttons)).'''
 
 [[topic.rule]]
 id = "progress-file-layout"
 tags = ["code", "game"]
+checked = ["aa", "k2"]
 text = '''
 The file's layout, little-endian, with no padding and nothing after the last field:
 - `u32` format version: 0.
@@ -402,6 +404,8 @@ text = '''The file is written whole, replacing the old one, each time: a campaig
 [[topic.rule]]
 id = "progress-file-kohan2"
 tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
 text = '''Kohan II keeps its campaigns' progress the same way, in the same folder, file name and layout. Its difficulty levels are only Easy (0) and Hard (1).'''
 
 [[topic.rule]]
@@ -429,6 +433,7 @@ text = '''The interface's confirmation for ending a mission reads "Exit to Debri
 
 [[topic]]
 title = "Tutorial 1: what the player is shown"
+only = ["aa"]
 
 [[topic.rule]]
 id = "tutorial-sight-givers"

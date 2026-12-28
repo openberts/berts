@@ -1,6 +1,6 @@
 subject = "Saved state"
 summary = '''What the less obvious values a map (or saved game) stores mean to the game, named by the fields of `docs/formats/rmp.ksy` in the public repo, and which of them the game ignores. Shipped maps hold the stock value in nearly all of these, so most can't be told apart from the data alone. What only a saved game holds, and how a save differs from a map, is in [saved games](saved-games.toml).'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 intro = '''Some of these the format gives a meaning that AA itself never uses (another game on the same engine does). Name a field for what it means in the format, and say in its doc what AA does with it ("always -1 in AA, which never reads it"); keep "unused" for fields nothing gives a meaning. The other game needn't be named.'''
 
 [[topic]]
@@ -19,16 +19,19 @@ text = '''`terrain`: the value after `version` is likewise the tile resolution (
 [[topic.rule]]
 id = "map-header-unused"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`map_header` `unused` (the byte after `edition`) is kept with the map and written back when it's saved, and nothing else reads it. Kohan II, on the same engine, does the same and nothing more, so it has no meaning to recover; 0 in every map of both games.'''
 
 [[topic.rule]]
 id = "tile-unused"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''`tile` `unused` (version 7 on) is never read; the game writes 0 there when it saves a map, in both games.'''
 
 [[topic.rule]]
 id = "triggers-unused-strings"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`triggers` `unused_strings` (version 5 on) is likewise kept and written back but never read, in both games; it's empty in every shipped map of either.'''
 
 [[topic]]
@@ -45,6 +48,7 @@ title = "Abilities"
 [[topic.rule]]
 id = "ability-unused1"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''`ability` `unused1` is never used: 0 when the ability is made, then only loaded and saved, in both games.'''
 
 [[topic.rule]]
@@ -235,6 +239,7 @@ title = "Packing"
 [[topic.rule]]
 id = "packed-health-share"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''`mobile_deployment` `unused` is the share of full health the building had when it packed, which the truck carries for it ([buildings](buildings.toml#health-across-packing)), in both games. It starts at 1, so a truck that never was a building unpacks at full health.'''
 
 [[topic]]
@@ -275,6 +280,7 @@ text = '''
 [[topic.rule]]
 id = "cargo-cost-upkeep"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''`cargo_cost` and `cargo_upkeep` aren't lists of ids but resource amounts, one value per resource kind (the count, then an f4 each): what the cargo cost, and the cargo's upkeep. While it carries them the transport charges the kingdom the cargo's upkeep instead of its own ([economy](economy.toml)). The cost half is only state a save carries: it would make the transport's cost read as the cargo's, but nothing in AA reads a transport's cost. The cost is what a transport refunds when it gets home having put nothing out ([deliveries](deliveries.toml#boat-returns)); nothing else in AA reads a transport's cost: scores, the computer player's sense of worth, other refunds and kill values all go by templates or combat value, and the one figure worked out from a thing's cost, what attaching it to an HQ costs, is never asked of a transport. A summoned, map-edge or trigger delivery has no cost and the upkeep of the delivered template plus that of every man it will put out; a unit bought at a building and sent in brings the cost and upkeep it was bought with. Both are emptied (every amount 0, the count as it was) as the first thing is put out (when `started` is set), or when it gets home with nothing put out. A transport whose regiment found no room keeps both until then, and a trigger's boat in that state keeps them for good ([deliveries](deliveries.toml#trigger-boat-stranded)). Same in both games.'''
 
 [[topic.rule]]
@@ -285,6 +291,7 @@ text = '''`summon` (version 3 on, when `has_summon` is set): the point the trans
 [[topic.rule]]
 id = "delivered-actor-name"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`delivered_name` (version 5 on): the name the delivered actor is given, the one triggers refer to it by; empty for none. The trigger effect `actor_create_transported_named` sets it from its text argument; summoning and buying set it empty. Both games have that effect, so an AA map can hold a value here.'''
 
 [[topic.rule]]
@@ -335,6 +342,7 @@ text = '''`hq_attachment` `kind` is what's in the place: 0 an organization, 1 a 
 [[topic.rule]]
 id = "hq-queued-slot"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''Kind 2 is the place an HQ holds for a regiment ordered at its building and still in that building's queue ([supply](supply.toml#recruiting-attaches)). AA makes these as Kohan II does, so a game saved with a regiment queued at an HQ holds one. `organization` is then the building's thing id and `queue_entry` the id its queue item carries (version 13 on), which the HQ's panel uses to show the regiment's icon and progress. The place is given up if the item leaves the queue, and the regiment takes that same place when it appears. A map saved from the editor has none, as nothing is queued.'''
 
 [[topic.rule]]
@@ -348,6 +356,7 @@ title = "Areas"
 [[topic.rule]]
 id = "area-things-inside"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`area` `unknown` is the count of a list that follows it: for each thing inside the area, its thing id (u4) and a byte the game uses while checking (0 when saved). The game keeps the list as play goes on, adding any actor with a body or an organization that comes inside (which is what fires an area's "entered" trigger events, once per stay) and dropping those that leave. Same in both games. A map saved from the editor has an empty list, as nothing has moved yet; a saved game can hold entries.'''
 
 [[topic]]
@@ -356,6 +365,7 @@ title = "Construction"
 [[topic.rule]]
 id = "construction-old-upgrade"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''`construction` `unknown` (version 0 only) is the state of an upgrade under the old upgrading rules. Both values must be 0: a map with either set is refused as it loads, with a warning that the upgrading system changed. Same in both games.'''
 
 [[topic]]
@@ -364,6 +374,7 @@ title = "Layouts"
 [[topic.rule]]
 id = "layout-slot-templates"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''`layout` `unknown1` is the layout's own id again (an `OrganizationLayout`, such as `herd_ambient_large`), and `unknown2` the element template in each of its slots, in slot order, empty for an empty slot: the same as an organization template's `layout_IDS` and its slots' `element_IDS`. The `id` before them is read first so the right number of slots can be made; a layout whose saved slot count differs from its data stops the map loading ("data changed"). Organizations being delivered, recruited or ordered carry their make-up this way, in both games.'''
 
 [[topic]]
@@ -677,7 +688,7 @@ text = '''
 At its first look after loading, a regiment goes through its saved list as a fight that has just broken out does, and keeps a target only when all of these hold:
 - it is still there and alive;
 - it is inside the regiment's control zone, or it is what the regiment was ordered to attack (its `kill` target). The zone is laid round the regiment's own position, not its leader's. A building is inside when any tile under its blocking shape's bounding box is ([objects](objects.toml#inside-zone));
-- the regiment may fight it: anything but a tier 1 thing ([combat](combat.toml#target-tiers): unarmed, with health, and neither capturable nor destructible), which it may fight only as its `kill` target, and never a city centre or a building of a city whose centre stands ([combat](combat.toml#engageable-enemies));
+- the regiment may fight it: anything but a tier 1 thing ([combat](combat.toml#target-tiers): unarmed, with health, and neither capturable nor destructible), which it may fight only as its `kill` target, and never a city centre or a building of a city whose centre stands ([combat](combat.toml#city-not-engaged));
 - it is an enemy of the regiment's side, within the regiment's `operational_range` of its position, and at least one member has an ability that can be used on it ([combat](combat.toml#engagement)).
 
 A single unit listed instead of its regiment is dropped too, and its regiment is listed in its place if it passes these checks. Once nothing is left, the fight ends and the regiment goes back to the state underneath; a `kill` underneath then heads for its target again.

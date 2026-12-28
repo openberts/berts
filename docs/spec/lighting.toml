@@ -1,6 +1,7 @@
 subject = "Lighting"
 summary = '''The map's sun: the values it holds, where they come from when a match starts (the map, a random map's climate, AA's Time of Day setting), how triggers change them during play, how they shade terrain and models, and the one thing besides light that depends on them.'''
-games = '''traced in AA. Kohan II ships the same `Sun/sun_*.tgi` presets and sun triggers but has no Time of Day world rule; its random maps are unchecked.'''
+checked = ["aa"]
+games = '''Kohan II ships the same `Sun/sun_*.tgi` presets and sun triggers but has no Time of Day world rule.'''
 
 [[topic]]
 title = "What the sun holds"
@@ -32,11 +33,12 @@ text = '''The `Sun/sun_*.tgi` presets (`[Sun]`: `diffuse`, `ambient`, `specular`
 
 [[topic]]
 title = "Time of Day"
+only = ["aa"]
 
 [[topic.rule]]
 id = "time-of-day-rule"
 tags = ["data"]
-text = '''AA only: the `Sun` world rule (`Game/world_rules_aa.tgi`, "Time of Day" in the lobby and in the Scenario Map and Random Map dialogs) names a preset: `sun_default` (Default, the rule's default), `sun_morning`, `sun_dusk` or `sun_night`.'''
+text = '''The `Sun` world rule (`Game/world_rules_aa.tgi`, "Time of Day" in the lobby and in the Scenario Map and Random Map dialogs) names a preset: `sun_default` (Default, the rule's default), `sun_morning`, `sun_dusk` or `sun_night`.'''
 
 [[topic.rule]]
 id = "time-of-day-applied"
@@ -341,6 +343,7 @@ The four fins overlap near the axis, so the middle of the band adds up to severa
 [[topic.rule]]
 id = "jpncorps-door-cone"
 tags = ["data"]
+only = ["aa"]
 text = '''At `JPNCorps.nif`'s door the cone's axis runs from 0.2 out from the door posts' plane at the bulb to about 1.07 out at the open end, and its radius grows about as fast as it leans out, so only the fin edges pointing back at the wall reach behind that plane, by about 0.2 all the way down. The building hides little of the beam.'''
 
 [[topic.rule]]
@@ -356,6 +359,7 @@ text = '''Lit ground in front of a building's doors comes from its `door_large` 
 [[topic.rule]]
 id = "berlin-japan-corps-hq"
 tags = ["game"]
+only = ["aa"]
 text = '''On `(2v2)Berlin` at night, playing Japan in the default camera, the Corps HQ's door light shows as the rules above give: the bulb under the eave, and a soft beam about a unit wide running down past the door frame and over the right jamb (in front of it, not cut by it), fading smoothly, its lower part and open-end lines lying on screen over the ground in front of the door, about 0.6 down to 0.28 above it. That is the "light on the ground": nothing is drawn on the ground itself. A beam that shows only as a narrow strip with a hard edge, hidden by the jamb or ending two-thirds of the way down, isn't what AA draws.'''
 
 [[topic.rule]]

@@ -1,6 +1,6 @@
 subject = "Players"
 summary = '''The sides (kingdoms) of a match: how two of them stand towards each other, what a side is called, and the Easy / Medium / Hard handicap a side can be given.'''
-games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
+checked = ["aa"]
 
 [[topic]]
 title = "Relations"

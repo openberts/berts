@@ -1,6 +1,7 @@
 subject = "Scoring"
 summary = '''Each side's statistics: what the game counts during a match, when each count changes, the production and rate figures, the scores built from them, the favourites, and the score screen that shows them. That screen and computer players' mood filters read them.'''
-games = '''traced in AA's engine and data. Kohan II's counting is the same code with the same fixed list; only its `Scoring/scoring.tgi` differs.'''
+checked = ["aa"]
+games = '''Kohan II's counting is the same code with the same fixed list; only its `Scoring/scoring.tgi` differs.'''
 intro = '''Every side keeps its own statistics from the moment play starts; a saved game keeps them. A statistic belongs to the side that owns the thing when the event happens, so a thing that changes hands counts for its new side from then on. What's on the map as play starts counts as held, not as made or recruited; what happens to it afterwards counts like anything else's.'''
 
 [[topic]]
@@ -25,6 +26,7 @@ text = '''The production statistics must come first, one per resource in the ord
 [[topic.rule]]
 id = "fixed-counts"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''The game's own counts and favourites, in its fixed order: `TRIBUTE_GIVEN`, `TRIBUTE_RECEIVED`, `TECHS_RESEARCHED`, `ORGANIZATIONS_RECRUITED`, `ORGANIZATIONS_KILLED`, `ORGANIZATIONS_LOST`, `ORGANIZATION_XP_TOTAL_EARNED`, `ORGANIZATION_XP_MAX`, `UNITS_PRODUCED`, `UNITS_KILLED`, `UNITS_LOST`, `TECH_UNITS_PRODUCED`, `TECH_UNITS_KILLED`, `TECH_UNITS_LOST`, `HEROES_PRODUCED`, `HEROES_KILLED`, `HEROES_LOST`, `HERO_XP_TOTAL_EARNED`, `HERO_XP_MAX`, `STRUCTURES_BUILT`, `STRUCTURES_UPGRADED`, `STRUCTURES_KILLED`, `STRUCTURES_LOST`, `SETTLEMENTS_BUILT`, `SETTLEMENTS_UPGRADED`, `SETTLEMENTS_CAPTURED`, `SETTLEMENTS_SURRENDERED`, `TECH_BUILDINGS_BUILT`, `TECH_BUILDINGS_CAPTURED`, `TECH_BUILDINGS_SURRENDERED`, `TECH_BUILDINGS_KILLED`, `TECH_BUILDINGS_LOST`, `TECH_BUILDINGS_POSSESSION_TIME`, `TECH_BUILDINGS_MAX_OWNED`, `DEFENSE_BUILDINGS_BUILT`, `DEFENSE_BUILDINGS_UPGRADED`, `DEFENSE_BUILDINGS_KILLED`, `DEFENSE_BUILDINGS_LOST`, `RESOURCE_BUILDINGS_BUILT`, `RESOURCE_BUILDINGS_UPGRADED`, `RESOURCE_BUILDINGS_KILLED`, `RESOURCE_BUILDINGS_LOST`, `CITIES_CAPTURED`, `CITIES_SURRENDERED`, `EXPERIENCE_GAINED`, `EXPERIENCE_SPENT`, `FACTION_ABILITIES_USED`, `ORGANIZATIONS_OWNED`, `STRUCTURES_OWNED`, `STRUCTURE_UPGRADES_OWNED`, `SETTLEMENTS_OWNED`, `SETTLEMENT_LEVELS_OWNED`, `TECH_BUILDINGS_OWNED`, `BUILDINGS_OWNED`, `BUILDING_UPGRADES_OWNED`, `CITIES_OWNED`, `HERO_INVENTORY_SIZE`, then the five favourites. Both games have the whole list whether or not their data names a count.'''
 
 [[topic]]
