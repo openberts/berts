@@ -13,7 +13,7 @@ use crate::messages::{About, Failed};
 use crate::{Local, Orders, Screen, Selection, Sim};
 
 use super::card_buttons::{AimedFor, CARD_BUTTON, CardOrder, card_order};
-use super::layout::{allies, builds};
+use super::layout::{allies, builds, told_refused};
 use super::looks::{Looks, Recruit, TeamCommand};
 use super::tips::fill;
 use super::{
@@ -225,15 +225,13 @@ impl Presser<'_, '_> {
                 }
                 Some(give @ (Give::Rout | Give::Attach | Give::Detach | Give::DetachHero)) => {
                     let mut given = false;
-                    let mut short = Vec::new();
+                    let mut refused = Vec::new();
                     self.groups
                         .gather(&mut self.orders, player, self.selection.organizations());
                     for &organization in self.selection.organizations() {
                         if let Some(command) = give.command(organization) {
-                            let check = sim.check(player, &command);
-                            if give == Give::Attach && check == Err(tgsim::Refused::Unaffordable) {
-                                short.push(organization);
-                            }
+                            let why = told_refused(sim, player, give, organization);
+                            refused.extend(why.map(|why| (organization, why)));
                             given |= self.orders.give(sim, player, command).is_ok();
                         }
                     }
@@ -250,8 +248,11 @@ impl Presser<'_, '_> {
                             selected,
                         );
                     }
-                    for r in short {
-                        self.refuse_attach(r);
+                    for (r, why) in refused {
+                        match give {
+                            Give::DetachHero => self.refuse_detach_hero(r, why),
+                            _ => self.refuse_attach(r),
+                        }
                     }
                 }
                 // A side with no heroes is refused without a word.
@@ -642,14 +643,32 @@ impl Presser<'_, '_> {
         });
     }
 
+    /// What the log calls the organization at `r`.
+    fn organization_name(&self, r: usize) -> String {
+        let sim = &self.sim.0;
+        match self.log.as_deref() {
+            Some(log) => log.look.organization(sim, r),
+            None => sim.organizations[r].template.to_string(),
+        }
+    }
+
+    /// Tells the player why the company at `r` won't let go of its hero.
+    fn refuse_detach_hero(&mut self, r: usize, refused: tgsim::Refused) {
+        let name = self.organization_name(r);
+        if let Some(text) = self.looks.hero.refused(refused, &name) {
+            self.failed.write(Failed {
+                text,
+                about: Some(About::Organization(r)),
+                at: None,
+            });
+        }
+    }
+
     /// Tells the player their side can't afford to attach the organization
     /// at `r`, pointing at the HQ it would go to.
     fn refuse_attach(&mut self, r: usize) {
         let sim = &self.sim.0;
-        let name = match self.log.as_deref() {
-            Some(log) => log.look.organization(sim, r),
-            None => sim.organizations[r].template.to_string(),
-        };
+        let name = self.organization_name(r);
         let cost = sim.attach_cost(r).ceil().to_string();
         let text = fill(&self.looks.recruit.attach_affording, &[&name, &cost]);
         let hq = sim.attaches_to(r);

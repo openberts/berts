@@ -585,27 +585,13 @@ pub(crate) fn fill(text: &str, with: &[&str]) -> String {
     out
 }
 
-/// Why an order was refused, for the tooltip.
+/// Why an order was refused, for the tooltip, where the game's data has no
+/// words for it: what's asked about first, such as selling, and can't be done.
 fn refused_why(refused: tgsim::Refused) -> &'static str {
     match refused {
         tgsim::Refused::NotYours => "Not yours",
-        tgsim::Refused::Unable => "Can't now",
-        tgsim::Refused::NoRoom => "No room",
-        tgsim::Refused::Lacking => "Lacks a building or technology it needs",
-        tgsim::Refused::Unaffordable => "Not enough money",
-        tgsim::Refused::Full => "HQ is full",
-        tgsim::Refused::Recharging => "Recharging",
-        tgsim::Refused::Summoned => "Waiting on what it summoned",
-        tgsim::Refused::Misplaced => "Can't be aimed there",
-        tgsim::Refused::Besieged => "Under siege",
-        tgsim::Refused::OverLimit => "Over a limit",
-        tgsim::Refused::Unsettled => "Can't change heroes now",
-        tgsim::Refused::OutOfSupply => "Out of supply",
-        tgsim::Refused::Understrength => "Needs at least two units",
-        tgsim::Refused::Dead => "Not alive",
         tgsim::Refused::Routing => "Routing",
         tgsim::Refused::Exhausted => "Exhausted",
-        tgsim::Refused::InvalidTarget => "Not a valid target",
-        tgsim::Refused::NotTributable => "Can't be given",
+        _ => "Can't now",
     }
 }

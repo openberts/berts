@@ -1060,11 +1060,17 @@ pub(crate) mod testing {
     /// As [`fresh_by`], with an organization of one soldier for each of
     /// `owners`, 10 apart up the map.
     pub(crate) fn fresh_of(rules: tgsim::Rules, owners: &[u32]) -> World {
-        let organization = |i: u32| Organization {
+        let organizations: Vec<_> = (0..).zip(owners).map(|(i, &o)| squad(i, o)).collect();
+        fresh_with(rules, &organizations)
+    }
+
+    /// The `i`th organization of a [`fresh`] match, `owner`'s: one soldier.
+    pub(crate) fn squad(i: u32, owner: u32) -> Organization {
+        Organization {
             hq: None,
             id: i * 2 + 1,
             template: "squad".into(),
-            owner: owners[i as usize],
+            owner,
             position: None,
             facing: [0.0, 1.0],
             members: vec![Member {
@@ -1106,7 +1112,11 @@ pub(crate) mod testing {
             design: None,
             uncommanded: false,
             unpacks: None,
-        };
+        }
+    }
+
+    /// As [`fresh_by`], with `organizations` instead.
+    pub(crate) fn fresh_with(rules: tgsim::Rules, organizations: &[Organization]) -> World {
         let sides = Sides {
             names: Default::default(),
             computers: Default::default(),
@@ -1115,8 +1125,7 @@ pub(crate) mod testing {
             teams: Vec::new(),
         };
         let pathing = Pathing::uniform(40, Domain::Land);
-        let organizations: Vec<_> = (0..owners.len() as u32).map(organization).collect();
-        World::from_organizations_by(sides, pathing, rules, &organizations)
+        World::from_organizations_by(sides, pathing, rules, organizations)
     }
 
     /// A [`fresh`] match where player 1 also has an HQ, 50, standing as
