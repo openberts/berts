@@ -1330,6 +1330,70 @@ fn it_air_attacks_an_enemy_in_the_air() {
     assert!(on.contains(&Some(Piece::Organization(truck))), "{orders:?}");
 }
 
+// computer-players#air-attack-priority
+#[test]
+fn it_air_attacks_no_regiment_in_supply() {
+    let struck = |uses: Option<bool>, in_supply: bool, health: f32| {
+        let mut w = airfield(100.0);
+        let truck = testing::owned_truck(&mut w, 2, [80.0, 70.0]);
+        if let Some(supply_used) = uses {
+            let logistics = tgdata::Logistics {
+                supply_used,
+                ..testing::logistics(None)
+            };
+            (w.rules.logistics).insert(w.organizations[truck].template.clone(), logistics);
+        }
+        w.organizations[truck].in_supply = in_supply;
+        for u in w.survivors(truck).collect::<Vec<_>>() {
+            w.units[u].health = health * w.max_health(u);
+        }
+        let mut ego = mood();
+        likes(&mut ego, "truck", 500.0);
+        ego.goal_engine.combat.air_attacks.no_bonus_penalty = 1.0;
+        ego.goal_engine.combat.air_attacks.resupplying_mult = 0.0;
+        let orders = planner(vec![ego]).thought(&w, 1);
+        let on = Some(Piece::Organization(truck));
+        (orders.iter()).any(|c| matches!(c, Command::AirAttack { on: o, .. } if *o == on))
+    };
+    for health in [1.0, 0.6] {
+        assert!(!struck(Some(true), true, health), "in supply at {health}");
+        assert!(struck(Some(true), false, health), "out of it at {health}");
+        // One that uses none, and a lone unit, are struck anywhere.
+        assert!(struck(Some(false), true, health), "using none at {health}");
+        assert!(struck(None, true, health), "alone at {health}");
+    }
+}
+
+/// Has player 1's side remember the building at `b`, out of its sight.
+fn remembers(w: &mut World, b: usize) {
+    w.set_fog(tgdata::FogSetting::Explored);
+    let picture = crate::Picture {
+        time: w.time,
+        owner: w.buildings[b].owner,
+        health: w.building_max_health(b),
+        max_health: w.building_max_health(b),
+    };
+    w.buildings[b].pictured.insert(1, picture);
+    assert!(!w.sees_building(1, b));
+}
+
+// computer-players#air-attack-priority
+#[test]
+fn it_air_attacks_a_remembered_target_by_its_true_state() {
+    let strikes = |health: f32, shooting: bool| {
+        let mut w = airfield(health);
+        remembers(&mut w, 2);
+        let truck = testing::owned_truck(&mut w, 1, [20.0, 90.0]);
+        let unit = w.organizations[truck].units[0];
+        w.buildings[2].target = shooting.then_some(crate::Target::Unit(unit));
+        let orders = planner(vec![likes_houses()]).thought(&w, 1);
+        !air_attacks(&orders).is_empty()
+    };
+    assert!(!strikes(100.0, false));
+    assert!(strikes(60.0, false), "damaged");
+    assert!(strikes(100.0, true), "fighting");
+}
+
 #[test]
 fn a_carriers_bomber_air_attacks_too() {
     use crate::{Piece, Target};
@@ -1597,6 +1661,24 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
         target: Shelled::Thing(Piece::Building(0)),
     };
     assert_eq!(bombards(&orders), [&shell], "{orders:?}");
+}
+
+// computer-players#bombard-targets
+#[test]
+fn it_bombards_a_remembered_building_as_one_fighting_while_it_is() {
+    let shells = |shooting: bool| {
+        let mut w = mortar_and_house(50.0);
+        w.buildings[0].position = [50.0, 10.0];
+        remembers(&mut w, 0);
+        w.buildings[0].target = shooting.then_some(crate::Target::Unit(0));
+        let mut ego = likes_houses();
+        let combat = &mut ego.goal_engine.combat;
+        combat.attack_commit_distance = 0;
+        combat.bombardement.unengaged_target_multiplier = 0.0;
+        !bombards(&planner(vec![ego]).thought(&w, 1)).is_empty()
+    };
+    assert!(!shells(false));
+    assert!(shells(true));
 }
 
 #[test]
@@ -2558,6 +2640,141 @@ fn an_explore_goal_takes_a_unit_that_moves_and_sees() {
     scouts(&mut against, "squad", -5000.0);
     let mut p = planner(vec![against]);
     assert!(!explores(&p.thought(&fogged_allies(), 1)));
+}
+
+// computer-players#explore-worth
+#[test]
+fn an_explorer_counts_by_its_speed_and_sight_as_they_are_now() {
+    // Its preference outweighs what its own speed or sight is worth by a
+    // little, which a property's effect on either makes up.
+    let taken = |by_speed: bool, effect: Option<tgdata::CombatEffect>| {
+        let mut w = fogged_allies();
+        if let Some(effect) = effect {
+            for template in ["squad", "soldier"] {
+                w.rules.kinds.insert(template.into(), kind(&["keen"]));
+            }
+            w.rules.combat_effects.insert("keen".into(), effect);
+        }
+        let mut ego = exploring_mood();
+        let deep = &mut ego.goal_engine.exploration.deep_goals;
+        // Its priority doesn't slide as the map is explored.
+        deep.min_priority = deep.base_priority;
+        let own;
+        (own, deep.move_rate_mult, deep.sight_mult) = match by_speed {
+            true => (w.organizations[0].speed, 1.0, 0.0),
+            false => (15.0, 0.0, 1.0),
+        };
+        deep.cv_mult = 0.0;
+        let priority = deep.base_priority;
+        scouts(&mut ego, "squad", -priority - own - 1.0);
+        explores(&planner(vec![ego]).thought(&w, 1))
+    };
+    let faster = tgdata::CombatEffect {
+        speed: 1.0,
+        ..Default::default()
+    };
+    let sharper = tgdata::CombatEffect {
+        sight: 12.0,
+        ..Default::default()
+    };
+    assert!(!taken(true, None));
+    assert!(taken(true, Some(faster)));
+    assert!(!taken(false, None));
+    assert!(taken(false, Some(sharper)));
+}
+
+// computer-players#explorer-choice
+#[test]
+fn only_an_explore_flare_has_a_truck_explore() {
+    let mut w = fogged_allies();
+    // Its rifleman sees nothing, so only the truck could go.
+    let sight = w.rules.sights.remove(&Id::from("squad")).unwrap();
+    w.rules.sights.insert(Id::from("truck"), sight);
+    let t = testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
+    assert!(w.lone(t));
+    w.rules.flares.insert(
+        "explore_flare".into(),
+        tgdata::Flare {
+            command: "explore".into(),
+            on_thing: false,
+            duration: 180.0,
+            offset: [0.0, 0.0, 7.0],
+            all_allies: [99999.0; 3],
+        },
+    );
+    let mut ego = exploring_mood();
+    scouts(&mut ego, "truck", -5000.0);
+    let truck = Member::Organization(t);
+    let mut p = planner(vec![ego.clone()]);
+    p.thought(&w, 1);
+    assert_ne!(p.served(truck), Some(&Key::Explore(0)));
+    let here = w.centre(0);
+    w.apply(3, flare("team_explore", None, crate::FlareAim::Place(here)))
+        .unwrap();
+    let mut p = planner(vec![ego]);
+    let orders = p.thought(&w, 1);
+    assert_eq!(p.served(truck), Some(&Key::Explore(0)));
+    // The goal holds it, but it doesn't take the order.
+    let explore = |c: &Command| matches!(c, Command::Explore { .. });
+    assert!(!orders.iter().any(explore), "{orders:?}");
+}
+
+// computer-players#explore-region-candidates
+#[test]
+fn neutral_buildings_draw_no_explorers_but_settlements_unseen_do() {
+    // Whether `owner`'s building at 60,60 draws its explorer.
+    let drawn = |owner: u32, settlement: bool, remembered: bool| {
+        let mut w =
+            testing::with_buildings(allies(), &[testing::building(50, owner, [60.0, 60.0])]);
+        let sight = tgdata::Sight {
+            range: 15.0,
+            remote: 0.0,
+        };
+        w.rules.sights.insert(Id::from("squad"), sight);
+        if settlement {
+            w.settlements.push(tgmap::Settlement {
+                id: 60,
+                template: Id::from("settlement"),
+                owner,
+                centre: 50,
+                structures: Vec::new(),
+                walls: Vec::new(),
+            });
+        }
+        // The whole map starts explored, but no building's been seen.
+        w.set_fog(tgdata::FogSetting::Explored);
+        w.tick();
+        if remembered {
+            remembers(&mut w, 0);
+        }
+        let mut ego = mood();
+        let deep = &mut ego.goal_engine.exploration.deep_goals;
+        deep.num_goals = 1;
+        // Its priority doesn't slide with the whole map explored.
+        deep.min_priority = deep.base_priority;
+        // Only intuition makes candidates, with the fog and how lately they
+        // were scouted weighing nothing.
+        (deep.use_time_since_last_scouted, deep.actor_region_bonus) = (false, 0.0);
+        (
+            deep.num_random_candidates,
+            deep.black_fog_priority,
+            deep.grey_fog_priority,
+        ) = (0, 0.0, 0.0);
+        (
+            deep.intuition_region_bonus,
+            deep.intuition_count_other_buildings,
+            deep.intuition_count_settlements,
+        ) = (200.0, true, true);
+        scouts(&mut ego, "squad", 500.0);
+        let mut p = planner(vec![ego]);
+        p.thought(&w, 1);
+        p.fighting.exploring(Key::Explore(0)) == Some(1)
+    };
+    assert!(drawn(2, false, false));
+    assert!(!drawn(2, false, true));
+    assert!(!drawn(0, false, false));
+    assert!(drawn(0, true, false));
+    assert!(!drawn(0, true, true));
 }
 
 #[test]

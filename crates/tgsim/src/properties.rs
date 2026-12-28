@@ -184,6 +184,25 @@ impl World {
         handed.chain(own.iter().filter(fresh))
     }
 
+    /// What the unit at `u` holds for a time, less what `table` has for its
+    /// organization to hand down that it's not of the kind that needs. A
+    /// special operation's reaches every member.
+    pub(crate) fn reaching<'a, E>(
+        &'a self,
+        table: &'a HashMap<Id, E>,
+        requires: fn(&E) -> &[Id],
+        u: usize,
+    ) -> impl Iterator<Item = &'a Held> + 'a {
+        let unit = &self.units[u];
+        let own = |h: &Held| unit.properties.iter().any(|o| o.property == h.property);
+        self.timed_on(crate::Target::Unit(u)).filter(move |h| {
+            h.by.is_some()
+                || own(h)
+                || (table.get(&h.property))
+                    .is_none_or(|e| self.qualifies(&unit.template, requires(e)))
+        })
+    }
+
     /// The regiment the building at `b` stands as, unpacked, handing it
     /// down what it holds as it would to a unit; a lone truck's building
     /// stands as no regiment.

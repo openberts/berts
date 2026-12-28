@@ -24,8 +24,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        // What it can't see, it weighs as in no fight.
-        let fights = known.seen && fighting(world, known.piece);
+        let fights = fighting(world, known.piece);
         // A unit's shelled only while it's fighting, a building any time.
         if matches!(known.piece, crate::Piece::Organization(_)) && !fights {
             continue;

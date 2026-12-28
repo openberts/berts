@@ -128,13 +128,13 @@ impl World {
     /// What bears on the supply of something of `owner`'s made from
     /// `template`: its side's technologies that are on its kind, and the
     /// properties it has for a time.
-    fn effects<'a>(
+    fn effects<'a, H: IntoIterator<Item = &'a Held> + 'a>(
         &'a self,
         owner: u32,
         template: &Id,
-        held: &'a [Held],
+        held: H,
         on: &[Thing],
-    ) -> impl Iterator<Item = &'a SupplyEffect> + use<'a> {
+    ) -> impl Iterator<Item = &'a SupplyEffect> + use<'a, H> {
         let table = &self.rules.supply_effects;
         self.bearing(table, |e| &e.requires, owner, template, held, on)
     }
@@ -305,12 +305,16 @@ impl World {
         }
     }
 
+    /// Whether the organization at `r` is one that needs supply.
+    pub(crate) fn uses_supply(&self, r: usize) -> bool {
+        (self.logistics_of(&self.organizations[r].template)).is_some_and(|l| l.supply_used)
+    }
+
     /// Whether the organization at `r` is one that needs supply and, as of its
     /// last look, is going without.
     pub fn lacks_supply(&self, r: usize) -> bool {
-        let used = self.logistics_of(&self.organizations[r].template);
         let organization = &self.organizations[r];
-        used.is_some_and(|l| l.supply_used)
+        self.uses_supply(r)
             && !self.destroyed(r)
             && !organization.arriving
             && !organization.in_supply
@@ -495,8 +499,11 @@ impl World {
         *of(self, on) = bombarded;
     }
 
-    /// What the rates the organization at `r` resupplies at are multiplied by:
-    /// 1 and what its side's technologies and its properties add.
+    /// What the rates replacements for the organization at `r` build up at
+    /// are multiplied by: 1 and what its side's technologies and its
+    /// properties add ([supply#resupply-rate-modifiers]).
+    ///
+    /// [supply#resupply-rate-modifiers]: ../../../docs/spec/supply.toml
     pub fn resupply_multiplier(&self, r: usize) -> f32 {
         let organization = &self.organizations[r];
         let effects = self.effects(
@@ -505,6 +512,18 @@ impl World {
             &organization.properties,
             &[Thing::Organization(r)],
         );
+        let added: f32 = effects.map(|e| e.resupply).sum();
+        self.multiplier(added)
+    }
+
+    /// What the rate the unit at `u` heals at in supply is multiplied by, as
+    /// [`World::resupply_multiplier`] but by what the unit itself holds.
+    pub fn healing_multiplier(&self, u: usize) -> f32 {
+        let unit = &self.units[u];
+        let owner = self.organizations[unit.organization].owner;
+        let held = self.reaching(&self.rules.supply_effects, |e| &e.requires, u);
+        let on = self.weighed(Target::Unit(u));
+        let effects = self.effects(owner, &unit.template, held, &on);
         let added: f32 = effects.map(|e| e.resupply).sum();
         self.multiplier(added)
     }
@@ -580,8 +599,7 @@ impl World {
             self.organizations[r].in_supply = in_supply;
             match (in_supply, short) {
                 (true, _) if resting => {
-                    let pace = (1.0 - short.unwrap_or(0.0)) * self.resupply_multiplier(r);
-                    self.replenish(r, pace);
+                    self.replenish(r, 1.0 - short.unwrap_or(0.0));
                 }
                 (false, Some(_)) if sided => self.wear(r, logistics.shortfall_damage),
                 _ => {}
@@ -596,9 +614,9 @@ impl World {
         self.lone(r).then_some(*rate)
     }
 
-    /// A second of resupply for the organization at `r`, at `pace` of the
-    /// usual: its leader first, then the first of its members hurt, then
-    /// the first lost.
+    /// A second of resupply for the organization at `r`, at `pace` of what
+    /// its modifiers make it: its leader first, then the first of its
+    /// members hurt, then the first lost.
     fn replenish(&mut self, r: usize, pace: f32) {
         let organization = &self.organizations[r];
         let rate = |u: usize| {
@@ -622,11 +640,13 @@ impl World {
         let near = |&p: &usize| self.judged_with(organization.units[p]);
         if let Some(&p) = places.iter().find(|p| hurt(p) && near(p)) {
             let (u, (rate, health)) = (organization.units[p], rate(organization.units[p]));
+            let healed = rate * self.healing_multiplier(u) * health;
             let unit = &mut self.units[u];
-            unit.health = (unit.health + rate * health).min(health);
+            unit.health = (unit.health + healed).min(health);
         } else if let Some(&p) = places.iter().find(|p| lost(p)) {
             let (rate, health) = rate(organization.units[p]);
-            let built = self.organizations[r].replacing[p] + rate * health;
+            let gained = rate * self.resupply_multiplier(r) * health;
+            let built = self.organizations[r].replacing[p] + gained;
             self.organizations[r].replacing[p] = built;
             // One with nowhere to stand stays built up and tries again.
             if built >= health && self.arrive(r, p) {
@@ -1846,13 +1866,15 @@ mod tests {
             .kinds
             .insert(Id::from("company"), kind(&["org_unit"]));
         assert_eq!(w.resupply_multiplier(1), 1.25);
-        // They add up, on the half its health a second it gets back.
+        // They add up, but the members heal by only those they hold
+        // themselves, on half their health a second.
         w.give(Piece::Organization(1), Id::from("rations"), 1.0);
         assert_eq!(w.resupply_multiplier(1), 1.5);
         let a = w.organizations[1].units[0];
+        assert_eq!(w.healing_multiplier(a), 1.25);
         w.units[a].health = 10.0;
         run(&mut w, 1.0);
-        assert_eq!(w.units[a].health, 85.0);
+        assert_eq!(w.units[a].health, 72.5);
         // A property goes at its holder's first look after its time's up.
         assert_eq!(w.resupply_multiplier(1), 1.5);
         run(&mut w, 1.0);
@@ -1860,6 +1882,60 @@ mod tests {
         // But never to less than the least a multiplier can be.
         w.give(Piece::Organization(1), Id::from("famine"), 5.0);
         assert_eq!(w.resupply_multiplier(1), 0.05);
+    }
+
+    /// The health a hurt member gains and what a lost one's replacement
+    /// builds up by, each in a second.
+    fn healed_and_built(w: &mut World) -> (f32, f32) {
+        let [_, b, c] = w.organizations[1].units[..] else {
+            panic!("three members");
+        };
+        w.units[b].health = 10.0;
+        run(w, 1.0);
+        let healed = w.units[b].health - 10.0;
+        w.units[b].health = 100.0;
+        w.units[c].die(w.time);
+        run(w, 1.0);
+        (healed, w.organizations[1].replacing[2])
+    }
+
+    #[test]
+    fn technologies_only_regiments_can_hold_speed_up_replacements_but_not_healing() {
+        let mut w = supplied_division();
+        (w.rules.kinds).insert(Id::from("company"), kind(&["org_unit"]));
+        (w.rules.supply_effects).insert(
+            Id::from("foraging"),
+            effect(0.0, 0.25, false, &["org_unit"]),
+        );
+        w.grant(1, Id::from("foraging"));
+        assert_eq!(healed_and_built(&mut w), (50.0, 62.5));
+    }
+
+    #[test]
+    fn resupply_operations_speed_up_healing_and_replacements() {
+        let mut w = supplied_division();
+        (w.rules.supply_effects).insert(Id::from("resupplied"), effect(0.0, 0.25, false, &[]));
+        w.give(Piece::Organization(1), Id::from("resupplied"), 30.0);
+        assert_eq!(healed_and_built(&mut w), (62.5, 62.5));
+    }
+
+    #[test]
+    fn what_a_regiment_hands_down_speeds_up_healing_only_of_the_kind_it_needs() {
+        let mut w = supplied_division();
+        let [a, b, _] = w.organizations[1].units[..] else {
+            panic!("three members");
+        };
+        w.units[a].template = "tank".into();
+        w.rules.kinds.insert("tank".into(), kind(&["tank"]));
+        (w.rules.supply_effects).insert("repairs".into(), effect(0.0, 0.25, false, &["tank"]));
+        w.give(Piece::Organization(1), Id::from("repairs"), 30.0);
+        let healing = |w: &World| (w.healing_multiplier(a), w.healing_multiplier(b));
+        assert_eq!(healing(&w), (1.25, 1.0));
+        // A technology reaches the same ones, and counts once with it.
+        w.grant(1, Id::from("repairs"));
+        assert_eq!(healing(&w), (1.25, 1.0));
+        w.organizations[1].properties.clear();
+        assert_eq!(healing(&w), (1.25, 1.0));
     }
 
     #[test]

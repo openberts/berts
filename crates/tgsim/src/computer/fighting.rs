@@ -1105,18 +1105,13 @@ fn hidden(picture: &Picture, kind: &tgdata::sai::Explore) -> BTreeMap<usize, u32
         if !building.standing() || world.sides.friendly(picture.player, building.owner) {
             continue;
         }
-        // It remembers the enemy things it's seen; others it knows by the
-        // ground they stand on.
-        let pictured = match picture.enemy_of(building.owner) {
-            true => picture.known.iter().any(|k| k.piece == Piece::Building(b)),
-            false => world.seen(picture.player, building.position) != Seen::Unexplored,
-        };
-        if pictured {
+        let remembered = building.pictured.contains_key(&picture.player);
+        if remembered || world.sees_building(picture.player, b) {
             continue;
         }
         let counts = match world.settlement_of(b) {
             Some(s) => kind.intuition_count_settlements && counted_settlements.insert(s),
-            None => kind.intuition_count_other_buildings,
+            None => kind.intuition_count_other_buildings && picture.enemy_of(building.owner),
         };
         let Some(region) = world.regions.at(building.position) else {
             continue;

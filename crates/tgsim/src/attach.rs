@@ -201,8 +201,7 @@ impl World {
 
     pub(crate) fn may_attach(&self, player: u32, r: usize) -> Result<u32, Refused> {
         self.may_command(player, r)?;
-        let used = self.logistics_of(&self.organizations[r].template);
-        if !used.is_some_and(|l| l.supply_used) {
+        if !self.uses_supply(r) {
             return Err(Refused::Unable);
         }
         let hq = self.attaches_to(r).ok_or(Refused::Unable)?;
