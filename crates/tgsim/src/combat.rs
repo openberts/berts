@@ -785,6 +785,7 @@ impl World {
     ) {
         let unit = &mut self.units[u];
         let taken_up = unit.target.replace(t) != Some(t);
+        unit.working_on = None;
         // What it's taken on instead is attacked under the same order.
         if let Some(Errand::Attack(_)) = unit.errand {
             unit.errand = Some(Errand::Attack(t));

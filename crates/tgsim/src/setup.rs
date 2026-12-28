@@ -611,6 +611,7 @@ impl World {
             approaching: None,
             out_of_reach: Vec::new(),
             short: None,
+            working_on: None,
             shelling: None,
             busy: 0.0,
             decided: 0.0,

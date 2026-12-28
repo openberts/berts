@@ -88,7 +88,7 @@ impl Memory {
                 worth,
                 at: death.at,
             };
-            // Each attacker as the thing it counts on the map, once.
+            // What the attackers belong to, each once.
             let mut credited: Vec<usize> = death
                 .attackers
                 .iter()
@@ -107,9 +107,11 @@ impl Memory {
                     notes.push(note);
                 }
             }
-            for &r in &credited {
-                if world.organizations[r].owner == player {
-                    let kind = victor_kind(world, r);
+            // Each attacker wins one for its own kind.
+            for &u in &death.attackers {
+                let unit = &world.units[u];
+                if world.organizations[unit.organization].owner == player {
+                    let kind = unit.template.clone();
                     self.victories.entry(kind).or_default().push(note);
                 }
             }
@@ -286,17 +288,6 @@ impl Memory {
     }
 }
 
-/// The kind a victory of the organization at `r` goes to: a regiment's
-/// own, a lone unit's.
-fn victor_kind(world: &World, r: usize) -> Id {
-    let o = &world.organizations[r];
-    match world.lone(r) {
-        true => (o.units.first())
-            .map_or_else(|| o.template.clone(), |&u| world.units[u].template.clone()),
-        false => o.template.clone(),
-    }
-}
-
 /// The full-health strength of the enemy things in each region, seen or
 /// not.
 pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
@@ -325,6 +316,7 @@ pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{at_war, member, organization, rifle, soldier};
 
     fn note(worth: f32, seconds_ago: f32, now: f32) -> Note {
         Note {
@@ -383,6 +375,46 @@ mod tests {
         assert!((f - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{f}");
         memory.losses.clear();
         assert_eq!(memory.recruit_factor(&kind, now, &settings), 1.0);
+    }
+
+    #[test]
+    fn each_attacker_wins_for_its_own_kind_and_its_regiment_is_credited_once() {
+        let mut w = three_on_one();
+        let kind = Id::from("tank");
+        for unit in &mut w.units[..3] {
+            unit.template = kind.clone();
+            unit.target = Some(Target::Unit(3));
+        }
+        let settings = Learning::default();
+        let (mut winner, mut loser) = (Memory::default(), Memory::default());
+        winner.watch(&w, 1, &settings);
+        loser.watch(&w, 2, &settings);
+        w.note_death(Target::Unit(3));
+        w.deaths[0].value = 15.0;
+        w.deaths[0].attacking = 30.0;
+        winner.watch(&w, 1, &settings);
+        loser.watch(&w, 2, &settings);
+        let worths = |notes: &[Note]| notes.iter().map(|n| n.worth).collect::<Vec<_>>();
+        assert_eq!(worths(&winner.victories[&kind]), [0.75; 3]);
+        assert_eq!(winner.victories.len(), 1);
+        assert!(winner.losses.is_empty() && winner.enemy.is_empty());
+        assert_eq!(worths(&loser.enemy[&Piece::Organization(0)]), [0.75]);
+        assert_eq!(worths(&loser.losses[&w.units[3].template]), [0.75]);
+        assert!(loser.victories.is_empty());
+    }
+
+    /// Player 1's regiment of three and player 2's lone soldier.
+    fn three_on_one() -> World {
+        let man = |id, x| tgmap::Member {
+            fighter: Some(soldier(vec![rifle(12.0, 10.0)])),
+            ..member(id, [x, 10.0], 2.0)
+        };
+        let mut ours = organization(1, "squad", 1, man(2, 10.0));
+        ours.members.extend([man(4, 12.0), man(6, 14.0)]);
+        ours.formations[0].offsets.extend([[2.0, 0.0], [4.0, 0.0]]);
+        let theirs = organization(7, "squad", 2, man(8, 20.0));
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        World::from_organizations(at_war(), pathing, &[ours, theirs])
     }
 
     #[test]

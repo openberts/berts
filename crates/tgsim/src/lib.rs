@@ -1136,6 +1136,9 @@ pub struct Unit {
     fired_ago: Vec<f32>,
     /// What it last fired on.
     pub target: Option<Target>,
+    /// The target it last shelled for a bombard order or mended, which it
+    /// isn't attacking while that's still its `target`.
+    pub(crate) working_on: Option<Target>,
     /// What its regiment last handed it of what it's engaged with; `None`
     /// for one yet to be handed anything this fight.
     pub(crate) handed: Option<Piece>,
@@ -2516,7 +2519,7 @@ digest!(Unit {
     exact, ways, look, speed, with, judged_with, stood, came_back, astray, errand, kept_up, jump_due, stage_done, acceleration, turn_radius, trailer, closing, approaching, out_of_reach, short, busy, decided, met, afresh, using, attack, used_till, told,
     turrets, health,
     health_factor,
-    fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, working_on, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, short_route_at, ignoring, footing, descent,
     aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
