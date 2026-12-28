@@ -12,7 +12,7 @@ use crate::blend::{self, Blend, GroundMaterial};
 use crate::light::MapSun;
 use crate::space::world;
 use crate::water::{Water, WaterMaterial};
-use crate::{decals, meshes, textures};
+use crate::{GroundFog, decals, meshes, textures};
 
 /// Tile corners, counter-clockwise seen from above.
 const CORNERS: [(usize, usize); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
@@ -51,6 +51,8 @@ fn normal(ground: &Ground, x: usize, y: usize) -> [f32; 3] {
 pub(crate) struct Built {
     pub ground: Option<(Mesh, GroundMaterial)>,
     pub water: Option<(Mesh, WaterMaterial)>,
+    /// The fog of war that dims both.
+    pub fog: Option<GroundFog>,
 }
 
 /// What [`prepare`] makes: everything [`Built`] needs but its images'
@@ -96,6 +98,10 @@ impl Prepared {
             };
             (g.mesh, material)
         });
+        let fog = ground.as_ref().map(|(_, material)| {
+            let blend = &material.extension;
+            GroundFog::new(blend.fog.clone(), blend.layers.edge.x)
+        });
         let water = self.water.map(|w| {
             let material = WaterMaterial {
                 // Lit without highlights, as the game draws it. Blend keeps
@@ -107,15 +113,11 @@ impl Prepared {
                     depth_bias: decals::WATER_SORT,
                     ..default()
                 },
-                extension: Water {
-                    animation: w.animation,
-                    drift: Vec2::ZERO,
-                    frames: images.add(w.frames),
-                },
+                extension: Water::new(w.animation, images.add(w.frames), fog.as_ref()),
             };
             (w.mesh, material)
         });
-        Built { ground, water }
+        Built { ground, water, fog }
     }
 }
 
