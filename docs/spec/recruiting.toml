@@ -127,7 +127,7 @@ text = '''The front line picks the template. Choosing a front-line unit the curr
 [[topic.rule]]
 id = "design-complete"
 tags = ["code"]
-text = '''The design can be recruited when it's complete (locked positions as the template has them, every required position filled) and every unit in it is offered. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)).'''
+text = '''The editor's Recruit button is enabled when the design is complete (locked positions as the template has them, every required position filled), every unit in it is offered and the settlement isn't under siege. A design naming a hero is offered only while that hero is available ([companies](companies.toml#joining-and-leaving-a-company)).'''
 
 [[topic.rule]]
 id = "design-tooltip"
@@ -178,7 +178,7 @@ text = '''An empty slot's button keeps its frame, with no unit icon and four `Em
 [[topic.rule]]
 id = "favourite-disabled"
 tags = ["code"]
-text = '''A favourite that isn't offered at this settlement ([design-complete](#design-complete)) has its icon and role icons greyed. It's never hidden, its button still lights up under the mouse and shows its tooltip, and clicking it does nothing, with no message. Whether each is offered is checked again every second.'''
+text = '''A favourite is offered at a settlement when every unit in it is; whether a required position is empty isn't looked at. One that isn't offered has its icon and role icons greyed. It's never hidden, its button still lights up under the mouse and shows its tooltip, and clicking it does nothing, with no message. Whether each is offered is checked again every second.'''
 
 [[topic.rule]]
 id = "favourite-click"
@@ -432,4 +432,9 @@ asked = 2026-11-16
 [[open]]
 q = '''Whether closing the company editor with Escape while its Save button waits for a slot also ends the wait, or leaves the cursor as it was until the next click.'''
 by = "implementer"
+asked = 2026-12-28
+
+[[open]]
+q = '''What comes of saving a design in the company editor with its captain (a required position) taken out, then clicking that favourite: whether the editor lets it be saved, and what company the order makes. The bar shows such a favourite as offered.'''
+by = "analysis"
 asked = 2026-12-28
