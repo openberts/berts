@@ -549,7 +549,12 @@ impl Saving<'_> {
         }
         let members = self.members(r, record);
         let stored = actor.organization().cloned();
-        let arrangement = self.raising.arrangement(o.template.as_str());
+        let mut arrangement = self.raising.arrangement(o.template.as_str());
+        if let (Some(a), Some(design)) = (&mut arrangement, &o.design) {
+            a.slots = (design.iter())
+                .map(|u| u.as_ref().map(Id::to_string).unwrap_or_default())
+                .collect();
+        }
         let mut organization = match stored {
             Some(stored) => stored,
             None => self.fresh_organization(r, arrangement.as_ref())?,

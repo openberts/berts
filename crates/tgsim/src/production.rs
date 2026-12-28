@@ -184,6 +184,7 @@ impl World {
             self.buildings[b].id
         );
         self.organizations[r].hq = self.hq_of(b);
+        self.pass_down(b, r);
         let template = self.organizations[r].template.clone();
         self.recruited(self.buildings[b].owner, template);
         self.score_raised(r);
@@ -193,6 +194,36 @@ impl World {
             organization: r,
         });
         self.organizations[r].task.rally = rally;
+    }
+
+    /// Gives the new organization at `r` its own copy of each property the
+    /// building at `b` that recruited it holds and passes down
+    /// ([recruiting#pass-down-recruit]).
+    ///
+    /// [recruiting#pass-down-recruit]: ../../../docs/spec/recruiting.toml
+    fn pass_down(&mut self, b: usize, r: usize) {
+        let table = &self.rules.passed_to_recruits;
+        if table.is_empty() {
+            return;
+        }
+        let recruiter = crate::Target::Building(b);
+        let building = &self.buildings[b];
+        let passed: Vec<tgdata::Id> = self
+            .bearing_ids(
+                table,
+                Vec::as_slice,
+                building.owner,
+                &building.template,
+                self.timed_on(recruiter),
+                &[recruiter.into()],
+                true,
+            )
+            .into_iter()
+            .filter_map(|(p, passes)| passes.map(|_| p.clone()))
+            .collect();
+        for property in passed {
+            self.gain_own(crate::targets::Thing::Organization(r), property);
+        }
     }
 
     /// Puts `organization` on the map by the building at `centre`, which

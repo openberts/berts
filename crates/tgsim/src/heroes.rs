@@ -176,7 +176,7 @@ impl World {
             Some(from) => drop(self.may_change_captain(from)?),
             None => {}
         }
-        self.hero_member(hero).ok_or(Refused::Unable)?;
+        self.lone_member(hero).ok_or(Refused::Unable)?;
         Ok(place)
     }
 
@@ -204,7 +204,7 @@ impl World {
         if self.led_by(r).is_some() {
             self.release_hero(r);
         }
-        let Some(mut member) = self.hero_member(hero) else {
+        let Some(mut member) = self.lone_member(hero) else {
             return Err(Refused::Unable);
         };
         let health = self.pooled(player, hero);
@@ -262,9 +262,10 @@ impl World {
         self.replace_member(r, place, member);
     }
 
-    /// The member a hero joins a company as, if it's one that can.
-    pub(crate) fn hero_member(&self, hero: &Id) -> Option<tgmap::Member> {
-        let raised = self.rules.raisable.get(hero)?;
+    /// The member a unit of `unit`, such as a hero, joins a company as, if
+    /// it's one that can.
+    pub(crate) fn lone_member(&self, unit: &Id) -> Option<tgmap::Member> {
+        let raised = self.rules.raisable.get(unit)?;
         raised.members.first().cloned()
     }
 
@@ -484,6 +485,7 @@ pub(crate) mod tests {
         crate::Command::Recruit {
             settlement: 0,
             template: Id::from("company_pikeman"),
+            design: None,
             hero: Some(Id::from(hero)),
         }
     }

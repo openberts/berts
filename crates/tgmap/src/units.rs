@@ -368,6 +368,9 @@ pub struct Organization {
     /// first filled slot with none locked, whose priority places it in a
     /// group. None for a unit on its own.
     pub foremost: Option<Id>,
+    /// The unit in each of its layout's slots, where it was made to a
+    /// [`Blueprint`]'s design rather than as its template has it.
+    pub design: Option<Vec<Option<Id>>>,
     /// Whether it's marked as one no player commands
     /// ([saved-games#load-uncommanded]).
     ///
@@ -427,6 +430,95 @@ impl Arrangement {
     /// order.
     pub fn filled(&self) -> impl Iterator<Item = bool> + '_ {
         (self.places.iter()).map(|&slot| self.slots.get(slot).is_some_and(|s| !s.is_empty()))
+    }
+}
+
+/// What organizations of one template can be designed from: its layout, and
+/// the unit the template has in each of its slots.
+#[derive(Debug, Clone)]
+pub struct Blueprint {
+    layout: Layout,
+    /// The template's own unit for each slot.
+    units: Vec<Option<Id>>,
+    /// One made to the template's own design.
+    own: Organization,
+}
+
+impl Blueprint {
+    pub fn new(layout: Layout, units: Vec<Option<Id>>, own: Organization) -> Blueprint {
+        Blueprint { layout, units, own }
+    }
+
+    /// The template's own unit for each slot of the layout, none for one
+    /// left empty.
+    pub fn units(&self) -> &[Option<Id>] {
+        &self.units
+    }
+
+    /// The property a unit needs to fill each slot, such as `front`.
+    pub fn kinds(&self) -> &[Id] {
+        &self.layout.kinds
+    }
+
+    /// The slot of the member that leads it.
+    pub fn primary(&self) -> Option<usize> {
+        self.layout.primary
+    }
+
+    /// Whether `units`, one for each slot, are a complete design: locked
+    /// slots as the template has them and every required one filled
+    /// ([recruiting#design-complete]).
+    ///
+    /// [recruiting#design-complete]: ../../../docs/spec/recruiting.toml
+    pub fn complete(&self, units: &[Option<Id>]) -> bool {
+        let is = |flags: &[bool], i: usize| flags.get(i) == Some(&true);
+        units.len() == self.layout.kinds.len()
+            && units.iter().enumerate().all(|(i, u)| {
+                let locked = is(&self.layout.locked, i);
+                (!locked || Some(u) == self.units.get(i))
+                    && (u.is_some() || !is(&self.layout.required, i))
+            })
+    }
+
+    /// An organization with `units` in its slots, each the member `member`
+    /// makes of it, standing anywhere and owned by nobody. None where one
+    /// can't be a member.
+    pub fn raise(
+        &self,
+        units: &[Option<Id>],
+        member: impl Fn(&Id) -> Option<Member>,
+    ) -> Option<Organization> {
+        if units == self.units {
+            return Some(self.own.clone());
+        }
+        let slots: Vec<String> = (units.iter())
+            .map(|u| u.as_ref().map(Id::to_string).unwrap_or_default())
+            .collect();
+        let members = per_place(&self.layout, |i| units.get(i).cloned().flatten())
+            .flatten()
+            .map(|u| member(&u))
+            .collect::<Option<Vec<_>>>()?;
+        let own = &self.own;
+        let ranges = Ranges {
+            operational: own.operational_range,
+            control: own.control_range,
+        };
+        let raised = organization(
+            own.id,
+            own.template.as_str(),
+            own.owner,
+            own.facing,
+            members,
+            Some(whole(&self.layout, &slots)),
+            ranges,
+        )?;
+        Some(Organization {
+            // Only a locked slot's unit counts, which is the template's.
+            locked_bombard: own.locked_bombard,
+            foremost: foremost(&self.layout, &slots),
+            design: Some(units.to_vec()),
+            ..raised
+        })
     }
 }
 
@@ -1122,6 +1214,17 @@ impl Recruits {
         })
     }
 
+    /// What organizations of `template` can be designed from, if it has a
+    /// layout and can be raised.
+    pub fn blueprint(&self, template: &str) -> Option<Blueprint> {
+        let component = self.components.get(&Id::from(template))?;
+        let layout = self.layouts.get(&component.layout)?.clone();
+        let mut units = component.slots.clone();
+        units.resize(layout.kinds.len(), None);
+        let own = self.raise_anywhere(template).ok()?;
+        Some(Blueprint::new(layout, units, own))
+    }
+
     /// [`Recruits::raise`]s an organization of `template` standing anywhere
     /// and owned by nobody.
     fn raise_anywhere(&self, template: &str) -> Result<Organization, String> {
@@ -1248,6 +1351,7 @@ fn one_place(ranges: Ranges) -> Organization {
         efficiency: None,
         locked_bombard: false,
         foremost: None,
+        design: None,
         uncommanded: false,
         unpacks: None,
     }
@@ -1394,6 +1498,7 @@ mod tests {
             retreat: Some(1),
             primary: Some(2),
             locked: Vec::new(),
+            required: Vec::new(),
             kinds: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),

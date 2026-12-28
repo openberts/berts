@@ -1917,6 +1917,7 @@ pub(crate) mod tests {
             efficiency: None,
             locked_bombard: false,
             foremost: None,
+            design: None,
             uncommanded: false,
             unpacks: None,
         };

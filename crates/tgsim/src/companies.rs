@@ -38,27 +38,36 @@ impl World {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// What recruiting a company of `template`, led by `hero` if one is
-    /// named, at the settlement at `settlement` would recruit for
-    /// `player`, unless it's refused.
+    /// What recruiting a company of `template`, to `design` if one's given
+    /// and led by `hero` if one is named, at the settlement at `settlement`
+    /// would recruit for `player`, unless it's refused.
     pub(crate) fn may_recruit(
         &self,
         player: u32,
         settlement: usize,
         template: &Id,
+        design: Option<&[Option<Id>]>,
         hero: Option<&Id>,
     ) -> Result<Cow<'_, tgmap::Organization>, Refused> {
         (self.settlements.get(settlement))
             .filter(|s| s.owner == player)
             .ok_or(NotYours)?;
         let centre = self.centre_of(settlement).ok_or(NotYours)?;
-        let listed = self.company_list(settlement).contains(template);
-        let organization = (self.rules.raisable.get(template))
-            .filter(|_| listed)
-            .ok_or(Refused::Unable)?;
+        let organization = match design {
+            Some(units) => {
+                Cow::Owned(self.designed(settlement, template, units, hero.is_some())?)
+            }
+            None => {
+                let listed = self.company_list(settlement).contains(template);
+                (self.rules.raisable.get(template))
+                    .filter(|_| listed)
+                    .map(Cow::Borrowed)
+                    .ok_or(Refused::Unable)?
+            }
+        };
         let organization = match hero {
-            Some(hero) => Cow::Owned(self.led_by_hero(player, organization, hero)?),
-            None => Cow::Borrowed(organization),
+            Some(hero) => Cow::Owned(self.led_by_hero(player, &organization, hero)?),
+            None => organization,
         };
         if !self.lacks(player, centre, &organization).is_empty() {
             return Err(Refused::Lacking);
@@ -75,6 +84,45 @@ impl World {
         Ok(organization)
     }
 
+    /// A company of `template` made to the design `units`, one for each
+    /// slot of its layout, refused unless it's complete and the settlement
+    /// at `settlement` could have each unit in its slot
+    /// ([recruiting#editor-candidates]). `led` lets the captain's slot be
+    /// empty, the template's own standing in for the hero to come.
+    ///
+    /// [recruiting#editor-candidates]: ../../../docs/spec/recruiting.toml
+    fn designed(
+        &self,
+        settlement: usize,
+        template: &Id,
+        units: &[Option<Id>],
+        led: bool,
+    ) -> Result<tgmap::Organization, Refused> {
+        let blueprint = (self.rules.blueprints.get(template)).ok_or(Refused::Unable)?;
+        let mut units = units.to_vec();
+        if led
+            && let Some(p) = blueprint.primary()
+            && let Some(captain @ None) = units.get_mut(p)
+        {
+            *captain = blueprint.units().get(p).cloned().flatten();
+        }
+        let allowed = (self.settlements.get(settlement))
+            .and_then(|s| self.rules.settlement_units.get(&s.template))
+            .ok_or(Refused::Unable)?;
+        let fits = |unit: &Option<Id>, kind: &Id| {
+            unit.as_ref().is_none_or(|u| {
+                let has = |k: &tgdata::Kind| k.properties.contains(kind);
+                allowed.contains(u) && self.rules.kinds.get(u).is_some_and(has)
+            })
+        };
+        if !blueprint.complete(&units)
+            || !(units.iter().zip(blueprint.kinds())).all(|(u, k)| fits(u, k))
+        {
+            return Err(Refused::Unable);
+        }
+        (blueprint.raise(&units, |u| self.lone_member(u))).ok_or(Refused::Unable)
+    }
+
     /// `organization` with `player`'s hero `hero` in its captain's place,
     /// refused unless the hero is available.
     fn led_by_hero(
@@ -89,7 +137,7 @@ impl World {
         let place = organization.primary.ok_or(Refused::Unable)?;
         let mut led = organization.clone();
         let captain = led.members.get_mut(place).ok_or(Refused::Unable)?;
-        let mut member = self.hero_member(hero).ok_or(Refused::Unable)?;
+        let mut member = self.lone_member(hero).ok_or(Refused::Unable)?;
         let health = self.heroes(player).iter().find(|h| h.hero == *hero);
         member.health = health.map_or(1.0, |h| h.health);
         (member.id, member.position, member.facing) =
@@ -99,17 +147,18 @@ impl World {
     }
 
     /// Recruits a company of `template` at the settlement at `settlement`
-    /// for `player`, paid for at once. One with nowhere to come out is
-    /// refunded, and its side told.
+    /// for `player`, as [`World::may_recruit`] has it, paid for at once.
+    /// One with nowhere to come out is refunded, and its side told.
     pub(crate) fn recruit(
         &mut self,
         player: u32,
         settlement: usize,
         template: &Id,
+        design: Option<&[Option<Id>]>,
         hero: Option<&Id>,
     ) -> Result<(), Refused> {
         let mut organization = self
-            .may_recruit(player, settlement, template, hero)?
+            .may_recruit(player, settlement, template, design, hero)?
             .into_owned();
         let centre = self.centre_of(settlement).ok_or(NotYours)?;
         let paid = self.cost(centre, &organization);
@@ -214,6 +263,7 @@ pub(crate) mod tests {
         Command::Recruit {
             settlement: 0,
             template: Id::from(template),
+            design: None,
             hero: None,
         }
     }
@@ -239,6 +289,208 @@ pub(crate) mod tests {
         assert!(distance(captain.position, [20.0, 20.0]) > 3.5);
         assert!(distance(captain.position, [20.0, 20.0]) < 12.0);
         assert_eq!(r.facing, [0.0, -1.0]);
+    }
+
+    /// [`village`], whose settlement's companies can be designed: two front
+    /// places locked to the template's pikemen, a pair of flanks, and a
+    /// captain. Dragoons, for 5 each, can flank; knights need a structure
+    /// this kind of settlement never has.
+    fn drawing_board() -> World {
+        let mut w = village();
+        let template = Id::from("company_pikeman");
+        let own = w.rules.raisable[&template].clone();
+        for (unit, kind) in [
+            ("pikeman", "front"),
+            ("dragoon", "flank"),
+            ("knight", "flank"),
+            ("captain", "captain"),
+            ("banneret", "captain"),
+        ] {
+            let mut alone = own.clone();
+            alone.template = unit.into();
+            alone.members.truncate(1);
+            alone.members[0].template = unit.into();
+            w.rules.raisable.insert(unit.into(), alone);
+            let kind = tgdata::Kind {
+                properties: vec![kind.into()],
+                flags: Vec::new(),
+                soft: Shape::Circle { radius: 0.5 },
+            };
+            w.rules.kinds.insert(unit.into(), kind);
+            w.rules.resupply_rates.insert(unit.into(), 0.1);
+        }
+        let dragoon = tgdata::Economy {
+            cost: amounts(&[("money", 5.0)]),
+            upkeep: amounts(&[("ammo", 1.0)]),
+            ..Default::default()
+        };
+        w.rules.economies.insert("dragoon".into(), dragoon);
+        let units = ["pikeman", "dragoon", "captain", "banneret"];
+        let units = units.map(Id::from).into_iter().collect();
+        w.rules.settlement_units.insert("settlement".into(), units);
+        let layout = tgdata::Layout {
+            formations: vec![tgdata::Formation {
+                id: "line".into(),
+                slots: vec![
+                    vec![[-1.5, 1.0], [1.5, 1.0]],
+                    vec![[-3.0, 0.0], [3.0, 0.0]],
+                    vec![[0.0, 0.0]],
+                ],
+                aggressive: false,
+                organized: true,
+                herding: false,
+                effect: Default::default(),
+                types: Vec::new(),
+            }],
+            default: 0,
+            combat: None,
+            retreat: None,
+            primary: Some(2),
+            locked: vec![true, false, false],
+            required: vec![true, false, true],
+            kinds: ["front", "flank", "captain"].map(Id::from).to_vec(),
+            broken: Default::default(),
+            broken_types: Vec::new(),
+        };
+        let units = design(["pikeman", "", "captain"]);
+        let blueprint = tgmap::Blueprint::new(layout, units, own);
+        w.rules.blueprints.insert(template, blueprint);
+        w
+    }
+
+    /// The unit in each slot, none where it's named nothing.
+    fn design(units: [&str; 3]) -> Vec<Option<Id>> {
+        let named = |u: &str| (!u.is_empty()).then(|| Id::from(u));
+        units.map(named).to_vec()
+    }
+
+    fn recruit_to(units: [&str; 3]) -> Command {
+        Command::Recruit {
+            settlement: 0,
+            template: Id::from("company_pikeman"),
+            design: Some(design(units)),
+            hero: None,
+        }
+    }
+
+    #[test]
+    fn a_company_recruited_to_a_design_has_its_units_and_pays_for_them() {
+        let mut w = drawing_board();
+        w.apply(1, recruit_to(["pikeman", "dragoon", "banneret"]))
+            .unwrap();
+        // Two pikemen at 8 and two dragoons at 5.
+        assert_eq!(w.stockpile(1), 474.0);
+        let r = &w.organizations[0];
+        let units: Vec<&str> = (r.units.iter())
+            .map(|&u| w.units[u].template.as_str())
+            .collect();
+        assert_eq!(
+            units,
+            ["pikeman", "pikeman", "dragoon", "dragoon", "banneret"]
+        );
+        assert_eq!((r.primary, r.leader), (Some(4), Some(4)));
+        assert_eq!(r.formations[0].offsets[3], [3.0, 0.0]);
+        assert_eq!(r.slots[2].as_str(), "flank");
+        assert_eq!(r.design, Some(design(["pikeman", "dragoon", "banneret"])));
+        // Only its captain is there, but it keeps up every place.
+        assert!(w.units[r.units[2]].awaited && !w.units[r.units[4]].awaited);
+        assert_eq!(w.organization_ledger(0).upkeep.get("ammo"), 2.0);
+    }
+
+    #[test]
+    fn the_templates_own_design_is_as_the_template_has_it() {
+        let mut w = drawing_board();
+        w.apply(1, recruit_to(["pikeman", "", "captain"])).unwrap();
+        assert_eq!(w.organizations[0].design, None);
+        assert_eq!(w.organizations[0].units.len(), 3);
+        assert_eq!(w.stockpile(1), 484.0);
+    }
+
+    #[test]
+    fn a_design_is_refused_unless_complete_and_of_units_for_their_slots() {
+        let mut w = drawing_board();
+        for (units, why) in [
+            (["dragoon", "", "captain"], "the front is locked"),
+            (["", "", "captain"], "the front is needed"),
+            (["pikeman", "", ""], "a captain is needed"),
+            (["pikeman", "pikeman", "captain"], "pikemen don't flank"),
+            (["pikeman", "knight", "captain"], "never had here"),
+        ] {
+            assert_eq!(w.apply(1, recruit_to(units)), Err(Refused::Unable), "{why}");
+        }
+        let short = Command::Recruit {
+            settlement: 0,
+            template: Id::from("company_pikeman"),
+            design: Some(design(["pikeman", "", "captain"])[..2].to_vec()),
+            hero: None,
+        };
+        assert_eq!(w.apply(1, short), Err(Refused::Unable));
+        // One that needs what isn't built yet isn't offered.
+        let needs = Requires {
+            structures: vec![vec![Id::from("stables")]],
+            ..Requires::default()
+        };
+        w.rules.requires.insert(Id::from("dragoon"), needs);
+        assert_eq!(
+            w.apply(1, recruit_to(["pikeman", "dragoon", "captain"])),
+            Err(Refused::Lacking)
+        );
+        assert_eq!(w.stockpile(1), 500.0);
+    }
+
+    #[test]
+    fn a_hero_leads_a_design_with_no_captain_named() {
+        let mut w = drawing_board();
+        let mut hero = w.rules.raisable[&Id::from("captain")].clone();
+        hero.template = "andyr".into();
+        hero.members[0].template = "andyr".into();
+        w.rules.raisable.insert("andyr".into(), hero);
+        w.rules.heroes = vec![tgdata::Hero {
+            id: "andyr".into(),
+            random: true,
+            group: None,
+        }];
+        let led = Command::Recruit {
+            settlement: 0,
+            template: Id::from("company_pikeman"),
+            design: Some(design(["pikeman", "dragoon", ""])),
+            hero: Some(Id::from("andyr")),
+        };
+        assert_eq!(w.apply(1, led.clone()), Err(Refused::Unable));
+        w.gain_hero(1, &Id::from("andyr"));
+        w.apply(1, led).unwrap();
+        let captain = w.organizations[0].leader_unit().unwrap();
+        assert_eq!(w.units[captain].template.as_str(), "andyr");
+        assert_eq!(w.organizations[0].units.len(), 5);
+    }
+
+    #[test]
+    fn a_recruit_takes_a_copy_of_what_its_recruiter_passes_down() {
+        // `recruiting#pass-down-recruit`
+        let mut w = village();
+        let kind = |properties: &[&str]| tgdata::Kind {
+            properties: properties.iter().map(|&p| Id::from(p)).collect(),
+            flags: Vec::new(),
+            soft: Shape::Circle { radius: 0.5 },
+        };
+        w.rules
+            .kinds
+            .insert(Id::from("village"), kind(&["melee", "drilled", "settled"]));
+        w.rules
+            .kinds
+            .insert(Id::from("company_pikeman"), kind(&["melee"]));
+        for (property, needs) in [("drilled", vec!["melee"]), ("walled", vec!["settled"])] {
+            let needs: Vec<Id> = needs.into_iter().map(Id::from).collect();
+            (w.rules.property_requires).insert(Id::from(property), needs.clone());
+            w.rules.passed_to_recruits.insert(Id::from(property), needs);
+        }
+        w.give(crate::Piece::Building(0), Id::from("walled"), 5.0);
+        w.apply(1, recruit("company_pikeman")).unwrap();
+        // It isn't settled, so can't be walled.
+        let held = &w.organizations[0].properties;
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].property.as_str(), "drilled");
+        assert_eq!(held[0].until, f32::INFINITY);
     }
 
     #[test]

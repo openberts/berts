@@ -969,6 +969,9 @@ pub struct Property {
     /// Whether a regiment holding it hands it to its members.
     #[serde(default = "yes")]
     pub pass_down_members: bool,
+    /// Whether what a holder recruits takes a copy of it.
+    #[serde(default)]
+    pub pass_down_recruit: bool,
     /// Seconds it lasts, for one an ability gives.
     pub duration: Option<f32>,
     /// What immunities to an enchantment name it by.
@@ -1502,6 +1505,9 @@ pub struct LayoutSlot {
     /// of a control group holding it.
     #[serde(default)]
     pub locked: bool,
+    /// Whether a member has to fill it.
+    #[serde(default = "yes")]
+    pub required: bool,
     /// How many times the slot repeats.
     pub number: Option<usize>,
 }

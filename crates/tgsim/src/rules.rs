@@ -207,6 +207,9 @@ pub struct Rules {
     pub property_requires: HashMap<Id, Vec<Id>>,
     /// The properties a regiment holding them keeps from its members.
     pub kept_from_members: HashSet<Id>,
+    /// The properties what's recruited takes a copy of from what recruits
+    /// it, each with what a thing needs for it to be on it.
+    pub passed_to_recruits: HashMap<Id, Vec<Id>>,
     /// The properties that keep what holds them from being sold, packed or
     /// disbanded, each with what a thing needs for it to bear on it.
     pub not_disposable: HashMap<Id, Vec<Id>>,
@@ -306,6 +309,12 @@ pub struct Rules {
     /// What those organization templates raise, by template, each standing
     /// anywhere and owned by nobody.
     pub raisable: HashMap<Id, tgmap::Organization>,
+    /// What each company template's companies can be designed from, by
+    /// template.
+    pub blueprints: HashMap<Id, tgmap::Blueprint>,
+    /// The units companies designed at each settlement template can have,
+    /// by the settlement's.
+    pub settlement_units: HashMap<Id, HashSet<Id>>,
     /// The aircraft that flies in each organization template that's
     /// delivered, by template.
     pub airlifts: HashMap<Id, tgdata::Airlift>,
@@ -486,6 +495,7 @@ impl Default for Rules {
             enchantment_types: HashMap::new(),
             property_requires: HashMap::new(),
             kept_from_members: HashSet::new(),
+            passed_to_recruits: HashMap::new(),
             not_disposable: HashMap::new(),
             properties: HashMap::new(),
             suns: HashMap::new(),
@@ -524,6 +534,8 @@ impl Default for Rules {
             heroes: Vec::new(),
             faction_groups: HashMap::new(),
             raisable: HashMap::new(),
+            blueprints: HashMap::new(),
+            settlement_units: HashMap::new(),
             airlifts: HashMap::new(),
             sealifts: HashMap::new(),
             transports: HashMap::new(),

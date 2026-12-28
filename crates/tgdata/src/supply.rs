@@ -342,6 +342,14 @@ impl GameData {
         kept.into_keys().collect()
     }
 
+    /// The properties what's recruited takes a copy of from what recruits
+    /// it, each with the properties a thing needs for it to be on it.
+    pub fn passed_to_recruits(&self) -> HashMap<Id, Vec<Id>> {
+        self.property_effects(|p| {
+            (p.pass_down_recruit).then(|| listed(p.required_properties.as_deref()))
+        })
+    }
+
     /// Every property, by id, with whether it's a technology a side can
     /// hold.
     pub fn properties(&self) -> HashMap<Id, bool> {

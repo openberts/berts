@@ -466,7 +466,7 @@ impl World {
 
     /// The limit, such as `unit_limit_consumed`, that `organization` would
     /// take `player` over, if any.
-    pub(crate) fn over_limit(&self, player: u32, organization: &tgmap::Organization) -> Option<Id> {
+    pub fn over_limit(&self, player: u32, organization: &tgmap::Organization) -> Option<Id> {
         let needs = self.commission_ledger(organization).upkeep;
         let balance = self.balance(player);
         let full = balance.limits.iter().find(|l| {

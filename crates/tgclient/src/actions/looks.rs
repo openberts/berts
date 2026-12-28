@@ -52,6 +52,9 @@ pub(crate) struct RecruitWords {
     pub(crate) affording: String,
     /// For one at an HQ with no place left, given the HQ's name.
     pub(crate) attach_full: String,
+    /// For one that would take the side over a limit, given the limit's
+    /// name and its own.
+    pub(crate) over_limit: String,
     /// For one at a settlement under siege.
     pub(crate) besieged: String,
     /// For an order to attach to an HQ the side can't afford, given the
@@ -61,14 +64,15 @@ pub(crate) struct RecruitWords {
 
 impl RecruitWords {
     /// What's said of the recruit `name` refused for `refused`, given what
-    /// it costs and the name of the HQ it would attach to; nothing where
-    /// the game says nothing.
+    /// it costs, the name of the HQ it would attach to and that of the
+    /// limit it would go over; nothing where the game says nothing.
     pub(crate) fn refused(
         &self,
         refused: tgsim::Refused,
         name: &str,
         cost: impl FnOnce() -> f32,
         hq: impl FnOnce() -> String,
+        limit: impl FnOnce() -> Option<String>,
     ) -> Option<String> {
         match refused {
             tgsim::Refused::Unaffordable => {
@@ -77,6 +81,9 @@ impl RecruitWords {
             }
             tgsim::Refused::Full => Some(super::tips::fill(&self.attach_full, &[&hq()])),
             tgsim::Refused::Besieged => Some(self.besieged.clone()),
+            tgsim::Refused::OverLimit => {
+                Some(super::tips::fill(&self.over_limit, &[&limit()?, name]))
+            }
             _ => None,
         }
     }
@@ -461,6 +468,10 @@ pub fn setup(
         "Insufficient funds for %s. Requires %s.",
     );
     let attach_full = title("hq_error_attach_full|s", "Cannot attach to %s. HQ is full.");
+    let over_limit = title(
+        "recruit_error_resource_limit|ss",
+        "Insufficient %s to recruit %s",
+    );
     let attach_affording = title(
         "hq_error_attach_affording|ss",
         "Insufficient funds to attach %s. Requires %s.",
@@ -666,6 +677,7 @@ pub fn setup(
         recruit: RecruitWords {
             affording,
             attach_full,
+            over_limit,
             besieged,
             attach_affording,
         },
@@ -778,6 +790,7 @@ mod tests {
         let words = RecruitWords {
             affording: "Insufficient funds for %s. Requires %s.".into(),
             attach_full: "Cannot attach to %s. HQ is full.".into(),
+            over_limit: "Insufficient %s to recruit %s".into(),
             besieged: "Cannot recruit while under siege.".into(),
             attach_affording: "Insufficient funds to attach %s. Requires %s.".into(),
         };
@@ -787,6 +800,7 @@ mod tests {
                 "Rifle Regiment",
                 || 249.5,
                 || "Infantry HQ 1".into(),
+                || Some("Unit Limit".into()),
             )
         };
         assert_eq!(
@@ -800,6 +814,10 @@ mod tests {
         assert_eq!(
             said(tgsim::Refused::Besieged).as_deref(),
             Some("Cannot recruit while under siege.")
+        );
+        assert_eq!(
+            said(tgsim::Refused::OverLimit).as_deref(),
+            Some("Insufficient Unit Limit to recruit Rifle Regiment")
         );
         // Where the game says nothing.
         assert_eq!(said(tgsim::Refused::Lacking), None);

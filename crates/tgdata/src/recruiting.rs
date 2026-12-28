@@ -653,6 +653,7 @@ mod tests {
             retreat: None,
             primary: None,
             locked: Vec::new(),
+            required: Vec::new(),
             kinds: Vec::new(),
             broken: Default::default(),
             broken_types: Vec::new(),

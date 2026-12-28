@@ -491,6 +491,9 @@ pub struct Organization {
     /// The unit type that stands for it in a group's order: see
     /// [`tgmap::Organization::foremost`].
     pub foremost: Option<Id>,
+    /// The unit in each of its layout's slots, for one recruited to a
+    /// design other than its template's.
+    pub design: Option<Vec<Option<Id>>>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// For a packed building, the share of its full health the building
@@ -1803,13 +1806,19 @@ pub enum Command {
     /// into [`World::settlements`], at once and paid for there and then.
     /// Refused for one the settlement doesn't list or lacks what it needs,
     /// while its centre is under siege, and for one its side can't pay for
-    /// or hasn't room for under its limits. With a `hero`, the company
+    /// or hasn't room for under its limits. With a `design`, naming the
+    /// unit in each slot of the template's layout, it's made to that in
+    /// place of the template's own, and refused unless it's complete and
+    /// every unit is one the settlement could have for its slot; the
+    /// captain's may be left empty for a hero. With a `hero`, the company
     /// is led by that hero from its side's pool in place of its own
     /// captain, and is refused unless the hero is
     /// [available](World::hero_available).
     Recruit {
         settlement: usize,
         template: Id,
+        #[serde(default)]
+        design: Option<Vec<Option<Id>>>,
         #[serde(default)]
         hero: Option<Id>,
     },
@@ -2411,6 +2420,8 @@ digest!(Organization {
 } skip {
     // Its template's.
     formations, unpacks, primary, slots, locked_bombard, foremost,
+    // Kept only for a save's record of it, which one loaded has already.
+    design,
     // Follows from where it stands.
     terrain,
     // Read by computer players, which only the host runs.
