@@ -66,7 +66,7 @@ text = '''In the stock data that makes: every regiment; the Corps HQ, the four D
 [[topic.rule]]
 id = "kohan-ii-keep-alive-things"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''
 Kohan II has the same rule; only its data differs. There, what keeps a side alive is:
 - every settlement: the `Settlement` template that all settlements are built on carries a `RecruitComponent`. It's the settlement that counts, not its centre building (see [settlements](settlements.toml) for the two and how long a settlement lasts);

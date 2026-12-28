@@ -13,13 +13,13 @@ text = '''A recruiter is a thing with a `RecruitComponent`.'''
 [[topic.rule]]
 id = "aa-recruiters"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''HQs, battleships and carriers recruit what their `RecruitActor` list names, through the Deploy and Deploy to Location menus ([commands](commands.toml#deploy-menus)). A recruit whose template names a `transport_actor` is delivered rather than walking out (see [deliveries](deliveries.toml)).'''
 
 [[topic.rule]]
 id = "settlement-recruits"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''
 The settlement recruits, not its centre or any other building; selecting the centre gives the settlement's recruit commands.
@@ -64,20 +64,20 @@ text = '''A side also holds an allowance for each unit type, and an entry is hid
 [[topic.rule]]
 id = "hero-allowance"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Kohan II's heroes are the other kind: each hero in the side's pool is an allowance of one, so a design with a hero in any position is offered only while that hero is available ([companies](companies.toml)). That goes for a template's own make-up too: `company_abaddon` can't be recruited by any route while the side doesn't have Abaddon available.'''
 
 [[topic.rule]]
 id = "aa-allowance-restrictions-only"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''In AA's shipped data the allowance hides only what a map's restrictions bar; nothing limits a type to a count.'''
 
 [[topic.rule]]
 id = "amphibious-regiment-example"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''An AA example: the amphibious regiment's fourth rifleman (`<nation>_infantry_amphib`) requires `tech_battleship`. That technology is a property each battleship carries itself. Nothing researches it, no starting set or shipped scenario grants it to a side, and no other actor carries it. So a battleship can recruit the regiment, and an Infantry HQ never can. The HQ's entry is hidden, since the rifleman keeps the default `true`. The USA Marine regiment works the same way through `marine_deployment`, a property only the USA battleship carries.'''
 
 [[topic.rule]]
@@ -87,7 +87,7 @@ text = '''A recruit order is checked again when it's carried out. One for an ent
 
 [[topic]]
 title = "Company designs (Kohan II)"
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 
 [[topic.rule]]
@@ -153,7 +153,7 @@ A design's tooltip (on a favourite, and on the editor's Recruit button) reads, f
 [[topic]]
 title = "Favourites"
 under = "Company designs (Kohan II)"
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 
 [[topic.rule]]
@@ -270,27 +270,27 @@ text = '''Upkeep is the recruit's and its members' `[Upkeep]`, paid as in [econo
 [[topic.rule]]
 id = "upkeep-from-design"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A regiment's or company's upkeep comes from its design, not from the members it has: the template's own plus every position's unit, from the moment it's made. So a new Kohan II company pays for all its positions while they're still filling, and a company that has lost members keeps paying for them.'''
 
 [[topic.rule]]
 id = "denizen-companies-free"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Denizen companies (out of a building) pay no upkeep, produce nothing and take none of the unit limit: their templates aren't recruitable.'''
 
 [[topic.rule]]
 id = "aa-recruit-queue"
 tags = ["code"]
-only = "aa"
+only = ["aa"]
 text = '''The order joins the building's queue, takes the template's recruit time, and has the regiment and building limits checked when it reaches the front: [economy](economy.toml#paying-for-commissions).'''
 
 [[topic.rule]]
 id = "battleship-queue"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''
 A battleship's queue is a building's in every way: its orders queue one at a time with the same times, the queue shows on its panel in place of the description ([object display](object-display.toml#description-gives-way-to-queue)), and cancelling an item refunds it in full ([economy](economy.toml#paying-for-commissions)). It keeps building while the ship moves, fires or is fired on: it pauses only for what pauses any queue, and a battleship relays no supply, so never for that.
 - When the ship is sunk its queue stops where it is and builds nothing more. Each item still in it is refunded in full to the owner when the wreck leaves the map, after it has sunk ([whole-queue-cancelled](economy.toml#whole-queue-cancelled)), not at the moment it's sunk. A boat already sent carries on ([boat-returns](deliveries.toml#boat-returns)).
@@ -299,7 +299,7 @@ A battleship's queue is a building's in every way: its orders queue one at a tim
 [[topic.rule]]
 id = "battleship-cost-and-needs"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''
 Nothing about a battleship's recruits differs from a building's in cost or time: the cost is scaled by the `RECRUIT_COST` multipliers the ship carries ([economy](economy.toml#paying-for-commissions)), and the time is the template's, whoever recruits it. In the shipped data only a handicap's multiplier reaches a ship; the technologies that change recruit costs apply only to the HQs they name.
 - The entries need no supply and no building of the side. The amphibious regiment needs only `tech_battleship` of the recruiter, which the ship carries ([amphibious-regiment-example](#amphibious-regiment-example)), and the Marines `marine_deployment`; the amphibious Corps truck needs nothing. So a battleship offers both unless the map's restrictions bar one ([type-allowance](#type-allowance)), and an order for one is held only by what holds any recruit: the side's funds when it's given and its limits when it reaches the front of the queue.
@@ -308,7 +308,7 @@ Nothing about a battleship's recruits differs from a building's in cost or time:
 [[topic.rule]]
 id = "kohan-ii-no-queue"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''
 There's no queue and no recruit time (`recruit_time` is 0, and nothing sets it). The company is made the moment the order is given, and the unit limit is checked then instead:
@@ -320,7 +320,7 @@ There's no queue and no recruit time (`recruit_time` is 0, and nothing sets it).
 [[topic.rule]]
 id = "company-fills-in"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The company is made with only its captain and any hero named in the design; its other positions fill in afterwards ([companies](companies.toml#a-new-companys-positions)).'''
 
@@ -330,7 +330,7 @@ title = "Where a recruit appears"
 [[topic.rule]]
 id = "deployment-info"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''A recruiter with a `DeploymentInfo` block creates a single unit at `creation_offset` and sends it to `deployment_offset`, as the block's fields describe. No Kohan II definition has one.'''
 
 [[topic.rule]]
@@ -388,7 +388,7 @@ text = '''But the game uses the result backwards: when it finds a clear spot it 
 [[topic.rule]]
 id = "denizen-rings"
 tags = []
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The same rings are used, the right way round, for denizens coming out of a building ([settlements](settlements.toml#coming-out-and-going-back)).'''
 
@@ -409,7 +409,7 @@ Regiments and companies are placed differently, and the result is used the right
 [[topic.rule]]
 id = "captain-position"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''In Kohan II the captain stands at the company's own position (every layout puts the `captain` at 0,0), and positions filled later appear in their formation places around the company; none walks out of a building.'''
 
@@ -425,7 +425,7 @@ text = '''If the recruiter has a rally point (`set_rally_point`, "Set Rally Poin
 [[topic.rule]]
 id = "settlement-rally-point"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A settlement can have one. Set Rally Point is offered whenever its Recruit command is, so not while it's under siege, and like Recruit it shows when the settlement's centre is selected. Every company recruited there then moves to it. Denizen companies coming out of its buildings don't.'''
 
@@ -436,7 +436,7 @@ under = "Where a recruit appears"
 [[topic.rule]]
 id = "arrival-same-everywhere"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''
 A Kohan II company recruited at a settlement arrives exactly as a regiment recruited at an AA building does; only how it's placed (above) and the lack of a queue differ. Once it's on the map:

@@ -90,7 +90,7 @@ Who doesn't see even with a detection component:
 [[topic.rule]]
 id = "stock-ranges"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''
 Stock ranges (`detection_range` / `remote_detection_range`, before the corrections above):
 
@@ -169,7 +169,7 @@ text = '''A side's sight comes only from its things: when they die, what they sa
 [[topic.rule]]
 id = "settlement-markers-explored"
 tags = ["code", "data", "guess"]
-only = "k2"
+only = ["k2"]
 text = '''A settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; on nothing in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it: explored, not seen. That this needs fog to be in play, and happens only while the side doesn't know the marker yet, is a guess.'''
 
 [[topic]]
@@ -295,7 +295,7 @@ text = '''
 [[topic.rule]]
 id = "default-explored"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's world rule defaults to Explored; `SVars.tgi` alone would give Full.'''
 
 [[topic.rule]]

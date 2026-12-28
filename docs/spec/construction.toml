@@ -33,7 +33,7 @@ text = '''A regiment can be ordered to build while any member on the map can, an
 [[topic.rule]]
 id = "build-structure"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A settlement puts up its own structures, with no regiment sent, through the separate Build Structure command: [settlements](settlements.toml#building-structures). No AA thing offers it.'''
 
@@ -128,7 +128,7 @@ text = '''The place is tested for room to stand again as the site appears, padde
 [[topic.rule]]
 id = "enemies-nearby"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A settlement centre can't be started, nor a structure ordered, where any tile under its shape lies in an enemy's guard zone (the circle of `guard_range` round each living enemy thing with a `[DenizenComponent]`, as in [morale](morale.toml#rout-destination)): "There are enemies nearby" (`construct_error_enemies_nearby`). Enemy troops standing there don't count for this.'''
 
@@ -189,7 +189,7 @@ On finishing:
 [[topic.rule]]
 id = "settlement-founded"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A finished settlement centre founds its settlement.'''
 

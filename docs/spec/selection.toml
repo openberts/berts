@@ -86,7 +86,7 @@ A lone thing is one in no regiment. It passes the test when its template, what i
 [[topic.rule]]
 id = "kinds-in-aa"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''
 AA's movers by kind:
 
@@ -439,7 +439,7 @@ text = '''The button shows while at least one of your things passes the test abo
 [[topic.rule]]
 id = "k2-idle-button"
 tags = ["data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and its hotkeys map only F6.'''
 

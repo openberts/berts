@@ -404,7 +404,7 @@ text = '''The file is written whole, replacing the old one, each time: a campaig
 [[topic.rule]]
 id = "progress-file-kohan2"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Kohan II keeps its campaigns' progress the same way, in the same folder, file name and layout. Its difficulty levels are only Easy (0) and Hard (1).'''
 
@@ -433,7 +433,7 @@ text = '''The interface's confirmation for ending a mission reads "Exit to Debri
 
 [[topic]]
 title = "Tutorial 1: what the player is shown"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "tutorial-sight-givers"

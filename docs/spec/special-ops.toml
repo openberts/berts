@@ -131,7 +131,7 @@ text = '''Only gains add to the scoring's `EXPERIENCE_GAINED`; spending adds to 
 
 [[topic]]
 title = "Using an operation"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-ready"
@@ -167,7 +167,7 @@ text = '''An operation can also be held back by what it summoned (see [Summoning
 
 [[topic]]
 title = "Giving an operation"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "self-or-armed"
@@ -227,7 +227,7 @@ text = '''The checks in [Using an operation](#using-an-operation) are made again
 
 [[topic]]
 title = "What an operation reaches"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-centre"
@@ -382,7 +382,7 @@ text = '''
 [[topic]]
 title = "The operations"
 under = "Enchantments"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "enchantment-table"
@@ -487,7 +487,7 @@ text = '''Each operation's `WhenDo` sound and visual (Blitzkrieg's `blitzkrieg_s
 
 [[topic]]
 title = "Strikes"
-only = "aa"
+only = ["aa"]
 intro = '''
 Carpet Bomb (`gbr_carpet_bomb`, `rus_carpet_bomb`, `usa_carpet_bomb`), Kamikaze, V-Weapons and Atomic Bomb do damage over an area.
 
@@ -690,7 +690,7 @@ text = '''A summon lasts as long as its data lets it: one that loses health each
 [[topic]]
 title = "Summoning more than one"
 under = "Summons"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "summon-multiple"
@@ -710,7 +710,7 @@ text = '''`summon_unique` (Reorganization): the operation isn't ready while the 
 [[topic]]
 title = "The operations"
 under = "Summons"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "summon-table"
@@ -765,7 +765,7 @@ The tower is neither a building nor a unit: a plain thing with health, sight and
 
 [[topic]]
 title = "Drops and economy"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "drop-table"
@@ -826,7 +826,7 @@ text = '''Industrial Sabotage, given on an enemy depot: a projectile (`industria
 
 [[topic]]
 title = "Radar Scan"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "radar-scan-effect"
@@ -845,7 +845,7 @@ text = '''On use, `radar_scan_sfx` plays and a blip (`IconRadarScan.tga`) blinks
 
 [[topic]]
 title = "The panel"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "panel-layout"
@@ -865,7 +865,7 @@ text = '''`UIShowFactionExperience` (`AVars_AA.tgi`, true) turns the experience 
 [[topic]]
 title = "Experience"
 under = "The panel"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "experience-text"
@@ -890,7 +890,7 @@ Its tooltip, from the top:
 [[topic]]
 title = "Operation buttons"
 under = "The panel"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "button-icon"

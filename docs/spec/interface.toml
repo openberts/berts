@@ -487,14 +487,14 @@ text = '''`Subtitles`, `ControlPanelTop` (children of `Game` in `game_interface.
 [[topic.rule]]
 id = "side-panel-widget"
 tags = []
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Kohan II's `SidePanel` (`side_panel.tgi`).'''
 
 [[topic.rule]]
 id = "aa-toggle-windows"
 tags = ["code"]
-only = "aa"
+only = ["aa"]
 text = '''Opened on demand, each placed against the whole screen, and opened and closed by its control panel button or key (the `ObjectivesDisplayToggle`, `TechnologyDisplayToggle`, `PoliticsDisplayToggle` and `MessageLogToggle` commands; a second press closes it): `ObjectivesDisplay`, `TechnologyDisplay` and `PoliticsDisplay` from their files, and `SideMessageLogPanel` (a child of `Game`), the whole message log in a window. The politics panel is in [politics](politics.toml).'''
 
 [[topic.rule]]
@@ -515,7 +515,7 @@ text = '''`GameMenuResignDialog` (`game_menu.tgi`), and the game menu itself.'''
 [[topic.rule]]
 id = "favorites-display"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''`FavoritesDisplay` (`favorites_display.tgi`), Kohan II's favourites bar, takes the object display's place in the control panel while the [Recruit menu](recruiting.toml#recruit-menu) is open.'''
 
@@ -527,7 +527,7 @@ text = '''`SAIDebug` (`SAIDebug.tgi`) is made but never put on screen in normal 
 [[topic.rule]]
 id = "side-panel-pages"
 tags = []
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Kohan II's `CityManagement`, objectives and politics are pages of its side panel, below, not windows.'''
 
@@ -548,7 +548,7 @@ text = '''Behind everything in it, the panel draws `/UI/%s/Game/ControlPanel/Bac
 [[topic.rule]]
 id = "nation-emblem-background"
 tags = ["game", "data"]
-only = "aa"
+only = ["aa"]
 text = '''Each AA skin's `Background.tga` has the nation's emblem painted into the object display's area: a stencilled star over "U.S.A." (USA), an RAF roundel (GBR), a red star (RUS), an embossed "Wehrmacht" plate (GER); Japan's has none. It shows whole with nothing selected (`menu-pause.jpg`) and in part around whatever the selection's panel draws (`ger-corps-hq-weapon-armour.jpg`).'''
 
 [[topic.rule]]
@@ -564,7 +564,7 @@ text = '''Its buttons: the menu, supply border, speed down and up, chat, pause (
 [[topic.rule]]
 id = "k2-action-buttons-position"
 tags = ["data"]
-only = "k2"
+only = ["k2"]
 text = '''So Kohan II's `ActionButtons` at `L = 800`, `T = 154b` sits at y 614, counted from the screen's bottom through the control panel's.'''
 
 [[topic]]
@@ -773,13 +773,13 @@ text = '''A bar with `hidden_offset` rests that far from its bounds while no pre
 [[topic.rule]]
 id = "aa-economy-bar"
 tags = ["code", "game", "data"]
-only = "aa"
+only = ["aa"]
 text = '''`EconomyBar` has bounds (320, 520) to (779, 545) and `hidden_offset = 0,25`, so it rests at y 545 to 570. `EconomicImpact` (`slide_economy_bar = true`) at y 545 to 570 doesn't slide itself: when a preview starts, the main bar slides up to 520 and the preview appears in the place it left.'''
 
 [[topic.rule]]
 id = "k2-economy-bar"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''`EconomyBar` sits fixed at the top right (419 wide, y 0 to 25). `EconomicImpact` (`hidden_offset = 0,-25`, `slide_economy_bar = false`) rests behind it and slides down to y 25 to 50 for a preview.'''
 
 [[topic.rule]]
@@ -790,7 +790,7 @@ text = '''What starts a preview is in [economy](economy.toml).'''
 [[topic]]
 title = "Kohan II's side panel"
 under = "What the screen is made of"
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 
 [[topic.rule]]
@@ -865,7 +865,7 @@ text = '''Like the rest of the page, the switch takes effect when the options wi
 [[topic.rule]]
 id = "tooltips-switch-company-editor"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 text = '''While the company editor is open, its tooltips show even with the switch off.'''
 
 [[topic.rule]]

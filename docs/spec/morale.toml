@@ -81,7 +81,7 @@ text = '''No morale is lost at all while a regiment is unpacked. A `BERSERK` reg
 [[topic.rule]]
 id = "home-companies-steady"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''A company that belongs to a building (a settlement's or fort's militia, a lair's guards) loses no morale at all, not even for its dead, and never routs or becomes Exhausted, for as long as that building is its home. Once it has no home, because the building is gone or the company has gone [rampaging](rampaging.toml), it loses morale and routs like any other. No AA regiment belongs to a building in this way.'''
 
 [[topic]]
@@ -258,7 +258,7 @@ text = '''While Exhausted or at 0 morale, and in AA while routing too, a regimen
 [[topic.rule]]
 id = "orders-held-while-routing"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 text = '''A routing company, whatever its morale, keeps the orders it would have when not in a fight, except Rout and Disband. None of them turns it from its rout. An unqueued order replaces whatever it was given before it, a queued one joins the queue, and it takes them up once the rout is over and it is next idle ([commands](commands.toml#queue-taken-when-idle)). An order that can't be queued ([commands](commands.toml#queue-append)), such as Stop, is dropped. The rout itself still throws away the queue the company had when it broke.'''
 
 [[topic.rule]]
@@ -297,7 +297,7 @@ text = '''The trigger effect `actor_gains_experience` gives a regiment experienc
 [[topic.rule]]
 id = "hero-experience"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''A company's hero has experience of its own, and whenever the company gains experience the hero gains the same amount, reaching its own levels, which are the hero's alone; and the company's level property goes to every other unit in it but not to the hero. A ceiling set on the hero by a trigger caps the hero's, not the company's.'''
 
 [[topic.rule]]
@@ -329,7 +329,7 @@ The figure before each level's bonuses is the experience it needs. AV adds to ea
 [[topic.rule]]
 id = "company-level-properties"
 tags = ["data"]
-only = "k2"
+only = ["k2"]
 text = '''
 Kohan II's levels, for a company (`K2OrganizationExperienceComponent`) and for a hero (`K2Hero`), who has a fifth:
 

@@ -18,19 +18,19 @@ text = '''Of the top-level definition kinds in the shipped `.tgi` files (`[Name 
 [[topic.rule]]
 id = "aa-own-parts"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's own part is the campaign map (the dynamic campaign: its map, territories, turns, divisions, purchasing and the opponent that plays it), with its own definition kinds (`DynamicCampaign`, `MetaGame*`, `MG*`) and its own keyword lists ([World War II campaign](world-war.toml)).'''
 
 [[topic.rule]]
 id = "kohan-ii-own-parts"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''Kohan II's own parts in data are settlement layouts and templates, wall sets, heroes, spells and lairs. These are kinds the engine supports in both games: AA simply doesn't use them, and the shipped AA data even keeps a stray lair and settlement section.'''
 
 [[topic.rule]]
 id = "kohan-ii-later-build"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 text = '''Kohan II 1.2.3 was patched after AA was built, so it has a few later additions AA lacks (Rule differences, below).'''
 
 [[topic]]
@@ -151,13 +151,13 @@ intro = '''A difference in one subject's rules is stated in that subject's spec,
 [[topic.rule]]
 id = "aa-campaign-map"
 tags = ["code"]
-only = "aa"
+only = ["aa"]
 text = '''AA adds the campaign map and everything under it, which Kohan II doesn't have. Its message kinds (`METAGAME_EVENT` and the like) are in both games' lists.'''
 
 [[topic.rule]]
 id = "kohan-ii-additions"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''Kohan II 1.2.3 adds two entries to the fixed lists: the message kinds `TECH_POSITIVE` and `TECH_NEGATIVE` ([messages](messages.toml)) and the ability flag `SUMMON_REQUIRED`, which no shipped data uses.'''
 
 [[topic.rule]]

@@ -91,7 +91,7 @@ The events of animations and dying:
 [[topic.rule]]
 id = "portal-events"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''A portal's (`PortalComponent`) lists play as each unit of a regiment joining it is put down at the owner's next portal: `WhenTeleportedTo` at that portal, the portal as source and the unit as target, and `WhenTeleportedFrom` at the portal it went in by, as source, with no target thing and the spot the unit left as the target spot.'''
 
 [[topic.rule]]

@@ -786,7 +786,7 @@ A look that comes while it is still on or short of the corner's line changes not
 [[topic.rule]]
 id = "own-destination-watched"
 tags = ["game"]
-only = "aa"
+only = ["aa"]
 text = '''
 Watched in the game: a Corps HQ truck in no regiment (blocking `CIRCLE` 0.65, soft `RECT` 1.5 by 3.0, `speed_max` 3, `turn_radius` 3: a step of 0.1875 and a turn of 0.0625 radians, 16 times a second, turning as it drives from the first step). Its position, facing, destination and route points were read from saved games taken every step or two.
 
@@ -883,7 +883,7 @@ A short-range route takes the unit round what's near it, towards its next route 
 [[topic.rule]]
 id = "short-range-goal-at-walls"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 text = '''Where a short-range route's goal is refused because of a piece of a settlement's wall, it's also tried moved out along the piece's facing axis, on the unit's side, until the unit's soft bounding circle clears it ([short-range-route](#short-range-route)).'''
 
 [[topic]]
@@ -1181,7 +1181,7 @@ note = "a vehicle stepping from open ground into forest: 2 + 0.71 × 5 ÷ 2"
 [[topic.rule]]
 id = "route-wall-cost"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''A step onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on) costs more: its length ([route-step-cost](#route-step-cost)) is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger plans through the weakest stretch of wall rather than round it.'''
 
 [[topic.rule]]
@@ -1241,7 +1241,7 @@ text = '''Before planning, the destination is made a spot the unit could stand o
 [[topic.rule]]
 id = "destination-at-walls"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 text = '''Settlements' walls add to how a destination is made standable ([destination-made-standable](#destination-made-standable)). A spot on a tile a piece of wall blocks is also tried moved one tile along the piece's facing axis, on the unit's side. And while every piece of a settlement's walls stands, a spot across its walls line from the unit is refused, gates or not, unless the unit is the owner's or an ally's, is a neutral's going out ([gates](settlements.toml#gates-let-friends-through)), or is besieging that settlement or moving to a piece of its wall.'''
 
 [[topic.rule]]

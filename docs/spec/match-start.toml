@@ -228,13 +228,13 @@ text = '''Nothing puts regiments, companies or heroes on the map for a side when
 [[topic.rule]]
 id = "kohan2-battleground"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''Kohan II's `(1v1)Battleground` gives each side a `start_loc` and a `placeholder_settlementvillage`. So each side starts with its nation's village centre, the settlement that comes with it, and the centre's denizens inside it (workers and militia, see [settlements](settlements.toml)), and no companies on the map.'''
 
 [[topic.rule]]
 id = "independent-sides-start"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''Its independent sides start with what their random lairs and camps become. None of those keeps a side alive, so (as in AA) they're defeated at the first test, and their lairs and camps carry on regardless (see [outcome](outcome.toml)).'''
 
 [[topic.rule]]
@@ -258,14 +258,14 @@ text = '''When a match starts, the rules chosen for it replace the map's stored 
 [[topic.rule]]
 id = "shipped-scenario-rules"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 checked = ["aa"]
 text = '''AA's shipped scenarios all store City Control % 0, Difficulty Normal, Fog of War Explored, Starting Experience 0, Time of Day Default and Money 500, except `(2v2)Moscow`, which stores Money 1000. None fixes a rule.'''
 
 [[topic]]
 title = "The Scenario Map dialog (AA)"
 under = "World rules"
-only = "aa"
+only = ["aa"]
 checked = ["aa"]
 
 [[topic.rule]]
@@ -291,7 +291,7 @@ text = '''The map's description pane lists the stored rules whose values differ 
 [[topic]]
 title = "The Random Map dialog (AA)"
 under = "World rules"
-only = "aa"
+only = ["aa"]
 checked = ["aa"]
 
 [[topic.rule]]

@@ -20,7 +20,7 @@ text = '''Starting from rest (at the match start, say), it starts once none of i
 [[topic.rule]]
 id = "rampaging-data"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''
 In AA's data:
 - The ambient herds rampage: every company in `Units/Ambient` (`herd_camel`, the elephants, mules, sheep, vultures and the rest) takes its `[OrganizationComponent]` from `AAOrganizationComponentAmbient` (`template_organization_aa.tgi`), which sets `rampages = true`, `rampage_wait_chance = 75%`, `rampage_points_to_try = 50`, `rampage_direction = -45,45`, `rampage_distance = .5, 4`, `rampage_max_detached_ratio = 25%`, `rampage_aggressive = false`. No player's regiment uses that block; `rampages` is false by default.

@@ -1,6 +1,6 @@
 subject = "World War II campaign"
 summary = '''AA's World War II mode: a campaign played turn by turn on a map of the world, whose battles are fought as ordinary matches. Choosing a campaign, the map and its territories, turns and the date, money, armies and their divisions, moving, buying and upgrading, winning, saving, its options, messages and how the map shows its state. Battles are in [World War II battles](world-war-battles.toml), the computer sides in [World War II computer player](world-war-ai.toml). The scripted campaigns are in [campaigns](campaigns.toml).'''
-only = "aa"
+only = ["aa"]
 checked = ["aa"]
 games = '''Kohan II has no campaign map. Nothing here has been watched in the running game.'''
 

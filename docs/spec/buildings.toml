@@ -5,7 +5,7 @@ games = '''Kohan II's data has no trucks or cities, so packing and the city rule
 
 [[topic]]
 title = "Packing and unpacking"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "unpack-to"
@@ -99,7 +99,7 @@ text = '''A building brought to `pack_health_min` (0.5) of its health or below w
 [[topic]]
 title = "An unpack order, from start to finish"
 under = "Packing and unpacking"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "unpack-order"
@@ -154,13 +154,13 @@ title = "Settlements and spacing"
 [[topic.rule]]
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''Settlements claim a zone that limits where buildings and other settlements may go: [settlements](settlements.toml#settlement-zones). AA's data has no settlements and flags nothing `needs_space_for_settlement_zone`, so in AA nothing is ever refused for either. A `CityComponent`'s `zone_radius` plays no part in placement.'''
 
 [[topic]]
 title = "Towns from layouts"
-only = "aa"
+only = ["aa"]
 intro = '''A city centre can bring its town with it: the `[Layout]` entries of its `[CityComponent]` each describe one arrangement of buildings and scenery round it, and when the centre arrives on the map one of them is built. AA's random-map village and city centres (`germany_village01` and the rest, which replace `random_village_*` and `random_city_*` things at [match start](match-start.toml#random-things)) all list several; centres placed on a scenario map have their town stored with the map instead.'''
 
 [[topic.rule]]
@@ -245,12 +245,12 @@ The random numbers a centre's arrival draws, in order: its scale (one draw u, sc
 [[topic.rule]]
 id = "town-kohan2"
 tags = ["data"]
-only = "k2"
+only = ["k2"]
 text = '''Kohan II's data gives no definition a `[CityComponent]`, so none of this happens there: its random lairs and camps bring their settlement instead ([settlements](settlements.toml)).'''
 
 [[topic]]
 title = "City members"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "city-member-ids"
@@ -269,7 +269,7 @@ text = '''Except: a thing created during play can be given an id that a list sti
 
 [[topic]]
 title = "Holding a city"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "city-centre-zone"

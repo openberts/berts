@@ -146,7 +146,7 @@ text = '''So a shape too small to block any tile still needs its own tile passab
 [[topic.rule]]
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The placement check also has settlement zones and their spacing to satisfy ([settlements](settlements.toml#settlement-zones)). AA's data never sets them off.'''
 

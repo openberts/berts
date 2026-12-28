@@ -37,7 +37,7 @@ text = '''A profile (`[SAI template = SAI]` in `SAI/`) names its moods: `initial
 [[topic.rule]]
 id = "aa-profile-kinds"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''
 AA's profiles come in two kinds:
 - one per general (`rommel_sai` in `Germany_Rommel_SAI.tgi`), `public`, built from one of eight styles in `Templates/template_sai_aa_*.tgi`: armour, artillery, balanced, infantry, infantry and planes, mechanised, planes, and (for the campaign profiles below) campaign. Rommel, Kesselring, Wavell, Zhukov and Patton play armour; Manstein, Nagumo and Arnold planes; Rundstedt and Chuikov artillery; Montgomery balanced; Mountbatten, Yamamoto, Konev and Nimitz infantry and planes; Wingate, Mikawa and Rokossovski infantry; Kuribayashi and Eisenhower mechanised.
@@ -98,7 +98,7 @@ text = '''A filter item whose `stat` is empty, or names no statistic, is a load 
 [[topic.rule]]
 id = "aa-mood-bands"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's three moods all have priority 2000, with overlapping bands: low income up to 40, main game 30 to 120, end game from 100. Because the current mood is kept while it fits, the overlaps act as hysteresis: it moves from low income to main game only once income passes 40, on to end game past 120, back to main game below 100 and back to low income below 30. Where two moods fit when it must choose (income 35 on leaving the end game, say), it's an even chance.'''
 
 [[topic.rule]]
@@ -241,7 +241,7 @@ text = '''Each grown rectangle is cut into even pieces no wider or taller than t
 [[topic.rule]]
 id = "wider-stored-pieces"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''Ten shipped AA maps store regions cut with W from `StaticMapMaxRectangleWidth` 20 and `StaticMapMaxRectangleWidthExp` 0.26, values `Game/SVars_AA.tgi` carries commented out: W = 28 on the 224-tile `(2v2)Berlin`, `(2v2)Kursk`, `(2v2)Moscow`, `(3v3)Stalingrad`, `allies10_berlin`, `axis04_stalingrad`, `axis06_kursk` and `axis10_moscow`, and 27 on the 192-tile `axis03_suez_canal` and `axis11_midway`. They were saved while those values were in force; nothing a map carries changes W. They load their stored regions, so they play with the wider pieces, but cut afresh they'd get the stock W.'''
 
 [[topic.rule]]
@@ -456,7 +456,7 @@ text = '''A set with no units has S = 0, M = 1 and a travel factor of 1, so its 
 [[topic.rule]]
 id = "aa-goal-boosts"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's base mood boosts some kinds: repairing × 10 + 10000, unpacking × 5, recovering × 5, building × 2.7, attacking a region + 750, defending one + 500, attaching + 500, recruiting × 0.4; each mood sets research's own multiplier and fuzziness.'''
 
 [[topic]]
@@ -660,13 +660,13 @@ Requests are taken in order of priority. For each, the computer player picks the
 [[topic.rule]]
 id = "recruit-settlers"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''A settler is a candidate that can build a settlement centre, itself or through a member. No AA builder can. With `[Recruiting]` `recruit_settlers_when_all_camped` false, no settler is a candidate once no settlement site is free; with `recruit_settlers_when_all_settled` false, none once every site is settled, that is, none is free or held only by a camp. Both games' data set them true and false, so it recruits settlers until every site is settled.'''
 
 [[topic.rule]]
 id = "recruit-empty-slots"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 text = '''Only recruiting at a settlement does this ([companies](companies.toml)): a company recruited by the computer player has each slot its layout leaves open filled with the unit, among those it could recruit there that fit the slot, that makes the company worth most, as long as that beats `[Recruiting]` `empty_slot_value` (0 in stock data), plus the `[CompanyTemplate]`'s priority for that slot when the template leaves the slot open. With none good enough the slot stays empty, unless the slot is `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.'''
 
 [[topic.rule]]
@@ -785,7 +785,7 @@ text = '''Each think there's a research goal for each technology one of its rese
 [[topic.rule]]
 id = "aa-research-priority"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's styles give research low priorities (around 20 before weights), so research takes what money is left over.'''
 
 [[topic]]
@@ -1119,7 +1119,7 @@ text = '''It wants one builder, whatever `construct_max_multiplier` says ([build
 [[topic.rule]]
 id = "repair-settlement-part"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The repair goal of a building that belongs to a settlement counts the settlement as its one builder, so it takes none, and is worth its priority with nobody on it.'''
 
@@ -1225,7 +1225,7 @@ text = '''The time held runs from the latest of: the match's start, for things t
 [[topic.rule]]
 id = "aa-when-destroying"
 tags = ["code", "guess"]
-only = "aa"
+only = ["aa"]
 text = '''So with AA's numbers it destroys something only when its money runs out (or will within a minute) and the thing costs more than it brings, or the sale value lifts it over the base, or a thing with no combat value is newly taken where the enemy is stronger. A unit that can be disbanded falls under the same rules; nothing here looks at the unit limit.'''
 
 [[topic.rule]]
@@ -1245,7 +1245,7 @@ under = "Building up"
 [[topic.rule]]
 id = "aa-opening"
 tags = ["guess"]
-only = "aa"
+only = ["aa"]
 text = '''
 What the rules above come to in an AA match for the armour style, worked out from them and the data, not seen in the game:
 - it starts with its corps headquarters and money. That makes 25 money a minute (30 for the USA), which puts it in the low-income mood;
@@ -1270,13 +1270,13 @@ text = '''A region's attack goal targets the most valuable enemy thing it knows 
 [[topic.rule]]
 id = "region-attack-city-target"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''The regiments sent at a target in a city are sent to where it stands, as at any other: a city's building, the city centre and a unit inside the city's zone alike, whoever holds the city (though they never fire on the first two, [combat](combat.toml#city-not-engaged)). Nothing turns the attack on the city as a whole or tries to take it; a building changes hands only as capture by damage has it ([buildings](buildings.toml)).'''
 
 [[topic.rule]]
 id = "region-attack-settlement-target"
 tags = ["code", "data"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''A target that is part of a settlement is attacked at that settlement's centre, not where it stands, the goal's priority still the target's own worth. AA has no settlements, and its cities aren't one ([region-attack-city-target](#region-attack-city-target)).'''
 
@@ -1553,7 +1553,7 @@ note = "Without the bonus the gain would be 250 × 0.36 = 90."
 [[topic.rule]]
 id = "aa-strength-numbers"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's moods set, low income / main game / end game: attack `cv_advantage_target` 1.2 / 1 / 0.8 with exponent 3 / 2 / 1.5; defence target 1, `cv_advantage_max` 2.5, `min_cv_to_assign` 150 / 150 / 250, `count_static_cv` only in the low-income mood. So it attacks only once it can match the enemy there, and less carefully as it grows richer. AA's base mood prefers infantry for defence (+50 each, −25 per vehicle or tank) and not for attack (−25), and keeps engineers out of fights (−5000).'''
 
 [[topic.rule]]
@@ -1842,7 +1842,7 @@ text = '''Formations: at each reacting think, every regiment of its side that it
 [[topic.rule]]
 id = "formations-aa"
 tags = ["data"]
-only = "aa"
+only = ["aa"]
 text = '''AA's data: `[DefaultFormation]` is `regiment_column` in all three cases; `DEFEND_REGION`, `DEFEND_ACTOR`, `ATTACK_REGION` and `ATTACK_ACTOR` have `regiment_defensive` when unthreatened or threatened and `regiment_aggressive` in combat. So in AA only combat or not matters, and a regiment on any other goal, or on none, marches in column whatever is around it.'''
 
 [[topic.rule]]
@@ -1953,7 +1953,7 @@ text = '''An explore goal's explorer is chosen by the ordinary [goal-filling](#g
 [[topic.rule]]
 id = "air-recon-explorers"
 tags = ["code", "data"]
-only = "aa"
+only = ["aa"]
 text = '''An air recon goal's explorer is a plane: one in the stock of an airfield or carrier of its side whose kind its recon group (`AIR_RECON`) flies, each plane a unit of its own ([one-goal-per-unit](#one-goal-per-unit)); in AA that's each of the stock's fighters (4 at an airfield). Ground explore goals never take one, and air recon goals take nothing else. It's chosen as any explorer is ([explorer-choice](#explorer-choice)), so the first free plane that gains anything, wherever its airfield is. A plane's speed, sight and combat value are its own while it's out, and its kind's (`speed_max`, `detection_range` and combat value at full health) while it's in the stock. No preference matches a plane, so the `EXPLORE` ones add nothing. In AA a fighter's speed and sight alone add 20 × 11 + 5 × 18 = 310 to the goal's priority, so the first free fighter is taken. While a plane is out it stays with the goal it's on and no other goal can take it. With no such plane, an air recon goal is still there, made from the mood's numbers like any explore goal ([explore-goal-kinds](#explore-goal-kinds)), but it's worth 0, so it's never carried out and gives no orders.'''
 
 [[topic.rule]]
@@ -1998,7 +1998,7 @@ text = '''For an air recon goal the order goes to the explorer's airfield or car
 [[topic]]
 title = "From the air"
 under = "Fighting"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "air-attack-targets"
@@ -2103,17 +2103,17 @@ under = "Fighting"
 [[topic.rule]]
 id = "aa-no-ships"
 tags = ["data", "guess"]
-only = "aa"
+only = ["aa"]
 text = '''AA's computer player has no ships to command; the sea matters to it only for recruits landed by boat ([Recruiting](#recruiting)).'''
 
 [[topic]]
 title = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic]]
 title = "The goal"
 under = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "general-powers-goal"
@@ -2133,7 +2133,7 @@ text = '''Its priority is the sum, over the operations it weighs that think, of 
 [[topic]]
 title = "Which operations it weighs"
 under = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-order"
@@ -2158,7 +2158,7 @@ text = '''At the start of the next think, if any operation found a location in t
 [[topic]]
 title = "Where it looks"
 under = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "things-one-by-one"
@@ -2204,7 +2204,7 @@ text = '''`[GeneralRequirements]` (`no_friendly_actors`, `no_enemy_actors`, `no_
 [[topic]]
 title = "Scoring a location"
 under = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "location-score"
@@ -2235,7 +2235,7 @@ text = '''So a factor whose multiplier is 0 still rules out a location when its 
 [[topic]]
 title = "What it orders"
 under = "Special operations"
-only = "aa"
+only = ["aa"]
 
 [[topic.rule]]
 id = "operation-orders"
@@ -2367,7 +2367,7 @@ Belonging is all that counts: a company recruited at a settlement or standing in
 [[topic.rule]]
 id = "learning-credited-settlement"
 tags = ["code"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''The victory of a unit of a company that came out of a building's denizens and still belongs to it ([settlements](settlements.toml#coming-out-and-going-back)), such as militia, is noted not against its company ([learning-credited-thing](#learning-credited-thing)) but against the settlement the building is part of, or the building itself when it's in none (a lair). Marauders have been let go, so theirs goes to their company. The militia's own side still notes its victories for the militia's unit kinds ([learning-from-deaths](#learning-from-deaths)), never for the settlement's or a building's.'''
 
@@ -2513,7 +2513,7 @@ title = "Kohan II"
 [[topic.rule]]
 id = "kohan-ii-differences"
 tags = ["code", "data", "guess"]
-only = "k2"
+only = ["k2"]
 checked = ["k2"]
 text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
@@ -2527,7 +2527,7 @@ Kohan II's computer player plays by the same rules; the differences are in its d
 [[topic.rule]]
 id = "world-war-ii-campaign-map"
 tags = ["code"]
-only = "aa"
+only = ["aa"]
 text = '''AA's World War II campaign map has a computer player of its own: [World War II computer player](world-war-ai.toml).'''
 
 [[topic]]
