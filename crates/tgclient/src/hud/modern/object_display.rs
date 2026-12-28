@@ -419,7 +419,7 @@ pub fn lay_out(
     mut from: ShowsFrom,
     cards: Option<Res<Cards>>,
     formations: Res<crate::formations::Formations>,
-    mut display: Single<(Entity, &mut Visibility), With<ObjectDisplay>>,
+    display: Single<Entity, With<ObjectDisplay>>,
     row: Query<Entity, With<PropertyRow>>,
 ) {
     if !showing.is_changed() {
@@ -427,12 +427,11 @@ pub fn lay_out(
     }
     // Only the icons, where nothing else has changed.
     let row = row.single().ok().filter(|_| showing.icons_only);
-    let (root, visibility) = &mut *display;
+    let root = *display;
     match row {
         Some(row) => drop(commands.entity(row).despawn_related::<Children>()),
         None => {
-            commands.entity(*root).despawn_related::<Children>();
-            visibility.set_if_neq(crate::ui::visible(showing.now.is_some()));
+            commands.entity(root).despawn_related::<Children>();
         }
     }
     let Some((mode, detail)) = &showing.now else {
@@ -440,7 +439,7 @@ pub fn lay_out(
     };
     let mut ui = Ui {
         commands: &mut commands,
-        root: *root,
+        root,
         cards: cards.as_deref(),
         choosing: !formations.offered.is_empty(),
         strip: None,
@@ -450,6 +449,17 @@ pub fn lay_out(
         Some(row) => ui.icons(row),
         None => ui.draw(mode),
     }
+}
+
+/// Shows the display while there's something for it to, but for while the
+/// favourites bar is in its place.
+pub fn give_way(
+    showing: Res<Showing>,
+    shown: Res<crate::actions::Shown>,
+    mut display: Single<&mut Visibility, With<ObjectDisplay>>,
+) {
+    let on = showing.now.is_some() && shown.favourites.is_none();
+    display.set_if_neq(crate::ui::visible(on));
 }
 
 /// What laying the display out reads, and where it's drawn.

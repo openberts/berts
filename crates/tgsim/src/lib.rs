@@ -491,8 +491,8 @@ pub struct Organization {
     /// The unit type that stands for it in a group's order: see
     /// [`tgmap::Organization::foremost`].
     pub foremost: Option<Id>,
-    /// The unit in each of its layout's slots, for one recruited to a
-    /// design other than its template's.
+    /// The unit in each of its layout's slots: see
+    /// [`tgmap::Organization::design`].
     pub design: Option<Vec<Option<Id>>>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
@@ -2424,7 +2424,7 @@ digest!(Organization {
 } skip {
     // Its template's.
     formations, unpacks, primary, slots, locked_bombard, foremost,
-    // Kept only for a save's record of it, which one loaded has already.
+    // What it's made up of, which is as it was recruited or its map has it.
     design,
     // Follows from where it stands.
     terrain,

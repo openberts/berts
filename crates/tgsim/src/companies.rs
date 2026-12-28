@@ -84,6 +84,18 @@ impl World {
         Ok(organization)
     }
 
+    /// The company of `template` that `units`, one for each slot of its
+    /// layout, design for the settlement at `settlement`, whether or not it
+    /// could recruit it now; none for what it never could.
+    pub fn design(
+        &self,
+        settlement: usize,
+        template: &Id,
+        units: &[Option<Id>],
+    ) -> Option<tgmap::Organization> {
+        self.designed(settlement, template, units, false).ok()
+    }
+
     /// A company of `template` made to the design `units`, one for each
     /// slot of its layout, refused unless it's complete and the settlement
     /// at `settlement` could have each unit in its slot

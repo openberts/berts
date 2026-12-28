@@ -27,6 +27,7 @@ mod chat;
 mod confirm;
 mod connection;
 mod experience;
+mod favourites;
 mod file_dialog;
 mod game_menu;
 mod groups;
@@ -142,6 +143,7 @@ impl Plugin for OriginalHudPlugin {
                     (groups::open, groups::show),
                     experience::refresh,
                     shortage::show,
+                    (crate::favourites::show, favourites::show),
                     crate::idle::show,
                     times::show,
                     politics::show,
@@ -555,7 +557,10 @@ pub fn spawn(
     mut faces: ResMut<Assets<bevy::text::Font>>,
     formats: Res<CompressedImageFormatSupport>,
     minimap: Res<crate::minimap::Minimap>,
-    operations: Option<Res<crate::special_ops::Panel>>,
+    (operations, designs): (
+        Option<Res<crate::special_ops::Panel>>,
+        Option<Res<crate::favourites::Looks>>,
+    ),
 ) {
     let game = &loaded.game;
     let skin = skin(game, &sim, &local);
@@ -579,6 +584,7 @@ pub fn spawn(
     let mut grid = None;
     let mut letters = lettering::Letters::default();
     let mut object = None;
+    let mut favourites = None;
     // Where the minimap's drawn, and its panel's pictures over it.
     let mut minimap_at = None;
     if let Some(top) = named(GAME).and_then(|g| g.find(ON_GAME)) {
@@ -608,6 +614,8 @@ pub fn spawn(
                 None => {}
             }
         }
+        favourites = (designs.as_deref().zip(named(crate::favourites::WIDGET)))
+            .and_then(|(looks, w)| favourites::Built::new(w, &chain, looks, &mut drawer));
         for child in &panel.children {
             drawer.widget(child, &chain);
         }
@@ -731,6 +739,9 @@ pub fn spawn(
             // Over the panels' pictures, as what's selected shows on them.
             if object.is_some() {
                 screen.spawn(object::Holder::bundle());
+            }
+            if let Some(favourites) = favourites {
+                favourites.spawn(screen);
             }
             for bar in resource_bars {
                 bar.spawn(screen, game, &letters, short);
@@ -1551,7 +1562,7 @@ pub fn show_grid(
 
 /// An icon as the original greys it: each pixel's colour mixed down to one
 /// grey, darkened to under half.
-fn grey(icon: &Image) -> Option<Image> {
+pub(crate) fn grey(icon: &Image) -> Option<Image> {
     let mut out = crate::ui::rgba8(icon)?;
     for pixel in out.data.as_mut()?.as_chunks_mut::<4>().0 {
         let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(f32::from);

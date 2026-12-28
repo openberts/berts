@@ -128,6 +128,18 @@ fn recruit_menu(out: &mut [Option<Entry>; SLOTS], recruits: &[(Menu, Offer)], me
     out[MENU_CANCEL] = Some(Entry::Cancel);
 }
 
+/// The Recruit menu of a settlement that recruits companies, whose designs
+/// are on the favourites bar ([recruiting#recruit-menu]).
+///
+/// [recruiting#recruit-menu]: ../../../../docs/spec/recruiting.toml
+fn design_menu(looks: &Looks) -> [Option<Entry>; SLOTS] {
+    let mut out = [None; SLOTS];
+    out[MENU_CANCEL] = Some(Entry::Cancel);
+    put(&mut out, looks.custom_company.0, Entry::CustomCompany);
+    put(&mut out, looks.reset_favourites.0, Entry::ResetFavourites);
+    out
+}
+
 /// Which of [`ORDERS`] the selection has: packed buildings move, stop and,
 /// one at a time, unpack; anything else has the rest, but only regiments run,
 /// and Move is for what moves, and Guard for regiments that do. What's
@@ -530,6 +542,8 @@ pub(crate) fn ready(
                 && lacking.properties.is_empty()
                 && lacking.structures.is_empty()
         }
+        // Nothing opens the company editor.
+        Entry::CustomCompany => false,
         Entry::Cancel
         | Entry::AirAttack
         | Entry::AirRecon
@@ -541,6 +555,7 @@ pub(crate) fn ready(
         | Entry::Build(_)
         | Entry::CancelSite
         | Entry::CancelFlare
+        | Entry::ResetFavourites
         | Entry::TeamCommands
         | Entry::AllAllies
         | Entry::Ally(_)
@@ -621,66 +636,76 @@ pub(crate) fn contents(
             None => None,
         })
         .collect();
-    let entries = layout(
-        page,
-        &order_slots,
-        &offered(sim, local, selected, looks.has, behavior),
-        building.map(|b| {
-            let deploys = deploys(sim, b);
-            BuildingButtons {
-                deploy: looks.deploy.0.filter(|_| deploys),
-                location: looks.location.0.filter(|_| deploys),
-                recruits: &recruits,
-                research: looks.research.0.filter(|_| deploys),
-                researches: &researches,
-                // Where what it raises goes matters whether or not any of it
-                // can be raised now; a settlement's, while it recruits.
-                rally: looks
-                    .rally
-                    .0
-                    .filter(|_| (!menu.is_empty() && deploys) || sim.recruits_companies(b)),
-                pack: looks.pack.0.filter(|_| sim.offers_pack(b)),
-                sell: looks
-                    .sell
-                    .0
-                    .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
-                disband: (looks.orders[DISBAND].0)
-                    .filter(|_| ordered.iter().any(|&r| can(sim, local, Give::Disband, r))),
-                site: looks.site.filter(|_| sim.buildings[b].constructing),
-                air_attack: (looks.air_attack.0).filter(|_| {
-                    deploys
-                        && sim.planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Offensive)
-                }),
-                air_recon: (looks.air_recon.0).filter(|_| {
-                    deploys && sim.planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Recon)
-                }),
-                escort: (looks.escort(sim.buildings[b].airbase.escort).0)
-                    .filter(|_| deploys && airfield(sim, b, tgdata::AirJob::Escort)),
-            }
-        }),
-        building.is_none().then(|| {
-            let carriers = carriers(sim, selected);
-            let ready = |job| carriers.iter().any(|&c| sim.planes_ready(c, job));
-            // What the data offers only to one thing selected alone.
-            let [attack, recon, escort] = looks.has.air_alone.map(|a| !a || selected.len() == 1);
-            AirButtons {
-                air_attack: (looks.air_attack.0)
-                    .filter(|_| attack && ready(tgdata::AirJob::Offensive)),
-                air_recon: (looks.air_recon.0).filter(|_| recon && ready(tgdata::AirJob::Recon)),
-                escort: (escorted(sim, selected).filter(|_| escort))
-                    .and_then(|on| looks.escort(on).0),
-                location: looks.location.0,
-                recruits: &recruits,
-            }
-        }),
-        hq.is_some(),
-        builds.len(),
-        allied(sim, local).then_some(TeamButtons {
-            button: looks.team_commands.0,
-            allies: allies.len(),
-            menu: &team_places,
-        }),
-    );
+    let designs =
+        page == Page::Menu(Menu::Deploy) && crate::favourites::settlement(sim, building).is_some();
+    let entries = if designs {
+        design_menu(looks)
+    } else {
+        layout(
+            page,
+            &order_slots,
+            &offered(sim, local, selected, looks.has, behavior),
+            building.map(|b| {
+                let deploys = deploys(sim, b);
+                BuildingButtons {
+                    deploy: looks.deploy.0.filter(|_| deploys),
+                    location: looks.location.0.filter(|_| deploys),
+                    recruits: &recruits,
+                    research: looks.research.0.filter(|_| deploys),
+                    researches: &researches,
+                    // Where what it raises goes matters whether or not any of it
+                    // can be raised now; a settlement's, while it recruits.
+                    rally: looks
+                        .rally
+                        .0
+                        .filter(|_| (!menu.is_empty() && deploys) || sim.recruits_companies(b)),
+                    pack: looks.pack.0.filter(|_| sim.offers_pack(b)),
+                    sell: looks
+                        .sell
+                        .0
+                        .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
+                    disband: (looks.orders[DISBAND].0)
+                        .filter(|_| ordered.iter().any(|&r| can(sim, local, Give::Disband, r))),
+                    site: looks.site.filter(|_| sim.buildings[b].constructing),
+                    air_attack: (looks.air_attack.0).filter(|_| {
+                        deploys
+                            && sim
+                                .planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Offensive)
+                    }),
+                    air_recon: (looks.air_recon.0).filter(|_| {
+                        deploys
+                            && sim.planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Recon)
+                    }),
+                    escort: (looks.escort(sim.buildings[b].airbase.escort).0)
+                        .filter(|_| deploys && airfield(sim, b, tgdata::AirJob::Escort)),
+                }
+            }),
+            building.is_none().then(|| {
+                let carriers = carriers(sim, selected);
+                let ready = |job| carriers.iter().any(|&c| sim.planes_ready(c, job));
+                // What the data offers only to one thing selected alone.
+                let [attack, recon, escort] =
+                    looks.has.air_alone.map(|a| !a || selected.len() == 1);
+                AirButtons {
+                    air_attack: (looks.air_attack.0)
+                        .filter(|_| attack && ready(tgdata::AirJob::Offensive)),
+                    air_recon: (looks.air_recon.0)
+                        .filter(|_| recon && ready(tgdata::AirJob::Recon)),
+                    escort: (escorted(sim, selected).filter(|_| escort))
+                        .and_then(|on| looks.escort(on).0),
+                    location: looks.location.0,
+                    recruits: &recruits,
+                }
+            }),
+            hq.is_some(),
+            builds.len(),
+            allied(sim, local).then_some(TeamButtons {
+                button: looks.team_commands.0,
+                allies: allies.len(),
+                menu: &team_places,
+            }),
+        )
+    };
     let faces = entries.map(|entry| {
         entry.map(|e| Face {
             icon: look_of(e, sim, looks, selected, building, recruiter, &builds)
@@ -712,6 +737,7 @@ pub(crate) fn contents(
         faces,
         lacks,
         researches,
+        favourites: None,
         carries: Default::default(),
         names: Default::default(),
     }

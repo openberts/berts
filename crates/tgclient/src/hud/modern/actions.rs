@@ -241,6 +241,27 @@ impl TipParts<'_, '_> {
             if let Some(why) = &tip.why {
                 parent.spawn(label(why.clone(), Font::Small, Ink::Warn));
             }
+            if !tip.units.is_empty() {
+                parent
+                    .spawn(Node {
+                        display: Display::Grid,
+                        grid_template_columns: vec![GridTrack::auto(), GridTrack::flex(1.0)],
+                        column_gap: px(PAD * 2.0),
+                        row_gap: px(2),
+                        // Apart from what's above.
+                        margin: UiRect::top(px(PAD)),
+                        ..default()
+                    })
+                    .with_children(|table| {
+                        for unit in &tip.units {
+                            let ink = if unit.offered { Ink::Body } else { Ink::Warn };
+                            let number = unit.number.clone().unwrap_or_default();
+                            for words in [unit.name.clone(), number] {
+                                table.spawn(label(words, Font::Small, ink));
+                            }
+                        }
+                    });
+            }
         });
     }
 }

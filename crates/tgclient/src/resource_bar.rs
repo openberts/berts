@@ -51,13 +51,16 @@ pub enum Previewed {
     Build(tgdata::Id),
 }
 
-/// The same preview: a commission by its template alone, as that's all it
+/// The same preview: a commission by its templates alone, as they're all it
 /// shows.
 impl PartialEq for Previewed {
     fn eq(&self, other: &Previewed) -> bool {
         match (self, other) {
             (Previewed::Commission(at, a), Previewed::Commission(by, b)) => {
-                at == by && a.template == b.template
+                let units = |o: &Organization| -> Vec<_> {
+                    o.members.iter().map(|m| m.template.clone()).collect()
+                };
+                at == by && a.template == b.template && units(a) == units(b)
             }
             (Previewed::Research(a), Previewed::Research(b)) => a == b,
             (Previewed::Unpack(a), Previewed::Unpack(b)) => a == b,

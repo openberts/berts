@@ -1,11 +1,12 @@
 //! What each button looks like and says, read from the game's data.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use tgdata::{CommandId, GameData, Id};
 use tgmap::Organization;
 
+use crate::favourites;
 use crate::ui::glyphs;
 use crate::{Loaded, Raising, Sim};
 
@@ -139,6 +140,9 @@ pub struct Looks {
     /// A flare's Cancel.
     pub(crate) cancel_flare: (Option<Place>, Look),
     command_all: Look,
+    /// The Recruit menu's buttons beside the favourites bar.
+    pub(crate) custom_company: (Option<Place>, Look),
+    pub(crate) reset_favourites: (Option<Place>, Look),
     /// The button that opens the team commands, the team commands in it,
     /// and its way back.
     pub(crate) team_commands: (Option<Place>, Look),
@@ -150,6 +154,8 @@ pub struct Looks {
     /// what their tooltip does: the button for one, the ally's name.
     all_allies: Look,
     ally: Look,
+    /// How amounts show in a tooltip.
+    ledger: Ledger,
     /// The tooltip's heading for what a recruit needs.
     pub(crate) requires: String,
     /// What a refused recruit says.
@@ -304,7 +310,84 @@ impl Quantity {
     }
 }
 
+/// How amounts of resources show in a tooltip's table.
+#[derive(Default)]
+struct Ledger {
+    /// What its rows are headed.
+    cost: String,
+    upkeep: String,
+    glyphs: HashMap<Id, Handle<Image>>,
+    icons: HashMap<Id, String>,
+    /// The resources that take up a limit.
+    taken_up: HashSet<Id>,
+    named: HashMap<Id, String>,
+}
+
+impl Ledger {
+    /// What there is any of in `amounts`, with the resources' names.
+    fn amounts(&self, amounts: &tgdata::Amounts) -> Vec<tgdata::Amount> {
+        (amounts.nonzero())
+            .map(|(kind, amount)| tgdata::Amount {
+                kind: kind.clone(),
+                resource: (self.named.get(kind)).map_or_else(|| kind.to_string(), Clone::clone),
+                amount,
+            })
+            .collect()
+    }
+
+    fn quantities(&self, amounts: &[tgdata::Amount], sign: Sign) -> Vec<Quantity> {
+        (amounts.iter())
+            .map(|a| Quantity {
+                glyph: self.glyphs.get(&a.kind).cloned(),
+                icon: self.icons.get(&a.kind).cloned(),
+                amount: a.amount,
+                sign: match self.taken_up.contains(&a.kind) {
+                    true => Sign::Bare,
+                    false => sign,
+                },
+                resource: a.resource.clone(),
+            })
+            .collect()
+    }
+}
+
 impl Looks {
+    /// The rows of a tooltip for what `company` costs at the building at
+    /// `building`, rounded up as other tooltips show it, and takes to keep.
+    pub(crate) fn economy(
+        &self,
+        sim: &tgsim::World,
+        building: usize,
+        company: &Organization,
+    ) -> Vec<Row> {
+        let (mut cost, mut upkeep) = (tgdata::Amounts::default(), tgdata::Amounts::default());
+        let templates = company.members.iter().map(|m| &m.template);
+        for template in templates.chain([&company.template]) {
+            if let Some(economy) = sim.rules().economies.get(template) {
+                cost += &economy.cost;
+                upkeep += &economy.upkeep;
+            }
+        }
+        let times = sim.multiplier_at(tgsim::Target::Building(building));
+        let mut cost = self.ledger.amounts(&cost);
+        for a in &mut cost {
+            a.amount = (a.amount * times).ceil();
+        }
+        let ledger = &self.ledger;
+        let upkeep = ledger.amounts(&upkeep);
+        [
+            (&ledger.cost, cost, Sign::Bare),
+            (&ledger.upkeep, upkeep, Sign::Spent),
+        ]
+        .into_iter()
+        .filter(|(_, amounts, _)| !amounts.is_empty())
+        .map(|(label, amounts, sign)| Row {
+            label: label.clone(),
+            amounts: ledger.quantities(&amounts, sign),
+        })
+        .collect()
+    }
+
     /// Every icon a button can show.
     pub fn icons(&self) -> impl Iterator<Item = &Handle<Image>> {
         let places = [
@@ -318,6 +401,8 @@ impl Looks {
             &self.air_recon,
             &self.escort_on,
             &self.escort_off,
+            &self.custom_company,
+            &self.reset_favourites,
         ];
         let looks = (self.orders.iter().chain(places))
             .map(|(_, look)| look)
@@ -442,6 +527,8 @@ pub fn setup(
     };
     let team_commands = button(TEAM_COMMANDS);
     let (_, team_cancel) = button(TEAM_CANCEL);
+    let custom_company = button(favourites::CUSTOM);
+    let reset_favourites = button(favourites::RESET);
     // Just the tooltip, as the key marks it.
     let mut tooltip_only = |name: &str| {
         let (_, look) = button(name);
@@ -493,22 +580,21 @@ pub fn setup(
         "Must select a hero to attach",
     );
     let kinds = &sim.0.rules().economy.resources;
-    let quantities = |amounts: &[tgdata::Amount], sign: Sign| -> Vec<Quantity> {
-        amounts
-            .iter()
-            .map(|a| {
-                let taken_up = (kinds.iter())
-                    .any(|r| r.id == a.kind && r.role == tgdata::ResourceRole::LimitedConsumed);
-                Quantity {
-                    glyph: glyphs.get(&a.kind).cloned(),
-                    icon: icons.get(&a.kind).cloned(),
-                    amount: a.amount,
-                    sign: if taken_up { Sign::Bare } else { sign },
-                    resource: a.resource.clone(),
-                }
-            })
-            .collect()
+    let resources = game.resources();
+    let ledger = Ledger {
+        cost: cost.clone(),
+        upkeep: upkeep.clone(),
+        glyphs,
+        icons,
+        taken_up: (kinds.iter())
+            .filter(|r| r.role == tgdata::ResourceRole::LimitedConsumed)
+            .map(|r| r.id.clone())
+            .collect(),
+        named: (resources.iter())
+            .map(|r| (r.id.clone(), r.name.clone()))
+            .collect(),
     };
+    let quantities = |amounts: &[tgdata::Amount], sign| ledger.quantities(amounts, sign);
     // A row for each of the labelled amounts that has any.
     let economy = |rows: &[(&String, &[tgdata::Amount], Sign)]| -> Vec<Row> {
         (rows.iter())
@@ -520,21 +606,12 @@ pub fn setup(
             .collect()
     };
     let technologies = game.technologies();
-    let resources = game.resources();
     let researches = (sim.0.rules().research_lists.iter())
         .map(|(template, list)| {
             let topics = list.iter().map(|item| {
                 let id = &item.technology;
                 let technology = technologies.get(id);
-                let price: Vec<tgdata::Amount> = (item.cost.nonzero())
-                    .map(|(kind, amount)| tgdata::Amount {
-                        kind: kind.clone(),
-                        resource: (resources.iter())
-                            .find(|r| &r.id == kind)
-                            .map_or_else(|| kind.to_string(), |r| r.name.clone()),
-                        amount,
-                    })
-                    .collect();
+                let price = ledger.amounts(&item.cost);
                 Topic {
                     look: Look {
                         name: technology.map_or_else(|| id.to_string(), |t| t.name.clone()),
@@ -667,12 +744,15 @@ pub fn setup(
         site,
         cancel_flare,
         command_all,
+        custom_company,
+        reset_favourites,
         team_commands,
         team,
         team_cancel,
         transfer: crate::transfer::Words::of(game),
         all_allies,
         ally,
+        ledger,
         requires,
         recruit: RecruitWords {
             affording,
@@ -756,6 +836,8 @@ pub(crate) fn look_of<'a>(
             &looks.escort(on).1
         }
         Entry::CommandAll => &looks.command_all,
+        Entry::CustomCompany => &looks.custom_company.1,
+        Entry::ResetFavourites => &looks.reset_favourites.1,
         Entry::TeamCommands => &looks.team_commands.1,
         Entry::Team(i) => looks.team.get(i).map_or(&looks.cancel, |t| &t.look),
         Entry::TeamCancel => &looks.team_cancel,

@@ -32,22 +32,25 @@ pub(super) const PORTRAIT_DENSITY: f32 = 2.1;
 /// its owner: a building's own, or an organization's primary slot's, which for
 /// an HQ is the building once it's unpacked. None for an organization with no
 /// such slot, and for several things.
-fn portrayed<'a>(sim: &'a World, looks: &'a Looks, mode: &Mode) -> Option<(&'a str, u32)> {
+fn portrayed(sim: &World, looks: &Looks, mode: &Mode) -> Option<(String, u32)> {
     match mode.actor()? {
         Actor::Building(b) => {
             let building = &sim.buildings[*b];
-            Some((building.template.as_str(), building.owner))
+            Some((building.template.to_string(), building.owner))
         }
-        Actor::Unit(r, u) => Some((sim.units[*u].template.as_str(), sim.organizations[*r].owner)),
-        Actor::Flare(id) => sim.flare(*id).map(|f| (f.template.as_str(), f.owner)),
+        Actor::Unit(r, u) => Some((
+            sim.units[*u].template.to_string(),
+            sim.organizations[*r].owner,
+        )),
+        Actor::Flare(id) => sim.flare(*id).map(|f| (f.template.to_string(), f.owner)),
         Actor::Organization(r) => {
             let organization = &sim.organizations[*r];
             let template = match organization.unpacked_into {
-                Some(b) => sim.buildings[b].template.as_str(),
+                Some(b) => sim.buildings[b].template.to_string(),
                 // A unit on its own is no organization.
-                None => match looks.primaries.get(&organization.template) {
-                    Some(primary) => primary.as_ref()?.as_str(),
-                    None => organization.template.as_str(),
+                None => match looks.make_up(organization) {
+                    Some(make_up) => make_up.primary.as_ref()?.to_string(),
+                    None => organization.template.to_string(),
                 },
             };
             Some((template, organization.owner))
@@ -119,7 +122,7 @@ pub fn portray(
             Mode::SimpleActor(Actor::Unit(_, u)) => Some((Lone::Unit, *u)),
             _ => None,
         };
-        Some((sitter(&drawn, &leaders, template, owner), alone))
+        Some((sitter(&drawn, &leaders, &template, owner), alone))
     });
     // Asked once, as one that can't be drawn still can't the next time.
     if *asked != wanted {

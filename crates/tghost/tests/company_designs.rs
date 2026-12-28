@@ -119,4 +119,28 @@ fn a_designed_company_is_saved_and_loaded_with_its_own_units() {
     let w = loaded.unwrap().world;
     let r = w.organizations.iter().position(|o| o.id == id).unwrap();
     assert_eq!(templates(&w, r), want);
+    assert_eq!(w.organizations[r].design, Some(design));
+}
+
+#[test]
+fn every_settlement_starts_with_favourites_it_could_recruit() {
+    let Some(install) = std::env::var_os("K2_INSTALL") else {
+        eprintln!("skipped: set K2_INSTALL");
+        return;
+    };
+    let game = GameData::open(Path::new(&install)).unwrap();
+    let recruits = game.settlement_recruits();
+    let favourites = game.default_favourites();
+    let most = game.favourite_slots();
+    assert!(!favourites.is_empty());
+    for (settlement, list) in &favourites {
+        assert!(!list.is_empty() && list.len() <= most, "{settlement}");
+        assert!(list.iter().all(|c| recruits[settlement].contains(c)));
+        println!("{settlement}: {list:?}");
+    }
+    let glyphs = game.role_glyphs();
+    assert!(glyphs.contains_key(&Id::from("role_archer")));
+    for path in glyphs.values() {
+        assert!(game.read(path).is_some(), "{path}");
+    }
 }

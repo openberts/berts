@@ -3,8 +3,9 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use tgsim::Researchable;
+use tgsim::{Lacking, Researchable};
 
+use crate::favourites::{self, Favourite, FavouriteButton};
 use crate::keys::Bindings;
 use crate::resource_bar::{Preview, Previewed};
 use crate::ui::Marked;
@@ -27,6 +28,8 @@ pub struct Tip {
     /// Lines under the table.
     pub notes: Vec<String>,
     pub why: Option<String>,
+    /// What a company's made up of, apart from the rest.
+    pub(crate) units: Vec<favourites::Line>,
 }
 
 /// A row of the tooltip's table, such as Cost and what it is.
@@ -49,6 +52,7 @@ pub fn hover(
     shown: Res<Shown>,
     local: Res<Local>,
     slots: Query<(&Slot, &Hovered)>,
+    favourites: Query<(&FavouriteButton, &Hovered)>,
     mut refusal: ResMut<Refusal>,
     mut preview: ResMut<Preview>,
 ) {
@@ -62,15 +66,22 @@ pub fn hover(
     let previewed = match crate::selection::commanded(&sim.0, local.0, &selection) {
         true => {
             let recruiter = super::recruiter(&sim.0, &selection);
-            previewed(
-                *page,
-                &sim.0,
-                &looks,
-                &shown,
-                selected,
-                (building, recruiter),
-                &slots,
-            )
+            let favourite = company_under(&favourites, &shown, &sim.0, building);
+            favourite
+                .map(|(_, b, company)| {
+                    Previewed::Commission(tgsim::Target::Building(b), Box::new(company))
+                })
+                .or_else(|| {
+                    previewed(
+                        *page,
+                        &sim.0,
+                        &looks,
+                        &shown,
+                        selected,
+                        (building, recruiter),
+                        &slots,
+                    )
+                })
         }
         false => None,
     };
@@ -126,20 +137,94 @@ pub(crate) fn previewed(
     }
 }
 
+/// The favourite under the cursor, by its slot, with the building at the
+/// centre of its settlement and the company it makes.
+fn company_under(
+    buttons: &Query<(&FavouriteButton, &Hovered)>,
+    shown: &Shown,
+    sim: &tgsim::World,
+    building: Option<usize>,
+) -> Option<(usize, usize, tgmap::Organization)> {
+    let slot = favourites::hovered(buttons)?;
+    let favourite = shown.favourite(slot)?;
+    // The bar may be from before the selection changed.
+    let settlement = favourites::settlement(sim, building)?;
+    let company = sim.design(settlement, &favourite.template, &favourite.units)?;
+    Some((slot, building?, company))
+}
+
+/// The tooltip of the `favourite` whose key is `key` and which makes
+/// `company` at the building at `building` ([recruiting#design-tooltip]).
+///
+/// [recruiting#design-tooltip]: ../../../../docs/spec/recruiting.toml
+fn favourite_tip(
+    favourite: &Favourite,
+    key: Option<&crate::keys::KeyName>,
+    sim: &tgsim::World,
+    looks: &Looks,
+    building: usize,
+    company: &tgmap::Organization,
+) -> Tip {
+    let title = favourite.title.as_str();
+    Tip {
+        title: key.map_or_else(|| Marked::plain(title), |key| key.lead(title)),
+        table: match favourite.offered() {
+            true => looks.economy(sim, building, company),
+            false => Vec::new(),
+        },
+        why: required(&favourite.lacks, looks),
+        units: favourite.lines.clone(),
+        ..default()
+    }
+}
+
+/// What the tooltip says something `lacks`, if it can be named.
+fn required(lacks: &Lacking, looks: &Looks) -> Option<String> {
+    let names: Vec<String> = (lacks.properties.iter())
+        .chain(&lacks.structures)
+        .map(|id| looks.names.get(id).map_or(id.to_string(), Clone::clone))
+        .collect();
+    (!names.is_empty()).then(|| format!("{}: {}", looks.requires, names.join(", ")))
+}
+
+/// Why `favourite` can't be recruited now, if that's for what it needs.
+pub(super) fn favourite_why(favourite: &Favourite, looks: &Looks) -> Option<String> {
+    (!favourite.offered())
+        .then(|| required(&favourite.lacks, looks).unwrap_or("Not available".into()))
+}
+
+/// Why each of the favourites bar's buttons that can't do anything now
+/// can't.
+pub(crate) fn favourite_whys(world: &World) -> Vec<Option<String>> {
+    let (Some(shown), Some(looks)) = (world.get_resource::<Shown>(), world.get_resource::<Looks>())
+    else {
+        return Vec::new();
+    };
+    (shown.favourites.iter().flatten())
+        .map(|f| match f {
+            Some(f) => favourite_why(f, looks),
+            None => Some("Empty".into()),
+        })
+        .collect()
+}
+
 /// What the tooltip says, whichever interface shows it.
 #[derive(Resource, Default)]
 pub struct Said(pub Option<Tip>);
 
 /// Has the tooltip say what the grid's button under the cursor is, or else
 /// what the order being aimed wants.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn tell(
     page: Res<Page>,
     selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
     shown: Res<Shown>,
-    slots: Query<(&Slot, &Hovered)>,
+    (slots, favourites): (
+        Query<(&Slot, &Hovered)>,
+        Query<(&FavouriteButton, &Hovered)>,
+    ),
     local: Res<Local>,
     focus: Res<crate::Focus>,
     refusal: Res<Refusal>,
@@ -196,6 +281,12 @@ pub fn tell(
                     log: log.as_deref(),
                 };
                 tip.of(slot, entry)
+            });
+            let hovered = hovered.or_else(|| {
+                let (slot, b, company) = company_under(&favourites, &shown, &sim.0, building)?;
+                let key = bindings.key(&favourites::asks(slot));
+                let favourite = shown.favourite(slot)?;
+                Some(favourite_tip(favourite, key, &sim.0, &looks, b, &company))
             });
             // What an order being aimed wants is said whatever the option.
             let hovered = hovered.filter(|_| tooltips.0);
@@ -377,13 +468,7 @@ impl Grounds<'_> {
                     }
                 }
                 table.extend(economy);
-                let lacking: Vec<String> = (lacks[i].properties.iter())
-                    .chain(&lacks[i].structures)
-                    .map(|id| looks.names.get(id).map_or(id.to_string(), Clone::clone))
-                    .collect();
-                if !lacking.is_empty() {
-                    why = Some(format!("{}: {}", looks.requires, lacking.join(", ")));
-                }
+                why = required(&lacks[i], looks);
             }
             _ => {}
         }
@@ -424,6 +509,7 @@ impl Grounds<'_> {
                 table,
                 notes,
                 why,
+                units: Vec::new(),
             },
         }
     }

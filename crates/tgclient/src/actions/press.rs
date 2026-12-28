@@ -7,6 +7,7 @@ use bevy::ui_widgets::Activate;
 use tgdata::{CommandId, Id};
 
 use crate::control_groups::ControlGroups;
+use crate::favourites::{self, Favourites};
 use crate::intent::{Asked, Intent};
 use crate::messages::{About, Failed};
 use crate::{Local, Orders, Screen, Selection, Sim};
@@ -62,6 +63,8 @@ pub(crate) fn bound(
         }
         Entry::CancelSite => vec![command(CANCEL_LOOK)],
         Entry::CancelFlare => vec![command(CANCEL_FLARE)],
+        Entry::CustomCompany => vec![favourites::CUSTOM.into()],
+        Entry::ResetFavourites => vec![favourites::RESET.into()],
         Entry::TeamCommands => vec![TEAM_COMMANDS.into()],
         Entry::AllAllies => vec![SELECT_ALLY.into()],
         // Keys reach only the first nine.
@@ -117,6 +120,8 @@ pub(crate) fn called(
         Entry::Build(i) => vec![command(&CONSTRUCT), builds.get(i)?.to_string()],
         Entry::CancelSite => vec![command(&CANCEL_LOOK)],
         Entry::CancelFlare => vec![command(&CANCEL_FLARE)],
+        Entry::CustomCompany => vec!["custom_company".into()],
+        Entry::ResetFavourites => vec!["reset_favorites".into()],
         Entry::TeamCommands => vec!["team".into()],
         Entry::AllAllies => vec!["ally".into(), "all".into()],
         Entry::Ally(n) => vec!["ally".into(), allies.get(n)?.clone()],
@@ -149,6 +154,7 @@ pub struct Presser<'w, 's> {
     log: Option<Res<'w, crate::messages::MessageLog>>,
     words: Res<'w, crate::confirm::Words>,
     confirming: Res<'w, crate::confirm::Confirming>,
+    favourites: Option<Res<'w, favourites::Looks>>,
     commands: Commands<'w, 's>,
 }
 
@@ -295,6 +301,9 @@ impl Presser<'_, '_> {
                     }
                 }
             }
+            // Dimmed, as nothing opens the company editor.
+            Entry::CustomCompany => {}
+            Entry::ResetFavourites => self.reset_favourites(),
             Entry::Cancel | Entry::TeamCancel => *self.page = Page::Orders,
             Entry::TeamCommands => *self.page = Page::Allies,
             Entry::AllAllies => *self.page = Page::Team(Target::All),
@@ -486,6 +495,76 @@ impl Presser<'_, '_> {
 }
 
 impl Presser<'_, '_> {
+    /// Asks before putting the selected settlement's type's favourites back
+    /// to its defaults, whatever the option to ask says
+    /// ([recruiting#reset-favorites]).
+    ///
+    /// [recruiting#reset-favorites]: ../../../../docs/spec/recruiting.toml
+    fn reset_favourites(&mut self) {
+        let sim = &self.sim.0;
+        let settlement = favourites::settlement(sim, self.selection.building());
+        let (Some(settlement), Some(looks)) = (settlement, &self.favourites) else {
+            return;
+        };
+        let kind = sim.settlements[settlement].template.clone();
+        let ok = move |_: On<Activate>,
+                       looks: Res<favourites::Looks>,
+                       mut kept: ResMut<Favourites>| kept.reset(&looks, &kind);
+        let question = looks.reset.clone();
+        crate::confirm::confirm(&mut self.commands, &self.words, Screen::Match, question, ok);
+    }
+
+    /// Recruits the favourite in the bar's `slot` and closes the menu,
+    /// whatever comes of it, but for one that isn't offered or a settlement
+    /// under siege, where nothing happens ([recruiting#favourite-click]).
+    ///
+    /// [recruiting#favourite-click]: ../../../../docs/spec/recruiting.toml
+    fn press_favourite(&mut self, slot: usize) {
+        let sim = &self.sim.0;
+        let building = self.selection.building();
+        let (Some(favourite), Some(player), Some(b), Some(settlement)) = (
+            (self.shown.favourite(slot)).filter(|f| f.offered()),
+            self.local.0,
+            building,
+            favourites::settlement(sim, building),
+        ) else {
+            return;
+        };
+        if sim.buildings[b].besieged.is_some() {
+            return;
+        }
+        let template = favourite.template.clone();
+        let order = tgsim::Command::Recruit {
+            settlement,
+            template: template.clone(),
+            design: Some(favourite.units.clone()),
+            hero: None,
+        };
+        if let Err(refused) = self.orders.give(sim, player, order) {
+            debug!("can't recruit {template}: {refused:?}");
+            if let Some(company) = sim.design(settlement, &template, &favourite.units) {
+                let over = sim.over_limit(player, &company);
+                // The limit is what's said where the cost is short as well.
+                let refused = match (refused, &over) {
+                    (tgsim::Refused::Unaffordable, Some(_)) => tgsim::Refused::OverLimit,
+                    (refused, _) => refused,
+                };
+                let limit = || over.map(|over| limit_name(sim, &over));
+                let cost = || sim.cost(b, &company);
+                let words = &self.looks.recruit;
+                let text = words.refused(refused, &favourite.title, cost, String::new, limit);
+                if let Some(text) = text {
+                    self.failed.write(Failed {
+                        text,
+                        about: Some(About::Building(b)),
+                        at: None,
+                    });
+                }
+            }
+        }
+        *self.page = Page::Orders;
+    }
+
     /// Whether the button in `slot` shows as pressable.
     fn ready(&self, slot: usize) -> bool {
         self.shown.faces[slot].as_ref().is_some_and(|f| f.ready)
@@ -631,6 +710,11 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
         presser.press_card(id);
     }
     let wanted = |name: &str| asked.wants(name);
+    let favourites = presser.shown.favourites.as_ref().map_or(0, Vec::len);
+    if let Some(slot) = (0..favourites).find(|&s| wanted(&favourites::asks(s))) {
+        presser.press_favourite(slot);
+        return;
+    }
     let building = presser.selection.building();
     let recruiter = super::recruiter(&presser.sim.0, &presser.selection);
     let menu = presser.looks.menu(&presser.sim.0, recruiter);
@@ -686,11 +770,16 @@ pub(super) fn recruit_refused(
     let limit = || {
         let organization = recruit.organization.as_ref()?;
         let over = sim.over_limit(sim.owner(recruiter), organization)?;
-        let kinds = &sim.rules().economy.resources;
-        let named = kinds.iter().find(|k| k.id == over);
-        Some(named.map_or_else(|| over.to_string(), |k| k.name.clone()))
+        Some(limit_name(sim, &over))
     };
     (looks.recruit).refused(refused, &recruit.look.name, cost, hq, limit)
+}
+
+/// What the limit `over` is called.
+fn limit_name(sim: &tgsim::World, over: &Id) -> String {
+    let kinds = &sim.rules().economy.resources;
+    let named = kinds.iter().find(|k| k.id == *over);
+    named.map_or_else(|| over.to_string(), |k| k.name.clone())
 }
 
 /// The HQ the selection begins with, by its id, which shows Command All:

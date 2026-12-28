@@ -389,7 +389,7 @@ fn organization_template(sim: &World, looks: &Looks, r: usize) -> Option<tgdata:
     let organization = &sim.organizations[r];
     match crate::object_display::lone(sim, r) {
         true => Some(organization.template.clone()),
-        false => looks.standing_for.get(&organization.template).cloned(),
+        false => looks.make_up(organization)?.standing_for.clone(),
     }
 }
 

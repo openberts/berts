@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::confirm::Confirming;
 use crate::effects::{DamageNumbers, ObjectNames};
+use crate::favourites::Favourites;
 use crate::hud::Hud;
 use crate::lan::Made;
 use crate::messages::LogSettings;
@@ -112,6 +113,8 @@ pub struct Chosen {
     pub random_map: RandomMaps,
     #[serde(skip_serializing_if = "unset")]
     pub lobby: LobbiesKept,
+    #[serde(skip_serializing_if = "unset")]
+    pub favourites: Favourites,
     #[serde(skip_serializing_if = "unset")]
     pub campaigns: CampaignsKept,
     #[serde(skip_serializing_if = "unset")]
@@ -392,6 +395,7 @@ impl Saved {
         world.resource_mut::<Made>().take(&chosen.lan);
         (world.resource_mut::<crate::random_map::Remembered>()).take(&chosen.random_map);
         (world.resource_mut::<crate::last_launch::Launches>()).take(&chosen.lobby);
+        world.insert_resource(chosen.favourites.clone());
         (world.resource_mut::<crate::campaigns::Remembered>()).take(&chosen.campaigns);
         world.insert_resource(crate::saves::LastUsed(chosen.last_saves.clone()));
     }
@@ -402,7 +406,7 @@ impl Saved {
     fn note(&mut self, before: &Chosen, now: &Chosen) -> bool {
         // A launch is kept whole, as what one leaves out, e.g. a random
         // map, isn't left from the one before.
-        let mut replaced = false;
+        let mut replaced = (self.chosen.favourites).note(&before.favourites, &now.favourites);
         let (was, launched) = (&before.lobby, &now.lobby);
         let kept = &mut self.chosen.lobby;
         for (was, now, kept) in [
@@ -422,7 +426,12 @@ impl Saved {
                 replaced = true;
             }
         }
-        let [mut kept, was, now] = [&self.chosen, before, now].map(table);
+        // Kept whole above.
+        let [before, now] = [before, now].map(|c| Chosen {
+            favourites: Favourites::default(),
+            ..c.clone()
+        });
+        let [mut kept, was, now] = [&self.chosen, &before, &now].map(table);
         if !merge(&mut kept, &was, &now) && !replaced {
             return false;
         }
@@ -669,6 +678,7 @@ struct Now<'w, 's> {
     made: Res<'w, Made>,
     random_maps: Res<'w, crate::random_map::Remembered>,
     launches: Res<'w, crate::last_launch::Launches>,
+    favourites: Res<'w, Favourites>,
     campaigns: Res<'w, crate::campaigns::Remembered>,
     last_saves: Res<'w, crate::saves::LastUsed>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -709,6 +719,7 @@ impl Now<'_, '_> {
             || self.made.is_changed()
             || self.random_maps.is_changed()
             || self.launches.is_changed()
+            || self.favourites.is_changed()
             || self.campaigns.is_changed()
             || self.last_saves.is_changed()
     }
@@ -769,6 +780,7 @@ impl Now<'_, '_> {
             lan: self.made.kept(),
             random_map: self.random_maps.kept(),
             lobby: self.launches.kept(),
+            favourites: self.favourites.clone(),
             campaigns: self.campaigns.kept(),
             last_saves: self.last_saves.0.clone(),
         }

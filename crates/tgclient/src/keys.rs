@@ -96,6 +96,15 @@ impl KeyName {
         format!("({})", self.name)
     }
 
+    /// `name` with the key's own in brackets ahead of it, marked.
+    pub fn lead(&self, name: &str) -> Marked {
+        Marked {
+            before: "(".to_string(),
+            key: self.name.clone(),
+            after: format!("){name}"),
+        }
+    }
+
     /// `name` with the key marked: its character where the name has it,
     /// as it's written before in either case, else the key's own name in
     /// brackets ahead of it.
@@ -108,11 +117,7 @@ impl KeyName {
                 key: name[at..=at].to_string(),
                 after: name[at + 1..].to_string(),
             },
-            None => Marked {
-                before: "(".to_string(),
-                key: self.name.clone(),
-                after: format!("){name}"),
-            },
+            None => self.lead(name),
         }
     }
 }
@@ -392,6 +397,7 @@ pub fn send(
     bindings: Res<Bindings>,
     displays: Res<crate::displays::Displays>,
     politics: Option<Res<crate::politics::Politics>>,
+    grid: Option<Res<crate::actions::Shown>>,
     mut intents: MessageWriter<Intent>,
 ) {
     if keys.get_just_pressed().next().is_none() {
@@ -401,8 +407,18 @@ pub fn send(
     let beside = politics
         .is_some_and(|p| p.open)
         .then_some(crate::politics::WIDGET);
+    // The keys that recruit a favourite are the bar's own while it's up,
+    // though the match has other uses for them.
+    let bar = window.is_none() && grid.is_some_and(|g| g.favourites.is_some());
+    let favourite = |action: &str, scope: &Scope| {
+        bar && crate::favourites::recruits(action) && scope.given_in(crate::favourites::WIDGET)
+    };
+    let favoured = (bindings.just_pressed(&keys)).any(|(action, scope)| favourite(action, scope));
     let heard: Vec<_> = (bindings.just_pressed(&keys))
-        .filter(|(_, scope)| {
+        .filter(|(action, scope)| {
+            if favoured {
+                return favourite(action, scope);
+            }
             scope.heard(window, |w| displays.passes(w))
                 || beside.is_some_and(|place| scope.given_in(place))
         })
@@ -597,5 +613,46 @@ mod tests {
         );
         assert_eq!(marked("explore", "Scout"), "([x])Scout");
         assert!(bindings.key("stop").is_none());
+    }
+
+    #[test]
+    fn the_favourites_bar_has_its_keys_to_itself_while_it_is_up() {
+        let hotkey = |chord: &str, target: &str, command: &str| Hotkey {
+            target: target.into(),
+            ..hotkey(chord, command)
+        };
+        let mut app = App::new();
+        app.add_message::<Intent>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::displays::Displays>()
+            .init_resource::<crate::actions::Shown>()
+            .insert_resource(Bindings::new(
+                &[
+                    hotkey("1", "game", "SelectGroup group_1"),
+                    hotkey("2", "game", "SelectGroup group_2"),
+                    hotkey("1", "FavoritesDisplay|1", "RecruitFavorite 0"),
+                    hotkey("3", "game", "SaveGroup group_1"),
+                    hotkey("3", "FavoritesDisplay|1", "SaveToFavorite 0"),
+                ],
+                &Default::default(),
+            ))
+            .add_systems(Update, send);
+        let mut pressing = |key: KeyCode, up: bool| {
+            let world = app.world_mut();
+            world.resource_mut::<crate::actions::Shown>().favourites = up.then(Vec::new);
+            let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(key);
+            app.update();
+            let mut sent = app.world_mut().resource_mut::<Messages<Intent>>();
+            sent.drain().map(|i| i.0).collect::<Vec<_>>()
+        };
+        assert_eq!(pressing(KeyCode::Digit1, false), ["SelectGroup group_1"]);
+        assert_eq!(pressing(KeyCode::Digit1, true), ["RecruitFavorite 0"]);
+        // A key it has no use for still does what it did.
+        assert_eq!(pressing(KeyCode::Digit2, true), ["SelectGroup group_2"]);
+        // Nor does saving to the bar, which takes an editor, keep a group
+        // from being saved.
+        assert_eq!(pressing(KeyCode::Digit3, true), ["SaveGroup group_1"]);
     }
 }

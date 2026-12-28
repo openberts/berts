@@ -972,6 +972,11 @@ pub struct Property {
     /// Whether what a holder recruits takes a copy of it.
     #[serde(default)]
     pub pass_down_recruit: bool,
+    /// Whether it says what part a unit plays, as `role_archer` does, and
+    /// the picture a favourite design shows for it.
+    #[serde(default)]
+    pub is_role_property: bool,
+    pub role_glyph: Option<String>,
     /// Seconds it lasts, for one an ability gives.
     pub duration: Option<f32>,
     /// What immunities to an enchantment name it by.
@@ -2272,6 +2277,10 @@ pub struct AVars {
     pub ui_use_pause_button: Option<bool>,
     pub ui_show_faction_experience: Option<bool>,
     pub ui_floaters_display_end_cap: Option<bool>,
+    /// How many favourite designs a player keeps for each kind of
+    /// settlement, and the rows they're shown in.
+    pub favorites_max: Option<usize>,
+    pub favorites_rows: Option<usize>,
     /// The supply border's width in world units, its colour, and the image
     /// drawn along it, by its archive path.
     pub view_zone_friendly_supply_width: Option<f32>,
