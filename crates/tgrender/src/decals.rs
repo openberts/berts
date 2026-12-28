@@ -53,8 +53,8 @@ pub struct OnGround {
     #[texture(101)]
     #[sampler(102)]
     pub(crate) fog: Option<Handle<Image>>,
-    /// How far across the map that fog reaches, in world units.
-    pub(crate) fog_size: f32,
+    /// [`GroundFog::scale`] of that fog.
+    pub(crate) fog_scale: f32,
 }
 
 impl OnGround {
@@ -63,7 +63,7 @@ impl OnGround {
         OnGround {
             lift,
             fog: fog.map(|f| f.image.clone()),
-            fog_size: fog.map_or(0.0, |f| f.size),
+            fog_scale: fog.map_or(0.0, GroundFog::scale),
         }
     }
 }
@@ -76,12 +76,8 @@ pub struct Fogged {
 
 impl From<&OnGround> for Fogged {
     fn from(o: &OnGround) -> Fogged {
-        let scale = match o.fog_size > 0.0 {
-            true => 1.0 / o.fog_size,
-            false => 0.0,
-        };
         Fogged {
-            scale: Vec4::new(scale, 0.0, 0.0, 0.0),
+            scale: Vec4::new(o.fog_scale, 0.0, 0.0, 0.0),
         }
     }
 }

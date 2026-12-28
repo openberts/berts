@@ -185,8 +185,8 @@ impl Plugin for MapRenderPlugin {
     }
 }
 
-/// The fog of war over a map, which the game draws and the ground and
-/// what's laid on it are dimmed by.
+/// The fog of war over a map, which the game draws and the ground,
+/// what's laid on it and the water are dimmed by.
 #[derive(Resource, Clone)]
 pub struct GroundFog {
     /// As [`blend::fog_image`] makes it. Many materials share it, so it's
@@ -199,6 +199,14 @@ pub struct GroundFog {
 impl GroundFog {
     pub fn new(image: Handle<Image>, size: f32) -> GroundFog {
         GroundFog { image, size }
+    }
+
+    /// Widths of its picture per world unit.
+    pub(crate) fn scale(&self) -> f32 {
+        match self.size > 0.0 {
+            true => 1.0 / self.size,
+            false => 0.0,
+        }
     }
 }
 
@@ -316,12 +324,10 @@ pub fn spawn_land(
 ) -> Option<GroundFog> {
     let (shade, map_sun) = (prepared.shade, prepared.sun);
     let built = prepared.finish(&mut assets.images);
-    let ground = built.ground.map(|(mut mesh, material)| {
+    if let Some((mut mesh, material)) = built.ground {
         if assets.picking.0 {
             mesh.asset_usage = RenderAssetUsages::default();
         }
-        let blend = &material.extension;
-        let fog = GroundFog::new(blend.fog.clone(), blend.layers.edge.x);
         commands.spawn((
             Name::new("ground"),
             Mesh3d(assets.meshes.add(mesh)),
@@ -329,8 +335,7 @@ pub fn spawn_land(
             NotShadowCaster,
             tag.clone(),
         ));
-        fog
-    });
+    }
     if let Some((mesh, material)) = built.water {
         commands.spawn((
             Name::new("water"),
@@ -348,5 +353,5 @@ pub fn spawn_land(
     {
         commands.entity(light).insert(tag.clone());
     }
-    ground
+    built.fog
 }
