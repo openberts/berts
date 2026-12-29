@@ -117,9 +117,19 @@ pub fn svg(bytes: &[u8], height: Option<u32>, srgb: bool) -> Result<Image, Strin
 
 /// A sampler that tiles the texture.
 pub fn repeating() -> ImageSampler {
+    wrapping([true; 2])
+}
+
+/// A sampler that tiles the texture across, and down, or else carries its
+/// edges on.
+pub fn wrapping(wraps: [bool; 2]) -> ImageSampler {
+    let [across, down] = wraps.map(|wraps| match wraps {
+        true => ImageAddressMode::Repeat,
+        false => ImageAddressMode::ClampToEdge,
+    });
     ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
+        address_mode_u: across,
+        address_mode_v: down,
         anisotropy_clamp: 16,
         ..ImageSamplerDescriptor::linear()
     })
@@ -378,6 +388,17 @@ fn interpolated_alpha(b: &[u8]) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texture_tiles_only_the_ways_it_wraps() {
+        let modes = |wraps| match wrapping(wraps) {
+            ImageSampler::Descriptor(d) => (d.address_mode_u, d.address_mode_v),
+            ImageSampler::Default => panic!("no sampler"),
+        };
+        let (tiles, stops) = (ImageAddressMode::Repeat, ImageAddressMode::ClampToEdge);
+        assert_eq!(modes([true, false]), (tiles, stops));
+        assert_eq!(modes([false, true]), (stops, tiles));
+    }
 
     #[test]
     fn svgs_are_drawn_at_their_own_size_or_one_asked_for() {

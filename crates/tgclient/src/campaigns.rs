@@ -34,14 +34,13 @@ impl Plugin for CampaignsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Picked>()
             .init_resource::<DifficultyOpen>()
-            .init_resource::<Backdrop>()
             .init_resource::<Remembered>()
             .add_systems(OnEnter(Screen::MainMenu), |mut commands: Commands| {
                 commands.remove_resource::<Playing>()
             })
             .add_systems(
                 OnEnter(Screen::Campaign),
-                (arrive, play_backdrop, bind_complete),
+                (arrive, crate::background::start, bind_complete),
             )
             .add_systems(
                 Update,
@@ -172,20 +171,6 @@ fn arrive(
     *picked = pick(&campaigns, &progress, campaign);
 }
 
-/// Plays the menus' background videos for the mission list to stand
-/// over, from one picked at random, for as long as the screen's up.
-fn play_backdrop(mut commands: Commands, data: Res<Data>, mut images: ResMut<Assets<Image>>) {
-    let videos = backdrops(&data.0);
-    let backdrop = (!videos.is_empty()).then(|| {
-        let first = (crate::random::Random::of_launch().next() * videos.len() as f32) as usize;
-        let videos = crate::video::Looping::new(videos, first, &mut images);
-        let image = videos.image.clone();
-        commands.spawn((videos, DespawnOnExit(Screen::Campaign)));
-        image
-    });
-    commands.insert_resource(Backdrop(backdrop));
-}
-
 fn pick(campaigns: &Campaigns, progress: &Progress, campaign: usize) -> Picked {
     let Some(c) = campaigns.list.get(campaign) else {
         return Picked::default();
@@ -210,23 +195,6 @@ struct MissionChoice(usize);
 #[derive(Component)]
 struct DifficultyChoice(Id);
 
-/// The picture the videos the mission list stands over are drawn into,
-/// played from arriving at the screen.
-#[derive(Resource, Default)]
-struct Backdrop(Option<Handle<Image>>);
-
-/// Where the menus' background videos are listed.
-const BACKDROP_FILE: &str = "UI/Menus/menu_background.tgi";
-const BACKDROP_PANEL: &str = "MenuBackground";
-const BACKDROP_VIDEOS: &str = "IntroCinematic";
-
-/// The menus' background videos, as the data lists them.
-fn backdrops(game: &tgdata::GameData) -> Vec<String> {
-    (game.screen_widget(BACKDROP_FILE, BACKDROP_PANEL))
-        .and_then(|w| w.find(BACKDROP_VIDEOS).map(|v| v.videos.clone()))
-        .unwrap_or_default()
-}
-
 /// Whether the list of difficulties is open.
 #[derive(Resource, Default, PartialEq)]
 struct DifficultyOpen(bool);
@@ -245,7 +213,7 @@ fn spawn(
     progress: Res<Progress>,
     picked: Res<Picked>,
     open: Res<DifficultyOpen>,
-    backdrop: Res<Backdrop>,
+    backdrop: Res<crate::background::Background>,
     data: Res<Data>,
     shown: Query<Entity, With<CampaignScreen>>,
     mut images: ResMut<Assets<Image>>,

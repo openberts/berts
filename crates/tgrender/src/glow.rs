@@ -1,5 +1,6 @@
 //! Models that blend by adding to what's behind them, such as ripples and
-//! glows, drawn the way the game adds them.
+//! glows, drawn the way the game adds them, or by multiplying it, as
+//! shadows do.
 
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;

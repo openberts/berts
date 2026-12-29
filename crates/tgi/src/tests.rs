@@ -116,6 +116,14 @@ fn typed_values() {
 }
 
 #[test]
+fn a_path_needs_no_equals_sign() {
+    let root = ok("texture /UI/%s/Top.tga\nstring texture");
+    let texture = root.field("texture").unwrap();
+    assert_eq!(texture.value.as_deref(), Some("/UI/%s/Top.tga"));
+    assert_eq!(texture.ty, None);
+}
+
+#[test]
 fn comments() {
     let root = ok(
         "/* header\n   comment */[A] ; trailing\n;; whole line\nurl = http://example.com/x ; note\ntip = \"a;b\" ;\"old text\"\n[B]/* x */ ",

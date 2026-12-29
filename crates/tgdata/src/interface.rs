@@ -691,6 +691,21 @@ impl GameData {
         look
     }
 
+    /// The pictures of the original's menus with a company's logo in them,
+    /// from the `[CompanyLogo]` blocks in this project's own data: each
+    /// one's archive path, and the part of it that's the logo, or none if
+    /// it all is.
+    pub fn company_logos(&self) -> Vec<(String, Option<[f32; 4]>)> {
+        let files = self.modern_files();
+        (scoped(&files).into_iter())
+            .flat_map(|file| {
+                file.read::<defs::CompanyLogo>("CompanyLogo")
+                    .collect::<Vec<_>>()
+            })
+            .filter_map(|logo| Some((crate::ui_path(logo.texture.as_deref()?)?, logo.within)))
+            .collect()
+    }
+
     /// One of the interface's fonts, by its `ids` as a label names it:
     /// `[Font]` in a `.tgi` file in `Fonts/`, whose first `[CharacterSet]`
     /// gives the face.

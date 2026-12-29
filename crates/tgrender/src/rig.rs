@@ -187,6 +187,38 @@ pub struct RigShape {
     pub properties: Vec<nif::Ref>,
 }
 
+/// Which bones hold each of a mesh's `n` vertices, and how strongly: the
+/// four strongest.
+fn held(bones: &[nif::Bone], n: usize) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {
+    let mut influences = vec![Vec::new(); n];
+    for (j, bone) in bones.iter().enumerate() {
+        // K2's menu has weights that aren't numbers, which hold nothing.
+        for &(v, w) in bone.weights.iter().filter(|(_, w)| w.is_finite()) {
+            if let Some(list) = influences.get_mut(v as usize) {
+                list.push((j as u16, w));
+            }
+        }
+    }
+    influences
+        .into_iter()
+        .map(|mut list| {
+            list.sort_by(|a, b| b.1.total_cmp(&a.1));
+            list.truncate(4);
+            let total: f32 = list.iter().map(|(_, w)| w).sum();
+            let (mut i, mut w) = ([0; 4], [0.0; 4]);
+            for (k, (j, weight)) in list.into_iter().enumerate() {
+                i[k] = j;
+                w[k] = if total > 0.0 { weight / total } else { 0.0 };
+            }
+            // A vertex no bone holds follows the first.
+            if total <= 0.0 {
+                w[0] = 1.0;
+            }
+            (i, w)
+        })
+        .unzip()
+}
+
 impl Nodes {
     /// The scene tree under the model's roots.
     pub fn new(nif: &Nif) -> Nodes {
@@ -393,32 +425,7 @@ impl Nodes {
         }
         let mut mesh = assets.meshes.get_mut(mesh)?;
         let n = mesh.count_vertices();
-        let mut influences = vec![Vec::new(); n];
-        for (j, bone) in data.bones.iter().enumerate() {
-            for &(v, w) in &bone.weights {
-                if let Some(list) = influences.get_mut(v as usize) {
-                    list.push((j as u16, w));
-                }
-            }
-        }
-        let (indices, weights): (Vec<[u16; 4]>, Vec<[f32; 4]>) = influences
-            .into_iter()
-            .map(|mut list| {
-                list.sort_by(|a, b| b.1.total_cmp(&a.1));
-                list.truncate(4);
-                let total: f32 = list.iter().map(|(_, w)| w).sum();
-                let (mut i, mut w) = ([0; 4], [0.0; 4]);
-                for (k, (j, weight)) in list.into_iter().enumerate() {
-                    i[k] = j;
-                    w[k] = if total > 0.0 { weight / total } else { 0.0 };
-                }
-                // A vertex no bone holds follows the first.
-                if total <= 0.0 {
-                    w[0] = 1.0;
-                }
-                (i, w)
-            })
-            .unzip();
+        let (indices, weights) = held(&data.bones, n);
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_JOINT_INDEX,
             VertexAttributeValues::Uint16x4(indices),
@@ -1604,6 +1611,22 @@ mod tests {
             faces_camera: false,
             turns_to_camera: false,
         }
+    }
+
+    #[test]
+    fn a_vertex_whose_weights_arent_numbers_follows_the_first_bone() {
+        let bone = |weights: &[(u16, f32)]| nif::Bone {
+            transform: nif::Transform::IDENTITY,
+            bound: [0.0; 4],
+            weights: weights.to_vec(),
+        };
+        let bones = [bone(&[(0, 1.0)]), bone(&[(0, 3.0), (1, f32::NAN)])];
+        let (indices, weights) = held(&bones, 2);
+        assert_eq!(
+            (indices[0][..2].to_vec(), weights[0]),
+            (vec![1, 0], [0.75, 0.25, 0.0, 0.0])
+        );
+        assert_eq!((indices[1][0], weights[1]), (0, [1.0, 0.0, 0.0, 0.0]));
     }
 
     #[test]

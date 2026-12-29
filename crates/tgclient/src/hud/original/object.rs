@@ -1615,6 +1615,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             children: Vec::new(),
             fields: tgdata::widgets::Fields(vec![
                 ("ends_texture".into(), "/UI/%s/Game/Ends.tga".into()),

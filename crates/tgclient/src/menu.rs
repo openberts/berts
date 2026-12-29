@@ -3,22 +3,51 @@
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use tgrender::textures;
 
-use crate::ui::{Font, Ink, SpawnButton, Surface, backed, disabled, label, panel};
-use crate::{Look, Screen, confirm};
+use crate::components::{Control, ControlOf, Described};
+use crate::drawn::{self, Drawn};
+use crate::hud::Hud;
+use crate::ui::{Font, Ink, Surface, backed, disabled, label, panel};
+use crate::{Data, Look, Screen, confirm};
+
+mod original;
 
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_sub_state::<MenuPage>()
-            .add_systems(OnEnter(Screen::MainMenu), backdrop)
-            .add_systems(OnEnter(MenuPage::Top), main_menu)
-            .add_systems(OnEnter(MenuPage::NewGame), new_game)
-            .add_systems(OnEnter(MenuPage::Multiplayer), multiplayer);
+            .init_resource::<Logo>()
+            .add_systems(
+                OnEnter(Screen::MainMenu),
+                (
+                    read_logo,
+                    backdrop.run_if(modern),
+                    (crate::background::start, original::stage)
+                        .chain()
+                        .run_if(not(modern)),
+                )
+                    .chain(),
+            );
+        for page in [MenuPage::Top, MenuPage::NewGame, MenuPage::Multiplayer] {
+            app.add_systems(
+                OnEnter(page),
+                (
+                    describe,
+                    spawn.run_if(modern),
+                    original::spawn.run_if(not(modern)),
+                )
+                    .chain(),
+            );
+        }
     }
+}
+
+fn modern(hud: Res<Hud>) -> bool {
+    *hud == Hud::Modern
 }
 
 /// Which of the main menu's columns is up.
@@ -118,110 +147,141 @@ pub fn spacer() -> impl Bundle {
     }
 }
 
-fn main_menu(
-    mut commands: Commands,
+/// What a column's controls are on.
+#[derive(Component)]
+struct Column;
+
+/// Which of the menu's controls one is.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    NewGame,
+    Multiplayer,
+    Options,
+    Exit,
+    Campaign,
+    Custom,
+    /// There only where the game has it.
+    WorldWar,
+    Lan,
+    /// Not there yet, so can't be used.
+    Internet,
+    Back,
+}
+
+/// Describes the controls of the column that's up, for either interface to
+/// draw.
+fn describe(mut commands: Commands, page: Res<State<MenuPage>>, data: Res<Data>) {
+    let page = *page.get();
+    let world_war = page == MenuPage::NewGame && !data.0.dynamic_campaigns().is_empty();
+    offer(&mut commands, page, world_war);
+}
+
+fn offer(commands: &mut Commands, page: MenuPage, world_war: bool) {
+    let root = commands.spawn((Column, DespawnOnExit(page))).id();
+    let control = |part, id: &str, words: &str| (Control::new(id, words), part, ControlOf(root));
+    match page {
+        MenuPage::Top => {
+            (commands.spawn(control(Part::NewGame, "menu.new-game", "New Game")))
+                .observe(open(MenuPage::NewGame));
+            (commands.spawn(control(
+                Part::Multiplayer,
+                "menu.multiplayer",
+                "Multiplayer",
+            )))
+            .observe(open(MenuPage::Multiplayer));
+            (commands.spawn(control(Part::Options, "menu.options", "Options")))
+                .observe(go(Screen::Options));
+            (commands.spawn(control(Part::Exit, "menu.exit", "Exit"))).observe(ask_quit);
+        }
+        MenuPage::NewGame => {
+            (commands.spawn(control(Part::Campaign, "menu.campaign", "Campaign")))
+                .observe(go(Screen::Campaign));
+            (commands.spawn(control(Part::Custom, "menu.custom", "Custom")))
+                .observe(go(Screen::Lobby));
+            if world_war {
+                (commands.spawn(control(Part::WorldWar, "menu.world-war", "World War II")))
+                    .observe(go(Screen::WorldWar));
+            }
+        }
+        MenuPage::Multiplayer => {
+            (commands.spawn(control(Part::Lan, "menu.lan", "LAN"))).observe(go(Screen::Lan));
+            let internet = control(Part::Internet, "menu.internet", "Internet");
+            commands.spawn((internet, InteractionDisabled));
+        }
+    }
+    if page != MenuPage::Top {
+        (commands.spawn(control(Part::Back, "menu.back", "Back"))).observe(open(MenuPage::Top));
+    }
+}
+
+/// Our own emblem, for where the game has its logo.
+#[derive(Resource, Default)]
+struct Logo(Option<Handle<Image>>);
+
+/// Reads the [`Logo`] the first time the menu's up.
+fn read_logo(
+    mut logo: ResMut<Logo>,
     mut images: ResMut<Assets<Image>>,
     formats: Res<CompressedImageFormatSupport>,
     look: Res<Look>,
-    data: Res<crate::Data>,
-    // Decoded once and kept, for each return to the menu.
-    mut logo: Local<Option<Option<Handle<Image>>>>,
+    data: Res<Data>,
+    mut read: Local<bool>,
 ) {
-    let column = column(&mut commands, MenuPage::Top);
-    // Our own emblem, where the game has its logo.
-    let logo = logo.get_or_insert_with(|| {
-        let path = look.logo.as_deref()?;
-        if !data.0.exists(path) {
-            warn!("no logo {path} in the data");
+    let Some(path) = look.logo.as_deref().filter(|_| !*read) else {
+        return;
+    };
+    *read = true;
+    if !data.0.exists(path) {
+        warn!("no logo {path} in the data");
+    }
+    logo.0 = textures::read(&data.0, path, formats.0, true).map(|i| images.add(i));
+}
+
+/// Draws the column that's up in our own interface.
+fn spawn(
+    mut commands: Commands,
+    page: Res<State<MenuPage>>,
+    controls: Single<Entity, (With<Column>, Without<Drawn>)>,
+    described: Described,
+    parts: Query<&Part>,
+    look: Res<Look>,
+    logo: Res<Logo>,
+) {
+    let page = *page.get();
+    let column = column(&mut commands, page);
+    match &logo.0 {
+        _ if page != MenuPage::Top => {}
+        Some(logo) => {
+            commands.spawn((
+                ImageNode::new(logo.clone()),
+                Node {
+                    width: percent(100),
+                    aspect_ratio: Some(1.0),
+                    margin: UiRect::bottom(px(12)),
+                    ..default()
+                },
+                ChildOf(column),
+            ));
         }
-        textures::read(&data.0, path, formats.0, true).map(|i| images.add(i))
-    });
-    if logo.is_none() {
-        let title = label(&look.title, Font::Title, Ink::Body);
-        commands.spawn((title, ChildOf(column)));
+        None => {
+            let title = label(&look.title, Font::Title, Ink::Body);
+            commands.spawn((title, ChildOf(column)));
+        }
     }
-    if let Some(logo) = logo {
-        commands.spawn((
-            ImageNode::new(logo.clone()),
-            Node {
-                width: percent(100),
-                aspect_ratio: Some(1.0),
-                margin: UiRect::bottom(px(12)),
-                ..default()
-            },
-            ChildOf(column),
-        ));
+    commands.entity(*controls).insert(Drawn);
+    for part in described.controls(*controls) {
+        if matches!(parts.get(part.entity), Ok(Part::Exit | Part::Back)) {
+            commands.spawn((spacer(), ChildOf(column)));
+        }
+        let words = part.control.words.clone();
+        if part.disabled {
+            commands.spawn((disabled(words, Font::Large), ChildOf(column)));
+            continue;
+        }
+        let button = crate::ui::button(words, Font::Large);
+        let mut button = commands.spawn((button, ChildOf(column)));
+        drawn::draws(&mut button, part.entity);
     }
-    commands.spawn_button(
-        column,
-        "New Game",
-        Font::Large,
-        "menu.new-game",
-        open(MenuPage::NewGame),
-    );
-    commands.spawn_button(
-        column,
-        "Multiplayer",
-        Font::Large,
-        "menu.multiplayer",
-        open(MenuPage::Multiplayer),
-    );
-    commands.spawn_button(
-        column,
-        "Options",
-        Font::Large,
-        "menu.options",
-        go(Screen::Options),
-    );
-    commands.spawn((spacer(), ChildOf(column)));
-    commands.spawn_button(column, "Exit", Font::Large, "menu.exit", ask_quit);
-}
-
-fn new_game(mut commands: Commands) {
-    let column = column(&mut commands, MenuPage::NewGame);
-    commands.spawn_button(
-        column,
-        "Campaign",
-        Font::Large,
-        "menu.campaign",
-        go(Screen::Campaign),
-    );
-    commands.spawn_button(
-        column,
-        "Custom",
-        Font::Large,
-        "menu.custom",
-        go(Screen::Lobby),
-    );
-    commands.spawn_button(
-        column,
-        "World War II",
-        Font::Large,
-        "menu.world-war",
-        go(Screen::WorldWar),
-    );
-    commands.spawn((spacer(), ChildOf(column)));
-    commands.spawn_button(
-        column,
-        "Back",
-        Font::Large,
-        "menu.back",
-        open(MenuPage::Top),
-    );
-}
-
-fn multiplayer(mut commands: Commands) {
-    let column = column(&mut commands, MenuPage::Multiplayer);
-    commands.spawn_button(column, "LAN", Font::Large, "menu.lan", go(Screen::Lan));
-    commands.spawn((disabled("Internet", Font::Large), ChildOf(column)));
-    commands.spawn((spacer(), ChildOf(column)));
-    commands.spawn_button(
-        column,
-        "Back",
-        Font::Large,
-        "menu.back",
-        open(MenuPage::Top),
-    );
 }
 
 #[cfg(test)]
@@ -256,5 +316,35 @@ mod tests {
         press(&mut app, MenuPage::Top);
         assert_eq!(page(&app), MenuPage::Top);
         assert_eq!(app.world().resource::<Entered>().0, 1);
+    }
+    /// The ids of the controls `page` offers.
+    fn offered(page: MenuPage, world_war: bool) -> Vec<String> {
+        let mut world = World::new();
+        offer(&mut world.commands(), page, world_war);
+        world.flush();
+        let listed = crate::components::list(&mut world).into_iter();
+        listed.map(|control| control.id).collect()
+    }
+
+    #[test]
+    fn world_war_ii_is_offered_only_where_the_game_has_it() {
+        let has = [
+            "menu.campaign",
+            "menu.custom",
+            "menu.world-war",
+            "menu.back",
+        ];
+        assert_eq!(offered(MenuPage::NewGame, true), has);
+        let hasnt = ["menu.campaign", "menu.custom", "menu.back"];
+        assert_eq!(offered(MenuPage::NewGame, false), hasnt);
+    }
+
+    #[test]
+    fn internet_is_there_but_cant_be_used() {
+        let mut world = World::new();
+        offer(&mut world.commands(), MenuPage::Multiplayer, false);
+        world.flush();
+        let used = crate::components::activate(&mut world, "menu.internet");
+        assert_eq!(used, Err(crate::components::Unavailable::Disabled));
     }
 }

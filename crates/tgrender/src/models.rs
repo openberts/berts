@@ -977,7 +977,7 @@ impl Models {
 
     /// The model file at `path`, read from the biome's folder where it has
     /// its own; warns if it's there but can't be read.
-    fn parse(&mut self, path: &str) -> Option<Arc<Nif>> {
+    pub(crate) fn parse(&mut self, path: &str) -> Option<Arc<Nif>> {
         if let Some((last, nif)) = &self.last
             && last == path
         {

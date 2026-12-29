@@ -320,6 +320,35 @@ fn reads_a_scene() {
 }
 
 #[test]
+fn reads_lights() {
+    let mut b = Builder::new();
+    b.add("NiNode", Scene::new("root").node(&[1, 2]));
+    let light = |name, at| {
+        let colours = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+        (Scene::new(name).at(at).bytes())
+            .objs(&[])
+            .floats(&[2.0])
+            .floats(&colours)
+    };
+    b.add("NiAmbientLight", light("sky", [0.0; 3]));
+    let lamp = light("lamp", [1.0, 2.0, 3.0]).floats(&[1.0, 0.5, 0.0]);
+    b.add("NiPointLight", lamp);
+    let nif = Nif::parse(&b.finish(&[0])).unwrap();
+    assert!(nif.incomplete.is_none());
+    let read = |i| match nif.get(Some(i)) {
+        Some(Object::Light(light)) => light,
+        other => panic!("{other:?}"),
+    };
+    let (sky, lamp) = (read(1), read(2));
+    assert_eq!((sky.dimmer, sky.ambient), (2.0, [0.1, 0.2, 0.3]));
+    assert_eq!(sky.attenuation, None);
+    assert_eq!(lamp.av.transform.translation, [1.0, 2.0, 3.0]);
+    assert_eq!(lamp.diffuse, [0.4, 0.5, 0.6]);
+    assert_eq!(lamp.specular, [0.7, 0.8, 0.9]);
+    assert_eq!(lamp.attenuation, Some([1.0, 0.5, 0.0]));
+}
+
+#[test]
 fn leaves_out_shadow_geometry() {
     let mut b = Builder::new();
     b.add("NiNode", Scene::new("root").node(&[1, 2]));

@@ -571,13 +571,7 @@ pub fn spawn(
     let mut strip = None;
     let mut experience = None;
     let mut drawer = Drawer {
-        pictures: Pictures {
-            game,
-            skin: skin.as_ref(),
-            images: &mut images,
-            formats: formats.0,
-            known: HashMap::new(),
-        },
+        pictures: Pictures::new(game, skin.as_ref(), &mut images, formats.0),
         flags: game.interface_flags(),
         drawn: Vec::new(),
         pressables: Vec::new(),
@@ -885,13 +879,7 @@ pub(crate) fn load_cards(
     let Some(display) = named(OBJECT_DISPLAY) else {
         return;
     };
-    let mut pictures = Pictures {
-        game,
-        skin: skin.as_ref(),
-        images: &mut images,
-        formats: formats.0,
-        known: HashMap::new(),
-    };
+    let mut pictures = Pictures::new(game, skin.as_ref(), &mut images, formats.0);
     let mut letters = lettering::Letters::default();
     let at = display.bounds(Rect::SCREEN);
     let layout = object::Layout::read(display, at, &mut pictures, (&mut letters, &mut faces));
@@ -908,6 +896,10 @@ pub(crate) fn unload_cards(mut commands: Commands) {
 /// [`ImageCache`](crate::ui::ImageCache), as their pixels are read to cut
 /// and grey them, which a picture loses once it's drawn.
 pub(crate) struct Pictures<'a> {
+    /// The company logos to leave out, as
+    /// [`GameData::company_logos`](tgdata::GameData::company_logos) gives
+    /// them.
+    logos: Vec<(String, Option<[f32; 4]>)>,
     game: &'a tgdata::GameData,
     skin: Option<&'a tgdata::Skin>,
     images: &'a mut Assets<Image>,
@@ -924,6 +916,7 @@ impl<'a> Pictures<'a> {
         formats: bevy::image::CompressedImageFormats,
     ) -> Self {
         Pictures {
+            logos: Vec::new(),
             game,
             skin,
             images,
@@ -932,13 +925,28 @@ impl<'a> Pictures<'a> {
         }
     }
 
+    /// Has pictures drawn without the company logos in them.
+    pub(crate) fn without_logos(self) -> Self {
+        let logos = self.game.company_logos();
+        Pictures { logos, ..self }
+    }
+
     fn get(&mut self, path: &str) -> Option<Handle<Image>> {
         if let Some(known) = self.known.get(path) {
             return known.clone();
         }
+        let logo = (self.logos.iter()).find(|(p, _)| p.eq_ignore_ascii_case(path));
+        let logo = logo.map(|(_, within)| *within);
+        if logo == Some(None) {
+            return None;
+        }
         let skinned = self.skin.and_then(|s| s.read(path));
         let image = (skinned.or_else(|| self.game.read(path)))
             .and_then(|bytes| textures::decode(&bytes, path, self.formats, true))
+            .and_then(|image| match logo.flatten() {
+                Some(within) => cleared(&image, within),
+                None => Some(image),
+            })
             .map(|i| self.images.add(i));
         self.known.insert(path.to_string(), image.clone());
         image
@@ -958,6 +966,21 @@ impl<'a> Pictures<'a> {
         let image = crate::ui::rgba8(self.images.get(&handle)?)?;
         Some((image.size(), image.data?))
     }
+}
+
+/// `image` with what's within a left, top, right and bottom cleared away.
+fn cleared(image: &Image, within: [f32; 4]) -> Option<Image> {
+    let mut image = crate::ui::rgba8(image)?;
+    let wide = image.width() as usize;
+    let [left, top, right, bottom] = within.map(|edge| edge.max(0.0) as usize);
+    let right = right.min(wide);
+    let rows = image.data.as_mut()?.chunks_exact_mut(wide * 4);
+    for row in rows.take(bottom).skip(top) {
+        if let Some(part) = row.get_mut(left * 4..right * 4) {
+            part.fill(0);
+        }
+    }
+    Some(image)
 }
 
 /// A value written as two numbers, e.g. `0,25`.
@@ -1621,9 +1644,30 @@ impl Drawing<'_> {
 
 #[cfg(test)]
 mod tests {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
     use tgdata::widgets::Bounds;
 
     use super::*;
+
+    #[test]
+    fn a_logo_is_cleared_from_its_picture_and_nothing_else_is() {
+        let image = Image::new_fill(
+            Extent3d {
+                width: 4,
+                height: 3,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            &[9; 4],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        // Past its right and bottom, as far as they go.
+        let image = cleared(&image, [2.0, 1.0, 10.0, 10.0]).unwrap();
+        let alphas: Vec<u8> = (image.data.unwrap().chunks(4)).map(|t| t[3]).collect();
+        assert_eq!(alphas, [9, 9, 9, 9, 9, 9, 0, 0, 9, 9, 0, 0]);
+    }
 
     #[test]
     fn the_interfaces_camera_sees_nothing_of_the_map() {
@@ -1785,6 +1829,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             fields: Default::default(),
             children: Vec::new(),
         }

@@ -118,8 +118,9 @@ fn describe(o: &Object) -> String {
         Object::Texturing(t) => {
             let base = t.base.as_ref();
             format!(
-                "texturing base {:?} placement {:?} controller {:?}",
+                "texturing base {:?} clamp {:?} placement {:?} controller {:?}",
                 base.map(|b| b.source),
+                base.map(|b| b.clamp),
                 base.and_then(|b| b.placement),
                 t.controller
             )
@@ -213,6 +214,16 @@ fn describe(o: &Object) -> String {
             c.near,
             c.far,
             if c.orthographic { " orthographic" } else { "" }
+        ),
+        Object::Light(l) => format!(
+            "light {:?} at {:?} dimmer {} ambient {:?} diffuse {:?} specular {:?} attenuation {:?}",
+            l.av.name,
+            l.av.transform.translation,
+            l.dimmer,
+            l.ambient,
+            l.diffuse,
+            l.specular,
+            l.attenuation
         ),
         Object::Other(kind) => kind.clone(),
     }

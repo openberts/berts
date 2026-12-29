@@ -12,8 +12,8 @@ use super::{Debrief, Debriefed, Part};
 use crate::Screen;
 use crate::drawn;
 use crate::hud::original::Pictures;
-use crate::hud::original::laid::{self, Kit, Laid, ROW, Stage};
-use crate::hud::original::lettering::{LayoutScale, Letters};
+use crate::hud::original::laid::{self, Drawer, Kit, Laid, ROW, Stage};
+use crate::hud::original::lettering::Letters;
 
 /// The layout file, and the block holding the screen's own settings.
 const FILE: &str = "UI/Menus/debriefing.tgi";
@@ -52,10 +52,6 @@ const BUTTONS: [(&str, Part); 4] = [
     ("PlayNextButton", Part::Next),
     ("ExitButton", Part::Exit),
 ];
-
-/// The camera the screen is drawn by.
-#[derive(Component)]
-pub(crate) struct Drawer;
 
 /// The backdrop picture for a corner, won or not, as the screen's settings
 /// name it.
@@ -221,46 +217,6 @@ pub(super) fn spawn(
         let mut button = laid::button(commands, stage, placed, "", false, &mut kit);
         drawn::draws_the(&mut button, which);
     }
-}
-
-/// Fits the [`Stage`] to the largest rectangle of the layouts' shape
-/// centred in what's drawn to, black beside it, setting the [`LayoutScale`]
-/// to match. Set here rather than as the screen opens, as the match's
-/// interface takes its own down as the match is left.
-pub(super) fn fit(
-    mut commands: Commands,
-    cameras: Query<&Camera, With<Drawer>>,
-    ui: Res<UiScale>,
-    layout: Option<ResMut<LayoutScale>>,
-    mut stages: Query<&mut Node, With<Stage>>,
-) {
-    let Some((size, scale)) = cameras
-        .iter()
-        .find_map(|c| Some((c.physical_target_size()?, c.target_scaling_factor()?)))
-    else {
-        return;
-    };
-    let (at, size) = crate::hud::original::fit(size);
-    let fitted = LayoutScale::of(size.y as f32 / scale / ui.0, size.y as f32);
-    match layout {
-        Some(mut layout) => _ = layout.set_if_neq(fitted),
-        None => commands.insert_resource(fitted),
-    }
-    for mut node in &mut stages {
-        let mut placed = node.clone();
-        crate::ui_scale::place_on_map(
-            &mut placed,
-            at.as_vec2() / scale,
-            size.as_vec2() / scale,
-            &ui,
-        );
-        node.set_if_neq(placed);
-    }
-}
-
-/// Takes down the [`LayoutScale`] [`fit`] set.
-pub(super) fn leave(mut commands: Commands) {
-    commands.remove_resource::<LayoutScale>();
 }
 
 #[cfg(test)]

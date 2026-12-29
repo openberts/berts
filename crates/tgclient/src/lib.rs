@@ -35,6 +35,7 @@ macro_rules! words_default {
 
 mod actions;
 mod backdrop;
+mod background;
 mod banner;
 mod banners;
 mod button_flashes;
@@ -928,7 +929,7 @@ fn plays(app: &mut App) {
             ui::UiPlugin,
             confirm::ConfirmPlugin,
             menu::MenuPlugin,
-            backdrop::BackdropPlugin,
+            (backdrop::BackdropPlugin, background::BackgroundPlugin),
             options::OptionsPlugin,
             lobby::LobbyPlugin,
             scenario::ScenarioPlugin,
@@ -946,7 +947,7 @@ fn plays(app: &mut App) {
             fields::FieldsPlugin,
             lan::LanPlugin,
             staging::StagingPlugin,
-            leaving::LeavingPlugin,
+            (leaving::LeavingPlugin, hud::original::laid::LaidPlugin),
             score::ScorePlugin,
             returning::ReturningPlugin,
             times::TimesPlugin,

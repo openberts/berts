@@ -2654,6 +2654,22 @@ mod tests {
     }
 
     #[test]
+    fn company_logos_are_pictures_or_parts_of_them() {
+        let own = folder(
+            "logos",
+            &[(
+                "Modern/menus.tgi",
+                "[CompanyLogo]\ntexture = /UI/a.tga\nwithin = 1, 2, 3, 4\n\
+                 [CompanyLogo]\ntexture = /UI/b.tga\n[CompanyLogo]\nwithin = 1, 2, 3, 4",
+            )],
+        );
+        let mut game = empty();
+        game.add_depot(&own).unwrap();
+        let part = ("UI/a.tga".to_string(), Some([1.0, 2.0, 3.0, 4.0]));
+        assert_eq!(game.company_logos(), [part, ("UI/b.tga".to_string(), None)]);
+    }
+
+    #[test]
     fn each_field_of_the_modern_interface_is_the_first_given() {
         let own = folder(
             "look-own",

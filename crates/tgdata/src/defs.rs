@@ -3198,3 +3198,14 @@ pub struct MetaGameComponent {
     pub stockpile_bonus: Option<Resources>,
     pub water_stockpile_bonus: Option<Resources>,
 }
+
+/// A picture of the original's menus with a company's logo in it, which
+/// this project draws it without.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CompanyLogo {
+    /// The picture, as the menus' layouts name it.
+    pub texture: Option<String>,
+    /// The left, top, right and bottom of the logo in it, in texels, or
+    /// none if it's all logo.
+    pub within: Option<[f32; 4]>,
+}

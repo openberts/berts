@@ -113,7 +113,7 @@ pub(super) fn spawn(
     };
     let kit = &mut kit;
     let on_screen = (Shown, DespawnOnExit(Screen::Score));
-    commands.spawn((Camera2d, crate::leaving::Drawer, on_screen));
+    commands.spawn((Camera2d, laid::Drawer, on_screen));
     let window = commands
         .spawn((
             Shown,
@@ -406,6 +406,7 @@ mod tests {
                 font: None,
                 justify: None,
                 tiles: None,
+                scenes: Vec::new(),
                 children: Vec::new(),
                 fields: Default::default(),
             };

@@ -7,6 +7,7 @@
 //! {                                 braces are needed only to nest blocks
 //!     IDS = usa_engineer            field: key = value (value runs to end of line)
 //!     name = "#usa_engineer_name"   surrounding quotes are stripped
+//!     texture /UI/Bar.tga           a path needs no `=`
 //!     fixed health                  typed field without a value (schema files)
 //!     [BodyComponent]               a header without braces owns the fields after it,
 //!     health = 200                  up to the next header or closing brace
@@ -434,7 +435,12 @@ impl Parser {
     fn field(&mut self, text: &str, line: usize) -> Field {
         let (lhs, value) = match text.split_once('=') {
             Some((l, v)) => (l.trim(), Some(v.trim())),
-            None => (text.trim(), None),
+            // A path is no key, so it's the value of the key before it, as
+            // AA's menus have it.
+            None => match text.trim().split_once(char::is_whitespace) {
+                Some((l, v)) if v.trim_start().starts_with('/') => (l, Some(v.trim())),
+                _ => (text.trim(), None),
+            },
         };
         let mut words: Vec<&str> = lhs.split_whitespace().collect();
         if words.is_empty() {

@@ -229,14 +229,8 @@ impl Object {
                 skin_partition(r)?;
                 other()
             }
-            "NiAmbientLight" => {
-                light(r, false)?;
-                other()
-            }
-            "NiPointLight" => {
-                light(r, true)?;
-                other()
-            }
+            "NiAmbientLight" => Object::Light(light(r, false)?),
+            "NiPointLight" => Object::Light(light(r, true)?),
             "NiVisController" => Object::Controller(vis_controller(r)?),
             "NiPSysUpdateCtlr" => Object::Controller(Controller {
                 kind: ControllerKind::ParticleUpdate,
@@ -757,16 +751,22 @@ fn skin_partition(r: &mut Reader) -> Result<()> {
     Ok(())
 }
 
-fn light(r: &mut Reader, point: bool) -> Result<()> {
-    scene(r)?;
+fn light(r: &mut Reader, point: bool) -> Result<Light> {
+    let av = scene(r)?;
     if !r.old() {
         r.references()?; // affected nodes
     }
-    r.floats::<10>()?;
-    if point {
-        r.floats::<3>()?; // attenuation
-    }
-    Ok(())
+    Ok(Light {
+        av,
+        dimmer: r.f32()?,
+        ambient: r.floats()?,
+        diffuse: r.floats()?,
+        specular: r.floats()?,
+        attenuation: match point {
+            true => Some(r.floats()?),
+            false => None,
+        },
+    })
 }
 
 fn vis_controller(r: &mut Reader) -> Result<Controller> {

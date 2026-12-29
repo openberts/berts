@@ -137,11 +137,22 @@ pub struct ViewElement {
     pub justify: Option<String>,
     /// A tiled decal's images.
     pub tiles: Option<Tiles>,
+    /// A view of models' scenes.
+    pub scenes: Vec<Scene>,
     /// A group's view elements, in the order written.
     pub children: Vec<ViewElement>,
     /// Its fields, inherited ones included, for settings of its own kind
     /// such as a status bar's `end_color`.
     pub fields: Fields,
+}
+
+/// A model shown as a scene of its own, seen by a camera it holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scene {
+    /// The model's archive path.
+    pub model: String,
+    /// The camera's name in it.
+    pub camera: String,
 }
 
 /// A block's fields that have values, inherited ones included, in order,
@@ -516,6 +527,16 @@ fn view_element(block: &tgi::Block, templates: &tgi::Templates) -> Option<ViewEl
         .filter(|b| b.slot().is_none())
         .filter_map(|b| view_element(&templates.resolve(b), templates))
         .collect();
+    let scenes = (block.blocks())
+        .filter(|b| b.slot().is_none())
+        .filter(|b| b.kind().is_some_and(|k| k.eq_ignore_ascii_case("NIF")))
+        .filter_map(|b| {
+            Some(Scene {
+                model: value(b, "model").and_then(|m| ui_path(&m))?,
+                camera: value(b, "camera")?,
+            })
+        })
+        .collect();
     Some(ViewElement {
         name: Id::from(block.kind().unwrap_or("")),
         kind: word(block, "type"),
@@ -538,6 +559,7 @@ fn view_element(block: &tgi::Block, templates: &tgi::Templates) -> Option<ViewEl
         font: value(block, "font").filter(|f| crate::named(f).is_some()),
         justify: value(block, "justify"),
         tiles: tiles(block),
+        scenes,
         children,
         fields: fields(block),
     })
@@ -676,6 +698,21 @@ mod tests {
         );
         assert_eq!(read[0].videos, ["/Video/a.bik", "/Video/b.bik"]);
         assert!(read[0].parts.is_empty());
+    }
+
+    #[test]
+    fn a_view_of_a_scene_names_its_model_and_camera() {
+        let read = widgets(
+            "[Back Inherit=Widget]\n{\n\t[View Template=GroupVE]\n\t{\n\
+             \t\t[NIF]\n\t\t{\n\t\t\tmodel = /Special/Back.nif\n\t\t\tcamera = Eye\n\t\t}\n\
+             \t\t[NIF]\n\t\t{\n\t\t\tmodel = /Special/Unseen.nif\n\t\t}\n\t}\n}\n",
+        );
+        let scenes = &read[0].view.as_ref().unwrap().scenes;
+        let [scene] = scenes.as_slice() else {
+            panic!("{scenes:?}")
+        };
+        assert_eq!(scene.model, "Special/Back.nif");
+        assert_eq!(scene.camera, "Eye");
     }
 
     #[test]

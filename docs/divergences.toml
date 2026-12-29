@@ -166,10 +166,11 @@ plays-out = "same"
 rules = ["interface#aspect-ratio", "interface#layout-stretch", "interface#other-window-sizes", "interface#small-bold-line-height"]
 option = "Interface"
 text = '''
-The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins, and with it a campaign mission's debriefing and the score screen, drawn from their own layouts; the other menus stay ours. Each is kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches it to fill the screen.
+The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins, and with it the main menu, a campaign mission's debriefing and the score screen, drawn from their own layouts; the other menus stay ours. Each is kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches it to fill the screen.
 Text in a Windows face the data names but doesn't hold, such as Arial, is drawn in a stand-in of the same metrics from this project's data, so its glyphs differ a little in shape and hinting.
+The main menu leaves out the buttons for what this project doesn't have there (Editor, Film, Credits and Updates), greys out Internet, and shows this project's version in place of the original's. AA's is drawn without its developer's and publisher's logos and copyright line.
 '''
-see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
+see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/menu/original.rs", "data/aa/Modern/menus.tgi", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
 
 [[group.divergence]]
 id = "company-editor-captain"
