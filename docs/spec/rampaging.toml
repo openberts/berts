@@ -72,11 +72,12 @@ title = "Where it goes next"
 [[topic.rule]]
 id = "rampage-candidates"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 It makes up to two sets of `rampage_points_to_try` candidate points, the second only if none of the first is kept:
 - around the regiment's position: each in a random direction, at a random distance (evenly spread) between the two numbers of `rampage_distance`;
 - anywhere: each at a random point taken evenly from a box twice the map's width and height centred on the regiment, so most fall off the map.
-A candidate is kept only if it's on the map and there's a spot within 2 of it where the regiment's leader could stand; it's moved to the nearest such spot ([movement](movement.toml#explore-first-destination) uses the same test).
+A candidate is kept only if it's on the map and there's a spot within 2 of it where the regiment's leader could stand; it's moved to the first such spot found, by the test of [explore-first-destination](movement.toml#explore-first-destination). In Kohan II one inside the walls line of a settlement whose owner is neutral to the regiment is dropped too.
 '''
 
 [[topic.rule]]

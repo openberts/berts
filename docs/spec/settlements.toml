@@ -309,7 +309,17 @@ text = '''A company never takes more than its make-up: the inventory's other den
 [[topic.rule]]
 id = "where-company-appears"
 tags = ["code"]
-text = '''Where it appears: the game starts at the building's position, facing the way the building faces, or towards what it's coming out for when that's somewhere else: for militia the noticed enemy nearest the building's centre (which needn't be the one the company then goes for, [militia-fight](#militia-fight)), for workers the first job waiting. If workers are wanted in the same second, militia face that job too. Marauders with no enemy noticed face as the building does. From there it looks for a clear spot as a recruited unit does in [recruiting](recruiting.toml#a-single-unit), with a ring radius of the building's radius plus that of the company's leader (its primary slot's unit, or the first unit when there's none). Here a clear spot is used as it should be: the company appears at the first one, facing away from the ring's centre. When none of the 33 points is clear, nothing comes out and the denizens stay inside.'''
+text = '''Where it appears: the game starts at the building's position, facing the way the building faces, or towards what it's coming out for when that's somewhere else: for militia the noticed enemy nearest the building's centre (which needn't be the one the company then goes for, [militia-fight](#militia-fight)), for workers the first job waiting. If workers are wanted in the same second, militia face that job too. Marauders with no enemy noticed face as the building does. From there it looks for a clear spot as a recruited unit does in [recruiting](recruiting.toml#a-single-unit), with a ring radius of the building's radius plus that of the company's first unit (the one in its primary slot, or in its first filled slot when that's empty or there's none). Here a clear spot is used as it should be: the company's position is the first one, and it faces away from the ring's centre. Clear means that unit would have room at the position itself, whether or not any member will stand there; the members' own places aren't tested ([company-members-placed](#company-members-placed)). When none of the 33 points is clear, nothing comes out and the denizens stay inside.'''
+
+[[topic.rule]]
+id = "company-members-placed"
+tags = ["code"]
+text = '''
+Each member then appears as a lost member's replacement does ([replacement-appears](supply.toml#replacement-appears)): in its place in the formation round the company's position, or, where it has no room there (closed ground, off the map, a building, another unit), at the nearest spot that has, in up to 10 rings round that place. None is ever put on ground closed to it. So a company whose front row falls on the map's closed edge comes out with those members on the open ground beside it.
+- They're made one after another, those already made being in the way of the next: the units taken for the last slot first, back to the first slot's, each going to the first empty position its kind has.
+- The leader is no exception. With no primary slot the leader is the first member made, wherever that one stands, and the company's position stays at the clear spot, with the others' places still set out round it.
+- A member with no room anywhere in its rings stays inside as a denizen, and the company comes out without it. If none has room, nothing comes out.
+'''
 
 [[topic.rule]]
 id = "companies-out"
