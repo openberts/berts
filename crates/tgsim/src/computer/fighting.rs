@@ -678,22 +678,14 @@ pub(super) fn recover_priority(
 /// recover at lie within: [computer-players#recover-place].
 const RECOVER_REACH: f32 = 0.9;
 
-/// How far apart the rings of spots a point to recover at is moved to,
-/// and how many there are: [computer-players#recover-spot].
-const RECOVER_SPOT_STEP: f32 = 2.0;
+/// How many rings of spots a point to recover at is moved to:
+/// [computer-players#recover-spot].
 const RECOVER_SPOT_RINGS: u32 = 2;
 
-/// The first spot, of `at` and rings round it, where the organization at
-/// `r`'s leader alone could stand, on the same stretch of ground as it
-/// and clear of buildings and scenery: units don't count.
+/// Where a point to recover at, `at`, is moved to for the organization at
+/// `r`.
 fn recover_spot(world: &World, r: usize, at: [f32; 2]) -> Option<[f32; 2]> {
-    let leader = &world.units[world.leading(r)];
-    let (from, facing, domain) = (leader.position, leader.facing, leader.domain);
-    crate::summons::rings(at, facing, RECOVER_SPOT_STEP, RECOVER_SPOT_RINGS).find(|&spot| {
-        let shape = crate::delivery::spot(spot, facing, leader.shape);
-        world.pathing.joined(domain, from, spot)
-            && world.pathing.room_for(&shape, domain, world.obstacles())
-    })
+    world.leader_stands(r, at, RECOVER_SPOT_RINGS)
 }
 
 /// Where the organization at `r` goes to recover: the place it chose before
