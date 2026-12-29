@@ -9,16 +9,15 @@ use crate::{Notice, Piece, Relation, State, Target, World};
 impl World {
     /// Deals with a building out of health: `by` captures it if it can be
     /// captured, else it's destroyed if it can be, else disabled.
+    /// Only being destroyed ends a siege on it ([buildings#siege-timing]).
+    ///
+    /// [buildings#siege-timing]: ../../../docs/spec/buildings.toml
     pub(crate) fn fall(&mut self, b: usize, by: Option<u32>) {
         let now = self.time;
         let takeable = self.takeable(b);
         let building = &mut self.buildings[b];
         building.health = 0.0;
         building.drop_aim();
-        if building.fighter.destructible {
-            building.besieged = None;
-            building.bombarded.clear();
-        }
         if let Some(by) = by.filter(|_| takeable) {
             building.health = self.rules.capture_health * building.max_health();
             self.change_hands(b, by);
