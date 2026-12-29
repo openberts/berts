@@ -175,6 +175,7 @@ Where Kohan II's `SPEED_MAX` modifiers come from, and who holds them:
 | State `actor_state_engaged` | company, handed down | +0.25 | while engaged |
 | State `actor_state_targeted` | company, handed down | −0.25 | while targeted |
 | Technologies: `blessing_speed` +0.10 (`front`); `cavalry_tactics`, `cavalry_tactics_cey` and `umbral_frenzy` +0.20 (`role_cavalry`); `shocktroops` +0.20 (`role_infantry`) | each unit with the property named | | once researched |
+| The Ceyah faction ([players](players.toml#faction-technology)) | company, and each of its units | +0.15 | all match |
 | Charge, Frenzy | the caster | +0.25 | 15 and 10 seconds |
 | Lethargy | up to 8 enemies within 3 | −0.25, −0.5, −0.75 by level | 20, 25 and 30 seconds |
 | Plague Shield's return blow | the enemy that struck | −0.25, −0.5, −0.75 by level | 10 seconds |

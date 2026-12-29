@@ -66,7 +66,7 @@ text = '''The disc follows its owner as it moves, re-laid around the tile now un
 [[topic.rule]]
 id = "detection-range-modifiers"
 tags = ["code", "data"]
-text = '''`detection_range` can be changed in play by modifiers on the `DETECTION_RANGE` attribute (the `recon` property, `tech_improved_recon`, `tech_improved_logistics`).'''
+text = '''`detection_range` can be changed in play by modifiers on the `DETECTION_RANGE` attribute (the `recon` property, `tech_improved_recon`, `tech_improved_logistics`; in Kohan II also a side's faction, +4 for everything a Nationalist side owns and +6 for a Fallen side's companies, [players](players.toml#faction-technology)).'''
 
 [[topic.rule]]
 id = "detection-range-corrections"
