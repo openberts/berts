@@ -494,7 +494,7 @@ quirk = '''A unit moving between two regions' linked goals leaves the strength o
 [[topic.rule]]
 id = "unit-specific-goals"
 tags = ["code"]
-text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). The goal that loses it then has its worth set again at once, without moving in the order. If that's 0 or less it lets its other units go and isn't carried out, unless a turn it still has to come ([another-turn](#another-turn)) changes that. An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
+text = '''A pack goal, a recover goal, a goal to give a building away and a recruit goal with something to disband ([disbanding-to-make-room](#disbanding-to-make-room)) each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). The goal that loses it then has its worth set again at once, without moving in the order. If that's 0 or less it lets its other units go and isn't carried out, unless a turn it still has to come ([another-turn](#another-turn)) changes that. An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
 
 [[topic.rule]]
 id = "goal-filling"
@@ -542,7 +542,23 @@ The new turn is like the first: it fills up from what it has left, with gains an
 id = "unit-lost-after-last-turn"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''A goal that has had its last turn can still lose units to goals settled later, which rank below it and so must gain more than it loses ([goal-filling](#goal-filling)). It doesn't move or get another turn for that, and stays carried out with the worth it had stored, even if what it has left would be worth 0 or less, as a repair goal's is without its builder. That holds until units are shared again, when its worth is set afresh only if its units change ([worth-while-sharing](#worth-while-sharing)). A unit lost to a goal about that one thing is different ([unit-specific-goals](#unit-specific-goals)).'''
+text = '''A goal that has had its last turn can still lose units to goals settled later, which rank below it and so must gain more than it loses ([goal-filling](#goal-filling)). It doesn't move or get another turn for that, and stays carried out with the worth it had stored, even if what it has left would be worth 0 or less, as a repair goal's is without its builder. That holds until units are shared again, when its worth is set afresh only if its units change ([worth-while-sharing](#worth-while-sharing)). A unit lost to a goal about that one thing is different ([unit-specific-goals](#unit-specific-goals)). What a goal about one thing does without it is in [own-thing-lost](#own-thing-lost).'''
+
+[[topic.rule]]
+id = "own-thing-lost"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+Of the goals about one thing ([unit-specific-goals](#unit-specific-goals)), only a recover goal keeps it from other goals. While goals are settled, the thing a pack, give or recruit goal holds can go at any point to any goal it could serve, as another unit would ([goal-filling](#goal-filling)): to one ranked above for any gain above 0, to one ranked below for a gain above the losing goal's priority, which is what its loss comes to.
+
+If the goal still has a turn to come, it tries then to take the thing back. Without it a pack or give goal is worth 0 and isn't carried out, while a recruit goal is worth as much as with it.
+
+A goal that ends up carried out without its thing doesn't get it back while units are shared again. When orders are given:
+- a pack goal gives no order, and the building isn't packed;
+- a give goal acts as if it still held the thing, whatever goal that now serves, and gives it if it passes the usual checks ([team commands](team-commands.toml#computer-gives-building));
+- a recruit goal neither disbands the thing nor orders its recruit, though its cost still comes off the money for the goals below it.
+'''
+quirk = '''Pack and recruit goals look whether they still hold the thing before they act, and a give goal doesn't. It was evidently meant to.'''
 
 [[topic.rule]]
 id = "carried-out-goals"
@@ -627,7 +643,7 @@ The money it was to cost counts for the carried-out goals after it. It never bri
 [[topic.rule]]
 id = "own-thing-handed-over"
 tags = ["code"]
-text = '''When its place in the sharing order comes, a pack goal, or a goal to give a building away, that holds its thing may hand it over instead. It goes to the first carried-out goal, from the top of the whole order, where its gain is above 0 and above its own goal's priority (not its worth), and where its way isn't blocked. That can be a goal above its own, one that has had its turn, or another goal about the same thing. The goal that gets it has its worth set again, and its own goal isn't carried out.'''
+text = '''When its place in the sharing order comes, a pack goal, a goal to give a building away or a recruit goal with something to disband, if it still holds its thing, may hand it over instead. It goes to the first carried-out goal, from the top of the whole order, where its gain is above 0 and above its own goal's priority (not its worth), and where its way isn't blocked. That can be a goal above its own, one that has had its turn, or another goal about the same thing. The goal that gets it has its worth set again, and its own goal isn't carried out: a recruit goal then recruits nothing.'''
 
 [[topic]]
 title = "Money"
@@ -801,7 +817,7 @@ Making room: a recruit goal that doesn't fit the limits looks for one of its sid
 - aren't builders, repairers or recruiters, themselves or through a member (settlers are an [exception](#disbanding-for-settlers)), and aren't already held for another recruit;
 - would free, once gone, at least as much of every limit as the recruit needs.
 
-With one found, the goal is kept and holds that thing (taking it off whatever goal it served). Such a goal can't count on income: unless the whole stockpile covers its cost at the start of the think, its priority before the mood's weights is 0. When the recruit goal is carried out and paid for, the thing is ordered to disband, if it still can, and the recruit is ordered in the same think. If it's carried out but not paid for ([unpaid-goal](#unpaid-goal)), as when goals above it have taken the money, nothing is disbanded and the thing is held until the next think. If the goal isn't carried out, the thing is let go again like any unit of an idle goal.
+With one found, the goal is kept and holds that thing from then on, before any goal is weighed or settled at that think (taking it off whatever goal it served). Other goals can still take it from there ([own-thing-lost](#own-thing-lost)). Such a goal can't count on income: unless the whole stockpile covers its cost at the start of the think, its priority before the mood's weights is 0. When the recruit goal is carried out and paid for, the thing is ordered to disband and the recruit is ordered in the same think. If by then the goal has lost the thing, or it can't be disbanded any more, neither is ordered. If it's carried out but not paid for ([unpaid-goal](#unpaid-goal)), as when goals above it have taken the money, nothing is disbanded and the thing is held until the next think. If the goal isn't carried out, the thing is let go again like any unit of an idle goal.
 
 Nothing else spares a new company: neither its age nor its still filling up counts. But one that has only its captain is as strong here as when it's complete, so it isn't replaced by another like it, only by a recruit well above it.
 '''
