@@ -30,6 +30,15 @@ impl World {
             .map(|(i, _)| i)
     }
 
+    /// The markers settlements are built on, by index into
+    /// [`World::props`], whether or not anything stands on them.
+    pub(crate) fn settlement_markers(&self) -> impl Iterator<Item = usize> + '_ {
+        let settles = &self.rules.zones.reserving;
+        (self.props.iter().enumerate())
+            .filter(|(_, p)| p.marker.is_some() && p.standing() && settles.contains(&p.template))
+            .map(|(i, _)| i)
+    }
+
     /// The free marker a preview of `building` pointed to at `at` snaps to:
     /// of those it overlaps, the nearest.
     pub(crate) fn marker_near(&self, building: &tgmap::Building, at: [f32; 2]) -> Option<[f32; 2]> {
