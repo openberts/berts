@@ -30,7 +30,7 @@ impl Plugin for ControlsPlugin {
                     .chain()
                     .after(clock::follow)
                     .after(crate::idle::refresh)
-                    .after(actions::fill_slots)
+                    .after(actions::draw_slots)
                     .after(crate::displays::Keys)
                     .before(super::Draw)
                     .run_if(in_state(Screen::Match)),
@@ -53,8 +53,6 @@ pub(crate) enum HudControl {
     Faster,
     Panel(Panel),
     Idle(Idle),
-    /// The grid's slot, called by what's in it, and hidden while empty.
-    Slot(usize),
     /// Selects the control group, by its place from 0.
     Group(usize),
     /// The special operation, by its place in the faction's list.
@@ -73,7 +71,6 @@ impl HudControl {
             HudControl::Faster => clock::SPEED_UP.into(),
             HudControl::Panel(panel) => panel.keys().0.into(),
             HudControl::Idle(idle) => idle.asks().into(),
-            HudControl::Slot(n) => actions::widget(n),
             HudControl::Group(n) => control_groups::select_group(n),
             HudControl::Operation(n) => special_ops::action(n),
         }
@@ -92,7 +89,7 @@ impl HudControl {
             HudControl::Panel(panel) => panel.called().into(),
             HudControl::Idle(idle) => idle.called().into(),
             HudControl::Group(n) => format!("group.{}", n + 1),
-            HudControl::Slot(_) | HudControl::Operation(_) => String::new(),
+            HudControl::Operation(_) => String::new(),
         }
     }
 
@@ -185,6 +182,7 @@ fn describe(
                 spawned.insert(Chosen(false));
             }
         }
+        root
     };
     let plain = |control: HudControl| (control, control.id(), control.said(&strings).0);
     let buttons = [
@@ -198,12 +196,8 @@ fn describe(
     let panels = PANELS.map(HudControl::Panel);
     panel(buttons.into_iter().chain(panels).map(plain).collect());
     panel(Idle::ALL.map(HudControl::Idle).map(plain).into());
-    panel(
-        (0..actions::SLOTS)
-            .map(HudControl::Slot)
-            .map(plain)
-            .collect(),
-    );
+    // Which offers its own.
+    let menu = panel(Vec::new());
     panel(
         (0..control_groups::GROUPS)
             .map(HudControl::Group)
@@ -216,13 +210,13 @@ fn describe(
         (HudControl::Operation(op.index), id, op.name.clone())
     };
     panel(operations.map(operation).collect());
+    commands.entity(menu).insert(actions::ActionMenu);
 }
 
 /// How a [`HudControl`] stands.
 type Standing = (
     Entity,
     &'static HudControl,
-    &'static mut Control,
     &'static mut Visibility,
     Option<&'static mut Chosen>,
     Has<InteractionDisabled>,
@@ -238,10 +232,9 @@ fn keep(
     chat: Res<chat::Chat>,
     displays: Res<Displays>,
     idle: Res<crate::idle::Shown>,
-    grid: Res<actions::Shown>,
     (sim, local): (Option<Res<Sim>>, Res<Local>),
 ) {
-    for (entity, &which, mut control, mut visibility, chosen, disabled) in &mut controls {
+    for (entity, &which, mut visibility, chosen, disabled) in &mut controls {
         let on = match which {
             HudControl::Pause => pause.paused,
             HudControl::SupplyBorder => border.0,
@@ -269,13 +262,6 @@ fn keep(
         }
         let there = match which {
             HudControl::Idle(kind) => idle.get(kind),
-            HudControl::Slot(n) => {
-                let id = grid.names[n].as_deref().unwrap_or_default();
-                if control.id != id {
-                    control.id = id.into();
-                }
-                !id.is_empty()
-            }
             _ => true,
         };
         visibility.set_if_neq(crate::ui::visible(there));
@@ -332,7 +318,6 @@ mod tests {
             .init_resource::<chat::Chat>()
             .init_resource::<Displays>()
             .init_resource::<crate::idle::Shown>()
-            .init_resource::<actions::Shown>()
             .insert_resource(Local(Some(1)))
             .insert_resource(Sim(special_ops::tests::operating(0.0)))
             .insert_resource(special_ops::tests::panel())
@@ -370,20 +355,6 @@ mod tests {
         }
         components::activate(app.world_mut(), "group.3").unwrap();
         assert_eq!(asked(&mut app), [control_groups::select_group(2)]);
-    }
-
-    #[test]
-    fn a_slots_control_is_called_by_whats_in_it_and_gone_while_its_empty() {
-        let mut app = app();
-        let there = |app: &mut App| components::read(app.world_mut(), "action.move").is_some();
-        assert!(!there(&mut app));
-        app.world_mut().resource_mut::<actions::Shown>().names[4] = Some("action.move".into());
-        app.update();
-        components::activate(app.world_mut(), "action.move").unwrap();
-        assert_eq!(asked(&mut app), [actions::widget(4)]);
-        app.world_mut().resource_mut::<actions::Shown>().names[4] = None;
-        app.update();
-        assert!(!there(&mut app));
     }
 
     #[test]
@@ -441,28 +412,27 @@ mod tests {
     #[test]
     fn a_button_drawing_one_goes_by_its_name_looks_as_it_does_and_uses_it() {
         let mut app = app();
-        app.world_mut().resource_mut::<actions::Shown>().names[0] = Some("action.stop".into());
         let mut commands = app.world_mut().commands();
         let mut button = commands.spawn_empty();
-        draws(&mut button, HudControl::Slot(0));
+        draws(&mut button, HudControl::Idle(Idle::Detached));
         let button = button.id();
-        app.update();
         let called = |app: &App| {
             let id = app.world().get::<crate::ui::ButtonId>(button);
             id.map(|id| id.0.clone())
         };
-        assert_eq!(called(&app).as_deref(), Some("action.stop"));
+        app.update();
+        assert_eq!(called(&app), None, "nothing's idle");
+        app.insert_resource(crate::idle::Shown::all());
+        app.update();
+        assert_eq!(called(&app).as_deref(), Some(Idle::Detached.called()));
         app.world_mut().trigger(Activate { entity: button });
         app.world_mut().flush();
-        assert_eq!(asked(&mut app), [actions::widget(0)]);
+        assert_eq!(asked(&mut app), [Idle::Detached.asks()]);
         // Another mouse button's click isn't a use of it.
         let mut held = app.world_mut().entity_mut(button);
         held.insert(crate::intent::NotLeft);
         app.world_mut().trigger(Activate { entity: button });
         app.world_mut().flush();
         assert!(asked(&mut app).is_empty());
-        app.world_mut().resource_mut::<actions::Shown>().names[0] = None;
-        app.update();
-        assert_eq!(called(&app), None);
     }
 }

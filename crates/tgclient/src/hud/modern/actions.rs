@@ -1,5 +1,5 @@
 //! Our command grid in the window's lower right corner: the shared
-//! [`Shown`] slots as buttons, with the tooltip [`Said`] in a box above.
+//! [`Actions`] as buttons, with the tooltip [`Said`] in a box above.
 
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::ecs::system::SystemParam;
@@ -8,10 +8,9 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
 
-use crate::actions::{COLUMNS, Page, Quantity, ROWS, SLOTS, Said, Shown, Slot, Tip, lit};
+use crate::actions::{Actions, COLUMNS, Quantity, ROWS, SLOTS, Said, Shown, Slot, Tip};
 use crate::displays::Icon;
-use crate::hud::controls::{HudControl, draws};
-use crate::ui::{self, Blocks, Click, Edge, Font, Ink, Shade, Surface, label, tooltip};
+use crate::ui::{self, Blocks, Chosen, Click, Edge, Font, Ink, Shade, Surface, label, tooltip};
 
 /// A button's side, in logical pixels; the icons are drawn 42 across.
 pub const BUTTON: f32 = 56.0;
@@ -95,7 +94,7 @@ pub fn spawn(mut commands: Commands) {
             ))
             .with_children(|grid| {
                 for s in 0..SLOTS {
-                    let mut slot = grid.spawn((
+                    grid.spawn((
                         Slot(s),
                         Button,
                         Hovered::default(),
@@ -117,8 +116,8 @@ pub fn spawn(mut commands: Commands) {
                             },
                             Pickable::IGNORE,
                         )],
-                    ));
-                    draws(&mut slot, HudControl::Slot(s));
+                    ))
+                    .observe(crate::drawn::presses);
                 }
             });
         });
@@ -127,17 +126,18 @@ pub fn spawn(mut commands: Commands) {
 type SlotParts<'a> = (
     &'a Slot,
     &'a Hovered,
+    Option<&'a Chosen>,
     &'a Children,
     &'a mut Edge,
     &'a mut Pickable,
 );
 
-/// Draws the grid's slots as [`fill_slots`](crate::actions::fill_slots) filled them, and in
-/// its box what [`tell`](crate::actions::tell) has the tooltip say.
+/// Draws the action in each of the grid's slots, and in its box what
+/// [`tell`](crate::actions::tell) has the tooltip say.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
-    page: Res<Page>,
     shown: Res<Shown>,
+    actions: Actions,
     said: Res<Said>,
     mut panel: Single<&mut Visibility, (With<Panel>, Without<SlotIcon>)>,
     mut slots: Query<SlotParts, Without<SlotIcon>>,
@@ -152,23 +152,23 @@ pub fn show(
     if !shown.commanded {
         return;
     }
-    for (slot, hover, children, mut border, mut pickable) in &mut slots {
-        let entry = shown.entries[slot.0];
+    for (slot, hover, chosen, children, mut border, mut pickable) in &mut slots {
+        let action = actions.at(slot.0);
         // Empty slots are just boxes, which nothing should hear clicks on.
-        let want = match entry {
+        let want = match action {
             Some(_) => Pickable::default(),
             None => Pickable::IGNORE,
         };
         if *pickable != want {
             *pickable = want;
         }
-        let (Some(entry), Some(face)) = (entry, &shown.faces[slot.0]) else {
+        let Some(face) = action.map(|a| &a.face) else {
             border.set_if_neq(Edge::Clear);
             set_icon(children, &mut icons, None);
             continue;
         };
         let ready = face.ready;
-        let lit = lit(entry, *page);
+        let lit = chosen.is_some_and(|c| c.0);
         let icon = face.icon.clone();
         border.set_if_neq(Edge::lit(lit, hover.get() && ready, Edge::Clear));
         // Its picture covers it, so a trigger's flash tints that.

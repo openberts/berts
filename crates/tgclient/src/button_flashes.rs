@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use tgdata::Id;
 
-use crate::actions::{SLOTS, Shown};
+use crate::actions::{Actions, SLOTS};
 use crate::{Loaded, Selection, Sim};
 
 /// The command a button other than the grid's sends, as the game names
@@ -91,29 +91,26 @@ impl ButtonFlashes {
 
     /// Takes in the grid's buttons as they are now: replacing them clears
     /// the flashes of those that were showing.
-    fn regrid(&mut self, shown: &Shown) {
-        let showing = shown.entries.map(|e| e.is_some());
-        if showing == self.showing && self.carried_now(shown) {
+    fn regrid(&mut self, now: &Carried) {
+        let showing = now.map(|c| c.is_some());
+        if showing == self.showing && self.carried_now(now) {
             return;
         }
         for slot in 0..SLOTS {
             if self.showing[slot] {
                 self.grid[slot] = None;
             }
-            if showing[slot] {
-                self.carried[slot] = shown.carries[slot]
-                    .iter()
-                    .map(|c| Id::from(c.as_str()))
-                    .collect();
+            if let Some(carries) = now[slot] {
+                self.carried[slot] = carries.iter().map(|c| Id::from(c.as_str())).collect();
             }
         }
         self.showing = showing;
     }
 
     /// Whether the showing slots carry what they did.
-    fn carried_now(&self, shown: &Shown) -> bool {
+    fn carried_now(&self, now: &Carried) -> bool {
         (0..SLOTS).filter(|&s| self.showing[s]).all(|s| {
-            let now = &shown.carries[s];
+            let now = now[s].unwrap_or_default();
             now.len() == self.carried[s].len()
                 && now
                     .iter()
@@ -160,6 +157,9 @@ impl ButtonFlashes {
     }
 }
 
+/// The commands the button in each of the grid's slots sends, if it has one.
+type Carried<'a> = [Option<&'a [String]>; SLOTS];
+
 /// Whether `command` is a formation button's.
 fn formation(command: &str) -> bool {
     const FORMATION: &str = "formationchange ";
@@ -198,13 +198,13 @@ pub(crate) fn setup(mut commands: Commands, loaded: Res<Loaded>) {
 /// Starts the flashes triggers ask for, and ends those run out or cleared.
 pub(crate) fn follow(
     sim: Res<Sim>,
-    shown: Res<Shown>,
+    actions: Actions,
     selection: Res<Selection>,
     time: Res<Time<Real>>,
     mut flashes: ResMut<ButtonFlashes>,
 ) {
     let now = time.elapsed_secs();
-    flashes.regrid(&shown);
+    flashes.regrid(&actions.carried());
     // The regiment display's up for one, the group display's for several.
     let selected = selection.organizations();
     let display = (!selected.is_empty()).then_some(selected.len() > 1);
@@ -221,7 +221,6 @@ pub(crate) fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::Entry;
 
     fn flashes() -> ButtonFlashes {
         ButtonFlashes::new(tgdata::TargetFlash {
@@ -230,14 +229,12 @@ mod tests {
         })
     }
 
-    /// A grid with `carries` in slot 0 and nothing else.
-    fn grid(carries: Option<&str>) -> Shown {
-        let mut shown = Shown::default();
-        if let Some(command) = carries {
-            shown.entries[0] = Some(Entry::Pack);
-            shown.carries[0] = vec![command.to_string()];
-        }
-        shown
+    /// Has the grid be `carries` in `slot` and nothing else.
+    fn regrid(f: &mut ButtonFlashes, slot: usize, carries: Option<&str>) {
+        let carries = carries.map(|command| [command.to_string()]);
+        let mut now: Carried = [None; SLOTS];
+        now[slot] = carries.as_ref().map(|c| &c[..]);
+        f.regrid(&now);
     }
 
     #[test]
@@ -257,39 +254,36 @@ mod tests {
     #[test]
     fn a_grid_flash_finds_its_slot_by_command_and_ends_when_the_grid_changes() {
         let mut f = flashes();
-        f.regrid(&grid(Some("ActorCommand move")));
+        regrid(&mut f, 0, Some("ActorCommand move"));
         // Compared whole.
         f.start("ActorCommand mov", None, 0.0);
         assert!(!f.slot(0, 0.1));
         f.start("actorcommand MOVE", None, 0.0);
         assert!(f.slot(0, 0.1));
-        f.regrid(&grid(Some("ActorCommand move")));
+        regrid(&mut f, 0, Some("ActorCommand move"));
         assert!(f.slot(0, 0.1), "unchanged");
-        f.regrid(&grid(Some("ActorCommand pack")));
+        regrid(&mut f, 0, Some("ActorCommand pack"));
         assert!(!f.slot(0, 0.1), "cleared as it's replaced");
     }
 
     #[test]
     fn an_empty_slot_keeps_its_command_and_its_flash() {
         let mut f = flashes();
-        f.regrid(&grid(Some("ActorCommand recruit")));
-        f.regrid(&grid(None));
+        regrid(&mut f, 0, Some("ActorCommand recruit"));
+        regrid(&mut f, 0, None);
         f.start("ActorCommand recruit", None, 0.0);
         assert!(f.slot(0, 0.1));
-        f.regrid(&grid(None));
+        regrid(&mut f, 0, None);
         assert!(f.slot(0, 1.1), "still running while empty");
-        f.regrid(&grid(Some("ActorCommand recruit")));
+        regrid(&mut f, 0, Some("ActorCommand recruit"));
         assert!(f.slot(0, 1.1), "shown again part-way through");
     }
 
     #[test]
     fn a_showing_slot_carrying_the_command_is_flashed_before_an_empty_one() {
         let mut f = flashes();
-        f.regrid(&grid(Some("ActorCommand pack")));
-        let mut later = Shown::default();
-        later.entries[3] = Some(Entry::Pack);
-        later.carries[3] = vec!["ActorCommand pack".to_string()];
-        f.regrid(&later);
+        regrid(&mut f, 0, Some("ActorCommand pack"));
+        regrid(&mut f, 3, Some("ActorCommand pack"));
         f.start("ActorCommand pack", None, 0.0);
         assert!(f.slot(3, 0.1) && !f.slot(0, 0.1));
     }
