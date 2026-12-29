@@ -385,6 +385,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_centre_that_heals_by_itself_is_founded_with_nobody_working_on_it() {
+        // `construction#construct-and-repair`, `construction#settlement-founded`:
+        // at the rate of its site, not of the finished building.
+        let mut w = settlers();
+        let bunker = Id::from("bunker");
+        w.rules.regrowths.insert(bunker.clone(), 15.0);
+        w.rules.site_regrowths.insert(bunker, 5.0);
+        for unit in &mut w.units {
+            unit.fighter.as_mut().unwrap().repairs.clear();
+        }
+        start(&mut w, AT);
+        assert!(w.buildings[0].constructing && w.settlements.is_empty());
+        let (from, most) = (w.buildings[0].health, w.building_max_health(0));
+        run(&mut w, 4.0);
+        assert_eq!(w.buildings[0].health, from + 20.0);
+        // Not while it's under siege.
+        w.buildings[0].besieged = Some(w.time + 10.0);
+        run(&mut w, 4.0);
+        assert_eq!(w.buildings[0].health, from + 20.0);
+        w.buildings[0].besieged = None;
+        run_until(&mut w, most, |w| !w.buildings[0].constructing);
+        assert_eq!(w.settlements.len(), 1);
+        // The settlers stay out, free to found another.
+        assert!(w.organizations[0].housed.is_none() && !w.destroyed(0));
+    }
+
+    #[test]
     fn a_cancelled_site_frees_its_marker_at_once() {
         let mut w = settlers();
         start(&mut w, AT);

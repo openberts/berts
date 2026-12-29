@@ -358,7 +358,8 @@ impl World {
         let owner = self.organizations[r].owner;
         if let Some(Target::Unit(k)) = self.killer(self.units[u].struck, owner) {
             let killers = self.units[k].organization;
-            let (killer, victim) = (self.unit_value(k), self.unit_value(u));
+            let killer = self.unit_value(k);
+            let victim = self.full_target_value(Target::Unit(u));
             self.credit_kill(u, k, [victim, killer]);
             if killer > 0.0 {
                 let [low, high] = rules.slayer_factor;

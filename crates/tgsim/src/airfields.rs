@@ -428,6 +428,32 @@ impl World {
         }
     }
 
+    /// The plane or denizen of `berth`, a place in a base's stock, by index
+    /// into [`World::units`], while it's out: one killed out there too, till
+    /// its place is emptied.
+    pub(crate) fn abroad(&self, berth: &Berth) -> Option<usize> {
+        let plane = || self.sorties.get(berth.out?)?.plane;
+        berth.outside.or_else(plane)
+    }
+
+    /// Whether the organization at `r` is out of the stock of a base that's
+    /// still on the map: a plane, or a company of denizens.
+    pub(crate) fn out_of_stock(&self, r: usize) -> bool {
+        let sent = |u: usize| {
+            self.sorties.iter().enumerate().any(|(s, sortie)| {
+                let hangar = &self.airbase(sortie.airfield).hangar;
+                sortie.plane == Some(u)
+                    && hangar.get(sortie.berth).is_some_and(|b| b.out == Some(s))
+                    && !self.base_left(sortie.airfield)
+            })
+        };
+        let plane = match self.organizations[r].units[..] {
+            [u] => self.units[u].aloft && sent(u),
+            _ => false,
+        };
+        plane || self.has_home(r)
+    }
+
     /// Whether `base` has left the map: destroyed, packed up or sold, or
     /// for a unit dead or gone.
     fn base_left(&self, base: Target) -> bool {

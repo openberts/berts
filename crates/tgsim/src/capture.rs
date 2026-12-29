@@ -198,8 +198,14 @@ impl World {
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
                 self.fighter(t)?;
-                let weight = self.target_value(t) * self.health_share(t)?;
-                (weight > 0.0).then_some((t, weight))
+                let weight = self.current_target_value(t);
+                // A base is one even with nothing left in its stock
+                // ([buildings#occupant-weight]).
+                //
+                // [buildings#occupant-weight]: ../../../docs/spec/buildings.toml
+                let site = matches!(t, Target::Building(b) if self.buildings[b].constructing);
+                let base = !site && !self.airbase(t).hangar.is_empty();
+                (weight > 0.0 || base).then_some((t, weight))
             })
     }
 
@@ -434,6 +440,36 @@ mod tests {
         move_to(&mut w, 1, 0, [10.0, 10.0]);
         run(&mut w, 15.0);
         assert!(w.buildings.iter().all(|b| b.owner == 1));
+    }
+
+    #[test]
+    fn an_airfield_weighs_its_planes_in_a_city_and_is_there_without_them() {
+        // `buildings#occupant-weight`
+        let mut w = siege(&city());
+        let field = building(40, 1, w.buildings[0].position);
+        w.add_buildings(&[field]);
+        rate(&mut w, "fighter", 10.0);
+        let b = w.buildings.len() - 1;
+        let weights = |w: &World| -> Vec<f32> {
+            (w.occupants(0, 15.0).into_iter())
+                .filter(|&(owner, _)| owner == 1)
+                .map(|(_, weight)| weight)
+                .collect()
+        };
+        assert_eq!(weights(&w), []);
+        let place = |health| crate::Berth {
+            template: "fighter".into(),
+            health,
+            out: None,
+            outside: None,
+        };
+        w.buildings[b].airbase.hangar = vec![place(1.0), place(0.5)];
+        let each = w.template_value(&"fighter".into());
+        assert_eq!(weights(&w), [1.5 * each]);
+        w.buildings[b].airbase.hangar = vec![place(0.0)];
+        assert_eq!(weights(&w), [0.0]);
+        w.buildings[b].constructing = true;
+        assert_eq!(weights(&w), []);
     }
 
     #[test]

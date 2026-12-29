@@ -277,6 +277,8 @@ pub struct Rules {
     pub decays: HashMap<Id, f32>,
     /// And the health they gain, while not under siege.
     pub regrowths: HashMap<Id, f32>,
+    /// And what a settlement centre's site gains instead, by its stance.
+    pub site_regrowths: HashMap<Id, f32>,
     /// How each organization template stands with supply, by template.
     /// Organizations of those without it are never in or out of supply.
     pub logistics: HashMap<Id, tgdata::Logistics>,
@@ -545,6 +547,7 @@ impl Default for Rules {
             short_routes: crate::short_route::ShortRoutes::default(),
             decays: HashMap::new(),
             regrowths: HashMap::new(),
+            site_regrowths: HashMap::new(),
             logistics: HashMap::new(),
             nations: HashMap::new(),
             badges: HashMap::new(),

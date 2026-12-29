@@ -2029,12 +2029,32 @@ text = '''A template's value, for a slot with nobody in it, is the same formula 
 
 [[topic.rule]]
 id = "regiment-values"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 A regiment has two values:
 - its current value, the sum over its present members of each one's value times its health fraction (a city occupant's weight);
 - its full value, the sum of its present members' values at full health plus, for each empty slot, the value of the template that slot holds (what experience compares).
+
+Neither takes in a [stock of units](#stock-value): a member with one, or the empty slot it leaves, counts for its own weapons alone. Neither game's data has such a regiment. Axis & Allies' carriers are [lone ships](commands.toml#ships-are-lone-units), so sinking one is a single kill, worth the carrier's own full value, stock included, with no second kill for a regiment.
 '''
+
+[[topic.rule]]
+id = "stock-value"
+tags = ["code", "data"]
+text = '''
+A building or carrier with a stock of units (`[Inventory]`: an airfield's planes, a Kohan II centre's workers and militia, a lair's or camp's monsters) also has the value of that stock, even if it has no weapons itself. Like a regiment it has two values:
+- its current value: its own value × its share of health, plus each place in the stock. A unit inside counts the [value of its template](#template-value) × its share of health, one that's out its own value × the share of health it has out there. A dead or lost one counts 0, then more and more as it grows back.
+- its full value: its own value plus each place at full health, a dead one's included.
+
+The building's own damage lowers only its own part, never the stock's. Every unit in the stock counts, workers too (they have a melee attack). Modifiers, such as a technology's, count for a unit only while it's out. A building under construction has neither weapons nor stock yet, so both its values are 0.
+
+A city occupant's weight ([buildings](buildings.toml#occupant-weight)) and the computer players' picture of strength ([computer players](computer-players.toml#weighed-by-current-value)) go by the current value; experience ([special operations](special-ops.toml#earning-experience)) and morale won by a kill ([morale](morale.toml#slayer-gain)) by the full one.
+'''
+
+[[topic.rule.example]]
+given = { own_value = 0, building_health = 0.5, stock = [{ value = 4, health = 1.0 }, { value = 4, health = 0.5 }, { value = 4, health = 0 }] }
+then = { current = 6, full = 12 }
+note = "A lair at half health with one bandit whole, one wounded and one dead."
 
 [[open]]
 q = '''What else ends an engagement, besides the target dying, changing side or leaving `operational_range`?'''

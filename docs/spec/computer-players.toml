@@ -346,7 +346,7 @@ text = '''A regiment whose truck has unpacked is still a regiment on the map, wi
 id = "stock-counted-with-home"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''A building's or carrier's stock of units counts in its own value whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. In Kohan II a settlement also counts as one thing, by the sum of the values of its centre, its other buildings and its wall pieces.'''
+text = '''A building's or carrier's stock of units counts in its own value ([stock-value](combat.toml#stock-value)) whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. The exception is where it goes by who is fighting whom, in the look before retreating ([retreat](#retreat)) and in what's already engaging a target ([reaction-targets](#reaction-targets)): there one that's out and in the fight counts itself, and again in its building's value if the building is in it too. In Kohan II a settlement also counts as one thing, by the sum of the values of its centre, its other buildings and its wall pieces.'''
 
 [[topic.rule]]
 id = "switched-off-still-counted"
@@ -356,7 +356,7 @@ text = '''A thing it may not order, with computer control off ([thing-control-of
 [[topic.rule]]
 id = "weighed-by-current-value"
 tags = ["code"]
-text = '''Wherever it weighs strength, a thing counts by its combat value as it stands ([combat](combat.toml#combat-value)): a regiment's current value ([combat](combat.toml#regiment-values)), a lone unit's or building's own value × its share of health. That's the measure in its strength picture (× what it has learnt, [friendly-enemy-influence](#friendly-enemy-influence)), in comparing the forces on a goal with those they face, in a regiment's look before retreating, and in the route check, where an enemy building blocks if that value is above 0. Neither what the thing's template costs nor its worth as a target comes into it.'''
+text = '''Wherever it weighs strength, a thing counts by its combat value as it stands ([combat](combat.toml#combat-value)): a regiment's current value ([combat](combat.toml#regiment-values)), a lone unit's or building's own value × its share of health, plus its stock's if it has one ([combat](combat.toml#stock-value)). That's the measure in its strength picture (× what it has learnt, [friendly-enemy-influence](#friendly-enemy-influence)), in comparing the forces on a goal with those they face, in sharing out targets, in a regiment's look before retreating, in weighing whether to sell, raze or disband a thing ([sale-term](#sale-term), [denial-term](#denial-term)), and in the route check, where an enemy building blocks if that value is above 0. So a lair, camp or airfield with no weapons of its own blocks a route while anything in its stock has any health, one growing back included, and otherwise doesn't. Neither what the thing's template costs nor its worth as a target comes into it.'''
 
 [[topic.rule]]
 id = "targets-by-worth"
@@ -2170,7 +2170,7 @@ A computer player uses the [militia switch](settlements.toml#militia-switch-effe
 - Not bombarded: the switch is turned off if it's on. So it's never turned on without bombardment, whatever else threatens the settlement.
 - Bombarded: it's on while the garrison's strength is more than each of the three below, and turned off at the first think when it isn't.
 
-The garrison's strength is the combat value of all the centre's denizens, workers included: one inside counts its own value × its share of health, one that's out its value as it stands ([weighed-by-current-value](#weighed-by-current-value)). It's compared, with no margin, with:
+The garrison's strength is the current value of the centre's stock alone ([combat](combat.toml#stock-value)). It's compared, with no margin, with:
 - the enemy influence, mobile and static ([friendly-enemy-influence](#friendly-enemy-influence)), in the region the settlement's centre is in;
 - the combat values of all the bombarders added up, each as a whole company if it's in one;
 - the enemy influence in the region each bombarder is in, one bombarder at a time.
@@ -2509,7 +2509,7 @@ only = ["aa"]
 [[topic.rule]]
 id = "things-one-by-one"
 tags = ["code"]
-text = '''Things are looked at one by one: a regiment's or settlement's members each count on their own, never the regiment as a whole. Dead things are never counted.'''
+text = '''Things are looked at one by one: a regiment's or settlement's members each count on their own, never the regiment as a whole. A plane out of an airfield's or carrier's stock isn't looked at: it counts only in its home's combat value ([stock-counted-with-home](#stock-counted-with-home)), wherever it's flying. Dead things are never counted.'''
 
 [[topic.rule]]
 id = "actor-requirements"
@@ -2562,7 +2562,7 @@ id = "score-factors"
 tags = ["code"]
 text = '''
 Each factor, with `maximum` a cap applied when it's 0 or more (a negative `maximum`, such as −1, means none), then `minimum` compared with the capped value:
-- **`[CV]`** and **`[ActorValue]`**: each thing counted adds its combat value ([combat](combat.toml#combat-value)) for `[CV]`, its worth ([Worth](#worth)) for `[ActorValue]`, × its multiplier. A thing's multiplier is that of a `[Category]` it matches (tested as for `[ActorRequirements]`, above), else the factor's own `multiplier`; a thing whose multiplier is 0 isn't counted. When a thing matches several categories, the one listed last wins. Then the cap, then the minimum, on the sum.
+- **`[CV]`** and **`[ActorValue]`**: each thing counted adds its combat value as it stands, any stock's included ([weighed-by-current-value](#weighed-by-current-value)), for `[CV]`, its worth ([Worth](#worth)) for `[ActorValue]`, × its multiplier. A thing's multiplier is that of a `[Category]` it matches (tested as for `[ActorRequirements]`, above), else the factor's own `multiplier`; a thing whose multiplier is 0 isn't counted. When a thing matches several categories, the one listed last wins. Then the cap, then the minimum, on the sum.
   - For `NEAR_ACTOR`, the things counted are those within the operation's own `area` of the spot ([what an operation reaches](special-ops.toml#what-an-operation-reaches)), measured centre to centre here, without the edge allowance, from the sides that `consider_friendly` (own and allies), `consider_enemy` and `consider_owned` select (none: nothing counted). Seen or not, every thing in reach counts. An enemy thing's worth is reckoned for its own side.
   - For `ON_ACTOR`, only the target itself counts, the `consider_*` flags aside (a category's own side test still applies); its worth is reckoned for the computer player's side.
   - For `FOG` these two factors are skipped altogether: they add nothing and their `minimum` isn't tested.

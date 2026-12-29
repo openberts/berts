@@ -58,21 +58,6 @@ impl World {
         by
     }
 
-    /// The combat value of all who live in the building at `b`, in or out,
-    /// each by its share of health.
-    pub(crate) fn garrison_value(&self, b: usize) -> f32 {
-        (self.buildings[b].airbase.hangar.iter())
-            .map(|berth| match berth.outside {
-                Some(u) if !self.units[u].alive() => 0.0,
-                Some(u) => {
-                    let share = self.health_share(Target::Unit(u)).unwrap_or(1.0);
-                    self.unit_value(u) * share
-                }
-                None => self.template_value(&berth.template) * berth.health,
-            })
-            .sum()
-    }
-
     /// Whether the building at `b` has no wall between it and its enemies:
     /// its settlement's has a piece missing or unfinished, or it's in none.
     fn walls_open(&self, b: usize) -> bool {

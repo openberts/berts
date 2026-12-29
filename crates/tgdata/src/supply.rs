@@ -298,6 +298,19 @@ pub(crate) fn held<'a>(
     })
 }
 
+/// The health a site of `t` gains a second from the stances it takes only
+/// while under construction, if any.
+fn site_regrowth(t: &defs::Thing, shared: &HashMap<Id, defs::Property>) -> Option<f32> {
+    let rate: f32 = (t.stance.iter())
+        .filter(|s| listed(s.actor_state.as_deref()) == [Id::from("construction")])
+        .filter_map(|s| shared.get(s.property_ids.as_ref()?))
+        .flat_map(|p| &p.modifier)
+        .filter(|m| is(&m.kind, "PERIODIC_HEAL"))
+        .filter_map(|m| m.amount)
+        .sum();
+    (rate > 0.0).then_some(rate)
+}
+
 impl GameData {
     pub fn supply_rules(&self) -> SupplyRules {
         let default = SupplyRules::default();
@@ -437,6 +450,14 @@ impl GameData {
         self.periodic("PERIODIC_HEAL")
     }
 
+    /// The health each template's sites gain a second from the stances
+    /// they take only while under construction, for those that gain any, by
+    /// template id.
+    pub fn site_regrowths(&self) -> HashMap<Id, f32> {
+        let definitions = self.definitions();
+        self.by_template(|t| site_regrowth(t, &definitions.properties))
+    }
+
     /// What each template's own properties' modifiers of `kind` add up to,
     /// for those it's over 0 for, by template id.
     fn periodic(&self, kind: &str) -> HashMap<Id, f32> {
@@ -503,6 +524,25 @@ mod tests {
 
     fn definition(text: &str) -> defs::AbilityDefinition {
         crate::tests::read(text, "AbilityDefinition")
+    }
+
+    #[test]
+    fn a_site_heals_by_the_stance_it_takes_only_under_construction() {
+        // A Haroun village, `construction#construct-and-repair`.
+        let heal: defs::Property = crate::tests::read(
+            "[Property]\n{\n\t[Modifier]\n\t{\n\t\ttype = PERIODIC_HEAL\n\t\tamount = 5\n\t}\n}\n",
+            "Property",
+        );
+        let shared = HashMap::from([(Id::from("autoheal"), heal)]);
+        let village = |state: &str| -> defs::Thing {
+            let stance = format!(
+                "[Thing]\n{{\n\t[Stance]\n\t{{\n\t\tids = construction\n\
+                 \t\tproperty_ids = autoheal\n\t\tactor_state = {state}\n\t}}\n}}\n"
+            );
+            crate::tests::read(&stance, "Thing")
+        };
+        assert_eq!(site_regrowth(&village("construction"), &shared), Some(5.0));
+        assert_eq!(site_regrowth(&village("under_siege"), &shared), None);
     }
 
     #[test]

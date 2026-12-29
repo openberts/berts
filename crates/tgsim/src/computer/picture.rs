@@ -544,11 +544,17 @@ pub(super) fn morale_share(world: &World, r: usize) -> f32 {
 /// Whether the organization at `r` counts in its own right, towards its
 /// side's strength and as a thing to fight: on the map, arrived and not
 /// destroyed, whether or not computer control is on for it. One unpacked
-/// counts as its building does, the building now its member. One out of the
-/// building it still belongs to counts with that
+/// counts as its building does, the building now its member. One out of a
+/// base's stock counts with that
 /// (`computer-players#stock-counted-with-home`).
 pub(super) fn counted(world: &World, r: usize) -> bool {
-    !world.organizations[r].arriving && !world.has_home(r) && !world.destroyed(r)
+    present(world, r) && !world.out_of_stock(r)
+}
+
+/// Whether the organization at `r` is on the map: arrived and not
+/// destroyed.
+pub(super) fn present(world: &World, r: usize) -> bool {
+    !world.organizations[r].arriving && !world.destroyed(r)
 }
 
 /// Whether `player`'s computer player has the organization at `r` to
@@ -658,20 +664,35 @@ pub(super) fn known(
     now
 }
 
-/// A thing's combat value as a computer player weighs it: as it stands,
-/// a regiment's current value, a building's own × its share of health.
+/// A thing's combat value as a computer player weighs it: as it stands
+/// (`computer-players#weighed-by-current-value`).
 pub(super) fn combat_value(world: &World, piece: Piece) -> f32 {
     match piece {
         Piece::Organization(r) => world.current_value(r),
-        Piece::Building(b) => {
-            let t = Target::Building(b);
-            world.target_value(t) * world.health_share(t).unwrap_or(1.0)
-        }
+        Piece::Building(b) => world.current_target_value(Target::Building(b)),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plane_out_of_its_airfield_counts_with_it_but_still_as_engaging() {
+        // `computer-players#stock-counted-with-home`
+        use crate::{Command, Piece, Target};
+        let (mut w, carrier) = crate::airfields::tests::fleet();
+        let house = Piece::Building(2);
+        let strike = Command::AirAttack {
+            base: Target::Unit(carrier),
+            at: [80.0, 50.0],
+            on: Some(house),
+        };
+        w.apply(1, strike).unwrap();
+        let out = w.units[w.sorties[0].plane.unwrap()].organization;
+        w.organizations[out].engaged = vec![house];
+        assert!(!super::counted(&w, out) && super::present(&w, out));
+        assert!(crate::computer::fighting::engaging(&w, house).contains(&Piece::Organization(out)));
+    }
+
     #[test]
     fn buildings_switched_off_are_left_out() {
         let mut w = crate::testing::headquarters();
