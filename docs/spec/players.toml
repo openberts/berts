@@ -30,7 +30,7 @@ How A stands to B:
 [[topic.rule]]
 id = "enemy-by-default"
 tags = ["code", "data"]
-text = '''Anything the map doesn't set is `ENEMY`: every player and team starts as an enemy of every other. Kohan II's maps do set some sides `NEUTRAL`: independent ones (the "Native - Passive" of its skirmish maps) and, in the tutorials and some campaign missions, major ones too.'''
+text = '''Anything the map doesn't set is `ENEMY`: every player and team starts as an enemy of every other. Both games' maps do set some sides `NEUTRAL`: mostly independent ones (such as the "Native - Passive" of Kohan II's skirmish maps), and in some campaign missions major ones too (AA's Hawaii, Kohan II's tutorials).'''
 
 [[topic.rule]]
 id = "team-allied-to-itself"
