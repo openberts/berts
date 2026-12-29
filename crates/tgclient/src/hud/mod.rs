@@ -52,7 +52,7 @@ impl Plugin for HudPlugin {
             Update,
             (
                 LayOut
-                    .after(crate::object_display::choose)
+                    .after(crate::object_display::describe)
                     .after(crate::formations::light)
                     .before(crate::object_display::Refresh),
                 Draw.after(controls::Keep)

@@ -19,25 +19,28 @@ mod aim;
 mod card_buttons;
 mod layout;
 mod looks;
+mod menu;
 mod press;
 mod tips;
 mod tribute;
 
 pub(crate) use aim::{aim, right_click};
 pub(crate) use card_buttons::{
-    AimedFor, CARD_BUTTON, CardButton, card_order, hold_card_button, let_go_card_buttons,
-    press_card_button, show_card_buttons,
+    AimedFor, CARD_BUTTON, CardButton, card_asks, card_order, hold_card_button,
+    let_go_card_buttons, offer_card_orders, show_card_buttons,
 };
-pub(crate) use layout::{air_bases, allied, allies, builder, builds, contents, lit};
+pub(crate) use layout::{air_bases, allied, allies, builder, builds};
 pub(crate) use looks::{Looks, Quantity, setup};
+pub(crate) use menu::{ActionMenu, Actions, draw_slots, offer};
+use menu::{Described, describe};
 pub(crate) use press::{act, widget};
 pub(crate) use tips::Row;
+pub(crate) use tips::favourite_whys;
 pub(crate) use tips::{Said, Tip, fill, hover, required, tell};
-pub(crate) use tips::{favourite_whys, whys};
 
 use bevy::prelude::*;
 use tgdata::CommandId;
-use tgsim::{Lacking, Researchable};
+use tgsim::Lacking;
 
 use crate::control_groups::ControlGroups;
 use crate::favourites::{self, Favourite};
@@ -403,24 +406,11 @@ pub enum Entry {
 #[derive(Component)]
 pub struct Slot(pub usize);
 
-/// What the grid holds now, as [`fill_slots`] works it out for the keys
-/// and whichever interface draws it.
+/// What there is to show besides the menu's [`Action`]s.
 #[derive(Resource, Default, PartialEq)]
 pub struct Shown {
     /// Whether the selection is the player's to command, so has a grid.
     pub(crate) commanded: bool,
-    /// What each slot holds.
-    pub(crate) entries: [Option<Entry>; SLOTS],
-    /// How each slot's button shows.
-    pub faces: [Option<Face>; SLOTS],
-    /// The commands each slot's button sends, as the game names them.
-    pub(crate) carries: [Vec<String>; SLOTS],
-    /// What scripts call each slot's button, by what it does.
-    pub(crate) names: [Option<String>; SLOTS],
-    /// What the player lacks for each recruit the menu offers, and how
-    /// each research it lists stands.
-    lacks: Vec<Lacking>,
-    researches: Vec<Researchable>,
     /// What's in each slot of the favourites bar, while it's up.
     pub(crate) favourites: Option<Vec<Option<Favourite>>>,
 }
@@ -450,16 +440,6 @@ pub struct Designs<'w> {
     local: Res<'w, Local>,
     looks: Option<Res<'w, favourites::Looks>>,
     kept: Res<'w, favourites::Favourites>,
-}
-
-/// How a slot's button shows, whichever interface draws it.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Face {
-    pub icon: Option<Handle<Image>>,
-    /// Whether pressing it can do anything now; its icon's greyed if not.
-    pub ready: bool,
-    /// The colour its icon is drawn in, where it's an ally's.
-    pub tint: Option<[f32; 3]>,
 }
 
 /// The slot whose press was just refused and why, said while the cursor
@@ -558,124 +538,17 @@ pub struct SlotClick(pub Option<crate::ui::Click>);
 /// Has the grid's buttons, of either interface, sound when pressed only
 /// while a press can do something.
 pub fn sound_slots(
-    shown: Res<Shown>,
+    actions: Actions,
     slots: Query<(Entity, &Slot, Option<&SlotClick>, Has<crate::ui::Click>)>,
     mut commands: Commands,
 ) {
     for (id, slot, own, clicks) in &slots {
-        let ready = shown.faces[slot.0].as_ref().is_some_and(|f| f.ready);
+        let ready = actions.at(slot.0).is_some_and(|a| a.face.ready);
         let click = own.map_or(Some(crate::ui::Click::COMMAND), |own| own.0);
         match (click.filter(|_| ready), clicks) {
             (Some(click), false) => _ = commands.entity(id).try_insert(click),
             (None, true) => _ = commands.entity(id).try_remove::<crate::ui::Click>(),
             _ => {}
-        }
-    }
-}
-
-/// Fills the grid's slots for the page and the selection, for its keys
-/// and whichever interface draws it.
-#[allow(clippy::too_many_arguments)]
-pub fn fill_slots(
-    page: Res<Page>,
-    selection: Res<Selection>,
-    sim: Res<Sim>,
-    looks: Res<Looks>,
-    (local, mut last_people): (Res<Local>, bevy::ecs::system::Local<Vec<u32>>),
-    (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
-    designs: Designs,
-    mut shown: ResMut<Shown>,
-) {
-    // The orders change every frame the sim's played, so who's playing is
-    // compared with last time instead.
-    let people = crate::chat::people(&orders, local.0);
-    let moved = page.is_changed()
-        || selection.is_changed()
-        || sim.is_changed()
-        || looks.is_changed()
-        || local.is_changed()
-        || groups.is_changed()
-        || designs.kept.is_changed()
-        || *last_people != people;
-    if !moved {
-        return;
-    }
-    *last_people = people.clone();
-    let behavior = groups.behavior(selection.organizations());
-    // Others' things have no buttons of their own, nor anything for a key
-    // to press, but a player with allies has the team commands whatever
-    // is selected.
-    let now = match crate::selection::commanded(&sim.0, local.0, &selection) {
-        true => contents(
-            *page, &sim.0, &looks, &selection, local.0, behavior, &people,
-        ),
-        false if allied(&sim.0, local.0) => {
-            let nothing = crate::Selection::Nothing;
-            contents(*page, &sim.0, &looks, &nothing, local.0, None, &people)
-        }
-        false => Shown::default(),
-    };
-    let mut now = now;
-    if now.commanded && crate::selection::commanded(&sim.0, local.0, &selection) {
-        now.favour(*page, selection.building(), &designs, &looks);
-    }
-    // The player's own flare has Cancel, its only command, as well.
-    let own = (selection.flare().and_then(|id| sim.0.flare(id)))
-        .is_some_and(|f| Some(f.owner) == local.0);
-    if own
-        && *page == Page::Orders
-        && let Some(slot) = looks.cancel_flare.0.map(|p| p.slot).filter(|&s| s < SLOTS)
-    {
-        now.commanded = true;
-        now.entries[slot] = Some(Entry::CancelFlare);
-        now.faces[slot] = Some(Face {
-            icon: looks.cancel_flare.1.icon.clone(),
-            ready: true,
-            tint: None,
-        });
-    }
-    call_slots(&mut now, *page, &sim.0, &looks, &selection, local.0);
-    shown.set_if_neq(now);
-}
-
-/// Names each of `shown`'s slots by what it does, with the
-/// commands each sends.
-fn call_slots(
-    shown: &mut Shown,
-    page: Page,
-    sim: &tgsim::World,
-    looks: &Looks,
-    selection: &Selection,
-    local: Option<u32>,
-) {
-    let (selected, building) = (selection.organizations(), selection.building());
-    let menu = looks.menu(sim, recruiter(sim, selection));
-    let list = building.map_or(&[][..], |b| sim.research_list(b));
-    let builds = builds(sim, selected);
-    // The ally page's buttons are named for the sides they're for.
-    let allies: Vec<String> = (allies(sim, local).into_iter())
-        .filter_map(|side| sim.sides.player(side))
-        .map(|p| p.name.clone())
-        .collect();
-    let escorted = match building {
-        Some(b) => sim.buildings[b].airbase.escort,
-        None => layout::escorted(sim, selected).unwrap_or(false),
-    };
-    for slot in 0..SLOTS {
-        let entry = shown.entries[slot]
-            .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
-            .filter(|e| !matches!(e, Entry::Research(i) if *i >= list.len()));
-        if let Some(entry) = entry {
-            let mut names = press::bound(entry, slot, page, (menu, &builds, &looks.team), list);
-            // Leaving out its widget's name.
-            names.pop();
-            shown.carries[slot] = names;
-            shown.names[slot] = press::called(
-                entry,
-                (menu, &builds, &looks.team),
-                list,
-                (&allies, escorted),
-            );
         }
     }
 }
@@ -700,15 +573,6 @@ pub(crate) fn offered_to(world: &mut World, selection: Selection) -> Vec<Offered
         .unwrap_or_default()
 }
 
-/// `entry`, with the order that only opens the Build menu given as the menu
-/// it opens.
-fn opens(entry: Entry) -> Entry {
-    match entry {
-        Entry::Order(i) if ORDERS[i].1 == Some(Give::Build) => Entry::Open(Menu::Build),
-        entry => entry,
-    }
-}
-
 /// [`offered_to`], as a system.
 #[allow(clippy::too_many_arguments)]
 fn offers(
@@ -726,40 +590,34 @@ fn offers(
     let behavior = groups.behavior(selected);
     let recruiter = recruiter(&sim.0, &selection);
     let menu = looks.menu(&sim.0, recruiter);
+    let from = menu::From {
+        sim: &sim.0,
+        looks: &looks,
+        local: local.0,
+        refusal: &Refusal::default(),
+        bindings: &bindings,
+        ally_names: &[],
+        log: log.as_deref(),
+    };
     let mut pages = vec![Page::Orders];
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(&page) = pages.get(at) {
         at += 1;
-        let mut shown = contents(page, &sim.0, &looks, &selection, local.0, behavior, &people);
-        call_slots(&mut shown, page, &sim.0, &looks, &selection, local.0);
+        let holds = layout::contents(page, &sim.0, &looks, &selection, local.0, behavior, &people);
+        let mut shown = Shown::default();
         shown.favour(page, building, &designs, &looks);
-        let on = (page, selected, building, recruiter);
-        let refusal = Refusal::default();
-        let whys = tips::whys_of(
-            on,
-            &sim.0,
-            &looks,
-            &shown,
-            &refusal,
-            &bindings,
-            log.as_deref(),
-        );
-        for slot in 0..SLOTS {
-            let (Some(entry), Some(name)) = (shown.entries[slot], &shown.names[slot]) else {
-                continue;
-            };
-            let why = whys[slot].clone();
-            let entry = opens(entry);
-            let delivered = match entry {
+        for Described { id, action, .. } in describe(&holds, page, &selection, &from) {
+            let why = action.why();
+            let delivered = match action.entry {
                 Entry::Recruit(i) => menu.get(i).is_some_and(|r| r.menu == Menu::Location),
                 _ => false,
             };
-            match entry {
-                Entry::Open(menu) if why.is_none() => pages.push(Page::Menu(menu)),
-                _ => out.push(Offered {
-                    entry,
-                    name: name.clone(),
+            match action.opens() {
+                Some(menu) if why.is_none() => pages.push(Page::Menu(menu)),
+                opens => out.push(Offered {
+                    entry: opens.map_or(action.entry, Entry::Open),
+                    name: id,
                     why,
                     delivered,
                 }),
@@ -902,16 +760,8 @@ mod tests {
         use crate::ui::Click;
 
         let mut world = World::new();
-        let ready = |ready| {
-            Some(Face {
-                icon: None,
-                ready,
-                tint: None,
-            })
-        };
-        let mut shown = Shown::default();
-        (shown.faces[0], shown.faces[1], shown.faces[2]) = (ready(true), ready(true), ready(false));
-        world.insert_resource(shown);
+        let mut action = |slot, ready| world.spawn(menu::tests::action(slot, "", ready)).id();
+        let [_, _, third] = [action(0, true), action(1, true), action(2, false)];
         let plain = world.spawn(Slot(0)).id();
         let silenced = world.spawn((Slot(1), SlotClick(None))).id();
         let waiting = world.spawn((Slot(2), SlotClick(Some(Click::PUSH)))).id();
@@ -923,26 +773,11 @@ mod tests {
         assert!(!clicks(&world, silenced));
         assert!(!clicks(&world, waiting));
         // Once a press can do something, and until it can't.
-        world.resource_mut::<Shown>().faces[2] = ready(true);
+        world.get_mut::<menu::Action>(third).unwrap().face.ready = true;
         world.run_system(settle).unwrap();
         assert!(clicks(&world, waiting));
-        world.resource_mut::<Shown>().faces[2] = ready(false);
+        world.get_mut::<menu::Action>(third).unwrap().face.ready = false;
         world.run_system(settle).unwrap();
         assert!(!clicks(&world, waiting));
-    }
-
-    #[test]
-    fn a_button_taken_down_as_its_named_is_left_be() {
-        let mut shown = Shown::default();
-        shown.names[0] = Some("action.move".into());
-        let mut app = App::new();
-        app.insert_resource(shown);
-        app.world_mut().spawn(Slot(0));
-        app.world_mut().spawn((Slot(1), crate::ui::called("gone")));
-        let take_down = |slots: Query<Entity, With<Slot>>, mut commands: Commands| {
-            slots.iter().for_each(|e| commands.entity(e).despawn());
-        };
-        app.add_systems(Update, (take_down, sound_slots).chain_ignore_deferred());
-        app.update();
     }
 }

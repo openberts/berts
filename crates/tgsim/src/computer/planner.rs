@@ -264,8 +264,7 @@ pub(super) enum Work {
 }
 
 impl Work {
-    /// The one thing the goal concerns and takes, where it's worth its
-    /// priority with it and nothing without
+    /// The one thing the goal concerns and takes, but for a recover goal's
     /// ([computer-players#unit-specific-goals]).
     ///
     /// [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
@@ -273,6 +272,7 @@ impl Work {
         match *self {
             Work::Pack { building } => Some(Member::Building(building)),
             Work::GiveThing { member, .. } => member,
+            Work::Replace { organization, .. } => Some(Member::Organization(organization)),
             _ => None,
         }
     }
@@ -736,7 +736,7 @@ impl Planner {
     }
 
     /// Replaces the goals a change of mood remakes: they start with no
-    /// units, no region explored last and no inertia.
+    /// units, no region explored last, no inertia and no order drawn.
     fn new_mood(&mut self) {
         for (m, _) in self.serving.extract_if(|_, k| k.remade_by_mood()) {
             if let Member::Organization(r) = m {
@@ -745,6 +745,7 @@ impl Planner {
         }
         self.carried.retain(|k, _| !k.remade_by_mood());
         self.fighting.new_mood();
+        self.operations.new_mood();
     }
 
     /// One planning think's orders, and its gifts to allies, which go

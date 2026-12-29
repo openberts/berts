@@ -21,6 +21,14 @@ of supply and control, an economy of upkeep, random maps and a map editor.
 The engine this project reimplements is TimeGate's own, over a graphics engine licensed from
 Numerical Design Limited (NDL).
 
+<p>
+<img src="screenshots/original-k2-main-menu.jpg" width="49%" alt="The original K2's main menu">
+<img src="screenshots/original-aa-main-menu.jpg" width="49%" alt="The original AA's main menu">
+</p>
+
+*The main menus of the original K2 and AA. These two images are copyright of the games' owners and
+aren't covered by this project's license.*
+
 - **2002**: K2 is shown at E3, [to be powered by NDL's NetImmerse](https://www.gamespot.com/articles/e3-2002-kohan-ii-unveiled-impressions/1100-2866945/).
 - **2003**: NetImmerse [becomes Gamebryo](https://en.wikipedia.org/wiki/Gamebryo). Atari and
   TimeGate [announce AA](https://worthplaying.com/article/2003/5/13/news/10094-new-axis-allies-experience-announced/)

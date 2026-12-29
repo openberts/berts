@@ -1,8 +1,8 @@
 //! The controls of the match's panels, for either interface to draw: the
-//! control panel's buttons, the idle buttons, the command grid, the group
-//! strip and the special operations. Each asks for what its key does, so
-//! what it does is wherever that's answered, and it's kept here as chosen,
-//! as disabled and as hidden as the match has it.
+//! control panel's buttons, the idle buttons, the command grid, the object
+//! display, the group strip and the special operations. Each asks for what
+//! its key does, so what it does is wherever that's answered, and it's kept
+//! here as chosen, as disabled and as hidden as the match has it.
 //!
 //! They're there whichever interface is up, though an interface needn't
 //! draw them all, or always.
@@ -12,9 +12,10 @@ use bevy::ui::InteractionDisabled;
 
 use crate::components::{Control, ControlOf};
 use crate::displays::{Displays, PANELS, Panel};
-use crate::drawn::{self, Draws};
+use crate::drawn;
 use crate::idle::Idle;
 use crate::intent::Asks;
+use crate::object_display::ObjectControls;
 use crate::ui::{Chosen, layer};
 use crate::{Loaded, Local, Screen, Sim, actions, chat, clock, control_groups, keys, special_ops};
 
@@ -30,7 +31,7 @@ impl Plugin for ControlsPlugin {
                     .chain()
                     .after(clock::follow)
                     .after(crate::idle::refresh)
-                    .after(actions::fill_slots)
+                    .after(actions::draw_slots)
                     .after(crate::displays::Keys)
                     .before(super::Draw)
                     .run_if(in_state(Screen::Match)),
@@ -53,8 +54,6 @@ pub(crate) enum HudControl {
     Faster,
     Panel(Panel),
     Idle(Idle),
-    /// The grid's slot, called by what's in it, and hidden while empty.
-    Slot(usize),
     /// Selects the control group, by its place from 0.
     Group(usize),
     /// The special operation, by its place in the faction's list.
@@ -73,7 +72,6 @@ impl HudControl {
             HudControl::Faster => clock::SPEED_UP.into(),
             HudControl::Panel(panel) => panel.keys().0.into(),
             HudControl::Idle(idle) => idle.asks().into(),
-            HudControl::Slot(n) => actions::widget(n),
             HudControl::Group(n) => control_groups::select_group(n),
             HudControl::Operation(n) => special_ops::action(n),
         }
@@ -92,7 +90,7 @@ impl HudControl {
             HudControl::Panel(panel) => panel.called().into(),
             HudControl::Idle(idle) => idle.called().into(),
             HudControl::Group(n) => format!("group.{}", n + 1),
-            HudControl::Slot(_) | HudControl::Operation(_) => String::new(),
+            HudControl::Operation(_) => String::new(),
         }
     }
 
@@ -185,6 +183,7 @@ fn describe(
                 spawned.insert(Chosen(false));
             }
         }
+        root
     };
     let plain = |control: HudControl| (control, control.id(), control.said(&strings).0);
     let buttons = [
@@ -198,12 +197,8 @@ fn describe(
     let panels = PANELS.map(HudControl::Panel);
     panel(buttons.into_iter().chain(panels).map(plain).collect());
     panel(Idle::ALL.map(HudControl::Idle).map(plain).into());
-    panel(
-        (0..actions::SLOTS)
-            .map(HudControl::Slot)
-            .map(plain)
-            .collect(),
-    );
+    // Which offer their own.
+    let (menu, object) = (panel(Vec::new()), panel(Vec::new()));
     panel(
         (0..control_groups::GROUPS)
             .map(HudControl::Group)
@@ -216,13 +211,15 @@ fn describe(
         (HudControl::Operation(op.index), id, op.name.clone())
     };
     panel(operations.map(operation).collect());
+    commands.entity(menu).insert(actions::ActionMenu);
+    commands.entity(object).insert(ObjectControls);
+    crate::formations::describe(&mut commands, object);
 }
 
 /// How a [`HudControl`] stands.
 type Standing = (
     Entity,
     &'static HudControl,
-    &'static mut Control,
     &'static mut Visibility,
     Option<&'static mut Chosen>,
     Has<InteractionDisabled>,
@@ -238,10 +235,9 @@ fn keep(
     chat: Res<chat::Chat>,
     displays: Res<Displays>,
     idle: Res<crate::idle::Shown>,
-    grid: Res<actions::Shown>,
     (sim, local): (Option<Res<Sim>>, Res<Local>),
 ) {
-    for (entity, &which, mut control, mut visibility, chosen, disabled) in &mut controls {
+    for (entity, &which, mut visibility, chosen, disabled) in &mut controls {
         let on = match which {
             HudControl::Pause => pause.paused,
             HudControl::SupplyBorder => border.0,
@@ -269,13 +265,6 @@ fn keep(
         }
         let there = match which {
             HudControl::Idle(kind) => idle.get(kind),
-            HudControl::Slot(n) => {
-                let id = grid.names[n].as_deref().unwrap_or_default();
-                if control.id != id {
-                    control.id = id.into();
-                }
-                !id.is_empty()
-            }
             _ => true,
         };
         visibility.set_if_neq(crate::ui::visible(there));
@@ -284,32 +273,26 @@ fn keep(
 
 /// Hides the panels for as long as the letterbox hides the interface. The
 /// curtains hide what's drawn only while a frame is, which would leave the
-/// controls there to use in between.
+/// controls there to use in between. The object display's are hidden too
+/// while the favourites bar is in its place.
 fn hide(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
-    mut panels: Query<&mut Visibility, With<HudPanel>>,
+    shown: Option<Res<actions::Shown>>,
+    mut panels: Query<(&mut Visibility, Has<ObjectControls>), With<HudPanel>>,
 ) {
     let up = crate::curtains::interface_up(sim, fixed);
-    for mut visibility in &mut panels {
-        visibility.set_if_neq(crate::ui::visible(up));
+    let favourites = shown.is_some_and(|s| s.favourites.is_some());
+    for (mut visibility, object) in &mut panels {
+        let there = up && !(object && favourites);
+        visibility.set_if_neq(crate::ui::visible(there));
     }
 }
 
 /// Has `button`, being spawned, draw the match's `which` control, and use
 /// it when pressed.
 pub(crate) fn draws(button: &mut EntityCommands, which: HudControl) {
-    button.queue(move |mut button: EntityWorldMut| {
-        let control = button.world_scope(|world| {
-            let mut controls = world.query::<(Entity, &HudControl)>();
-            let mut found = controls.iter(world).filter(|&(_, c)| *c == which);
-            found.next().map(|(entity, _)| entity)
-        });
-        match control {
-            Some(control) => _ = button.insert(Draws(control)).observe(drawn::presses),
-            None => warn!("the match has no {which:?} for the interface to draw"),
-        }
-    });
+    drawn::draws_the(button, which);
 }
 
 #[cfg(test)]
@@ -332,7 +315,6 @@ mod tests {
             .init_resource::<chat::Chat>()
             .init_resource::<Displays>()
             .init_resource::<crate::idle::Shown>()
-            .init_resource::<actions::Shown>()
             .insert_resource(Local(Some(1)))
             .insert_resource(Sim(special_ops::tests::operating(0.0)))
             .insert_resource(special_ops::tests::panel())
@@ -370,20 +352,6 @@ mod tests {
         }
         components::activate(app.world_mut(), "group.3").unwrap();
         assert_eq!(asked(&mut app), [control_groups::select_group(2)]);
-    }
-
-    #[test]
-    fn a_slots_control_is_called_by_whats_in_it_and_gone_while_its_empty() {
-        let mut app = app();
-        let there = |app: &mut App| components::read(app.world_mut(), "action.move").is_some();
-        assert!(!there(&mut app));
-        app.world_mut().resource_mut::<actions::Shown>().names[4] = Some("action.move".into());
-        app.update();
-        components::activate(app.world_mut(), "action.move").unwrap();
-        assert_eq!(asked(&mut app), [actions::widget(4)]);
-        app.world_mut().resource_mut::<actions::Shown>().names[4] = None;
-        app.update();
-        assert!(!there(&mut app));
     }
 
     #[test]
@@ -441,28 +409,27 @@ mod tests {
     #[test]
     fn a_button_drawing_one_goes_by_its_name_looks_as_it_does_and_uses_it() {
         let mut app = app();
-        app.world_mut().resource_mut::<actions::Shown>().names[0] = Some("action.stop".into());
         let mut commands = app.world_mut().commands();
         let mut button = commands.spawn_empty();
-        draws(&mut button, HudControl::Slot(0));
+        draws(&mut button, HudControl::Idle(Idle::Detached));
         let button = button.id();
-        app.update();
         let called = |app: &App| {
             let id = app.world().get::<crate::ui::ButtonId>(button);
             id.map(|id| id.0.clone())
         };
-        assert_eq!(called(&app).as_deref(), Some("action.stop"));
+        app.update();
+        assert_eq!(called(&app), None, "nothing's idle");
+        app.insert_resource(crate::idle::Shown::all());
+        app.update();
+        assert_eq!(called(&app).as_deref(), Some(Idle::Detached.called()));
         app.world_mut().trigger(Activate { entity: button });
         app.world_mut().flush();
-        assert_eq!(asked(&mut app), [actions::widget(0)]);
+        assert_eq!(asked(&mut app), [Idle::Detached.asks()]);
         // Another mouse button's click isn't a use of it.
         let mut held = app.world_mut().entity_mut(button);
         held.insert(crate::intent::NotLeft);
         app.world_mut().trigger(Activate { entity: button });
         app.world_mut().flush();
         assert!(asked(&mut app).is_empty());
-        app.world_mut().resource_mut::<actions::Shown>().names[0] = None;
-        app.update();
-        assert_eq!(called(&app), None);
     }
 }

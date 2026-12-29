@@ -1,7 +1,7 @@
 //! The original's interface: its in-match panels, drawn from its layouts
 //! (see [`tgdata::widgets`]), over a view of their 4:3 shape. They're
 //! their pictures as they look at rest, the command grid's buttons, which
-//! show what [`actions::Shown`](crate::actions::Shown) holds and ask for
+//! show what [`Actions`] holds and ask for
 //! their widget by name when pressed, other buttons that ask for what
 //! their keys do, such as pausing, the resource bars, the object display,
 //! and the one pane every tooltip is said in. What they show is shared
@@ -51,7 +51,7 @@ pub(crate) use object::{Cards, fill_bars};
 
 use super::controls::{HudControl, draws};
 use super::{Hud, InMatch};
-use crate::actions::{COLUMNS, ROWS, Shown, Slot};
+use crate::actions::{Actions, COLUMNS, ROWS, Slot};
 use crate::displays::Panel;
 use crate::idle::Idle;
 use crate::intent::Asks;
@@ -1160,7 +1160,6 @@ impl Built {
             Blocks,
             RelativeCursorPosition::default(),
         ));
-        draws(&mut button, HudControl::Slot(slot));
         button
             .with_children(|button| {
                 for (element, image) in self.frame {
@@ -1178,6 +1177,7 @@ impl Built {
                     Pickable::IGNORE,
                 ));
             })
+            .observe(crate::drawn::presses)
             .observe(hold);
     }
 }
@@ -1498,7 +1498,7 @@ fn grey_icons(
 /// puts it in.
 #[allow(clippy::type_complexity)]
 pub fn show_grid(
-    shown: Res<Shown>,
+    actions: Actions,
     mouse: Res<ButtonInput<MouseButton>>,
     mut buttons: Query<(&mut GridButton, &Slot, &Hovered, &Children, &mut Visibility)>,
     mut frames: Query<(&Shows, &mut Visibility), Without<GridButton>>,
@@ -1511,7 +1511,7 @@ pub fn show_grid(
             button.0.retain(|&b| mouse.pressed(b));
         }
         let pressed = !button.0.is_empty();
-        let face = shown.faces[slot.0].as_ref();
+        let face = actions.at(slot.0).map(|a| &a.face);
         // An empty slot has no button, only the panel's picture.
         visibility.set_if_neq(crate::ui::visible(face.is_some()));
         let Some(face) = face else {

@@ -342,16 +342,12 @@ pub fn emblem(
 
 /// The button under the card of the organization at `r`, at `place` in
 /// the card, which [`show_card_buttons`] gives the icon of what it orders.
-fn card_button(s: &mut ChildSpawnerCommands, sim: &tgsim::World, place: [f32; 4], r: usize) {
+fn card_button(s: &mut ChildSpawnerCommands, place: [f32; 4], r: usize) {
     let [left, top, width, height] = place;
-    let id = card_button_called(sim, r);
-    s.spawn((
+    let mut button = s.spawn((
         crate::actions::CardButton(r),
         OwnCardButton,
-        Button,
-        ui::called(id),
         ui::Click::PUSH,
-        Pickable::default(),
         // Hidden until it's known to have an order to give.
         Visibility::Hidden,
         Node {
@@ -374,6 +370,7 @@ fn card_button(s: &mut ChildSpawnerCommands, sim: &tgsim::World, place: [f32; 4]
             Pickable::IGNORE,
         )],
     ));
+    draws(&mut button, Part::CardOrder(r));
 }
 
 /// A card button of this interface's, not the original's.
@@ -525,7 +522,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                             ..at(place.x, place.y, card.x, card.y)
                         });
                         let mut card = cards.spawn((card, says(Says::Unit(u))));
-                        shows_alone(&mut card, Some(Target::Unit(u)), &unit_called(sim, u));
+                        draws(&mut card, Part::Unit(u));
                         centres(&mut card, Says::Unit(u));
                         card.with_children(|card| {
                             card.spawn((
@@ -581,7 +578,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                             .with_children(|s| {
                                 cards.draw(s, self.shows.reborrow(), r);
                                 if let (false, Some(place)) = (lone, cards.button()) {
-                                    card_button(s, self.shows.sim, place, r);
+                                    card_button(s, place, r);
                                 }
                             });
                     });
@@ -660,7 +657,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 ));
                 picker.spawn(choices).with_children(|well| {
                     for n in 0..crate::formations::MOST {
-                        well.spawn((
+                        let mut choice = well.spawn((
                             crate::formations::button_bundle(n),
                             crate::formations::StandIns,
                             Node {
@@ -674,8 +671,9 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                             Surface::Clear,
                             Edge::Clear,
                             children![(crate::formations::FormationIcon, picture())],
-                        ))
-                        .observe(chose_formation);
+                        ));
+                        choice.observe(chose_formation);
+                        crate::formations::draws(&mut choice, n);
                     }
                 });
             });
@@ -757,7 +755,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     /// The portrait's box, holding `template`'s picture until [`portray`]
     /// has a portrait to show there, over a bar filled as `fill` says, both
     /// giving `of`'s tooltip.
-    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>) {
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says) {
         let picture = self.shows.picture(template);
         let [left, top, width, height] = PORTRAIT_BOX;
         let [in_left, in_top, _, in_bottom] = PORTRAIT_IN;
@@ -772,7 +770,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             let backdrop = BackgroundColor(Color::BLACK);
             let mut portrait = display.spawn((inside, backdrop, says(of)));
             centres(&mut portrait, of);
-            shows_alone(&mut portrait, alone, PORTRAIT_CALLED);
+            draws(&mut portrait, Part::Portrait);
             portrait.with_child((
                 Node {
                     width: percent(100),
@@ -838,7 +836,6 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     fn places(&mut self, building: Option<usize>) {
         let slots = self.shows.detail.slots.clone();
         let count = slots.len();
-        let names = self.shows.place_names(&slots, building);
         for (i, place) in slots.into_iter().enumerate() {
             let [left, top] = slot_at(i, count);
             let node = at(left, top, SLOT.x, SLOT.y);
@@ -846,7 +843,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             let [left, top, side] = SLOT_BANNER;
             let inside = at(left, top, side, side);
             let held = self.shows.held(place, building);
-            held.hook(&mut card, names[i].as_ref());
+            held.hook(&mut card, i);
             match held {
                 Holding::Organization(r) => {
                     card.with_children(|card| {
@@ -975,7 +972,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 says(Says::Organization(r)),
             ));
             centres(&mut flag, Says::Organization(r));
-            commands_all(&mut flag, r);
+            draws(&mut flag, Part::Banner);
             flag.with_children(|card| {
                 efficiency(&mut self.shows, card, at(0.0, 6.0, 63.0, 2.0), r);
                 banner(
@@ -1002,7 +999,6 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
         let queue = self.shows.detail.queued.clone();
         // A truck commissioned shows its building's button.
         let pictures: Vec<_> = queue.iter().map(|t| self.shows.picture(t)).collect();
-        let names = queue_called(&queue);
         self.commands.entity(self.root).with_children(|display| {
             for (i, picture) in pictures.into_iter().enumerate().take(MAX_QUEUED) {
                 let node = match i {
@@ -1022,9 +1018,8 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                     place: i,
                     held: false,
                 };
-                let card = (framed(node), picture_node(picture), Button, Queued(of, i));
-                let id = ui::called(names[i].clone().unwrap_or_default());
-                display.spawn((card, id, says(says_of))).observe(cancel);
+                let card = (framed(node), picture_node(picture), says(says_of));
+                draws(&mut display.spawn(card), Part::Queued(i));
             }
             if !queue.is_empty() {
                 let says_of = Says::Queued {

@@ -886,7 +886,6 @@ fn plays(app: &mut App) {
         .add_observer(formations::on_press)
         .add_observer(formations::on_activate)
         .add_observer(actions::hold_card_button)
-        .add_observer(actions::press_card_button)
         .add_observer(control_groups::press)
         .add_observer(company_editor::right_click)
         .add_message::<messages::Refused>()
@@ -1070,9 +1069,10 @@ fn plays(app: &mut App) {
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
                     company_editor::keep,
-                    actions::fill_slots,
+                    actions::offer,
                     favourites::name,
                     button_flashes::follow,
+                    actions::draw_slots,
                     actions::sound_slots,
                     actions::hover,
                     actions::tell,
@@ -1082,6 +1082,8 @@ fn plays(app: &mut App) {
                     .after(object_display::Refresh),
                 (
                     object_display::choose,
+                    object_display::describe,
+                    actions::offer_card_orders.before(hud::controls::Keep),
                     (
                         (
                             object_display::fill_bars,
@@ -1101,7 +1103,9 @@ fn plays(app: &mut App) {
                     formations::light,
                     formations::press.after(keys::send).before(carry_out),
                     formations::show,
-                    formations::name,
+                    formations::offer
+                        .after(object_display::choose)
+                        .before(hud::controls::Keep),
                 )
                     .chain(),
                 (
