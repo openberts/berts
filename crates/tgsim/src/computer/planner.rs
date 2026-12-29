@@ -5,14 +5,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tgdata::sai::{Ego, Filter, Profile};
-use tgdata::{Id, Statistic};
+use tgdata::{FogSetting, Id, Statistic};
 
 use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
     giving, keeping, learning, operations,
 };
-use crate::{Command, Piece, World};
+use crate::{Command, Piece, Seen, World};
 
 /// How near a unit already sent somewhere has to be headed to the place a
 /// goal wants it for the order not to be given again.
@@ -409,29 +409,65 @@ pub struct Planner {
     no_mood: bool,
 }
 
-/// What it watches for early in a match, to plan out of turn when it
-/// changes (computer-players#early-immediate-thinks).
+/// What it watches for, to plan out of turn on early in a match
+/// (computer-players#early-immediate-thinks).
 #[derive(Debug, Default)]
 struct News {
     /// The ids of its buildings going up.
     going_up: BTreeSet<u32>,
-    /// How many tiles it had explored.
-    explored: Option<usize>,
+    /// The ids of the settlement markers its side has seen, once it has
+    /// looked.
+    sighted: Option<BTreeSet<u32>>,
 }
 
 impl News {
-    /// Whether one of `player`'s buildings has been finished, or its units
-    /// have seen ground they hadn't, since it last looked.
+    /// Whether one of `player`'s buildings has been finished, or its side
+    /// has first seen a settlement marker with nothing on it, since it last
+    /// looked.
     fn came(&mut self, world: &World, player: u32) -> bool {
+        let finished = self.finished(world, player);
+        self.sighted(world, player) || finished
+    }
+
+    fn finished(&mut self, world: &World, player: u32) -> bool {
         let mine = (world.buildings.iter()).filter(|b| b.owner == player && !b.gone());
         let (going_up, up): (Vec<_>, Vec<_>) = mine.partition(|b| b.constructing);
         let finished = up.iter().any(|b| self.going_up.contains(&b.id));
         self.going_up = going_up.iter().map(|b| b.id).collect();
-        let explored = world.explored_tiles(player);
-        let seen = self.explored.is_some_and(|before| explored > before);
-        self.explored = Some(explored);
-        finished || seen
+        finished
     }
+
+    fn sighted(&mut self, world: &World, player: u32) -> bool {
+        // A side may have explored ground before this player first looks, in
+        // a saved game: what's there isn't new to it. Where all the map
+        // starts explored that says nothing of what it has seen.
+        let first = self.sighted.is_none();
+        let enough = match first && world.fog.setting == FogSetting::Full {
+            true => Seen::Explored,
+            false => Seen::Visible,
+        };
+        let sighted = self.sighted.get_or_insert_default();
+        let allies = world.sharing_sight(player);
+        let mut news = false;
+        for p in world.settlement_markers() {
+            let prop = &world.props[p];
+            if !sighted.contains(&prop.id) && world.prop_seen_with(&allies, p) >= enough {
+                sighted.insert(prop.id);
+                news |= !first && !prop.covered();
+            }
+        }
+        news
+    }
+}
+
+/// Whether it's early enough in the match for `player` to plan out of turn
+/// on news (computer-players#early-immediate-thinks): `most` is the most
+/// settlements it may hold and `until` the last game time.
+fn early(world: &World, player: u32, most: usize, until: f32) -> bool {
+    // A settlement is held by whoever holds its centre now.
+    let held = |id| (world.buildings.iter()).any(|b| b.id == id && b.owner == player && !b.gone());
+    let settlements = (world.settlements.iter()).filter(|s| held(s.centre));
+    world.time <= until && settlements.count() <= most
 }
 
 impl Planner {
@@ -912,25 +948,6 @@ impl Planner {
         }
     }
 
-    /// Whether it's early enough in the match for `player` to plan out of
-    /// turn on news (computer-players#early-immediate-thinks): if not, it
-    /// forgets what it watched, so it starts afresh should that change.
-    /// `window` is the most settlements it may hold and the game time it
-    /// must be under.
-    fn early(&mut self, world: &World, player: u32, (most, until): (usize, f32)) -> bool {
-        // A settlement is held by whoever holds its centre now.
-        let held =
-            |id| (world.buildings.iter()).any(|b| b.id == id && b.owner == player && !b.gone());
-        let settlements = (world.settlements.iter())
-            .filter(|s| held(s.centre))
-            .count();
-        let early = settlements <= most && world.time < until;
-        if !early {
-            self.news = News::default();
-        }
-        early
-    }
-
     /// The period between plans, in game seconds.
     fn plan_period(&self) -> f32 {
         period(self.ego().goal_engine.general_settings.think_frequency)
@@ -967,11 +984,14 @@ impl ComputerPlayer for Planner {
         if let Some(ego) = ego {
             self.learning.watch(world, player, &ego.learning);
         }
-        let window = ego.map(|e| {
-            let settings = &e.goal_engine.general_settings;
-            let most = settings.immediate_think_on_build_max_settlements;
-            (most as usize, settings.immediate_think_on_build_max_time)
-        });
+        // It's news only as it happens: not once it's early again, or back on.
+        let news = self.news.came(world, player)
+            && ego.is_some_and(|e| {
+                let settings = &e.goal_engine.general_settings;
+                let most = settings.immediate_think_on_build_max_settlements;
+                let until = settings.immediate_think_on_build_max_time;
+                early(world, player, most as usize, until)
+            });
         // Switched off, it forgets nothing, and carries on once it's back.
         let lost = world.outcome(player) == crate::Outcome::Lost;
         let off = !world.computer_may_play(player) || (lost && self.profile.stops_when_lost);
@@ -990,12 +1010,8 @@ impl ComputerPlayer for Planner {
             self.fighting.note_fixed(world);
         }
         if off {
-            // What happens meanwhile isn't news once it's back.
-            self.news = News::default();
             return Vec::new();
         }
-        let news =
-            window.is_some_and(|w| self.early(world, player, w) && self.news.came(world, player));
         let now = world.time;
         let gap = self.profile.plan_gap;
         let mut batches = Vec::new();
