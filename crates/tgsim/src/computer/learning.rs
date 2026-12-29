@@ -88,21 +88,24 @@ impl Memory {
                 worth,
                 at: death.at,
             };
-            // What the attackers belong to, each once.
-            let mut credited: Vec<usize> = death
-                .attackers
-                .iter()
-                .map(|&u| world.units[u].organization)
-                .collect();
-            credited.sort_unstable();
-            credited.dedup();
+            // What the attackers belong to, each once: the building a
+            // company lives in rather than the company
+            // (`computer-players#learning-credited-settlement`).
+            let mut credited: Vec<Piece> = Vec::new();
+            for &u in &death.attackers {
+                let r = world.units[u].organization;
+                let piece = (world.home_of(r)).map_or(Piece::Organization(r), Piece::Building);
+                if !credited.contains(&piece) {
+                    credited.push(piece);
+                }
+            }
             if death.owner == player {
                 self.losses
                     .entry(death.kind.clone())
                     .or_default()
                     .push(note);
-                for &r in &credited {
-                    let notes = self.enemy.entry(Piece::Organization(r)).or_default();
+                for &piece in &credited {
+                    let notes = self.enemy.entry(piece).or_default();
                     notes.retain(|n| age(n.at, now) <= settings.cv_duration);
                     notes.push(note);
                 }
@@ -316,7 +319,7 @@ pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{at_war, member, organization, rifle, soldier};
+    use crate::testing::{at_war, member, organization, rifle, run_until, soldier};
 
     fn note(worth: f32, seconds_ago: f32, now: f32) -> Note {
         Note {
@@ -401,6 +404,37 @@ mod tests {
         assert_eq!(worths(&loser.enemy[&Piece::Organization(0)]), [0.75]);
         assert_eq!(worths(&loser.losses[&w.units[3].template]), [0.75]);
         assert!(loser.victories.is_empty());
+    }
+
+    #[test]
+    fn a_company_counts_with_its_home_until_it_loses_it() {
+        // `computer-players#stock-counted-with-home`,
+        // `computer-players#learning-credited-settlement`
+        use crate::denizens::tests::{HALL, MILL, town};
+        let mut w = town();
+        w.buildings[MILL].health = 10.0;
+        run_until(&mut w, 1.5, |w| !w.organizations.is_empty());
+        let foe = w.add_new_organization(organization(91, "squad", 2, member(90, [5.0, 5.0], 0.0)));
+        let victim = w.organizations[foe].units[0];
+        let company = w.organizations[0].units.clone();
+        let settings = Learning::default();
+        let credited = |w: &mut World| {
+            let mut memory = Memory::default();
+            memory.watch(w, 2, &settings);
+            for &u in &company {
+                w.units[u].target = Some(Target::Unit(victim));
+            }
+            w.note_death(Target::Unit(victim));
+            let death = w.deaths.last_mut().unwrap();
+            (death.value, death.attacking) = (15.0, 30.0);
+            memory.watch(w, 2, &settings);
+            memory.enemy.keys().copied().collect::<Vec<_>>()
+        };
+        assert!(!picture::counted(&w, 0));
+        assert_eq!(credited(&mut w), [Piece::Building(HALL)]);
+        w.turn_out(HALL);
+        assert!(picture::counted(&w, 0));
+        assert_eq!(credited(&mut w), [Piece::Organization(0)]);
     }
 
     /// Player 1's regiment of three and player 2's lone soldier.

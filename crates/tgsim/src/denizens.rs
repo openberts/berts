@@ -459,9 +459,28 @@ impl World {
     ///
     /// [morale#home-companies-steady]: ../../../docs/spec/morale.toml
     pub(crate) fn has_home(&self, r: usize) -> bool {
-        self.organizations[r].housed.is_some_and(|h| {
-            h.belongs && (self.building_by_id(h.home)).is_some_and(|b| !self.buildings[b].gone())
-        })
+        self.home_of(r).is_some()
+    }
+
+    /// The building the organization at `r` came out of, while it stands
+    /// and they still belong there.
+    pub(crate) fn home_of(&self, r: usize) -> Option<usize> {
+        let housed = self.organizations[r].housed.filter(|h| h.belongs)?;
+        (self.building_by_id(housed.home)).filter(|&b| !self.buildings[b].gone())
+    }
+
+    /// Whether the company at `r` has as many left as its required slots
+    /// ask for. One that's been saved and loaded has no trace of its dead.
+    fn complete(&self, r: usize) -> bool {
+        let Some(blueprint) = self.rules.blueprints.get(&self.organizations[r].template) else {
+            return true;
+        };
+        let required = &blueprint.layout().required;
+        let least: usize = (blueprint.numbers().into_iter().enumerate())
+            .filter(|&(slot, _)| required.get(slot) == Some(&true))
+            .map(|(_, number)| number)
+            .sum();
+        self.survivors(r).count() >= least
     }
 
     /// Whether the organization at `r` is on its way home, which it lets no
@@ -531,10 +550,11 @@ impl World {
         if !(done && looked) && !self.on_beat(b) {
             return;
         }
-        let able = organization.units.iter().all(|&u| {
-            let unit = &self.units[u];
-            unit.alive() && self.works(&self.buildings[b].template, &unit.template)
-        });
+        let able = self.complete(r)
+            && organization.units.iter().all(|&u| {
+                let unit = &self.units[u];
+                unit.alive() && self.works(&self.buildings[b].template, &unit.template)
+            });
         let job = self.job_for(r, b).filter(|_| able);
         match job {
             Some(i) if organization.task.mending != Some(Piece::Building(i)) => {
@@ -986,6 +1006,19 @@ pub(crate) mod tests {
         run_until(&mut w, 1.5, |w| out(w).len() == 1);
         w.hand_over(HALL, 3);
         assert!(w.organizations[0].owner == 3 && w.has_home(0));
+    }
+
+    #[test]
+    fn a_company_missing_someone_goes_home_even_once_loaded() {
+        // `settlements#changing-jobs`
+        let mut w = town();
+        w.buildings[MILL].health = 10.0;
+        run_until(&mut w, 1.5, |w| out(w).len() == 1);
+        // A save holds only the living.
+        let lost = w.organizations[0].units.pop().unwrap();
+        w.units[lost].left = Some(crate::Left::Disbanded(w.time));
+        run(&mut w, 1.1);
+        assert!(w.going_home(0));
     }
 
     #[test]
