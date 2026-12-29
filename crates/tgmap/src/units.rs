@@ -1238,6 +1238,20 @@ impl Recruits {
         })
     }
 
+    /// The unit type in each filled slot of each organization template's
+    /// layout but the primary one, by template.
+    pub fn followers(&self) -> HashMap<Id, Vec<Id>> {
+        (self.components.iter())
+            .filter_map(|(template, component)| {
+                let primary = self.layouts.get(&component.layout)?.primary;
+                let slots = component.slots.iter().enumerate();
+                let units = slots.filter(|&(i, _)| Some(i) != primary);
+                let units = units.filter_map(|(_, unit)| unit.clone());
+                Some((template.clone(), units.collect()))
+            })
+            .collect()
+    }
+
     /// What organizations of `template` can be designed from, if it has a
     /// layout and can be raised.
     pub fn blueprint(&self, template: &str) -> Option<Blueprint> {

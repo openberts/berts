@@ -95,14 +95,41 @@ pub enum ShownAs {
 pub enum Statistic {
     /// A count, held now or added up as play goes.
     Count(Count),
-    /// A favourite thing, with no number.
-    Favorite,
+    /// A favourite, with no number.
+    Favorite(Favorite),
     /// The total of a resource produced since play began.
     Production(Id),
     /// A resource's net amount a minute.
     Rate(Id),
     /// A weighted sum of other statistics.
     Score(Score),
+}
+
+/// What a side has the highest tally of, by what's tallied
+/// ([scoring#favourite-tallies]).
+///
+/// [scoring#favourite-tallies]: ../../../docs/spec/scoring.toml
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Favorite {
+    Unit,
+    Hero,
+    Building,
+    Enemy,
+    Organization,
+}
+
+impl Favorite {
+    /// The favourite the data calls `id`, in any case.
+    fn named(id: &Id) -> Option<Favorite> {
+        Some(match id.as_str().to_ascii_uppercase().as_str() {
+            "FAVORITE_UNIT" => Favorite::Unit,
+            "FAVORITE_HERO" => Favorite::Hero,
+            "FAVORITE_BUILDING" => Favorite::Building,
+            "FAVORITE_ENEMY" => Favorite::Enemy,
+            "FAVORITE_ORGANIZATION" => Favorite::Organization,
+            _ => return None,
+        })
+    }
 }
 
 /// A score: each statistic it adds up, with what it's multiplied by.
@@ -208,6 +235,7 @@ pub struct CountedAs {
     pub building: Option<BuildingKind>,
     /// Whether it's what another building is upgraded into.
     pub upgrade: bool,
+    pub wall: bool,
     /// Whether it's a city's centre, which claims a zone: the buildings
     /// round it have a city part too, with none
     /// ([buildings#city-centre-zone]).
@@ -260,6 +288,7 @@ impl CountedAs {
             hero: element.is_some() && thing.experience_component.is_some(),
             building,
             upgrade,
+            wall: thing.wall_component.is_some(),
             city: city.is_some_and(|c| c.zone_radius.is_some_and(|r| r > 0.0)),
         }
     }
@@ -290,7 +319,9 @@ fn statistic(
     let kind = block.stat_type.as_deref().unwrap_or("VARIABLE");
     Ok(match kind.to_ascii_uppercase().as_str() {
         "VARIABLE" => Statistic::Count(Count::named(id).ok_or("is no count the game keeps")?),
-        "FAVORITE" => Statistic::Favorite,
+        "FAVORITE" => {
+            Statistic::Favorite(Favorite::named(id).ok_or("is no favourite the game keeps")?)
+        }
         "PRODUCTION" => Statistic::Production(resource?),
         "RATE" => Statistic::Rate(resource?),
         "SCORE" => {
@@ -303,7 +334,7 @@ fn statistic(
                     .or_else(|| Count::named(&of).map(Statistic::Count));
                 match found {
                     None => return Err(format!("adds up {of}, which isn't defined before it")),
-                    Some(Statistic::Favorite) => {
+                    Some(Statistic::Favorite(_)) => {
                         return Err(format!("adds up {of}, which has no number"));
                     }
                     Some(statistic) => terms.push((statistic, term.factor.unwrap_or(1.0))),
@@ -439,6 +470,22 @@ mod tests {
     }
 
     #[test]
+    fn a_favourite_is_one_of_the_games_own_and_no_part_of_a_score() {
+        // `scoring#statistic-kinds`, `scoring#score`
+        let favourite =
+            |id: &str| format!("[Statistic]\n{{\n\tids = {id}\n\tstat_type = FAVORITE\n}}\n");
+        let text = [
+            favourite("FAVORITE_ENEMY"),
+            favourite("FAVORITE_COLOUR"),
+            "[Statistic template = ScoreStatistic]\n{\n\tids = fondness\n\
+                \t[Statistic]\n\tstat_ids = FAVORITE_ENEMY\n}\n"
+                .to_string(),
+        ];
+        let enemy = Statistic::Favorite(Favorite::Enemy);
+        assert_eq!(read(&text.concat()), [(Id::from("FAVORITE_ENEMY"), enemy)]);
+    }
+
+    #[test]
     fn a_score_adds_up_counts_and_the_statistics_before_it() {
         let score = |id: &str, of: &str, factor: &str| {
             format!(
@@ -534,6 +581,8 @@ mod tests {
         assert_eq!(kind(wall, true), Some(BuildingKind::Structure));
         assert_eq!(kind(wall, false), Some(BuildingKind::Other));
         assert_eq!(kind("", false), None);
+        assert!(of("[ConstructionComponent]\n[WallComponent]\n", false).wall);
+        assert!(!of(depot, false).wall);
         let town = |radius: u32| {
             let city = format!("{depot}[CityComponent]\nzone_radius = {radius}\n");
             of(&city, false)

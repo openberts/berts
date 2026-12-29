@@ -141,7 +141,7 @@ pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
-pub use scoring::{Recorded, Tally};
+pub use scoring::{Favored, Recorded, Tally};
 pub use sealift::SavedTrip;
 use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;

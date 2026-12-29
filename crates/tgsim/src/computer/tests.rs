@@ -598,7 +598,7 @@ fn a_favourite_in_a_mood_filter_stands_at_minus_one() {
         stat: Some(Id::from("FAVORITE_UNIT")),
         min,
         max,
-        statistic: Some(Statistic::Favorite),
+        statistic: Some(Statistic::Favorite(tgdata::Favorite::Unit)),
     };
     let mut p = planner(vec![
         filtered_by("none", favourite(0.0, 10.0)),

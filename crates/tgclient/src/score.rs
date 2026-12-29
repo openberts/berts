@@ -9,8 +9,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs};
-use tgsim::Recorded;
+use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs, Statistic};
+use tgsim::{Favored, Recorded};
 
 use crate::campaigns::Playing;
 use crate::hud::Hud;
@@ -68,6 +68,18 @@ pub(crate) struct Side {
     /// from 1.
     odd: bool,
     recorded: Vec<Recorded>,
+    /// Each of its favourites there is, by its statistic.
+    favorites: Vec<(Id, Named)>,
+    /// What's said where there's none.
+    none: String,
+}
+
+/// A favourite as it's shown: its name, and for a side that has a gem, the
+/// gem's colour.
+#[derive(Clone, Debug, PartialEq)]
+struct Named {
+    name: String,
+    gem: Option<[f32; 3]>,
 }
 
 impl Side {
@@ -77,8 +89,26 @@ impl Side {
         self.recorded.iter().filter_map(of)
     }
 
-    /// What the table says of `column`: its value as last recorded.
+    fn favorite(&self, column: &ScoreColumn) -> Option<&Named> {
+        let found = self.favorites.iter().find(|(id, _)| *id == column.ids);
+        found.map(|(_, named)| named)
+    }
+
+    /// The colour of the gem before what the table says of `column`, if it
+    /// has one.
+    fn gem(&self, column: &ScoreColumn) -> Option<[f32; 3]> {
+        self.favorite(column)?.gem
+    }
+
+    /// What the table says of `column`: its value as last recorded, or the
+    /// name of a favourite ([scoring#favourite-shown]).
+    ///
+    /// [scoring#favourite-shown]: ../../../docs/spec/scoring.toml
     pub(crate) fn said(&self, column: &ScoreColumn) -> String {
+        if column.shown == ShownAs::Name {
+            let named = self.favorite(column);
+            return named.map_or_else(|| self.none.clone(), |n| n.name.clone());
+        }
         let last = self.values(&column.ids).last();
         last.map_or(String::new(), |v| written(v, column.shown))
     }
@@ -120,34 +150,53 @@ pub(crate) fn keep(
         None => player.name.clone(),
     };
     let places = rows.places.as_ref().map_or(&[][..], |p| &p.0);
-    let sides = sides(&sim.0, places, named);
+    let listings = game.listings();
+    let called = |template: &Id| {
+        let listed = listings.get(template);
+        listed.map_or_else(|| template.to_string(), |l| l.name.clone())
+    };
+    let none = game.strings().or("score_graph_none", "None");
+    let sides = sides(&sim.0, places, named, called, &none);
     commands.insert_resource(Results {
-        tabs: numbered(game.score_tabs()),
+        tabs: game.score_tabs(),
         sides,
         kind,
     });
     commands.insert_resource(Viewing::default());
 }
 
-/// `tabs` without the favourites, which the `score-favourites` divergence
-/// leaves out, nor any tab that has nothing else.
-fn numbered(mut tabs: Vec<ScoreTab>) -> Vec<ScoreTab> {
-    for tab in &mut tabs {
-        tab.columns.retain(|c| c.shown != ShownAs::Name);
-    }
-    tabs.retain(|t| !t.columns.is_empty());
-    tabs
-}
-
 /// The rows of `world`'s sides, `named` so, in the map's order, `places`
-/// being all the map has ([scoring#score-rows]).
+/// being all the map has ([scoring#score-rows]), with their favourite
+/// templates `called` so, or `none`.
 ///
 /// [scoring#score-rows]: ../../../docs/spec/scoring.toml
 fn sides(
     world: &tgsim::World,
     places: &[u32],
     named: impl Fn(&tgmap::Player) -> String,
+    called: impl Fn(&Id) -> String,
+    none: &str,
 ) -> Vec<Side> {
+    let shown = |favored: &Favored| match favored {
+        Favored::Template(template) => Some(Named {
+            name: called(template),
+            gem: None,
+        }),
+        Favored::Side(id) => world.sides.player(*id).map(|side| Named {
+            name: named(side),
+            gem: (!side.independent).then_some(side.rgb),
+        }),
+    };
+    let favorites = |player: u32| {
+        (world.rules().statistics.iter())
+            .filter_map(|(id, statistic)| {
+                let Statistic::Favorite(favorite) = statistic else {
+                    return None;
+                };
+                Some((id.clone(), shown(world.favorite(player, *favorite)?)?))
+            })
+            .collect()
+    };
     let row = |(i, player): (usize, &tgmap::Player)| {
         let place = places.iter().position(|&p| p == player.id).unwrap_or(i);
         Side {
@@ -158,6 +207,8 @@ fn sides(
             recorded: (world.tallies.get(&player.id))
                 .map(|t| t.recorded.clone())
                 .unwrap_or_default(),
+            favorites: favorites(player.id),
+            none: none.to_string(),
         }
     };
     (tgmap::sides(&world.sides.players).enumerate())
@@ -307,11 +358,16 @@ fn spawn(
         let of = |s: &Side| s.values(&c.ids).collect::<Vec<_>>();
         results.sides.iter().map(of).collect::<Vec<_>>()
     });
+    let records = results.sides.iter().map(|s| s.recorded.len());
     let page = Page {
         results: &results,
         viewing: &viewing,
         columns,
-        chart: graph::Chart::of(lines.unwrap_or_default(), original::most_marks(&widgets)),
+        chart: graph::Chart::of(
+            lines.unwrap_or_default(),
+            records.max().unwrap_or(0),
+            original::most_marks(&widgets),
+        ),
         replay: again.is_some() && results.kind != Kind::Multiplayer,
         back: way_out(results.kind, viewing.from_lobby, false) == Screen::Debriefing,
     };
@@ -437,11 +493,22 @@ fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: 
             flex_shrink: 0.0,
             ..default()
         };
-        commands.spawn((crate::ui::side_mark(gem, side.rgb, mark), ChildOf(name)));
+        commands.spawn((
+            crate::ui::side_mark(gem, side.rgb, mark.clone()),
+            ChildOf(name),
+        ));
         let words = label(side.name.clone(), Font::Body, Ink::Body);
         commands.spawn((words, TextLayout::no_wrap(), ChildOf(name)));
         for column in page.columns {
-            let held = commands.spawn((cell(COLUMN_WIDTH), ChildOf(line))).id();
+            let node = Node {
+                column_gap: px(6),
+                align_items: AlignItems::Center,
+                ..cell(COLUMN_WIDTH)
+            };
+            let held = commands.spawn((node, ChildOf(line))).id();
+            if let Some(rgb) = side.gem(column) {
+                commands.spawn((crate::ui::side_mark(gem, rgb, mark.clone()), ChildOf(held)));
+            }
             let words = label(side.said(column), Font::Body, Ink::Body);
             commands.spawn((words, ChildOf(held)));
         }
@@ -555,23 +622,34 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_of_nothing_but_favourites_is_left_out() {
-        let column = |ids: &str, shown| ScoreColumn {
+    fn a_favourite_is_named_with_a_sides_gem_before_it_or_there_is_none() {
+        // `scoring#favourite-shown`
+        let column = |ids: &str| ScoreColumn {
             ids: ids.into(),
             name: ids.into(),
-            shown,
+            shown: ShownAs::Name,
         };
-        let tab = |name: &str, columns| ScoreTab {
+        let named = |name: &str, gem| Named {
             name: name.into(),
-            columns,
+            gem,
         };
-        let kills = column("kills", ShownAs::Whole);
-        let best = column("best", ShownAs::Name);
-        let tabs = numbered(vec![
-            tab("Kills", vec![best.clone(), kills.clone()]),
-            tab("Favorites", vec![best]),
-        ]);
-        assert_eq!(tabs, [tab("Kills", vec![kills])]);
+        let red = [1.0, 0.0, 0.0];
+        let side = Side {
+            id: 1,
+            name: "Us".into(),
+            rgb: [0.0; 3],
+            odd: true,
+            recorded: Vec::new(),
+            favorites: vec![
+                ("unit".into(), named("Tank", None)),
+                ("enemy".into(), named("Them", Some(red))),
+            ],
+            none: "None".into(),
+        };
+        let shown = |ids: &str| (side.said(&column(ids)), side.gem(&column(ids)));
+        assert_eq!(shown("unit"), ("Tank".to_string(), None));
+        assert_eq!(shown("enemy"), ("Them".to_string(), Some(red)));
+        assert_eq!(shown("building"), ("None".to_string(), None));
     }
 
     #[test]
@@ -580,8 +658,12 @@ mod tests {
         let world = crate::orders::testing::fresh();
         let ids: Vec<u32> = (tgmap::sides(&world.sides.players).map(|p| p.id)).collect();
         let first = ids[0];
-        let odd = |places: &[u32]| sides(&world, places, |p| p.name.clone())[0].odd;
-        assert_eq!(sides(&world, &ids, |p| p.name.clone()).len(), ids.len());
+        let rows = |places: &[u32]| {
+            let named = |p: &tgmap::Player| p.name.clone();
+            sides(&world, places, named, Id::to_string, "None")
+        };
+        let odd = |places: &[u32]| rows(places)[0].odd;
+        assert_eq!(rows(&ids).len(), ids.len());
         assert!(odd(&ids));
         // After a place nobody took.
         assert!(!odd(&[first + 1000, first]));

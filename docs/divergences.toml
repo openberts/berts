@@ -419,15 +419,6 @@ text = '''The original interface's debriefing and score screen leave Save Film o
 see = ["crates/tgclient/src/leaving/original.rs#shown", "crates/tgclient/src/score/original.rs"]
 
 [[group.divergence]]
-id = "score-favourites"
-title = "Favourites on the score screen"
-kind = "omission"
-plays-out = "same"
-rules = ["scoring#favourite-tallies", "scoring#favourite-shown"]
-text = '''The score screen leaves out what names a side's favourites, such as the template it recruited most, and any tab of nothing else; the original shows each by name.'''
-see = ["crates/tgclient/src/score.rs#numbered"]
-
-[[group.divergence]]
 id = "campaign-progress"
 title = "Progress"
 kind = "platform"

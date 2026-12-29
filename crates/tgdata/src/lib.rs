@@ -123,7 +123,7 @@ pub use recruiting::{
 pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};
 pub use scoring::{
-    BuildingKind, Count, CountedAs, Score, ScoreColumn, ScoreTab, ShownAs, Statistic,
+    BuildingKind, Count, CountedAs, Favorite, Score, ScoreColumn, ScoreTab, ShownAs, Statistic,
 };
 pub use settlements::{SettlementLevel, SettlementPlan, WallPiece, WallPlace, Walls, ZoneRules};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
