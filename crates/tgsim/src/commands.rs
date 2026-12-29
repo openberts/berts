@@ -316,7 +316,13 @@ impl World {
                 to,
                 facing,
             } => self.order_guard(organization, to, facing),
-            Command::Explore { organization, to } => self.order_explore(organization, to),
+            Command::Explore { organization, to } => {
+                // Out of its group first, which it would lead or follow.
+                if !grouped {
+                    self.leave_group(organization);
+                }
+                self.order_explore(organization, to);
+            }
             Command::GuardPiece {
                 organization,
                 piece,

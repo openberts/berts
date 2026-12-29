@@ -30,6 +30,12 @@ pub struct Group {
     /// That order as it was given, before any regiment that couldn't
     /// carry it out took a move there in its stead.
     pub given: Option<Command>,
+    /// Which of its organizations chooses where they explore, while its
+    /// order is to: the first taking part that could, until it leaves
+    /// ([movement#group-explore]).
+    ///
+    /// [movement#group-explore]: ../../../docs/spec/movement.toml
+    pub explorer: Option<usize>,
     /// The way it faces on the map.
     pub facing: [f32; 2],
     /// Each regiment's place from its centre, in its order: sideways,
@@ -69,6 +75,7 @@ crate::digest!(Group {
     queue,
     orders,
     given,
+    explorer,
     facing,
     places,
     aims,
@@ -198,6 +205,7 @@ impl World {
             queue: Vec::new(),
             orders: Vec::new(),
             given: None,
+            explorer: None,
             facing,
             at: None,
             shared,
@@ -274,7 +282,7 @@ impl World {
         let mut orders: Vec<Command> = (orders.into_iter())
             .filter_map(|o| self.stand_in(player, o))
             .collect();
-        // Its leader first, whose choice of where to explore the rest take.
+        // In its own order, which puts the one the rest explore after early.
         orders.sort_by_key(|o| crate::commands::ordered(o).and_then(|r| self.group(id).slot(r)));
         let heading_for = self.heading_for(player, given.as_slice());
         let members = self.group(id).organizations.clone();
@@ -287,12 +295,14 @@ impl World {
         g.ordered = now;
         g.heading_for = heading_for;
         g.given = given;
+        g.explorer = None;
         g.at = None;
         g.fight = None;
         if let Some(f) = facing {
             g.facing = f;
         }
         self.mark_taking_part(id);
+        self.pick_explorer(id);
         self.work_out_places(id);
         let mut done = Err(Refused::Unable);
         let mut taken = Vec::new();
@@ -463,6 +473,20 @@ impl World {
             .any(|o| self.check(g.owner, &o).is_ok())
     }
 
+    /// Has the group `id`, told to explore with none to choose where, take
+    /// the first of its regiments taking part that can explore to. Returns
+    /// whether it did.
+    fn pick_explorer(&mut self, id: u32) -> bool {
+        let g = self.group(id);
+        if g.explorer.is_some() || !matches!(g.given, Some(Command::Explore { .. })) {
+            return false;
+        }
+        let first = (g.organizations.iter().copied())
+            .find(|&r| self.organizations[r].taking_part && self.explores(r));
+        self.group_mut(id).explorer = first;
+        first.is_some()
+    }
+
     /// `order` as a group hands it to a regiment heading for `aim`
     /// in place of its point or thing: an order on a place sent on to
     /// there, a move onto a thing it heads for its place round kept (it
@@ -543,7 +567,7 @@ impl World {
     /// Where the regiment at `r` of the group `id` stands round `point`:
     /// its place laid onto the map as the group faces, pulled in to the
     /// first tile centre inside the circle of the group's zone radius.
-    fn place_round(&self, id: u32, r: usize, point: [f32; 2]) -> Option<[f32; 2]> {
+    pub(crate) fn place_round(&self, id: u32, r: usize, point: [f32; 2]) -> Option<[f32; 2]> {
         let g = self.group(id);
         let i = g.slot(r)?;
         let [dx, dy] = on_map(*g.places.get(i)?, g.facing);
@@ -586,6 +610,7 @@ impl World {
         if let Some(f) = self.order_facing(g.given.as_slice(), centre) {
             self.group_mut(id).facing = f;
         }
+        self.pick_explorer(id);
         let (owner, given) = self.members_orders(id);
         for (r, order) in given {
             let aim = self.place_aim(id, &order);
@@ -648,6 +673,7 @@ impl World {
         let g = self.group_mut(id);
         g.orders = Vec::new();
         g.given = None;
+        g.explorer = None;
         g.aims.fill(None);
         g.at = Some(at);
         let (owner, members, queued) = (g.owner, g.organizations.clone(), !g.queue.is_empty());
@@ -678,19 +704,18 @@ impl World {
     }
 
     /// Whether the group `id`'s order is done: every regiment at rest or
-    /// reforming, or the thing it's on gone or none taking part able to
-    /// carry it out; and where it's then put, if not at its centre.
+    /// reforming, and not to explore on after, or the thing it's on gone or
+    /// none taking part able to carry it out; and where it's then put, if
+    /// not at its centre.
     fn order_done(&self, id: u32) -> Option<Option<[f32; 2]>> {
         if self.order_gone(id) || !self.can_carry_out(id) {
             return Some(None);
         }
         let g = self.group(id);
         let done = g.organizations.iter().all(|&r| {
-            self.doing_nothing(r)
-                || matches!(
-                    self.organizations[r].mind,
-                    crate::morale::Mind::Reforming { .. }
-                )
+            let o = &self.organizations[r];
+            let reforming = matches!(o.mind, crate::morale::Mind::Reforming { .. });
+            self.doing_nothing(r) || reforming && o.task.explore.is_none()
         });
         done.then(|| g.orders.iter().find_map(|o| self.order_point(o)))
     }
@@ -770,6 +795,7 @@ impl World {
             && let Some(i) = g.slot(r)
         {
             g.organizations.remove(i);
+            g.explorer = g.explorer.filter(|&l| l != r);
             if i < g.places.len() {
                 g.places.remove(i);
             }
@@ -903,6 +929,11 @@ impl World {
             };
             if let Some(point) = self.order_done(id) {
                 self.finish_order(id, point);
+                continue;
+            }
+            // Its leader gone, it explores from the start behind another.
+            if self.pick_explorer(id) {
+                self.order_again(id);
                 continue;
             }
             self.time_group(id, &sent);

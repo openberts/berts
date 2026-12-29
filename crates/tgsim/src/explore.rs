@@ -9,10 +9,17 @@ use tgmap::pathing::CELL_SIZE;
 
 use crate::{Refused, Seen, World, distance, dot, heading, within};
 
-/// How near the point an organization's sent to explore some member must
-/// be able to stand for it to head there first, and how near any place it
-/// weighs, each then moved to the nearest spot where one could.
-const STANDING: f32 = 2.0;
+/// How far apart the rings of spots a place is moved to for an
+/// organization's leader to stand on are ([computer-players#recover-spot]).
+///
+/// [computer-players#recover-spot]: ../../../docs/spec/computer-players.toml
+const SPOT_STEP: f32 = 2.0;
+
+/// How many of those rings an exploring one tries
+/// ([movement#explore-first-destination]).
+///
+/// [movement#explore-first-destination]: ../../../docs/spec/movement.toml
+const SPOT_RINGS: u32 = 1;
 
 /// An organization's order to explore, kept until it's given another.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,14 +49,10 @@ struct Candidate {
 
 impl World {
     /// Whether the organization at `organization` can be sent to explore:
-    /// a regiment, not a lone unit, with a member that can move, while the
+    /// a regiment, not a lone unit, that [moves](Self::moves), while the
     /// match has fog.
     pub fn explores(&self, organization: usize) -> bool {
-        self.fog.setting != FogSetting::None
-            && !self.lone(organization)
-            && self
-                .survivors(organization)
-                .any(|u| self.units[u].speed_max > 0.0)
+        self.fog.setting != FogSetting::None && !self.lone(organization) && self.moves(organization)
     }
 
     pub(crate) fn may_explore(&self, player: u32, organization: usize) -> Result<(), Refused> {
@@ -60,20 +63,26 @@ impl World {
         }
     }
 
-    /// Has an organization explore around `point`, heading first for the
-    /// nearest spot to it where it could stand; or, one its group's leader
-    /// explores for, for where the leader's headed.
+    /// Has an organization explore around `point`, heading first for there,
+    /// moved to [where its leader could stand](Self::leader_stands); or, one
+    /// that follows its group's leader, for where that's headed. In a
+    /// fight, one put in a formation that isn't aggressive leaves it to go,
+    /// and any other fights on first ([combat#move-out-of-fight]).
+    ///
+    /// [combat#move-out-of-fight]: ../../../docs/spec/combat.toml
     pub(crate) fn order_explore(&mut self, organization: usize, point: [f32; 2]) {
         let size = self.pathing.size();
         let point = point.map(|c| c.clamp(1.0, size.next_down()));
-        let leader = self.led(organization);
-        let first = match leader {
-            Some(leader) => self.organizations[leader]
-                .task
-                .explore
-                .and_then(|e| e.heading),
-            None => self.standing_spot(organization, point, STANDING),
+        let chooses = self.chooses(organization);
+        let first = match chooses {
+            true => self.leader_stands(organization, point, SPOT_RINGS),
+            false => self.leaders_heading(organization),
         };
+        let r = &self.organizations[organization];
+        // Its own formation's, as anything in a fight is aggressive.
+        if !r.formations[r.formation].aggressive {
+            self.leave_fight(organization);
+        }
         let r = &mut self.organizations[organization];
         r.take_order(crate::Order::Move);
         r.task.explore = Some(Explore {
@@ -81,20 +90,24 @@ impl World {
             heading: first,
             fought: false,
         });
-        match (first, r.engaged.is_empty()) {
-            (Some(to), true) => self.send_along(organization, to),
-            (None, true) if leader.is_some() => self.stand_exploring(organization),
-            (None, true) => self.explore_on(organization),
-            // It chooses once done fighting.
-            (_, false) => {}
+        // One still fighting goes, or chooses, once done.
+        let free = r.engaged.is_empty();
+        if chooses && first.is_none() && free {
+            self.explore_on(organization);
+            return;
+        }
+        if free {
+            self.explore_to(organization, first);
+        }
+        if chooses {
+            self.lead_on(organization, first);
         }
     }
 
     /// Has each exploring organization that's done with where it was
     /// headed choose where next: once it's no longer moving or has come
     /// near enough. One that's fought since it was sent heads on for where
-    /// it was going. One its group's leader explores for goes where the
-    /// leader does.
+    /// it was going. One that follows its group's leader chooses nothing.
     pub(crate) fn keep_exploring(&mut self) {
         let close = self.rules.explore_rules.close_enough;
         for r in 0..self.organizations.len() {
@@ -110,98 +123,105 @@ impl World {
                 }
                 continue;
             }
-            if let Some(leader) = self.led(r) {
+            if !self.chooses(r) {
                 if explore.fought {
-                    self.rejoin(r, leader);
+                    self.head_on(r, self.leaders_heading(r).or(explore.heading));
                 }
                 continue;
             }
+            // To the spot it chose, not its place in its group round it.
             let near = explore
                 .heading
                 .is_some_and(|to| within(self.standing_point(r), to, close));
             match explore.heading {
-                Some(to) if explore.fought && !near => self.head_on(r, to),
+                Some(to) if explore.fought && !near => self.head_on(r, Some(to)),
                 _ if explore.fought || near || !self.on_its_way(r) => self.explore_on(r),
                 _ => {}
             }
         }
     }
 
-    /// The leader of the organization at `r`'s group, if it's another
-    /// that's exploring too, which chooses where they all go.
-    fn led(&self, r: usize) -> Option<usize> {
-        let id = self.organizations[r].group?;
-        let group = self.find_group(id)?;
-        let &leader = group.organizations.first()?;
-        (leader != r && self.organizations[leader].task.explore.is_some()).then_some(leader)
+    /// Whether the organization at `r` chooses where it explores: on its
+    /// own, or leading its group ([movement#group-explore]).
+    ///
+    /// [movement#group-explore]: ../../../docs/spec/movement.toml
+    fn chooses(&self, r: usize) -> bool {
+        self.explorers(r)
+            .is_none_or(|group| group.explorer == Some(r))
     }
 
-    /// Sends the organization at `r`, done fighting, on for `to`, where it
-    /// was headed before.
-    fn head_on(&mut self, r: usize, to: [f32; 2]) {
+    /// The group of the organization at `r`, if it has one.
+    fn explorers(&self, r: usize) -> Option<&crate::Group> {
+        self.find_group(self.organizations[r].group?)
+    }
+
+    /// Where the leader of the organization at `r`'s group is headed, if
+    /// it's exploring.
+    fn leaders_heading(&self, r: usize) -> Option<[f32; 2]> {
+        let leader = self.explorers(r)?.explorer?;
+        self.organizations[leader].task.explore?.heading
+    }
+
+    /// Sends the organization at `r`, done fighting, on for `to`.
+    fn head_on(&mut self, r: usize, to: Option<[f32; 2]>) {
         self.organizations[r].task.resume = None;
         if let Some(e) = &mut self.organizations[r].task.explore {
             e.fought = false;
         }
-        self.send_along(r, to);
+        self.explore_to(r, to);
     }
 
-    /// Sends the organization at `r`, done fighting, where its group's
-    /// `leader` is headed, rather than on to where it was going before.
-    fn rejoin(&mut self, r: usize, leader: usize) {
-        let to = self.organizations[leader]
-            .task
-            .explore
-            .and_then(|e| e.heading);
-        self.organizations[r].task.resume = None;
+    /// Sends the exploring organization at `r` to `to`, or its place in
+    /// its group round there; with nowhere, it stands.
+    fn explore_to(&mut self, r: usize, to: Option<[f32; 2]>) {
         if let Some(e) = &mut self.organizations[r].task.explore {
-            e.fought = false;
             e.heading = to;
         }
-        if let Some(to) = to {
-            self.send_along(r, to);
-        }
+        let Some(to) = to else {
+            return self.stand_exploring(r);
+        };
+        let group = self.organizations[r].group;
+        let place = group.and_then(|id| self.place_round(id, r, to));
+        self.send_along(r, place.unwrap_or(to));
     }
 
     /// Has the organization at `r` choose where to explore next and head
-    /// there, with any of its group it leads; with nowhere, it stands.
+    /// there, with any of its group that follow it.
     fn explore_on(&mut self, r: usize) {
         let Some(explore) = self.organizations[r].task.explore else {
             return;
         };
         let next = self.next_to_explore(r, explore);
-        let e = Explore {
-            heading: next,
-            fought: false,
-            ..explore
-        };
-        self.organizations[r].task.explore = Some(e);
-        self.organizations[r].task.resume = None;
-        if let Some(to) = next {
-            self.send_along(r, to);
-        }
-        let followers: Vec<usize> = (0..self.organizations.len())
-            .filter(|&o| self.led(o) == Some(r))
+        self.head_on(r, next);
+        self.lead_on(r, next);
+    }
+
+    /// Has the rest of the group the organization at `r` leads head for
+    /// `next` too, those exploring that aren't fighting
+    /// ([movement#group-explore-stand-in]).
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    fn lead_on(&mut self, r: usize, next: Option<[f32; 2]>) {
+        let followers: Vec<usize> = (self.explorers(r).into_iter())
+            .flat_map(|group| group.organizations.iter().copied())
+            .filter(|&o| {
+                let o = (o != r).then(|| &self.organizations[o]);
+                o.is_some_and(|o| o.task.explore.is_some() && o.engaged.is_empty())
+            })
             .collect();
         for o in followers {
-            if self.organizations[o].engaged.is_empty() {
-                if let Some(e) = &mut self.organizations[o].task.explore {
-                    e.heading = next;
-                }
-                match next {
-                    Some(to) => self.send_along(o, to),
-                    None => self.stand_exploring(o),
-                }
-            }
+            self.head_on(o, next);
         }
     }
 
     /// Has the organization at `r` stand where it is, still exploring.
     fn stand_exploring(&mut self, r: usize) {
-        let here = self.standing_point(r);
-        let facing = self.organizations[r].facing;
-        self.organizations[r].task.resume = None;
-        self.send(r, here, facing);
+        let task = &mut self.organizations[r].task;
+        (task.resume, task.pending) = (None, None);
+        // Standing already, it's left be: it asks again every tick.
+        if self.on_its_way(r) {
+            self.stand_here(r);
+        }
     }
 
     /// The best of the places the organization at `r` weighs: the less its
@@ -229,7 +249,7 @@ impl World {
             if !self.on_the_map(at) {
                 continue;
             }
-            let Some(at) = self.standing_spot(r, at, STANDING) else {
+            let Some(at) = self.leader_stands(r, at, SPOT_RINGS) else {
                 continue;
             };
             let seen = self.seen_with(&[owner], at);
@@ -267,29 +287,30 @@ impl World {
 
     /// A place on from `point` along `way`, past the first ground `owner`
     /// has never seen that the organization at `r` could get to, as far
-    /// into that ground as it reaches up to its rules' tiles into the fog;
-    /// none if that way only reaches the map's edge.
+    /// on as that goes up to its rules' tiles into the fog; none if that
+    /// way only reaches the map's edge.
     fn fog_ahead(&self, r: usize, owner: u32, point: [f32; 2], way: f32) -> Option<[f32; 2]> {
         let step = [libm::cosf(way) * CELL_SIZE, libm::sinf(way) * CELL_SIZE];
-        let here = self.centre(r);
-        let domains = self.domains(r);
+        let leader = &self.units[self.leading(r)];
+        let (here, domain) = (leader.position, leader.domain);
         let along = |n: u32| [point[0] + step[0] * n as f32, point[1] + step[1] * n as f32];
         let unseen = |at| self.seen_with(&[owner], at) == Seen::Unexplored;
-        let reachable = |at| domains.iter().any(|&d| self.pathing.joined(d, here, at));
+        let reachable = |at| self.pathing.joined(domain, here, at);
+        let fits = |at| unseen(at) && reachable(at);
         let mut n = 0;
         let found = loop {
             let at = along(n);
             if !self.on_the_map(at) {
                 return None;
             }
-            if unseen(at) && reachable(at) {
+            if fits(at) {
                 break n;
             }
             n += 1;
         };
         let into = self.rules.explore_rules.into_fog;
         let last = (found..=found + into)
-            .take_while(|&n| self.on_the_map(along(n)) && unseen(along(n)))
+            .take_while(|&n| self.on_the_map(along(n)) && fits(along(n)))
             .last()?;
         Some(along(last))
     }
@@ -313,6 +334,22 @@ impl World {
     pub(crate) fn on_the_map(&self, at: [f32; 2]) -> bool {
         let size = self.pathing.size();
         at.iter().all(|c| (0.0..size).contains(c))
+    }
+
+    /// The first spot, of `at` and `rings` rings round it, where the
+    /// organization at `r`'s leader alone could stand, on the same stretch
+    /// of ground as it and clear of buildings and scenery: units don't
+    /// count ([computer-players#recover-spot]).
+    ///
+    /// [computer-players#recover-spot]: ../../../docs/spec/computer-players.toml
+    pub(crate) fn leader_stands(&self, r: usize, at: [f32; 2], rings: u32) -> Option<[f32; 2]> {
+        let leader = &self.units[self.leading(r)];
+        let (from, facing, domain) = (leader.position, leader.facing, leader.domain);
+        crate::summons::rings(at, facing, SPOT_STEP, rings).find(|&spot| {
+            let shape = crate::delivery::spot(spot, facing, leader.shape);
+            self.pathing.joined(domain, from, spot)
+                && self.pathing.room_for(&shape, domain, self.obstacles())
+        })
     }
 
     /// The nearest spot to `at`, within `reach` of it, where some member
@@ -461,12 +498,15 @@ mod tests {
     }
 
     #[test]
-    fn it_heads_first_for_the_nearest_spot_it_could_stand_on() {
+    fn it_heads_first_for_a_spot_by_the_point_its_leader_could_stand_on() {
         let mut w = explorer(FogSetting::Full);
         sea_from(&mut w, 30.0);
         explore(&mut w, 0, [31.0, 31.0]).unwrap();
         let [x, y] = w.organizations[0].task.explore.unwrap().heading.unwrap();
-        assert!((29.9..30.0).contains(&x) && y == 31.0, "{x},{y}");
+        assert!(
+            x < 30.0 && crate::within([x, y], [31.0, 31.0], 2.01),
+            "{x},{y}"
+        );
     }
 
     #[test]
@@ -599,6 +639,224 @@ mod tests {
         run(&mut w, 3.0);
         assert!(crate::distance(w.centre(1), at) < 0.5);
         assert!(w.organizations[1].task.explore.is_some());
+    }
+
+    #[test]
+    fn a_group_heads_for_its_point_not_where_one_of_it_was_exploring() {
+        let mut w = explorers();
+        explore(&mut w, 1, [60.0, 60.0]).unwrap();
+        explore_together(&mut w, [[30.0, 30.0], [30.0, 30.0]]);
+        let heading = |r: usize| w.organizations[r].task.explore.unwrap().heading;
+        assert_eq!([heading(0), heading(1)], [Some([30.0, 30.0]); 2]);
+    }
+
+    #[test]
+    fn one_of_a_group_sent_to_explore_alone_neither_leads_nor_follows_it() {
+        for alone in [0, 1] {
+            let mut w = explorers();
+            explore_together(&mut w, [[30.0, 30.0], [30.0, 30.0]]);
+            explore(&mut w, alone, [60.0, 60.0]).unwrap();
+            let heading = |r: usize| w.organizations[r].task.explore.unwrap().heading;
+            assert_eq!(heading(alone), Some([60.0, 60.0]));
+            assert_eq!(heading(1 - alone), Some([30.0, 30.0]));
+        }
+    }
+
+    /// Has nothing to weigh, so nowhere to go.
+    fn nowhere(w: &mut World) {
+        w.rules.explore_rules.around_itself = 0;
+        w.rules.explore_rules.around_point = 0;
+    }
+
+    #[test]
+    fn a_group_whose_leader_has_nowhere_to_go_explores_on() {
+        let mut w = explorers();
+        nowhere(&mut w);
+        explore_together(&mut w, [[12.0, 12.0], [22.0, 12.0]]);
+        run(&mut w, 20.0);
+        assert!((0..2).all(|r| w.organizations[r].task.explore.is_some()));
+        assert!((0..2).all(|r| !w.on_its_way(r)));
+    }
+
+    #[test]
+    fn a_group_reforming_after_a_fight_explores_on() {
+        let mut w = explorers();
+        explore_together(&mut w, [[60.0, 60.0], [60.0, 60.0]]);
+        for o in &mut w.organizations {
+            o.mind = crate::Mind::Reforming { until: 3.0 };
+        }
+        run(&mut w, 5.0);
+        assert!((0..2).all(|r| w.organizations[r].task.explore.is_some()));
+    }
+
+    /// `explorers`, with a lone truck, 2, of player 7's that comes first.
+    fn with_a_truck() -> World {
+        let mut w = explorers();
+        let mut lone = truck();
+        lone.owner = 7;
+        lone.renumber(50);
+        lone.place([15.0, 14.0], [0.0, 1.0]);
+        let r = w.add_organization(&lone);
+        assert!(w.lone(r) && !w.explores(r));
+        w.organizations[r].foremost = Some("truck".into());
+        w.rules.group_priorities.insert("truck".into(), 1);
+        w
+    }
+
+    fn all_explore(w: &mut World, to: [f32; 2]) {
+        let orders = (0..w.organizations.len())
+            .map(|organization| Command::Explore { organization, to })
+            .collect();
+        w.apply(7, group(orders)).unwrap();
+    }
+
+    fn explorer_of(w: &World) -> Option<usize> {
+        w.explorers(0).unwrap().explorer
+    }
+
+    /// [movement#group-explore-stand-in].
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    #[test]
+    fn one_that_cant_explore_goes_to_its_place_round_the_point_and_stays() {
+        let mut w = with_a_truck();
+        all_explore(&mut w, [30.0, 30.0]);
+        assert_eq!(w.explorers(0).unwrap().organizations[0], 2);
+        assert_eq!(explorer_of(&w), Some(0));
+        let sent = w.sent_to(2);
+        assert!(crate::within(sent, [30.0, 30.0], 18.0));
+        run(&mut w, 30.0);
+        assert_ne!(
+            w.organizations[0].task.explore.unwrap().heading,
+            Some([30.0, 30.0])
+        );
+        assert!(w.organizations[2].task.explore.is_none());
+        assert!(crate::distance(w.sent_to(2), sent) < 1.0);
+    }
+
+    /// [movement#group-explore].
+    ///
+    /// [movement#group-explore]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_group_that_loses_its_leader_starts_over_behind_the_next() {
+        let mut w = explorers();
+        all_explore(&mut w, [30.0, 30.0]);
+        run(&mut w, 0.5);
+        let e = w.organizations[1].task.explore.as_mut().unwrap();
+        e.heading = Some([60.0, 60.0]);
+        // Not taking part, it still leads until it leaves.
+        w.organizations[0].taking_part = false;
+        assert!(w.chooses(0) && !w.chooses(1));
+        w.leave_group(0);
+        assert!(!w.chooses(1));
+        run(&mut w, 1.1);
+        assert!(w.chooses(1));
+        let heading = w.organizations[1].task.explore.unwrap().heading;
+        assert_eq!(heading, Some([30.0, 30.0]));
+    }
+
+    #[test]
+    fn a_groups_regiments_head_for_their_places_round_where_its_leader_chose() {
+        let mut w = explorers();
+        all_explore(&mut w, [30.0, 30.0]);
+        let id = w.organizations[0].group.unwrap();
+        for r in 0..2 {
+            let place = w.place_round(id, r, [30.0, 30.0]).unwrap();
+            assert_eq!(w.sent_to(r), place);
+        }
+        assert_ne!(w.sent_to(0), w.sent_to(1));
+    }
+
+    /// [movement#group-explore-fight].
+    ///
+    /// [movement#group-explore-fight]: ../../../docs/spec/movement.toml
+    #[test]
+    fn one_guarding_in_a_groups_fight_doesnt_follow_its_leader() {
+        let mut w = explorers();
+        all_explore(&mut w, [30.0, 30.0]);
+        let piece = crate::Piece::Organization(0);
+        let guard = Command::GuardPiece {
+            organization: 1,
+            piece,
+        };
+        w.give_order(7, guard, true).unwrap();
+        w.lead_on(0, Some([60.0, 60.0]));
+        assert!(w.organizations[1].task.guard.is_some());
+        assert!(!crate::within(w.sent_to(1), [60.0, 60.0], 18.0));
+    }
+
+    #[test]
+    fn with_nowhere_to_go_a_regiment_on_the_move_stops() {
+        let mut w = explorer(FogSetting::Full);
+        move_to(&mut w, 7, 0, [60.0, 10.0]);
+        run(&mut w, 2.0);
+        assert!(w.on_its_way(0));
+        nowhere(&mut w);
+        sea_from(&mut w, 65.0);
+        explore(&mut w, 0, [75.0, 75.0]).unwrap();
+        assert_eq!(w.organizations[0].task.explore.unwrap().heading, None);
+        run(&mut w, 2.0);
+        let at = w.centre(0);
+        assert!(!w.on_its_way(0) && at[0] < 40.0, "{at:?}");
+        run(&mut w, 3.0);
+        assert!(crate::distance(w.centre(0), at) < 0.5);
+        assert!(w.organizations[0].task.explore.is_some());
+    }
+
+    /// [combat#move-out-of-fight].
+    ///
+    /// [combat#move-out-of-fight]: ../../../docs/spec/combat.toml
+    #[test]
+    fn only_a_formation_that_isnt_aggressive_leaves_a_fight_to_explore() {
+        for aggressive in [false, true] {
+            let mut w = explorers();
+            w.organizations[1].owner = 1;
+            let o = &mut w.organizations[0];
+            let formation = o.formation;
+            o.formations[formation].aggressive = aggressive;
+            o.engaged.push(crate::Piece::Organization(1));
+            explore(&mut w, 0, [30.0, 30.0]).unwrap();
+            let o = &w.organizations[0];
+            assert_eq!(o.engaged.is_empty(), !aggressive);
+            assert_eq!(o.task.pending.is_some(), !aggressive);
+            assert_eq!(o.task.explore.unwrap().heading, Some([30.0, 30.0]));
+        }
+    }
+
+    /// [movement#explore-first-destination].
+    ///
+    /// [movement#explore-first-destination]: ../../../docs/spec/movement.toml
+    #[test]
+    fn a_spot_its_leader_doesnt_fit_or_cant_reach_isnt_one_to_stand_on() {
+        let mut w = explorer(FogSetting::Full);
+        sea_from(&mut w, 30.0);
+        let sized = |w: &mut World, radius| {
+            for u in &mut w.units {
+                u.shape = Some(tgdata::Shape::Circle { radius });
+            }
+        };
+        let spot = |w: &World, at| w.leader_stands(0, at, super::SPOT_RINGS);
+        let shore = [29.0, 41.0];
+        sized(&mut w, 0.5);
+        assert_eq!(spot(&w, shore), Some(shore));
+        sized(&mut w, 1.5);
+        let [x, y] = spot(&w, shore).unwrap();
+        assert!(x < 28.5 && crate::within([x, y], shore, 2.01), "{x},{y}");
+        // An island with room for it.
+        for ty in 18..24 {
+            for tx in 20..26 {
+                w.pathing.set(Tile::new(tx, ty), Domain::Land);
+            }
+        }
+        assert_eq!(spot(&w, [46.0, 42.0]), None);
+    }
+
+    #[test]
+    fn the_look_into_unseen_ground_stops_at_the_shore() {
+        let mut w = explorer(FogSetting::Full);
+        sea_from(&mut w, 40.0);
+        let [x, y] = w.fog_ahead(0, 7, [31.0, 31.0], 0.0).unwrap();
+        assert!((38.0..40.0).contains(&x) && y == 31.0, "{x},{y}");
     }
 
     #[test]
