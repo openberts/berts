@@ -11,7 +11,6 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::text::Font as Face;
-use bevy::ui_widgets::Button;
 use tgdata::Id;
 use tgdata::widgets::{RESTING, Rect, ViewElement, Widget};
 use tgsim::{Relation, Target};
@@ -19,8 +18,8 @@ use tgsim::{Relation, Target};
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
 use super::{Pictures, moved, placed_in};
 use crate::object_display::{
-    self as shown, Armed, Defends, Fill, Looks, Marker, Mode, Parts as _, Pick, Place, Queued,
-    Says, Shield, Showing, Shows, ShowsFrom, Status, Strikes, UnitPicture, WhileSeen,
+    self as shown, Armed, Defends, Fill, Looks, Marker, Mode, Part, Parts as _, Place, Says,
+    Shield, Showing, Shows, ShowsFrom, Status, Strikes, UnitPicture, WhileSeen,
 };
 use crate::ui::{self, Hint, Shade};
 use crate::{Local, Sim};
@@ -583,16 +582,16 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             };
             let faces = self.faces(button, at);
             let icon = decal.map_or(at, |d| d.bounds(at));
-            self.s
-                .spawn((
-                    super::Pressable::default(),
-                    crate::formations::button_bundle(n),
-                    self.painter.place(at),
-                ))
-                .with_children(|b| {
-                    spawn_faces(b, faces);
-                    b.spawn((placed_in(icon, at), crate::formations::FormationIcon));
-                });
+            let mut button = self.s.spawn((
+                super::Pressable::default(),
+                crate::formations::button_bundle(n),
+                self.painter.place(at),
+            ));
+            crate::formations::draws(&mut button, n);
+            button.with_children(|b| {
+                spawn_faces(b, faces);
+                b.spawn((placed_in(icon, at), crate::formations::FormationIcon));
+            });
         }
     }
 
@@ -643,7 +642,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// The portrait's box and frame, showing `template`'s picture until
     /// there's a portrait drawn, over a health bar filled as `fill` says,
     /// both giving `of`'s tooltip.
-    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>) {
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says) {
         let skip = ["ModelPortrait", "Icon"];
         let parts = self.part("PortraitButton", &skip);
         let picture = self.shows.picture(template);
@@ -663,7 +662,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         self.says(&parts, "", of);
         if let Some(mut button) = self.entity(&parts, "") {
             shown::centres(&mut button, of);
-            shown::shows_alone(&mut button, alone, shown::PORTRAIT_CALLED);
+            shown::draws(&mut button, Part::Portrait);
         }
         // What has no body has no bar.
         if let Some(fill) = fill {
@@ -774,7 +773,6 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
         let queue = self.shows.detail.queued.clone();
-        let names = shown::queue_called(&queue);
         let child = |name: &str| panel.child(name);
         let (Some(current), Some(progress), Some(waiting)) =
             (child("CurrentButton"), child("Progress"), child("Queue"))
@@ -789,8 +787,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let parts = self.painter.paint(self.s, current, at, &[]);
         let picture = queue.first().and_then(|t| self.shows.picture(t));
         self.show(&parts, "UnitButtonDecal/Decal", picture);
-        let first = names.first().cloned().flatten().unwrap_or_default();
-        self.button(&parts, Queued(of, 0), held(0), &first);
+        self.button(&parts, 0, held(0));
         let parts = self
             .painter
             .paint(self.s, progress, at, &["TargetPercentage"]);
@@ -809,8 +806,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             let parts = self.painter.paint(self.s, button, within, &[]);
             let picture = self.shows.picture(template);
             self.show(&parts, "UnitButtonDecal/Decal", picture);
-            let id = names[place].clone().unwrap_or_default();
-            self.button(&parts, Queued(of, place), held(place), &id);
+            self.button(&parts, place, held(place));
         }
         if queue.len() > most
             && let Some(more) = waiting.child("QueueMoreIndicator")
@@ -863,9 +859,8 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             }
             self.fill(&parts, "Health/StatusBar", Fill::Unit(u));
             self.says(&parts, "", Says::Unit(u));
-            let id = shown::unit_called(self.shows.sim, u);
             if let Some(mut button) = self.entity(&parts, "") {
-                shown::shows_alone(&mut button, Some(Target::Unit(u)), &id);
+                shown::draws(&mut button, Part::Unit(u));
                 shown::centres(&mut button, Says::Unit(u));
             }
         }
@@ -879,7 +874,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         self.says(&parts, "", Says::Organization(r));
         if let Some(mut button) = self.entity(&parts, "") {
             shown::centres(&mut button, Says::Organization(r));
-            shown::commands_all(&mut button, r);
+            shown::draws(&mut button, Part::Banner);
         }
         let parts = self.part("AttackEfficiency", &[]);
         self.efficiency(&parts, "", r);
@@ -907,7 +902,6 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let area = Vec2::new(at.width(), at.height());
         let slot = Vec2::new(size.width(), size.height());
         let slots = self.shows.detail.slots.clone();
-        let names = self.shows.place_names(&slots, building);
         for (i, held) in slots.into_iter().enumerate() {
             let step = shown::spread(i, count, area, slot);
             let within = moved(at, step.x, step.y);
@@ -933,7 +927,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             };
             let held = self.shows.held(held, building);
             if let Some(mut card) = self.entity(&parts, "") {
-                held.hook(&mut card, names[i].as_ref());
+                held.hook(&mut card, i);
             }
             match held {
                 shown::Holding::Organization(r) => {
@@ -1152,19 +1146,12 @@ impl<'a, 'w> Draw<'a, 'w> {
         label.and_then(|l| l.font.clone()).unwrap_or(PLAIN.into())
     }
 
-    /// Makes the widget of `parts` a button that calls off what's at
-    /// `place` in the queue.
-    fn button(&mut self, parts: &Parts, place: Queued, of: Says, id: &str) {
+    /// Makes the widget of `parts` the button for what's at `place` in the
+    /// queue, which says what `of` is.
+    fn button(&mut self, parts: &Parts, place: usize, of: Says) {
         if let Some(mut button) = self.entity(parts, "") {
-            button
-                .insert((
-                    Button,
-                    ui::called(id),
-                    place,
-                    shown::says(of),
-                    Pickable::default(),
-                ))
-                .observe(shown::cancel);
+            button.insert(shown::says(of));
+            shown::draws(&mut button, Part::Queued(place));
         }
     }
 
@@ -1298,16 +1285,9 @@ impl<'a, 'w> Draw<'a, 'w> {
             true => Says::Unit(captain),
             false => Says::Organization(r),
         };
-        let id = shown::organization_called(self.shows.sim, r);
         if let Some(mut node) = self.entity(&parts, "") {
-            node.insert((
-                Button,
-                ui::called(id),
-                Pick(r),
-                shown::says(of),
-                Pickable::default(),
-            ))
-            .observe(shown::pick);
+            node.insert(shown::says(of));
+            shown::draws(&mut node, Part::Card(r));
             shown::centres(&mut node, of);
         }
         let Some(portrait) = card.child("PortraitButton") else {
@@ -1358,18 +1338,14 @@ impl<'a, 'w> Draw<'a, 'w> {
         let shown = crate::ui::visible(
             crate::actions::card_order(self.shows.sim, self.shows.local, r).is_some(),
         );
-        let id = shown::card_button_called(self.shows.sim, r);
-        self.s
-            .spawn((
-                super::Pressable::default(),
-                crate::actions::CardButton(r),
-                ui::called(id),
-                self.painter.place(at),
-                Button,
-                Pickable::default(),
-                shown,
-            ))
-            .with_children(|b| spawn_faces(b, faces));
+        let mut button = self.s.spawn((
+            super::Pressable::default(),
+            crate::actions::CardButton(r),
+            self.painter.place(at),
+            shown,
+        ));
+        shown::draws(&mut button, Part::CardOrder(r));
+        button.with_children(|b| spawn_faces(b, faces));
     }
 
     /// The small bars on a group display's card at `at` for the

@@ -43,6 +43,33 @@ pub(crate) fn draws(button: &mut EntityCommands, control: Entity) {
     button.insert(Draws(control)).observe(presses);
 }
 
+/// Has `button`, being spawned, draw the control that's `which`.
+pub(crate) fn pictures<T: Component + PartialEq + std::fmt::Debug>(
+    button: &mut EntityCommands,
+    which: T,
+) {
+    button.queue(move |mut button: EntityWorldMut| {
+        let control = button.world_scope(|world| {
+            let mut controls = world.query_filtered::<(Entity, &T), With<Control>>();
+            let mut found = controls.iter(world).filter(|&(_, c)| *c == which);
+            found.next().map(|(entity, _)| entity)
+        });
+        match control {
+            Some(control) => _ = button.insert(Draws(control)),
+            None => warn!("there's no {which:?} for the interface to draw"),
+        }
+    });
+}
+
+/// [`pictures`], also using the control when `button`'s pressed.
+pub(crate) fn draws_the<T: Component + PartialEq + std::fmt::Debug>(
+    button: &mut EntityCommands,
+    which: T,
+) {
+    pictures(button, which);
+    button.observe(presses);
+}
+
 /// Uses the control a pressed button [`Draws`].
 pub(crate) fn presses(
     activate: On<Activate>,
