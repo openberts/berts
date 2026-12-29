@@ -2264,10 +2264,14 @@ impl World {
 
     /// The ground as the unit at `u` finds its way over it: through the
     /// gates open to it, what it stands in and the building `onto`
-    /// ([movement#things-planning-leaves-out]).
+    /// ([movement#things-planning-leaves-out]), or over anything but closed
+    /// ground if it [leads its regiment out](Self::leads_out).
     ///
     /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
     fn pathing_for(&self, u: usize, onto: Option<usize>) -> Cow<'_, Pathing> {
+        if self.leads_out(u) {
+            return Cow::Owned(self.pathing.all_but_closed());
+        }
         let unit = &self.units[u];
         let stood = unit.planned_from();
         let owner = self.organizations[unit.organization].owner;
@@ -2291,8 +2295,10 @@ impl World {
     /// Where the unit at `u` sent to `to` aims its route: the first spot on
     /// the line back from `to` towards it, a tile at a time, that it could
     /// stand on and get to over its own kind of ground, the building `onto`
-    /// no obstacle ([movement#destination-made-standable]). None where that
-    /// gets back to where it stands first.
+    /// no obstacle ([movement#destination-made-standable]). For one that
+    /// [leads its regiment out](Self::leads_out) any tile not closed to
+    /// everything will do. None where that gets back to where it stands
+    /// first.
     ///
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     fn aimed_at(&self, u: usize, to: [f32; 2], onto: Option<usize>) -> Option<[f32; 2]> {
@@ -2300,7 +2306,12 @@ impl World {
         let (from, domain) = (unit.position, unit.domain);
         let around = Surroundings::but_units(self);
         let kept = self.keeps_to_its_ground(u);
+        let leads_out = self.leads_out(u);
         let stands = |at: [f32; 2]| {
+            if leads_out {
+                let open = self.pathing.terrain_open(Tile::at(at));
+                return open.is_some_and(|movers| movers.contains(&true));
+            }
             (!kept || self.pathing.joined(domain, from, at)) && self.room_at(&around, u, at, onto)
         };
         if stands(to) {
@@ -2312,6 +2323,24 @@ impl World {
                 false => self.beside_wall(spot, from).filter(|&at| stands(at)),
             })
             .filter(|at| (at[0] - from[0]).abs() + (at[1] - from[1]).abs() >= SAME_POINT)
+    }
+
+    /// Whether the unit at `u` leads a regiment and is still walking out of
+    /// what made it, so that only ground closed to everything counts
+    /// against its regiment's plans ([recruiting#walk-out]). One on an
+    /// errand, closing on its target or driving to where it can shell
+    /// from plans for itself.
+    ///
+    /// [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
+    fn leads_out(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let shelling = self.organizations[r]
+            .task
+            .bombard
+            .is_some_and(|b| !b.moving);
+        let for_itself = unit.errand.is_some() || unit.closing.is_some() || shelling;
+        unit.walking_out && !for_itself && !self.lone(r) && self.pacer_unit(r) == Some(u)
     }
 
     /// Whether the unit at `u` can only be sent over ground joined to where
@@ -4840,6 +4869,84 @@ mod tests {
         assert_eq!(w.aimed_at(0, to, None), Some([14.0, 10.0]));
         w.units[0].ethereal = true;
         assert_eq!(w.aimed_at(0, to, None), Some(to));
+    }
+
+    /// [recruiting#walk-out]: a regiment's move planned while its leader
+    /// walks out goes straight over water and through buildings, and ends
+    /// on them, but keeps off ground closed to everything.
+    ///
+    /// [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
+    #[test]
+    fn a_move_planned_while_the_leader_walks_out_minds_only_closed_ground() {
+        let mut pathing = Pathing::uniform(20, Domain::Land);
+        // A channel all the way across.
+        for y in 0..20 {
+            pathing.set(Tile::new(8, y), Domain::Naval);
+        }
+        let mut w = with_buildings(world(pathing), &[building(5, 7, [24.0, 11.0])]);
+        w.rules.terrain_rules.areas = true;
+        for unit in &mut w.units {
+            unit.shape = Some(Shape::Circle { radius: 0.5 });
+        }
+        let l = w.pacer_unit(0).unwrap();
+        w.units[l].stand_at([10.0, 11.0], [1.0, 0.0]);
+        let (water, house, beyond) = ([17.0, 11.0], [24.0, 11.0], [33.0, 11.0]);
+        for to in [water, house, beyond] {
+            assert_ne!(w.way(l, to), [to]);
+        }
+        w.units[l].walking_out = true;
+        for to in [water, house, beyond] {
+            assert_eq!(w.way(l, to), [to]);
+        }
+        // Planned for the regiment, it's no stage of a longer way.
+        move_to(&mut w, 7, 0, beyond);
+        w.plan_pending();
+        let organization = &w.organizations[0];
+        assert_eq!(organization.route, [beyond]);
+        assert!(!organization.stage && organization.stage_area.is_none());
+
+        // Closed ground it still goes round, and stops short of.
+        w.units[l].stand_at([10.0, 11.0], [1.0, 0.0]);
+        w.units[l].walking_out = true;
+        for y in 0..10 {
+            w.pathing.close(Tile::new(8, y));
+        }
+        assert!(w.way(l, beyond).len() > 1);
+        assert_eq!(w.way(l, water), [[15.0, 11.0]]);
+    }
+
+    /// [recruiting#walk-out]: only the leader's walk frees a regiment's
+    /// plan, and a member on its own way, or a leader after a target of
+    /// his own, plans as any unit does.
+    ///
+    /// [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
+    #[test]
+    fn units_walking_out_on_ways_of_their_own_still_plan_round_buildings() {
+        let mut w = with_buildings(
+            world(Pathing::uniform(20, Domain::Land)),
+            &[building(5, 7, [24.0, 11.0])],
+        );
+        let l = w.pacer_unit(0).unwrap();
+        let u = (0..w.units.len()).find(|&u| u != l).unwrap();
+        let to = [33.0, 11.0];
+        for v in [u, l] {
+            w.units[v].stand_at([10.0, 11.0], [1.0, 0.0]);
+            w.units[v].walking_out = true;
+        }
+        assert!(w.way(u, to).len() > 1);
+        assert_eq!(w.way(l, to), [to]);
+        w.units[l].closing = Some(5.0);
+        assert!(w.way(l, to).len() > 1);
+        w.units[l].closing = None;
+        let shelling = |moving| crate::Bombardment {
+            target: crate::Shelled::Place(to),
+            spot: to,
+            moving,
+        };
+        w.organizations[0].task.bombard = Some(shelling(false));
+        assert!(w.way(l, to).len() > 1);
+        w.organizations[0].task.bombard = Some(shelling(true));
+        assert_eq!(w.way(l, to), [to]);
     }
 
     /// Water across rows 8 to 11, with an island beyond, on a map divided
