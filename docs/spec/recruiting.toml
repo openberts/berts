@@ -499,7 +499,7 @@ checked = ["k2"]
 text = '''
 There's no queue and no recruit time (`recruit_time` is 0, and nothing sets it). The company is made the moment the order is given, and the unit limit is checked then instead:
 - every company built on `K2Company` uses `unit_limit_consumed = 1`; denizen companies use 0;
-- a side's limit is the `unit_limit_provided` of what it owns: each centre by its level (village 2, town 3, city 4, citadel 5) and some nations' barracks (1);
+- a side's limit is the `unit_limit_provided` of what it owns: each centre by its level (village 2, town 3, city 4, citadel 5) and barracks (1, Undead 2);
 - a company that would take the side over its limit is refused with "Insufficient %s to recruit %s" (`recruit_error_resource_limit`, the limit's name then the company's).
 '''
 
