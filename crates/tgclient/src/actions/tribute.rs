@@ -254,7 +254,7 @@ mod tests {
         click(&mut app, Focus::Building(0));
         assert!(asked(&mut app).is_empty());
         let world = app.world_mut();
-        let mut answers = world.query::<(Entity, &confirm::Answer)>();
+        let mut answers = world.query::<(Entity, &crate::components::Control)>();
         let ok = (answers.iter(world)).find(|(_, a)| a.id == "confirm.ok");
         let entity = ok.expect("it asks").0;
         world.trigger(Activate { entity });

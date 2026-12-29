@@ -9,8 +9,9 @@ use tgdata::widgets::{Rect, Widget};
 use super::laid::{self, Kit};
 use super::{Drawing, windows};
 use crate::Loaded;
+use crate::components::{Described, Part};
 use crate::drawn::{self, Drawn, Picture};
-use crate::pause::{Entries, Entry, Role, Undrawn};
+use crate::pause::{Role, Undrawn};
 use crate::ui::{ButtonId, Surface};
 
 const WIDGET: &str = "GameMenuDialog";
@@ -42,10 +43,10 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
     }
 }
 
-/// Which of `entries` fills `slot`.
-fn filling<'a>(slot: &str, entries: &[(Entity, &'a Entry)]) -> Option<(Entity, &'a Entry)> {
+/// Which of `menu`'s entries fills `slot`.
+fn filling<'a>(slot: &str, menu: Entity, described: &'a Described) -> Option<Part<'a>> {
     let (_, role) = SLOTS.iter().find(|(s, _)| s.eq_ignore_ascii_case(slot))?;
-    entries.iter().find(|(_, e)| e.role == *role).copied()
+    described.control(menu, role.id())
 }
 
 /// Draws each menu that's up and not drawn yet in the original's look,
@@ -54,16 +55,15 @@ pub(super) fn draw(
     mut commands: Commands,
     look: Res<Look>,
     mut drawing: Drawing,
-    menus: Query<(Entity, &Entries), Undrawn>,
-    entries: Query<&Entry>,
+    menus: Query<Entity, Undrawn>,
+    described: Described,
 ) {
     if menus.is_empty() {
         return;
     }
     drawing.draw(|kit| {
-        for (overlay, offered) in &menus {
-            let offered = offered.listed(&entries);
-            slots(&mut commands, overlay, &look.0, &offered, kit);
+        for overlay in &menus {
+            slots(&mut commands, overlay, &look.0, &described, kit);
             commands.entity(overlay).insert((Drawn, Surface::Clear));
         }
     });
@@ -75,7 +75,7 @@ fn slots(
     commands: &mut Commands,
     overlay: Entity,
     widget: &Widget,
-    offered: &[(Entity, &Entry)],
+    described: &Described,
     kit: &mut Kit,
 ) {
     let stage = windows::stage(commands, overlay);
@@ -85,15 +85,14 @@ fn slots(
     }
     let at = widget.bounds(Rect::SCREEN);
     for slot in (widget.children.iter()).filter(|c| c.name.as_str().starts_with("Button")) {
-        let entry = filling(slot.name.as_str(), offered).filter(|(_, e)| !e.greyed);
-        let id = entry.map_or("", |(_, e)| e.role.id());
-        let said = (slot.name == LEAVE)
-            .then(|| filling(LEAVE, offered).map(|(_, e)| e.words.as_str()))
-            .flatten();
-        let mut button = laid::saying(commands, stage, (slot, at), id, entry.is_none(), said, kit);
+        let entry = filling(slot.name.as_str(), overlay, described);
+        let id = entry.map_or("", |e| e.control.id.as_str());
+        let greyed = entry.is_none_or(|e| e.disabled);
+        let said = (entry.filter(|_| slot.name == LEAVE)).map(|e| e.control.words.as_str());
+        let mut button = laid::saying(commands, stage, (slot, at), id, greyed, said, kit);
         match entry {
-            Some((pressed, _)) => _ = button.observe(drawn::presses(pressed)),
-            // Greyed, as ours are, it's nothing the driver can press.
+            Some(entry) => drawn::draws(&mut button, entry.entity),
+            // It's for nothing, so there's nothing to call it by.
             None => _ = button.remove::<ButtonId>(),
         }
     }
@@ -106,28 +105,25 @@ pub(super) fn leave(mut commands: Commands) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
 
-    fn entry(role: Role, words: &str, greyed: bool) -> Entry {
-        Entry {
-            role,
-            words: words.into(),
-            greyed,
-        }
-    }
+    use super::*;
+    use crate::pause;
 
     #[test]
     fn each_entry_fills_its_own_slot() {
-        let leave = entry(Role::Leave, "Resign", false);
-        let quit = entry(Role::Quit, "Quit", false);
-        let (a, b) = (
-            Entity::from_raw_u32(1).unwrap(),
-            Entity::from_raw_u32(2).unwrap(),
-        );
-        let both = [(a, &leave), (b, &quit)];
-        assert_eq!(filling(LEAVE, &both).map(|f| f.0), Some(a));
-        assert_eq!(filling("ButtonQuit", &both).map(|f| f.0), Some(b));
-        assert!(filling("ButtonOptions", &both).is_none());
-        assert!(filling("ButtonSeparator", &both).is_none());
+        let mut world = World::new();
+        let menu = world.spawn_empty().id();
+        let mut commands = world.commands();
+        pause::grey(&mut commands, menu, Role::Leave, "Resign");
+        pause::grey(&mut commands, menu, Role::Quit, "Quit");
+        world.flush();
+        let fills = move |described: Described| {
+            [LEAVE, "ButtonQuit", "ButtonOptions", "ButtonSeparator"]
+                .map(|slot| filling(slot, menu, &described).map(|e| e.control.words.clone()))
+        };
+        let filled = world.run_system_once(fills).unwrap();
+        let words = |w: &str| Some(w.to_string());
+        assert_eq!(filled, [words("Resign"), words("Quit"), None, None]);
     }
 }

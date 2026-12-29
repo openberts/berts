@@ -10,14 +10,16 @@ use std::collections::HashMap;
 use bevy::image::TRANSPARENT_IMAGE_HANDLE;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use tgdata::PingLook;
 use tghost::protocol::{Seated, Standing, Status};
 
+use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Picture};
 use crate::lan::Staged;
 use crate::loading::LoadingScreen;
-use crate::ui::{self, Font, Ink, SpawnButton};
+use crate::ui::{self, Font, Ink};
 use crate::{Orders, Screen, Sim, confirm, menu, messages};
 
 /// What the dialog shows how everyone stands in: a match, or a game being
@@ -376,14 +378,15 @@ pub(crate) struct StandingOf(pub u32);
 #[derive(Component)]
 pub(crate) struct SlotOf(pub u32);
 
-/// The vote to kick a client out, and how it stands, by the client.
+/// The control that votes to kick a client out, and what's drawn to say
+/// how the vote stands, by the client.
 #[derive(Component)]
 pub(crate) struct KickOf(pub u32);
 #[derive(Component)]
 pub(crate) struct KicksOf(pub u32);
 
-/// The vote to drop those holding the match, how it stands, and the
-/// countdown.
+/// The control that votes to drop those holding the match, and what's
+/// drawn to say how the vote stands, and the countdown.
 #[derive(Component)]
 pub(crate) struct Kick;
 #[derive(Component)]
@@ -551,20 +554,16 @@ struct Naming<'w> {
 }
 
 /// What the dialog shows as it's laid out: its title, each client's
-/// slot and whether it has the vote to kick it out, and what's at its
-/// foot. What's in the slots is filled in by [`fill_in`]. It's kept on
-/// the dialog's [`Root`], and either interface draws it
+/// slot and whether it has the vote to kick it out, and whether the match
+/// is held. What's in the slots is filled in by [`fill_in`]. It's kept on
+/// the dialog's [`Root`] with its controls, and either interface draws it
 /// ([`drawn`](crate::drawn)).
 #[derive(Component)]
 pub(crate) struct Shown {
     pub title: String,
     pub seats: Vec<Slot>,
-    /// Whether the player plays a side, so can vote.
-    pub voter: bool,
     /// Whether the match is held, so the lower panel shows.
     pub held: bool,
-    pub close: bool,
-    pub leave: bool,
 }
 
 /// A client's slot in the dialog.
@@ -625,16 +624,44 @@ fn lay_out<C: Connected>(
                     .then_some(seat.client != me && !seat.host),
             })
             .collect(),
-        // Only those who play a side vote.
-        voter: (status.seats.iter()).any(|s| s.client == me && !s.players.is_empty()),
         held: status.held,
-        // Only one the player opened, with nothing holding the match.
-        close: opened == Opened::Player && !status.held,
-        // Loading, only once the match is held.
-        leave: opened != Opened::Loading || status.held,
     };
-    commands.spawn((Root, shown, DespawnOnExit(C::SCREEN)));
+    let voted = shown.seats.iter().filter(|slot| slot.kicks == Some(true));
+    let voted: Vec<u32> = voted.map(|slot| slot.seat.client).collect();
+    let up = (DespawnOnExit(C::SCREEN), ui::scrim(ui::layer::PAGE));
+    let root = commands.spawn((Root, shown, up)).id();
+    let control =
+        |id: &str, words: &str| (Control::new(id, words), ControlOf(root), ui::Chosen(false));
+    // Only those who play a side vote.
+    let voter = (status.seats.iter()).any(|s| s.client == me && !s.players.is_empty());
+    for client in voted {
+        let toggle = (control(&kick_id(client), &words.kick), KickOf(client));
+        let mut toggle = commands.spawn(toggle);
+        toggle.observe(kick::<C>(client));
+        if !voter {
+            toggle.insert(InteractionDisabled);
+        }
+    }
+    if status.held {
+        (commands.spawn((control(KICK, &words.kick), Kick))).observe(vote::<C>);
+    }
+    (commands.spawn(control(SEND, &words.send))).observe(send_pressed::<C>);
+    // Only one the player opened, with nothing holding the match.
+    if opened == Opened::Player && !status.held {
+        (commands.spawn(control(CLOSE, &words.close))).observe(close);
+    }
+    // Loading, only once the match is held.
+    if opened != Opened::Loading || status.held {
+        (commands.spawn(control(LEAVE, &words.leave))).observe(ask_leave::<C>);
+    }
 }
+
+/// What the dialog's controls are called, but those that [`kick_id`]
+/// names.
+pub(crate) const KICK: &str = "connection.kick";
+pub(crate) const SEND: &str = "connection.send";
+pub(crate) const CLOSE: &str = "connection.close";
+pub(crate) const LEAVE: &str = "connection.leave";
 
 /// Draws the dialog in our look where no interface has drawn it yet.
 fn draw<C: Connected>(
@@ -642,10 +669,19 @@ fn draw<C: Connected>(
     words: Res<Words>,
     look: Res<Look>,
     naming: Naming,
+    described: Described,
     roots: Query<(Entity, &Shown), Without<drawn::Drawn>>,
 ) {
     for (root, shown) in &roots {
-        ours::<C>(&mut commands, root, shown, &words, &look, &naming);
+        ours::<C>(
+            &mut commands,
+            root,
+            shown,
+            &words,
+            &look,
+            &naming,
+            &described,
+        );
         commands.entity(root).insert(drawn::Drawn);
     }
 }
@@ -658,6 +694,7 @@ fn ours<C: Connected>(
     words: &Words,
     look: &Look,
     naming: &Naming,
+    described: &Described,
 ) {
     commands.entity(root).insert(ui::scrim(ui::layer::PAGE));
     let panel = commands
@@ -695,13 +732,20 @@ fn ours<C: Connected>(
         let line = slot(commands, panel, &slotted.seat, look, naming);
         commands.entity(line).insert(slot_tip(&slotted.seat, words));
         if let Some(toggle) = slotted.kicks {
-            kick_vote::<C>(commands, line, &slotted.seat, words, toggle, shown.voter);
+            kick_vote(
+                commands,
+                (root, line),
+                &slotted.seat,
+                words,
+                toggle,
+                described,
+            );
         }
     }
     if shown.held {
-        lower_panel::<C>(commands, panel, words);
+        lower_panel(commands, (root, panel), words, described);
     }
-    chat_panel::<C>(commands, panel, words);
+    chat_panel::<C>(commands, (root, panel), described);
     let buttons = commands
         .spawn((
             ChildOf(panel),
@@ -712,23 +756,23 @@ fn ours<C: Connected>(
             },
         ))
         .id();
-    if shown.close {
-        commands.spawn_button(
-            buttons,
-            words.close.clone(),
-            Font::Body,
-            "connection.close",
-            close,
-        );
+    for id in [CLOSE, LEAVE] {
+        button(commands, (root, buttons), id, described);
     }
-    if shown.leave {
-        commands.spawn_button(
-            buttons,
-            words.leave.clone(),
-            Font::Body,
-            "connection.leave",
-            ask_leave::<C>,
-        );
+}
+
+/// Draws the control of `root` called `id` as a button in `parent`, if
+/// there's one.
+fn button(
+    commands: &mut Commands,
+    (root, parent): (Entity, Entity),
+    id: &str,
+    described: &Described,
+) {
+    if let Some(part) = described.control(root, id) {
+        let button = ui::button(part.control.words.clone(), Font::Body);
+        let mut button = commands.spawn((button, ui::called(id), ChildOf(parent)));
+        drawn::draws(&mut button, part.entity);
     }
 }
 
@@ -914,25 +958,24 @@ fn slot(
 
 /// The vote to kick `seat`'s client out, on its line: the toggle, but on
 /// the player's own line, and how the vote stands, filled in by
-/// [`fill_in`]. The toggle only works for a `voter`.
-fn kick_vote<C: Connected>(
+/// [`fill_in`].
+fn kick_vote(
     commands: &mut Commands,
-    line: Entity,
+    (root, line): (Entity, Entity),
     seat: &Seated,
     words: &Words,
     toggle: bool,
-    voter: bool,
+    described: &Described,
 ) {
     let client = seat.client;
-    if toggle && voter {
-        commands
-            .spawn((
-                ChildOf(line),
-                ui::toggle(words.kick.clone(), Font::Body),
-                ui::called(kick_id(client)),
-                KickOf(client),
-            ))
-            .observe(kick::<C>(client));
+    let id = kick_id(client);
+    if let Some(part) = described.control(root, &id).filter(|part| !part.disabled) {
+        let mut toggle = commands.spawn((
+            ChildOf(line),
+            ui::toggle(part.control.words.clone(), Font::Body),
+            ui::called(id),
+        ));
+        drawn::draws(&mut toggle, part.entity);
     } else {
         let mut toggle_room =
             commands.spawn((ChildOf(line), ui::disabled(words.kick.clone(), Font::Body)));
@@ -950,7 +993,7 @@ pub(crate) fn kick_id(client: u32) -> String {
 }
 
 /// Sets or takes back the player's vote to kick `client` out.
-pub(crate) fn kick<C: Connected>(client: u32) -> impl Fn(On<Activate>, ResMut<C>) {
+fn kick<C: Connected>(client: u32) -> impl Fn(On<Activate>, ResMut<C>) {
     move |_, mut orders| {
         let voted = orders.kicking(client);
         orders.kick(client, !voted);
@@ -960,7 +1003,12 @@ pub(crate) fn kick<C: Connected>(client: u32) -> impl Fn(On<Activate>, ResMut<C>
 /// What shows while the match is held: the vote to drop those holding it,
 /// how it stands, and the countdown once enough have voted, all filled in
 /// by [`fill_in`].
-fn lower_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Words) {
+fn lower_panel(
+    commands: &mut Commands,
+    (root, panel): (Entity, Entity),
+    words: &Words,
+    described: &Described,
+) {
     let line = commands.spawn((ChildOf(panel), row())).id();
     commands.spawn((
         ChildOf(line),
@@ -970,14 +1018,14 @@ fn lower_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Wor
             ..default()
         },
     ));
-    commands
-        .spawn((
+    if let Some(part) = described.control(root, KICK) {
+        let mut toggle = commands.spawn((
             ChildOf(line),
-            ui::toggle(words.kick.clone(), Font::Body),
-            ui::called("connection.kick"),
-            Kick,
-        ))
-        .observe(vote::<C>);
+            ui::toggle(part.control.words.clone(), Font::Body),
+            ui::called(KICK),
+        ));
+        drawn::draws(&mut toggle, part.entity);
+    }
     commands.spawn((ChildOf(line), ui::text("", Font::Body), Votes));
     commands.spawn((
         ChildOf(panel),
@@ -987,7 +1035,11 @@ fn lower_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Wor
 }
 
 /// The dialog's chat: the message log, all of it, then where to type.
-fn chat_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Words) {
+fn chat_panel<C: Connected>(
+    commands: &mut Commands,
+    (root, panel): (Entity, Entity),
+    described: &Described,
+) {
     C::log(commands, panel);
     let line = commands.spawn((ChildOf(panel), row())).id();
     commands.spawn((
@@ -1000,13 +1052,7 @@ fn chat_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Word
             ..default()
         },
     ));
-    commands.spawn_button(
-        line,
-        words.send.clone(),
-        Font::Body,
-        "connection.send",
-        send_pressed::<C>,
-    );
+    button(commands, (root, line), SEND, described);
 }
 
 /// Takes the keyboard while the dialog is open, for its chat: what's
@@ -1046,11 +1092,7 @@ fn send<C: Connected>(dialog: &mut Dialog, orders: &mut C) {
     }
 }
 
-pub(crate) fn send_pressed<C: Connected>(
-    _: On<Activate>,
-    mut dialog: ResMut<Dialog>,
-    mut orders: ResMut<C>,
-) {
+fn send_pressed<C: Connected>(_: On<Activate>, mut dialog: ResMut<Dialog>, mut orders: ResMut<C>) {
     send(&mut dialog, &mut *orders);
 }
 
@@ -1065,18 +1107,18 @@ fn show_typing(dialog: Res<Dialog>, mut texts: Query<&mut Text, With<Typing>>) {
 }
 
 /// Sets or takes back the game's vote to drop those holding the match.
-pub(crate) fn vote<C: Connected>(_: On<Activate>, mut orders: ResMut<C>) {
+fn vote<C: Connected>(_: On<Activate>, mut orders: ResMut<C>) {
     let voted = orders.voted();
     orders.vote(!voted);
 }
 
-pub(crate) fn close(_: On<Activate>, mut dialog: ResMut<Dialog>) {
+fn close(_: On<Activate>, mut dialog: ResMut<Dialog>) {
     dialog.opened = None;
 }
 
 /// Asks whether to leave the game, and does if so, as the game menu or the
 /// lobby's Exit does.
-pub(crate) fn ask_leave<C: Connected>(
+fn ask_leave<C: Connected>(
     _: On<Activate>,
     mut commands: Commands,
     words: Res<Words>,

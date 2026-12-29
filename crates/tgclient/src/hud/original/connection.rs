@@ -14,14 +14,14 @@ use super::laid::{self, Kit, Laid};
 use super::lettering;
 use super::messages::LogLetters;
 use super::{Drawing, windows};
+use crate::components::Described;
 use crate::connection::{
-    self as shared, Connected, Countdown, Kick, KickOf, KicksOf, PingGlyphOf, Shown, StandingOf,
-    Typing, Votes,
+    self as shared, Countdown, KicksOf, PingGlyphOf, Shown, StandingOf, Typing, Votes,
 };
-use crate::drawn::{Drawn, Picture};
+use crate::drawn::{self, Drawn, Picture};
 use crate::messages::{LINE_GAP, WholeLog};
 use crate::ui;
-use crate::{Loaded, Orders, Screen, Sim};
+use crate::{Loaded, Screen, Sim};
 
 const WIDGET: &str = "ConnectionStatusDialog";
 const TITLE: &str = "TitleLabel";
@@ -75,6 +75,7 @@ pub(super) fn leave(mut commands: Commands) {
 
 /// Draws the dialog in the original's look where it's up and not drawn
 /// yet.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
     layout: Res<Look>,
@@ -82,6 +83,7 @@ pub(super) fn draw(
     words: Res<shared::Words>,
     sim: Option<Res<Sim>>,
     mut drawing: Drawing,
+    described: Described,
     roots: Query<(Entity, &Shown), Without<Drawn>>,
 ) {
     if roots.is_empty() {
@@ -91,7 +93,7 @@ pub(super) fn draw(
     drawing.draw(|kit| {
         for (root, shown) in &roots {
             let looks = (&*look, &*words);
-            layout.draw::<Orders>(&mut commands, root, shown, looks, sides, kit);
+            layout.draw(&mut commands, root, shown, looks, sides, &described, kit);
             commands.entity(root).insert(Drawn);
         }
     });
@@ -100,13 +102,15 @@ pub(super) fn draw(
 impl Look {
     /// Draws the dialog as `shown` over `root`, with `look`'s icons,
     /// `words` and each client's side from `sides`.
-    fn draw<C: Connected>(
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
         &self,
         commands: &mut Commands,
         root: Entity,
         shown: &Shown,
         (look, words): (&shared::Look, &shared::Words),
         sides: Option<&Sides>,
+        described: &Described,
         kit: &mut Kit,
     ) {
         let widget = &self.widget;
@@ -134,52 +138,65 @@ impl Look {
             label(commands, stage, title, at, shown.title.clone(), kit);
         }
         if let (Some(players), Some(slot)) = (widget.child(PLAYERS), widget.child(SLOT)) {
-            slots::<C>(
+            slots(
                 commands,
-                stage,
+                (root, stage),
                 (players, at),
                 (slot, self),
                 shown,
                 (look, words),
                 sides,
+                described,
                 kit,
             );
         }
         if shown.held
             && let Some(lower) = widget.child(LOWER)
         {
-            lower_panel::<C>(commands, stage, (lower, at), kit);
+            lower_panel(commands, (root, stage), (lower, at), described, kit);
         }
         if let Some(chat) = widget.child(CHAT) {
-            chat_panel::<C>(commands, stage, (chat, at), kit);
+            chat_panel(commands, (root, stage), (chat, at), described, kit);
         }
         let ends = [
-            ("CloseDialogButton", "connection.close", shown.close),
-            ("LeaveGameButton", "connection.leave", shown.leave),
+            ("CloseDialogButton", shared::CLOSE),
+            ("LeaveGameButton", shared::LEAVE),
         ];
-        for (name, id, showing) in ends {
-            let Some(button) = widget.child(name).filter(|_| showing) else {
-                continue;
-            };
-            let mut button = laid::button(commands, stage, (button, at), id, false, kit);
-            match name {
-                "CloseDialogButton" => button.observe(shared::close),
-                _ => button.observe(shared::ask_leave::<C>),
-            };
+        for (name, id) in ends {
+            let place = (widget.child(name), at);
+            button(commands, (root, stage), place, id, described, kit);
         }
+    }
+}
+
+/// Draws the control of `root` called `id` as `widget` in `parent`, if
+/// there are both.
+fn button(
+    commands: &mut Commands,
+    (root, parent): (Entity, Entity),
+    (widget, within): (Option<&Widget>, Rect),
+    id: &str,
+    described: &Described,
+    kit: &mut Kit,
+) {
+    if let (Some(widget), Some(part)) = (widget, described.control(root, id)) {
+        let place = (widget, within);
+        let mut button = laid::button(commands, parent, place, id, part.disabled, kit);
+        drawn::draws(&mut button, part.entity);
     }
 }
 
 /// The client slots, one under another in the player panel's list.
 #[allow(clippy::too_many_arguments)]
-fn slots<C: Connected>(
+fn slots(
     commands: &mut Commands,
-    stage: Entity,
+    (root, stage): (Entity, Entity),
     (players, within): (&Widget, Rect),
     (slot, glyphs): (&Widget, &Look),
     shown: &Shown,
     (look, words): (&shared::Look, &shared::Words),
     sides: Option<&Sides>,
+    described: &Described,
     kit: &mut Kit,
 ) {
     let at = players.bounds(within);
@@ -268,24 +285,19 @@ fn slots<C: Connected>(
             let glyph = icon(commands, glyph_at, None);
             commands.entity(glyph).insert(PingGlyphOf(seat.client));
         }
-        let Some(toggle) = slotted.kicks else {
+        if slotted.kicks.is_none() {
             continue;
-        };
-        if let Some(widget) = slot.child(TOGGLE).filter(|_| toggle) {
-            let client = seat.client;
-            let id = shared::kick_id(client);
-            let greyed = !shown.voter;
-            // Placed within the slot, which the list lays.
-            let moved = Rect {
-                left: 0.0,
-                top: 0.0,
-                right: slot_at.width(),
-                bottom: slot_at.height(),
-            };
-            (laid::button(commands, line, (widget, moved), &id, greyed, kit))
-                .insert((KickOf(client), ui::Chosen(false)))
-                .observe(shared::kick::<C>(client));
         }
+        // Placed within the slot, which the list lays.
+        let moved = Rect {
+            left: 0.0,
+            top: 0.0,
+            right: slot_at.width(),
+            bottom: slot_at.height(),
+        };
+        let toggle = (slot.child(TOGGLE), moved);
+        let id = shared::kick_id(seat.client);
+        button(commands, (root, line), toggle, &id, described, kit);
         if let Some(votes) = slot.child("KickVotesLabel") {
             text(
                 commands,
@@ -302,10 +314,11 @@ fn slots<C: Connected>(
 
 /// What shows while the match is held: the vote to drop those holding
 /// it, how it stands, and the countdown.
-fn lower_panel<C: Connected>(
+fn lower_panel(
     commands: &mut Commands,
-    stage: Entity,
+    (root, stage): (Entity, Entity),
     (lower, within): (&Widget, Rect),
+    described: &Described,
     kit: &mut Kit,
 ) {
     let origin = Vec2::ZERO;
@@ -322,28 +335,26 @@ fn lower_panel<C: Connected>(
             kit,
         );
     }
-    if let Some(toggle) = lower.child(TOGGLE) {
-        (laid::button(
-            commands,
-            stage,
-            (toggle, within),
-            "connection.kick",
-            false,
-            kit,
-        ))
-        .insert((Kick, ui::Chosen(false)))
-        .observe(shared::vote::<C>);
-    }
+    let toggle = (lower.child(TOGGLE), within);
+    button(
+        commands,
+        (root, stage),
+        toggle,
+        shared::KICK,
+        described,
+        kit,
+    );
     if let Some(votes) = lower.child("VotesLabel") {
         text(commands, stage, (votes, within), origin, "", Votes, kit);
     }
 }
 
 /// The chat: the whole message log, what's typed and Send.
-fn chat_panel<C: Connected>(
+fn chat_panel(
     commands: &mut Commands,
-    stage: Entity,
+    (root, stage): (Entity, Entity),
     (chat, within): (&Widget, Rect),
+    described: &Described,
     kit: &mut Kit,
 ) {
     let at = chat.bounds(within);
@@ -382,10 +393,8 @@ fn chat_panel<C: Connected>(
             );
         }
     }
-    if let Some(send) = chat.child("SendButton") {
-        laid::button(commands, stage, (send, at), "connection.send", false, kit)
-            .observe(shared::send_pressed::<C>);
-    }
+    let send = (chat.child("SendButton"), at);
+    button(commands, (root, stage), send, shared::SEND, described, kit);
 }
 
 /// A label widget's words, as `label` draws them.

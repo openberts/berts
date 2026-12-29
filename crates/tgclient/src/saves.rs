@@ -12,8 +12,10 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use tgmap::SaveHeader;
 
+use crate::components::{Control, ControlOf, Described};
+use crate::drawn::{self, Drawn, Picture};
 use crate::fields::{Entered, Field, Focused, field};
-use crate::ui::{self, Font, Ink, SpawnButton, called, label, layer};
+use crate::ui::{self, Font, Ink, called, label, layer};
 use crate::{Data, Orders, Screen, confirm};
 
 pub(crate) mod game_menu;
@@ -55,6 +57,12 @@ impl Plugin for SavesPlugin {
                 )
                     .chain()
                     .before(crate::pause::Toggle),
+            )
+            .add_systems(
+                PostUpdate,
+                draw.in_set(Draw)
+                    .before(bevy::ui::UiSystems::Prepare)
+                    .run_if(resource_exists::<Dialog>),
             );
     }
 }
@@ -238,7 +246,11 @@ pub(crate) struct Dialog {
     /// while the box holds, as saving goes.
     filled: Option<String>,
     root: Entity,
-    pub(crate) field: Entity,
+    /// What's typed in the name box, as of when it's drawn; from then on
+    /// `field` has it.
+    typed: String,
+    /// The name box, once an interface has drawn it.
+    pub(crate) field: Option<Entity>,
 }
 
 impl Dialog {
@@ -249,14 +261,28 @@ impl Dialog {
     /// [saved-games#load-refusals]: ../../../docs/spec/saved-games.toml
     pub(crate) fn to_load(&self, world: &World, words: &Words) -> Result<(Listed, String), String> {
         let Some(save) = self.selection() else {
-            let typed = world
-                .get::<Field>(self.field)
-                .map_or("", |f| f.text.as_str());
-            return Err(words.missing.replacen("%s", typed, 1));
+            return Err(words.missing.replacen("%s", self.typed(world), 1));
         };
         let name = save.file.file_name().unwrap_or_default().to_string_lossy();
         let shown = format!("{}/{name}", self.shown);
         Ok((save.clone(), shown))
+    }
+
+    /// What's typed in the name box.
+    fn typed<'a>(&'a self, world: &'a World) -> &'a str {
+        let field = self.field.and_then(|f| world.get::<Field>(f));
+        field.map_or(&self.typed, |f| &f.text)
+    }
+
+    /// The name box as it's first drawn: what it starts with is selected,
+    /// to type over ([file-dialogs#name-box]).
+    ///
+    /// [file-dialogs#name-box]: ../../../docs/spec/file-dialogs.toml
+    pub(crate) fn name_box(&self) -> Field {
+        Field {
+            selected: !self.typed.is_empty(),
+            ..Field::new(self.typed.clone(), LONGEST)
+        }
     }
 
     /// The save selected, if one is.
@@ -303,14 +329,33 @@ impl LastUsed {
 #[derive(Resource)]
 pub(crate) struct SavedAs(pub(crate) PathBuf);
 
-/// The Delete button, greyed while the save selected is the one being
-/// played.
+/// What the dialog is put up on, with its controls: its [`SaveEntry`]s,
+/// its [`NameControl`] and its buttons. Either interface draws it
+/// ([`drawn`](crate::drawn)).
 #[derive(Component)]
-pub(crate) struct DeleteButton;
+pub(crate) struct Root;
 
-/// A save in the list, by its place.
+/// What the dialog's buttons are called, whichever of the first two it
+/// has.
+pub(crate) const LOAD: &str = "saves.load";
+pub(crate) const SAVE: &str = "saves.save";
+pub(crate) const DELETE: &str = "saves.delete";
+pub(crate) const CANCEL: &str = "saves.cancel";
+/// What the name box is called.
+pub(crate) const NAME: &str = "saves.name";
+
+/// The control that deletes the save selected, disabled while that's the
+/// one being played.
 #[derive(Component)]
-pub(crate) struct Entry(pub(crate) usize);
+struct DeleteControl;
+
+/// The control for the name box, which says what's typed in it.
+#[derive(Component)]
+struct NameControl;
+
+/// The control that selects a save in the list, by its place.
+#[derive(Component)]
+pub(crate) struct SaveEntry(pub(crate) usize);
 
 /// Where the selected save's preview goes.
 #[derive(Component)]
@@ -358,30 +403,9 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
         Purpose::Save(_) => (None, title),
     };
     let words = Words::of(&world.resource::<Data>().0.strings());
-    let commit = match purpose {
-        Purpose::Load(_) => (words.load.clone(), "saves.load"),
-        Purpose::Save(_) => (words.save.clone(), "saves.save"),
-    };
-    let drawn = Drawn {
-        saves: &saves,
-        selected,
-        field: Field {
-            // What it starts with is selected, to type over
-            // ([file-dialogs#name-box]).
-            selected: !name.is_empty(),
-            ..Field::new(name, LONGEST)
-        },
-        commit,
-        screen,
-    };
-    let elsewhere = world.get_resource::<DrawnElsewhere>().copied();
-    let (root, field) = match elsewhere.and_then(|draw| (draw.0)(world, &drawn)) {
-        Some(drawn) => drawn,
-        None => ours(&mut world.commands(), &drawn, &words),
-    };
     let mut commands = world.commands();
-    commands.entity(field).observe(entered);
-    commands.insert_resource(Focused(Some(field)));
+    let list = (saves.as_slice(), selected);
+    let root = describe(&mut commands, list, &name, purpose, screen, &words);
     commands.insert_resource(Dialog {
         folder,
         kind,
@@ -393,37 +417,103 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
         screen,
         filled: None,
         root,
-        field,
+        typed: name,
+        field: None,
     });
     world.flush();
 }
 
-/// What either look draws the dialog from.
-pub(crate) struct Drawn<'a> {
-    pub(crate) saves: &'a [Listed],
-    pub(crate) selected: Option<usize>,
-    /// The name box, as it starts.
-    pub(crate) field: Field,
-    /// The words of the button that loads or saves, and its id.
-    pub(crate) commit: (String, &'static str),
-    /// The screen it's up on.
-    pub(crate) screen: Screen,
+/// Describes the dialog, listing `saves` with the one `selected`, its name
+/// box holding `name`, and gives what it's put up on.
+fn describe(
+    commands: &mut Commands,
+    (saves, selected): (&[Listed], Option<usize>),
+    name: &str,
+    purpose: Purpose,
+    screen: Screen,
+    words: &Words,
+) -> Entity {
+    let root = commands
+        .spawn((Root, DespawnOnExit(screen), ui::scrim(layer::FILE_DIALOG)))
+        .id();
+    let control = |id: &str, words: &str| (Control::new(id, words), ControlOf(root));
+    for (i, save) in saves.iter().enumerate() {
+        let id = format!("saves.entry.{}", ui::slug(&save.name));
+        let chosen = ui::Chosen(selected == Some(i));
+        (commands.spawn((control(&id, &save.name), SaveEntry(i), chosen))).observe(click_entry);
+    }
+    (commands.spawn((control(NAME, name), NameControl))).observe(press_name);
+    let commit = match purpose {
+        Purpose::Load(_) => control(LOAD, &words.load),
+        Purpose::Save(_) => control(SAVE, &words.save),
+    };
+    commands.spawn(commit).observe(pressed_commit);
+    (commands.spawn((control(DELETE, &words.delete), DeleteControl))).observe(ask_delete);
+    (commands.spawn(control(CANCEL, &words.cancel))).observe(pressed_cancel);
+    root
 }
 
-/// Draws the dialog in another interface's look, giving its root and its
-/// name box, or `None` to leave it to ours. That interface puts it here
-/// while it's up.
-#[derive(Resource, Clone, Copy)]
-pub(crate) struct DrawnElsewhere(pub(crate) fn(&mut World, &Drawn) -> Option<(Entity, Entity)>);
+/// Where the dialog is drawn, after the original's interface has drawn it
+/// where it does.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
 
-/// Draws the dialog in our look, giving its root and its name box.
-fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entity) {
-    let root = commands
-        .spawn((DespawnOnExit(drawn.screen), ui::scrim(layer::FILE_DIALOG)))
-        .id();
+/// A dialog that's up and not drawn yet.
+pub(crate) type Undrawn = (With<Root>, Without<Drawn>);
+
+/// Draws the dialog in our look where no interface has drawn it yet.
+fn draw(
+    mut commands: Commands,
+    roots: Query<Entity, Undrawn>,
+    entries: Query<&SaveEntry>,
+    described: Described,
+    mut dialog: ResMut<Dialog>,
+) {
+    for root in &roots {
+        let field = ours(&mut commands, root, &dialog, &entries, &described);
+        named_in(&mut commands, &mut dialog, field);
+        commands.entity(root).insert(Drawn);
+    }
+}
+
+/// Has `field`, just drawn, be the name box of `dialog`.
+pub(crate) fn named_in(commands: &mut Commands, dialog: &mut Dialog, field: Entity) {
+    commands.entity(field).observe(entered);
+    commands.insert_resource(Focused(Some(field)));
+    dialog.field = Some(field);
+}
+
+/// Takes down how the dialog is drawn, if it's up, for the interface up
+/// next to draw it, keeping what's typed.
+pub(crate) fn redraw(
+    mut commands: Commands,
+    dialog: Option<ResMut<Dialog>>,
+    fields: Query<&Field>,
+) {
+    let Some(mut dialog) = dialog else {
+        return;
+    };
+    let field = dialog.field.take();
+    if let Some(field) = field.and_then(|f| fields.get(f).ok()) {
+        dialog.typed.clone_from(&field.text);
+    }
+    commands.run_system_cached(drawn::redraw::<Root>);
+}
+
+/// Draws the dialog in our look over `root`, giving its name box.
+fn ours(
+    commands: &mut Commands,
+    root: Entity,
+    dialog: &Dialog,
+    entries: &Query<&SaveEntry>,
+    described: &Described,
+) -> Entity {
+    let field = dialog.name_box();
+    commands.entity(root).insert(ui::scrim(layer::FILE_DIALOG));
     let dialog = commands
         .spawn((
             ChildOf(root),
+            Picture,
             ui::panel(
                 ui::Surface::Panel,
                 Node {
@@ -462,22 +552,20 @@ fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entit
             ScrollPosition::default(),
         ))
         .id();
-    for (i, save) in drawn.saves.iter().enumerate() {
+    let parts = described.controls(root);
+    for part in parts.iter().filter(|part| entries.contains(part.entity)) {
         let node = Node {
             padding: UiRect::axes(px(8), px(4)),
             flex_shrink: 0.0,
             ..default()
         };
-        commands
-            .spawn((
-                ui::list_item(node),
-                Entry(i),
-                entry_id(save),
-                ChildOf(list),
-                children![ui::text(save.name.clone(), Font::Body)],
-            ))
-            .insert(ui::Chosen(drawn.selected == Some(i)))
-            .observe(click_entry);
+        let mut row = commands.spawn((
+            ui::list_item(node),
+            called(&part.control.id),
+            ChildOf(list),
+            children![ui::text(part.control.words.clone(), Font::Body)],
+        ));
+        drawn::draws(&mut row, part.entity);
     }
     commands.spawn((
         ChildOf(row),
@@ -489,13 +577,15 @@ fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entit
             ..default()
         },
     ));
-    let field = commands
-        .spawn((
-            ChildOf(dialog),
-            field(drawn.field.clone(), percent(100)),
-            called("saves.name"),
-        ))
-        .id();
+    let mut name = commands.spawn((
+        ChildOf(dialog),
+        self::field(field, percent(100)),
+        called(NAME),
+    ));
+    if let Some(part) = described.control(root, NAME) {
+        name.insert(drawn::Draws(part.entity));
+    }
+    let name = name.id();
     let buttons = commands
         .spawn((
             ChildOf(dialog),
@@ -506,34 +596,31 @@ fn ours(commands: &mut Commands, drawn: &Drawn, words: &Words) -> (Entity, Entit
             },
         ))
         .id();
-    let (commit_words, commit_id) = drawn.commit.clone();
-    commands.spawn_button(
-        buttons,
-        commit_words,
-        Font::Large,
-        commit_id,
-        pressed_commit,
-    );
-    let delete = words.delete.clone();
-    (commands.spawn_button(buttons, delete, Font::Large, "saves.delete", ask_delete))
-        .insert(DeleteButton);
-    let cancel = words.cancel.clone();
-    commands.spawn_button(buttons, cancel, Font::Large, "saves.cancel", pressed_cancel);
-    (root, field)
+    for part in [LOAD, SAVE, DELETE, CANCEL].map(|id| described.control(root, id)) {
+        let Some(part) = part else {
+            continue;
+        };
+        let button = ui::button(part.control.words.clone(), Font::Large);
+        let mut button = commands.spawn((button, called(&part.control.id), ChildOf(buttons)));
+        drawn::draws(&mut button, part.entity);
+    }
+    name
 }
 
-/// What a save in the list is called, as its button's id.
-pub(crate) fn entry_id(save: &Listed) -> impl Bundle {
-    called(format!("saves.entry.{}", ui::slug(&save.name)))
+/// Gives the keyboard to the name box, as pressing it does.
+fn press_name(_: On<Activate>, mut commands: Commands, dialog: Res<Dialog>) {
+    if let Some(entity) = dialog.field {
+        commands.trigger(Activate { entity });
+    }
 }
 
 /// Loads or saves, as Load or Save is pressed.
-pub(crate) fn pressed_commit(_: On<Activate>, mut commands: Commands) {
+fn pressed_commit(_: On<Activate>, mut commands: Commands) {
     commands.queue(commit);
 }
 
 /// Takes the dialog down, as Cancel is pressed.
-pub(crate) fn pressed_cancel(_: On<Activate>, mut commands: Commands) {
+fn pressed_cancel(_: On<Activate>, mut commands: Commands) {
     commands.queue(close);
 }
 
@@ -548,16 +635,16 @@ fn entered(_: On<Entered>, mut commands: Commands, asked: Query<(), With<confirm
 /// Selects the save clicked and puts it in the name box: its name to
 /// load, or its title to save over it. A second click on it soon after
 /// loads it or saves over it.
-pub(crate) fn click_entry(
+fn click_entry(
     activate: On<Activate>,
     mut commands: Commands,
-    entries: Query<&Entry>,
+    entries: Query<&SaveEntry>,
     mut dialog: ResMut<Dialog>,
     mut fields: Query<&mut Field>,
     time: Res<Time<Real>>,
     mut last: Local<Option<(usize, Duration)>>,
 ) {
-    let Ok(Entry(i)) = entries.get(activate.entity) else {
+    let Ok(SaveEntry(i)) = entries.get(activate.entity) else {
         return;
     };
     let Some(save) = dialog.saves.get(*i) else {
@@ -571,10 +658,11 @@ pub(crate) fn click_entry(
         Purpose::Save(_) => save.header.title.clone(),
     };
     // Selected, to type over, as on opening.
-    if let Ok(mut field) = fields.get_mut(dialog.field) {
+    if let Some(mut field) = dialog.field.and_then(|f| fields.get_mut(f).ok()) {
         field.text.clone_from(&text);
         field.selected = true;
     }
+    dialog.typed.clone_from(&text);
     dialog.selected = Some(*i);
     if let Purpose::Save(_) = dialog.purpose {
         dialog.filled = Some(text);
@@ -587,10 +675,17 @@ pub(crate) fn click_entry(
 /// Follows what's typed: in the Load dialog, selects the save whose name
 /// is typed exactly, or none; in the Save dialog, typing clears the
 /// selection.
-fn follow_typing(fields: Query<&Field, Changed<Field>>, mut dialog: ResMut<Dialog>) {
-    let Ok(field) = fields.get(dialog.field) else {
+fn follow_typing(
+    fields: Query<&Field, Changed<Field>>,
+    mut names: Query<&mut Control, With<NameControl>>,
+    mut dialog: ResMut<Dialog>,
+) {
+    let Some(field) = dialog.field.and_then(|f| fields.get(f).ok()) else {
         return;
     };
+    for mut name in &mut names {
+        name.words.clone_from(&field.text);
+    }
     let selected = match dialog.purpose {
         Purpose::Load(_) => dialog.saves.iter().position(|s| s.name == field.text),
         Purpose::Save(_) if dialog.filled.as_ref() == Some(&field.text) => dialog.selected,
@@ -606,13 +701,13 @@ fn follow_typing(fields: Query<&Field, Changed<Field>>, mut dialog: ResMut<Dialo
 fn show_selection(
     mut commands: Commands,
     dialog: Res<Dialog>,
-    mut entries: Query<(&Entry, &mut ui::Chosen)>,
+    mut entries: Query<(&SaveEntry, &mut ui::Chosen)>,
     previews: Query<Entity, With<Preview>>,
     data: Res<Data>,
     gem: Res<ui::Gem>,
     mut sources: Local<Sources>,
 ) {
-    for (Entry(i), mut chosen) in &mut entries {
+    for (SaveEntry(i), mut chosen) in &mut entries {
         chosen.set_if_neq(ui::Chosen(dialog.selected == Some(*i)));
     }
     let Ok(shown) = previews.single() else {
@@ -776,7 +871,7 @@ fn hold_keyboard(
     questions: Query<(), With<confirm::Question>>,
     mut focused: ResMut<Focused>,
 ) {
-    let wanted = questions.is_empty().then_some(dialog.field);
+    let wanted = dialog.field.filter(|_| questions.is_empty());
     if focused.0 != wanted {
         focused.0 = wanted;
     }
@@ -869,7 +964,7 @@ fn grey_delete(
     dialog: Res<Dialog>,
     saved_as: Option<Res<SavedAs>>,
     orders: Option<Res<Orders>>,
-    buttons: Query<(Entity, Has<InteractionDisabled>), With<DeleteButton>>,
+    buttons: Query<(Entity, Has<InteractionDisabled>), With<DeleteControl>>,
 ) {
     let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
     let held = (dialog.selection()).is_some_and(|s| !deletable(s, played.as_deref()));
@@ -884,7 +979,7 @@ fn grey_delete(
 
 /// Asks whether to delete the save selected, unless it's the one being
 /// played.
-pub(crate) fn ask_delete(
+fn ask_delete(
     _: On<Activate>,
     mut commands: Commands,
     dialog: Res<Dialog>,
@@ -922,11 +1017,11 @@ fn delete(world: &mut World, file: &Path) {
 }
 
 /// Puts the dialog up again as it was opened, listing the saves afresh.
-pub(crate) fn reopen(world: &mut World) {
+fn reopen(world: &mut World) {
     let Some(dialog) = world.get_resource::<Dialog>() else {
         return;
     };
-    let typed = (world.get::<Field>(dialog.field)).map_or(String::new(), |f| f.text.clone());
+    let typed = dialog.typed(world).to_string();
     let opening = Opening {
         folder: dialog.folder.clone(),
         kind: dialog.kind,
@@ -994,7 +1089,7 @@ fn ask_save(world: &mut World, save: fn(&mut World, PathBuf, String)) {
     let Some(dialog) = world.get_resource::<Dialog>() else {
         return;
     };
-    let typed = (world.get::<Field>(dialog.field)).map_or(String::new(), |f| f.text.clone());
+    let typed = dialog.typed(world).to_string();
     let words = Words::of(&world.resource::<Data>().0.strings());
     // A save selected is the one overwritten, whatever the box says.
     let name = match dialog.selection() {
@@ -1107,7 +1202,8 @@ mod tests {
             screen: Screen::Match,
             filled: None,
             root: Entity::PLACEHOLDER,
-            field,
+            typed: String::new(),
+            field: Some(field),
         };
         let words = Words::of(&tgdata::Strings::default());
         let said = dialog
@@ -1119,6 +1215,54 @@ mod tests {
             .to_load(&world, &words)
             .map(|(s, shown)| (s.name, shown));
         assert_eq!(chosen, Ok(("mine".into(), "Save/mine.RSG".into())));
+    }
+
+    #[test]
+    fn drawn_afresh_it_keeps_whats_typed_and_its_controls_still_work() {
+        use crate::components;
+        let mut app = App::new();
+        app.init_resource::<Focused>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, (follow_typing, draw).chain());
+        let saves = named(vec![(PathBuf::from("saves/mine.RSG"), saved_at(0))]);
+        let words = Words::of(&tgdata::Strings::default());
+        let (purpose, screen) = (Purpose::Load(|_| {}), Screen::Match);
+        let world = app.world_mut();
+        let list = (saves.as_slice(), None);
+        let root = describe(&mut world.commands(), list, "", purpose, screen, &words);
+        world.insert_resource(Dialog {
+            folder: PathBuf::from("saves"),
+            kind: Kind::SingleMap,
+            shown: "Save".into(),
+            extension: "RSG".into(),
+            saves,
+            selected: None,
+            purpose,
+            screen,
+            filled: None,
+            root,
+            typed: String::new(),
+            field: None,
+        });
+        world.flush();
+        app.update();
+        let box_of = |app: &App| app.world().resource::<Dialog>().field.unwrap();
+        let first = box_of(&app);
+        app.world_mut().get_mut::<Field>(first).unwrap().text = "half".into();
+        app.update();
+        let said = |app: &mut App| components::read(app.world_mut(), NAME).unwrap().words;
+        assert_eq!(said(&mut app), "half");
+        app.world_mut().run_system_cached(redraw).unwrap();
+        app.update();
+        let second = box_of(&app);
+        assert!(first != second && app.world().get_entity(first).is_err());
+        let text = |app: &App| app.world().get::<Field>(second).unwrap().text.clone();
+        assert_eq!(text(&app), "half");
+        components::activate(app.world_mut(), "saves.entry.mine").unwrap();
+        app.update();
+        assert_eq!(text(&app), "mine");
+        assert_eq!(said(&mut app), "mine");
+        assert_eq!(app.world().resource::<Dialog>().selected, Some(0));
     }
 
     #[test]

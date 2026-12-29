@@ -45,6 +45,7 @@ mod cli;
 mod clock;
 mod commanding;
 mod company_editor;
+mod components;
 mod confirm;
 mod connection;
 mod control_groups;
@@ -1225,7 +1226,7 @@ fn plays(app: &mut App) {
                 commands.remove_resource::<tgrender::screen::Blocks>()
             }),
         )
-        .add_plugins((saved::SavedPlugin, saves::SavesPlugin))
+        .add_plugins((saved::SavedPlugin, saves::SavesPlugin, drawn::DrawnPlugin))
         // Before what's placed over the map in Update, once the screen and
         // the interface have changed, and again once a menu has opened or
         // closed, so the scale changes with them rather than a frame late.
