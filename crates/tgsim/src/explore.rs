@@ -15,11 +15,11 @@ use crate::{Refused, Seen, World, distance, dot, heading, within};
 /// [computer-players#recover-spot]: ../../../docs/spec/computer-players.toml
 const SPOT_STEP: f32 = 2.0;
 
-/// How many of those rings an exploring one tries
+/// How many of those rings one exploring or rampaging tries
 /// ([movement#explore-first-destination]).
 ///
 /// [movement#explore-first-destination]: ../../../docs/spec/movement.toml
-const SPOT_RINGS: u32 = 1;
+pub(crate) const SPOT_RINGS: u32 = 1;
 
 /// An organization's order to explore, kept until it's given another.
 #[derive(Debug, Clone, Copy, PartialEq)]
