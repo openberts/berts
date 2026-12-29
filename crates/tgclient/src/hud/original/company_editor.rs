@@ -14,10 +14,10 @@ use super::laid::{self, Kit, Laid, Pushed};
 use super::{Drawing, moved, tips, windows};
 use crate::Loaded;
 use crate::company_editor::{
-    self, Candidate, Candidates, Editor, Filling, Listed, Model, Open, Panel, Placed,
+    self, Candidate, Candidates, Editor, Filling, Listed, Model, Open, Panel, Part, Placed,
     RecruitButton, Shell, UnitIcon, WIDGET,
 };
-use crate::intent::{Asks, LeftOnly};
+use crate::intent::LeftOnly;
 
 /// The editor's layout, read as the interface goes up.
 #[derive(Resource)]
@@ -71,19 +71,19 @@ fn put_up(commands: &mut Commands, widget: &Widget, open: &Open, kit: &mut Kit) 
     if let Some(panel) = widget.child("ToolTipPanel") {
         tips::drafts(commands, stage, (panel, at), kit);
     }
-    for (name, id, asks) in [
-        ("RecruitButton", "editor.recruit", company_editor::RECRUIT),
-        ("SaveToFavoritesButton", "editor.save", company_editor::SAVE),
-        ("CancelButton", "editor.cancel", company_editor::CLOSE),
+    for (name, does) in [
+        ("RecruitButton", Part::Recruit),
+        ("SaveToFavoritesButton", Part::Save),
+        ("CancelButton", Part::Cancel),
     ] {
         let Some(button) = widget.child(name) else {
             continue;
         };
-        let mut button = laid::button(commands, stage, (button, at), id, false, kit);
-        button.insert(Asks::new(asks));
-        if asks == company_editor::RECRUIT {
+        let mut button = laid::button(commands, stage, (button, at), "", false, kit);
+        if does == Part::Recruit {
             button.insert(RecruitButton);
         }
+        company_editor::draws(&mut button, does);
     }
 }
 
@@ -123,9 +123,9 @@ fn position(
         );
     }
     if let Some(clear) = widget.child("ButtonClear").filter(|_| !panel.required) {
-        let id = panel.part("clear");
-        let mut button = laid::button(commands, holder, (clear, within), &id, false, kit);
-        let button = button.insert(Asks::new(panel.clear())).id();
+        let mut button = laid::button(commands, holder, (clear, within), "", false, kit);
+        company_editor::draws(&mut button, Part::Clear(panel.slot));
+        let button = button.id();
         if let Some(client) = clear.child("Client")
             && let Some(view) = &client.view
         {
@@ -235,22 +235,20 @@ fn candidates(
             let Listed { unit, offered, .. } = candidate;
             let (x, y) = (candidate.column as f32, candidate.row as f32);
             let at = moved(size, x * across, y * down);
-            let id = commands
-                .spawn((
-                    Laid::over(at, Vec2::ZERO),
-                    Node::default(),
-                    Button,
-                    Hovered::default(),
-                    crate::ui::called(panel.part(unit.as_str())),
-                    Asks::new(panel.place(unit)),
-                    LeftOnly,
-                    Candidate {
-                        unit: unit.clone(),
-                        offered: *offered,
-                    },
-                    ChildOf(parent),
-                ))
-                .id();
+            let mut drawn = commands.spawn((
+                Laid::over(at, Vec2::ZERO),
+                Node::default(),
+                Button,
+                Hovered::default(),
+                LeftOnly,
+                Candidate {
+                    unit: unit.clone(),
+                    offered: *offered,
+                },
+                ChildOf(parent),
+            ));
+            company_editor::draws(&mut drawn, Part::Candidate(panel.slot, unit.clone()));
+            let id = drawn.id();
             picture(commands, id, (button, size), unit, !offered, kit);
         }
         if columns[0] > 0
@@ -277,9 +275,8 @@ fn candidates(
         // Flush with the right.
         let at = arrow.bounds(area);
         let right = moved(area, area.width() - at.right, 0.0);
-        let id = panel.part(["up", "down"][n]);
-        let mut button = laid::button(commands, parent, (arrow, right), &id, false, kit);
-        button.insert(Asks::new(panel.scroll(n == 1)));
+        let mut button = laid::button(commands, parent, (arrow, right), "", false, kit);
+        company_editor::draws(&mut button, Part::Scroll(panel.slot, n == 1));
     }
 }
 
@@ -324,7 +321,9 @@ fn placed(
     let button = |commands: &mut Commands, at: Rect| {
         let place = (Laid::over(at, Vec2::ZERO), Node::default());
         let press = (Button, Hovered::default(), LeftOnly, Placed(panel.slot));
-        commands.spawn((place, press, ChildOf(parent))).id()
+        let mut button = commands.spawn((place, press, ChildOf(parent)));
+        company_editor::draws(&mut button, Part::Placed(panel.slot));
+        button.id()
     };
     if panel.primary {
         let Some(model) = widget.child("ButtonModel") else {
@@ -333,9 +332,6 @@ fn placed(
         let at = model.bounds(area);
         let id = button(commands, at);
         let within = model.child("Model").map_or(own(at), |m| m.bounds(own(at)));
-        commands
-            .entity(id)
-            .insert(crate::ui::called(panel.part("placed")));
         commands.spawn((
             Laid::over(within, Vec2::ZERO),
             Node::default(),
@@ -362,11 +358,6 @@ fn placed(
     for n in 0..panel.number {
         let (x, y) = ((n % columns) as f32, (n / columns) as f32);
         let id = button(commands, moved(size, x * across, y * down));
-        if n == 0 {
-            commands
-                .entity(id)
-                .insert(crate::ui::called(panel.part("placed")));
-        }
         picture(commands, id, (decal, size), unit, false, kit);
     }
 }

@@ -12,10 +12,10 @@ use tgdata::Id;
 use super::actions::{GAP, PAD, write};
 use crate::actions::{Said, Tip};
 use crate::company_editor::{
-    self, Candidate, Candidates, Drafted, Editor, Filling, Listed, Looks, Model, Open, Panel,
+    self, Candidate, Candidates, Drafted, Editor, Filling, Listed, Looks, Model, Open, Panel, Part,
     Placed, RecruitButton, Shell, UnitIcon,
 };
-use crate::intent::{Asks, LeftOnly};
+use crate::intent::LeftOnly;
 use crate::ui::{self, Blocks, Edge, Font, Ink, Shade, Surface, label};
 
 /// The size of a unit's button, of the primary position's model, and of
@@ -105,16 +105,16 @@ fn beside(window: &mut ChildSpawnerCommands, looks: &Looks) {
             ..column(GAP)
         };
         beside.spawn((Sheet::default(), ui::panel(Surface::Slot, sheet)));
-        for (words, id, asks) in [
-            (&looks.recruit, "editor.recruit", company_editor::RECRUIT),
-            (&looks.save, "editor.save", company_editor::SAVE),
-            (&looks.cancel, "editor.cancel", company_editor::CLOSE),
+        for (words, part) in [
+            (&looks.recruit, Part::Recruit),
+            (&looks.save, Part::Save),
+            (&looks.cancel, Part::Cancel),
         ] {
-            let button = ui::button(words.clone(), Font::Small);
-            let mut button = beside.spawn((button, ui::called(id), Asks::new(asks)));
-            if asks == company_editor::RECRUIT {
+            let mut button = beside.spawn(ui::button(words.clone(), Font::Small));
+            if part == Part::Recruit {
                 button.insert(RecruitButton);
             }
+            company_editor::draws(&mut button, part);
         }
     });
 }
@@ -159,11 +159,8 @@ fn position(panels: &mut ChildSpawnerCommands, panel: &Panel) {
                 row.spawn(clear);
                 return;
             }
-            row.spawn((
-                ui::shaped_button("×", Font::Small, clear),
-                ui::called(panel.part("clear")),
-                Asks::new(panel.clear()),
-            ));
+            let mut button = row.spawn(ui::shaped_button("×", Font::Small, clear));
+            company_editor::draws(&mut button, Part::Clear(slot));
         });
     });
 }
@@ -264,16 +261,15 @@ fn candidates(
     for candidate in listed {
         let Listed { unit, offered, .. } = candidate;
         let place = at(across(candidate.column), candidate.row as f32 * step.y);
-        list.spawn((
+        let mut button = list.spawn((
             unit_button(place, UNIT),
-            ui::called(panel.part(unit.as_str())),
-            Asks::new(panel.place(unit)),
             Candidate {
                 unit: unit.clone(),
                 offered: *offered,
             },
-        ))
-        .with_children(|button| {
+        ));
+        company_editor::draws(&mut button, Part::Candidate(panel.slot, unit.clone()));
+        button.with_children(|button| {
             button.spawn(icon(unit, !offered));
         });
     }
@@ -302,13 +298,12 @@ fn candidates(
             height: px(ARROWS),
             ..small()
         };
-        list.spawn((
+        let mut button = list.spawn((
             ui::shaped_button("›", Font::Small, arrow),
             // The font has no arrows up or down.
             UiTransform::from_rotation(Rot2::degrees([-90.0, 90.0][n])),
-            ui::called(panel.part(["up", "down"][n])),
-            Asks::new(panel.scroll(n == 1)),
         ));
+        company_editor::draws(&mut button, Part::Scroll(panel.slot, n == 1));
     }
 }
 
@@ -319,23 +314,18 @@ fn placed(filling_in: &mut ChildSpawnerCommands, open: &Open, panel: &Panel) {
         return;
     };
     if panel.primary {
-        let called = ui::called(panel.part("placed"));
-        let button = (
-            unit_button(Node::default(), MODEL),
-            Placed(panel.slot),
-            called,
-        );
-        filling_in.spawn(button).with_children(|button| {
+        let button = (unit_button(Node::default(), MODEL), Placed(panel.slot));
+        let mut button = filling_in.spawn(button);
+        company_editor::draws(&mut button, Part::Placed(panel.slot));
+        button.with_children(|button| {
             button.spawn((Model, filling()));
         });
         return;
     }
-    for n in 0..panel.number {
+    for _ in 0..panel.number {
         let button = (unit_button(Node::default(), UNIT), Placed(panel.slot));
         let mut button = filling_in.spawn(button);
-        if n == 0 {
-            button.insert(ui::called(panel.part("placed")));
-        }
+        company_editor::draws(&mut button, Part::Placed(panel.slot));
         button.with_children(|button| {
             button.spawn(icon(unit, false));
         });

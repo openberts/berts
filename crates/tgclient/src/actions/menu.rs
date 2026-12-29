@@ -303,13 +303,7 @@ fn keep(commands: &mut Commands, menu: Entity, offered: &mut Query<Kept>, now: V
         return;
     }
     for ((entity, mut control, mut action, mut chosen, dimmed), now) in had.into_iter().zip(now) {
-        let why = now.action.why();
-        if dimmed.map(|d| &d.0) != why.as_ref() {
-            match why {
-                Some(why) => _ = commands.entity(entity).insert(Dimmed(why)),
-                None => _ = commands.entity(entity).remove::<Dimmed>(),
-            }
-        }
+        Dimmed::keep(&mut commands.entity(entity), dimmed, now.action.why());
         if control.words != now.name {
             control.words = now.name;
         }

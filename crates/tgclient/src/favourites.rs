@@ -14,6 +14,8 @@ use tgdata::Id;
 use tgsim::{Design, Lacking};
 
 use crate::actions::Shown;
+use crate::components::{Control, ControlOf, Dimmed};
+use crate::intent::{Asks, LeftOnly};
 use crate::ui::Shade;
 use crate::{Drawn, Loaded};
 
@@ -525,7 +527,7 @@ pub(crate) fn show(
 #[derive(Component)]
 pub(crate) struct FavouriteButton(pub(crate) usize);
 
-/// What the button in `slot` asks for.
+/// What pressing the button in `slot` asks for.
 pub(crate) fn asks(slot: usize) -> String {
     format!("{RECRUIT} {slot}")
 }
@@ -550,28 +552,67 @@ pub(crate) fn recruits(action: &str) -> bool {
     action.split(' ').next() == Some(RECRUIT)
 }
 
-/// Names the bar's buttons by what's in them, and has them sound when
-/// pressed only while a press can do something.
-pub(crate) fn name(
+/// The bar, whose controls are its slots.
+#[derive(Component)]
+pub(crate) struct FavouriteControls;
+
+/// The control for the favourite in this slot, whatever that is.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct FavouriteSlot(usize);
+
+/// Describes the controls of as many `slots`, on `component`.
+pub(crate) fn describe(commands: &mut Commands, component: Entity, slots: usize) {
+    for slot in 0..slots {
+        let control = (Control::new(empty(slot), ""), ControlOf(component));
+        commands.spawn((control, FavouriteSlot(slot), Asks::new(asks(slot))));
+    }
+}
+
+/// What scripts call `slot` while there's nothing in it.
+fn empty(slot: usize) -> String {
+    format!("favorite.{}", slot + 1)
+}
+
+/// Keeps each control as what's in its slot, and saying why using it would
+/// do nothing.
+pub(crate) fn offer(
+    mut commands: Commands,
     shown: Res<Shown>,
-    buttons: Query<(
-        Entity,
-        &FavouriteButton,
-        Option<&crate::ui::ButtonId>,
-        Has<crate::ui::Click>,
-    )>,
+    looks: Res<crate::actions::Looks>,
+    editor: Res<crate::company_editor::Editor>,
+    mut controls: Query<(Entity, &FavouriteSlot, &mut Control, Option<&Dimmed>)>,
+) {
+    if shown.favourites.is_none() {
+        return;
+    }
+    let mut whys = crate::actions::favourite_whys(&shown, &looks, editor.0.is_some());
+    for (entity, &FavouriteSlot(slot), mut control, dimmed) in &mut controls {
+        control.set_if_neq(match shown.favourite(slot) {
+            Some(f) => Control::new(&f.called, &f.title),
+            None => Control::new(empty(slot), ""),
+        });
+        let why = whys.get_mut(slot).and_then(Option::take);
+        Dimmed::keep(&mut commands.entity(entity), dimmed, why);
+    }
+}
+
+/// Has `button`, being spawned, draw the control for the favourite in
+/// `slot`, and use it when pressed with the left mouse button.
+pub(crate) fn draws(button: &mut EntityCommands, slot: usize) {
+    let pressed = (bevy::ui_widgets::Button, LeftOnly);
+    crate::drawn::draws_the(button.insert(pressed), FavouriteSlot(slot));
+}
+
+/// Has the bar's buttons sound when pressed only while a press can do
+/// something.
+pub(crate) fn sound(
+    shown: Res<Shown>,
+    buttons: Query<(Entity, &FavouriteButton, Has<crate::ui::Click>)>,
     mut commands: Commands,
 ) {
-    for (entity, button, called, clicks) in &buttons {
-        let favourite = shown.favourite(button.0);
-        let name = match favourite {
-            Some(f) => f.called.clone(),
-            None => format!("favorite.{}", button.0 + 1),
-        };
-        if called.is_none_or(|c| c.0 != name) {
-            _ = commands.entity(entity).try_insert(crate::ui::called(name));
-        }
-        match (favourite.is_some_and(Favourite::offered), clicks) {
+    for (entity, button, clicks) in &buttons {
+        let offered = shown.favourite(button.0).is_some_and(Favourite::offered);
+        match (offered, clicks) {
             (true, false) => {
                 _ = (commands.entity(entity)).try_insert(crate::ui::Click::COMMAND);
             }
@@ -638,6 +679,54 @@ mod tests {
         assert_eq!(kept.0["human"], slots(&["a"]));
         assert_eq!(kept.0["drauga"], slots(&["c"]));
         assert!(!kept.note(&now, &now));
+    }
+
+    #[test]
+    fn a_slots_control_is_called_what_is_in_it_and_says_why_it_does_nothing() {
+        use crate::components;
+        let favourite = |offered| Favourite {
+            design: Design::default(),
+            called: "action.recruit.guard".into(),
+            title: "Guard Company".into(),
+            icon: None,
+            roles: Vec::new(),
+            lacks: Lacking::default(),
+            lines: vec![Line {
+                offered,
+                ..Line::new("Guard".into(), None)
+            }],
+        };
+        let shown = |favourites| Shown {
+            commanded: true,
+            favourites: Some(favourites),
+        };
+        let mut app = App::new();
+        app.insert_resource(shown(vec![Some(favourite(true)), None]))
+            .init_resource::<crate::actions::Looks>()
+            .init_resource::<crate::company_editor::Editor>()
+            .add_systems(Update, offer);
+        let bar = app.world_mut().spawn(Node::default()).id();
+        describe(&mut app.world_mut().commands(), bar, 2);
+        app.world_mut().flush();
+        let listed = |app: &mut App| {
+            app.update();
+            let listed = components::list(app.world_mut()).into_iter();
+            listed
+                .map(|c| (c.id, c.words, c.dimmed.is_some()))
+                .collect::<Vec<_>>()
+        };
+        let is = |id: &str, words: &str, dimmed| (id.to_string(), words.to_string(), dimmed);
+        let empty = is("favorite.2", "", true);
+        let guard = |dimmed| is("action.recruit.guard", "Guard Company", dimmed);
+        assert_eq!(listed(&mut app), [guard(false), empty.clone()]);
+        app.insert_resource(shown(vec![Some(favourite(false)), None]));
+        assert_eq!(listed(&mut app), [guard(true), empty]);
+        // Any slot can be loaded or kept in while a company's designed.
+        app.insert_resource(crate::company_editor::paging(&[]));
+        assert_eq!(
+            listed(&mut app),
+            [guard(false), is("favorite.2", "", false)]
+        );
     }
 
     #[test]
