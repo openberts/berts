@@ -1,6 +1,7 @@
 subject = "Players"
-summary = '''The sides (kingdoms) of a match: how two of them stand towards each other, what a side is called, and the Easy / Medium / Hard handicap a side can be given.'''
-checked = ["aa"]
+summary = '''The sides (kingdoms) of a match: how two of them stand towards each other, what a side is called, and the handicap a side can be given.'''
+checked = ["aa", "k2"]
+games = '''A value or example naming a thing only Axis & Allies has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "Relations"
@@ -13,7 +14,7 @@ text = '''Each player stands to another as `SELF`, `ALLY`, `NEUTRAL` or `ENEMY`.
 [[topic.rule]]
 id = "relations-one-way"
 tags = ["code"]
-text = '''Relations are one-way: each player holds its own relation towards every other player and towards every team, and asking how A stands to B reads only A's side. A can be B's ally while B is A's enemy.'''
+text = '''Relations are one-way: each player holds its own relation towards every other player and towards every team, and asking how A stands to B reads only A's side. A can be B's ally while B is A's enemy. Nothing changes a relation once a match is under way: no trigger effect, command or setting does so in either game.'''
 
 [[topic.rule]]
 id = "how-a-stands-to-b"
@@ -28,13 +29,18 @@ How A stands to B:
 
 [[topic.rule]]
 id = "enemy-by-default"
-tags = ["code"]
-text = '''Anything the map doesn't set is `ENEMY`: every player and team starts as an enemy of every other.'''
+tags = ["code", "data"]
+text = '''Anything the map doesn't set is `ENEMY`: every player and team starts as an enemy of every other. Both games' maps do set some sides `NEUTRAL`: mostly independent ones (such as the "Native - Passive" of Kohan II's skirmish maps), and in some campaign missions major ones too (AA's Hawaii, Kohan II's tutorials).'''
 
 [[topic.rule]]
 id = "team-allied-to-itself"
 tags = ["code", "data"]
-text = '''A team stands `ALLY` to itself: a newly made team is set so, and the stock team maps set it in their data ((2v2)Berlin's two teams are each allied to themselves and enemies of each other).'''
+text = '''A team stands `ALLY` to itself: a newly made team is set so, and the stock team maps set it in their data ((2v2)Berlin's two teams, like (2v2)VolcanoIsle's in Kohan II, are each allied to themselves and enemies of each other).'''
+
+[[topic.rule]]
+id = "team-name"
+tags = ["code", "data"]
+text = '''A team is called what the map or random-map setup names it ("Team 1", "Team 2"); one with no name is "Team N", N counting from 1 in team order (`default_team_name`).'''
 
 [[topic.rule]]
 id = "lobby-teams"
@@ -52,12 +58,12 @@ text = '''A side's name is what the selection panel's owner line and the message
 [[topic.rule]]
 id = "map-side-names"
 tags = ["code", "data"]
-text = '''Each side starts with the name the map's strings give it (`kingdom_N`, `independent_N`).'''
+text = '''Each side starts with the name the map's strings give it (`kingdom_N`, `independent_N`). Kohan II's skirmish maps call theirs "Kingdom 1", "Kingdom 2" and so on, and the independent ones "Native - Hostile" and "Native - Passive".'''
 
 [[topic.rule]]
 id = "named-after-player"
 tags = ["code"]
-text = '''In a skirmish or multiplayer match (anything but a campaign mission), each side that a player takes at launch is renamed to that player's name, person or computer. Sides nobody takes, the independent ones among them, keep the map's name ("Civilian (Aggressive)").'''
+text = '''In a skirmish or multiplayer match (anything but a campaign mission), each side that a player takes at launch is renamed to that player's name, person or computer. Sides nobody takes, the independent ones among them, keep the map's name ("Civilian (Aggressive)", "Native - Hostile").'''
 
 [[topic.rule]]
 id = "session-player-name"
@@ -67,22 +73,22 @@ text = '''That is the player's name as the session holds it, number included, so
 [[topic.rule]]
 id = "computer-player-name"
 tags = ["code", "data"]
-text = '''A computer player is named after its AI profile's `name` in `SAI/`: a Kesselring computer player is "Kesselring AI" (`Germany_Kesselring_SAI_kesselring_sai_name`), never the general's "Field Marshal Kesselring". So a computer side's lines and panel read "Kesselring AI". A computer slot whose profile is left to chance shows "Random" (`staging_and_session_random_sai_name`) in the lobby until launch picks one (see Choosing a profile at launch in [multiplayer](multiplayer.toml)).'''
+text = '''A computer player is named after its AI profile's `name` in `SAI/`: a Kesselring computer player is "Kesselring AI" (`Germany_Kesselring_SAI_kesselring_sai_name`), never the general's "Field Marshal Kesselring". So a computer side's lines and panel read "Kesselring AI". Kohan II's profiles are named without the "AI": Thurak and Sarvar (Drauga), Caleb and Khosrau (Gauri), Ilyana and Phellas (Haroun), Zahra and Sofiya (Human), Nicomedes and Ravyn (Shadow), Shahzadeh and Cincixri (Undead), and Artabanus, the easy one for any nation. A computer slot whose profile is left to chance shows "Random" (`staging_and_session_random_sai_name`) in the lobby until launch picks one (see Choosing a profile at launch in [multiplayer](multiplayer.toml)).'''
 
 [[topic.rule]]
 id = "renaming-mid-match"
-tags = ["code", "guess"]
-text = '''A person renaming themselves during a skirmish or multiplayer match renames their side too ("%s changed name to %s", `networking_player_changed_name`).'''
+tags = ["code", "data"]
+text = '''A person renaming themselves during a match doesn't rename their side: it keeps the name it took at launch ([multiplayer](multiplayer.toml#renaming)).'''
 
 [[topic.rule]]
 id = "takeover-name"
 tags = ["code", "data"]
-text = '''When a computer player takes over a side mid-match, it is named after the side with `sai_midgame_name_postfix` (" AI") added, so Bob's side becomes "Bob AI" ([multiplayer](multiplayer.toml)).'''
+text = '''When a computer player takes over a side mid-match, it is named after the side with `sai_midgame_name_postfix` (" AI") added, so Bob's side becomes "Bob AI" and Thurak's "Thurak AI" ([multiplayer](multiplayer.toml)).'''
 
 [[topic.rule]]
 id = "campaign-side-names"
-tags = ["code", "guess"]
-text = '''In a campaign mission every side keeps the map's name. In a battle fought from the WWII campaign's map each side that a player takes is named from the campaign's own data for it rather than after the player.'''
+tags = ["code"]
+text = '''In a campaign mission every side keeps the map's name. In a battle fought from AA's World War II campaign map, each side a player takes is named after its nation, not after the player.'''
 
 [[topic]]
 title = "Side colours"
@@ -90,7 +96,7 @@ title = "Side colours"
 [[topic.rule]]
 id = "side-colour"
 tags = ["code", "data"]
-text = '''Each side has the colour its map entry names, an id from `Game/kingdom_colors.tgi` whose `color` it takes (`blue` is 0, 0.3, 1). Independent sides have one like any other. A thing on the map is drawn in its owner's colour, on the parts of its model that take a side colour ([lighting](lighting.toml#repcolor-parts)): its owner now while the viewing player sees it, the owner it had when last seen while it's remembered ([fog](fog.toml)), as the minimap marks it ([minimap](minimap.toml)).'''
+text = '''Each side has the colour its map entry names, an id from `Game/kingdom_colors.tgi` whose `color` it takes (`blue` is 0, 0.3, 1 in both games). Independent sides have one like any other; in Kohan II's maps it's always `default`. A thing on the map is drawn in its owner's colour, on the parts of its model that take a side colour ([lighting](lighting.toml#repcolor-parts)): its owner now while the viewing player sees it, the owner it had when last seen while it's remembered ([fog](fog.toml)), as the minimap marks it ([minimap](minimap.toml)).'''
 
 [[topic.rule]]
 id = "default-colour-white"
@@ -103,8 +109,46 @@ tags = ["code"]
 text = '''The colour is taken again from the owner every time the thing's drawing is updated, so a thing that changes hands in sight (captured, or handed over by a trigger such as `actor_transfer_control_to_kingdom`) takes its new side's colour at once. Its effects don't change: a ship's flag is its own nation's whoever owns it ([effects](effects.toml#when-constructed)).'''
 
 [[topic]]
+title = "Kohan II's nations and factions"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "nation-and-faction"
+tags = ["code", "data"]
+text = '''
+Each major side has a nation and a faction, from the map, the lobby or a draw. The nation gives the side nothing of its own: it decides what the side's placeholders become ([match start](match-start.toml#placeholders)), and so what it can build and recruit. A nation can have only the factions its `factions` lists:
+
+| Nation | Factions |
+|---|---|
+| Drauga | Nationalist, Royalist |
+| Gauri | Council, Nationalist |
+| Haroun | Council, Royalist |
+| Human | Ceyah, Council, Nationalist, Royalist |
+| Shadow | Fallen |
+| Undead | Ceyah, Fallen |
+'''
+
+[[topic.rule]]
+id = "faction-technology"
+tags = ["code", "data"]
+text = '''
+A side holds its faction's property as a technology from the start of the match to its end. It counts wherever something asks for the faction ([research](research.toml#gaining-technologies), [recruiting](recruiting.toml)), and the side's message log says so at the start ("Faction Council technology gained"). What each gives:
+
+| Faction | Property | What it does | To what |
+|---|---|---|---|
+| Ceyah | `faction_ceyah` | `AV_MELEE` +1, entrenching rate +20%, top speed +15% | companies and their soldiers |
+| Council | `faction_council` | buildings, structures and upgrades 10% cheaper ([economy](economy.toml#kohan-ii-cost-modifiers)) | the whole side |
+| Fallen | `faction_fallen` | sight +6, maximum health +10% | companies and their soldiers |
+| Nationalist | `faction_nationalist` | companies 20% cheaper, supply range +6, sight +4, 1 siege damage more with each melee attack on a building | the whole side |
+| Royalist | `faction_royalist` | `AV_MELEE` +1, DV +1, morale recovery +15%, resupply rate +15% | companies and their soldiers |
+
+Those for companies ask for `faction_unit`, which every company has and hands down to its soldiers ([movement](movement.toml#speed-property-requirements)); buildings don't have it, so a Fallen settlement has no more health than another.
+'''
+
+[[topic]]
 title = "Handicaps"
-intro = '''The Easy / Medium / Hard setting a side can be given in the custom-game lobby (`Game/handicaps.tgi`): which sides have one, what it gives them at the start of a match, and what that changes in play.'''
+intro = '''The setting, Easy to Hard in AA and Tutor to Impossible in Kohan II, a side can be given in the custom-game lobby (`Game/handicaps.tgi`): which sides have one, what it gives them at the start of a match, and what that changes in play.'''
 
 [[topic]]
 title = "Who has a handicap"
@@ -118,12 +162,12 @@ text = '''A handicap belongs to a side (a map player), not to whoever plays it. 
 [[topic.rule]]
 id = "lobby-handicap"
 tags = ["code"]
-text = '''The match uses the side's handicap as the lobby leaves it. The map's own per-player `handicap` (in MAP_HEADER) is only where that starts: the lobby's choice replaces it. A side the lobby never touches, an independent one included, keeps the map's value.'''
+text = '''The match uses the side's handicap as the lobby leaves it. A map can give a side one of its own (`handicap` in MAP_HEADER); the lobby then offers only that one for it. A side the lobby never touches, an independent one included, keeps the map's value.'''
 
 [[topic.rule]]
 id = "no-map-handicaps"
 tags = ["data"]
-text = '''No shipped map sets one: the field is empty for every player in all 80 maps, campaign maps included. So a side starts with no handicap unless the lobby gives it one, and campaign missions have none.'''
+text = '''No shipped map sets one: the field is empty for every side of every map in both games, campaign maps included. So a side starts with no handicap unless the lobby gives it one, and campaign missions have none.'''
 
 [[topic.rule]]
 id = "no-handicap-is-medium"
@@ -132,8 +176,8 @@ text = '''No handicap plays exactly like Medium, which gives nothing.'''
 
 [[topic.rule]]
 id = "handicap-for-computer-sides"
-tags = ["code", "data", "guess"]
-text = '''The lobby's handicap choice is meant for computer-played sides: the setting is named for the AI, and the stock descriptions all speak of "the AI" ("EASY: Gives a military and economic penalty to the AI."). It's offered only on slots the local player may change, only when handicaps are defined, and not in some game modes (the campaign's, probably). Whether a slot a person holds can be given one is unsettled.'''
+tags = ["code", "data"]
+text = '''The lobby offers a handicap only for sides a computer player holds ([multiplayer](multiplayer.toml#handicap-computer-only)), in any match set up there from a map or random map, never for a saved game or film. A slot starts at Medium, the middle choice of either game's list, until another is picked. Kohan II lists its choices in the order the data defines them, Tutor to Impossible.'''
 
 [[topic]]
 title = "What a handicap gives"
@@ -152,11 +196,18 @@ A handicap (`[Handicap Template=Handicap]`) can give two things, both once, as t
 id = "stock-handicaps"
 tags = ["data"]
 text = '''
-Stock handicaps:
-- Easy (`handicap_easy`) gives `property_handicap_easy`: `RECRUIT_COST` and `health` each multiplied by −0.25.
-- Medium (`handicap_medium`) gives nothing.
-- Hard (`handicap_hard`) gives `property_handicap_hard`: `RECRUIT_COST` and `health` each multiplied by +0.25.
-- None has `ExtraResources`.
+A handicap's property has `MultiplyModifier`s; what an amount does is [below](#what-the-multipliers-do).
+
+| Game | Handicap | Gives | Amounts |
+|---|---|---|---|
+| AA | Easy (`handicap_easy`) | `property_handicap_easy` | `RECRUIT_COST` and `health` −0.25 |
+| AA | Hard (`handicap_hard`) | `property_handicap_hard` | `RECRUIT_COST` and `health` +0.25 |
+| Kohan II | Tutor (`handicap_tutor`) | `property_handicap_tutor` | `STRUCTURE_COST` and `RECRUIT_COST` −0.6 |
+| Kohan II | Easy (`handicap_easy`) | `property_handicap_easy` | the same two, −0.3 |
+| Kohan II | Hard (`handicap_hard`) | `property_handicap_hard` | the same two, +0.3 |
+| Kohan II | Impossible (`handicap_impossible`) | `property_handicap_impossible` | the same two, +0.6 |
+
+Medium (`handicap_medium`) gives nothing in either game, and none has `ExtraResources`.
 '''
 
 [[topic.rule]]
@@ -172,7 +223,7 @@ text = '''The technology is given only if the side doesn't already hold it. A re
 [[topic.rule]]
 id = "handicap-applies-to-all"
 tags = ["code", "data"]
-text = '''The handicap technologies have no `required_properties`, so they apply to every thing the side owns that has a `[PropertiesComponent]`, which in the stock data is every unit, vehicle, truck, regiment and building.'''
+text = '''AA's handicap technologies have no `required_properties`, so they apply to every thing the side owns that has a `[PropertiesComponent]`, which in the stock data is every unit, vehicle, truck, regiment and building. Kohan II's ask for `settlement`, so they apply only to its settlements.'''
 
 [[topic]]
 title = "What the multipliers do"
@@ -180,8 +231,11 @@ under = "Handicaps"
 
 [[topic.rule]]
 id = "multipliers-add"
-tags = ["code"]
-text = '''A multiplier of amount a makes the value × (1 + a), added together with any other multipliers of the same attribute the thing has, not compounded, and never below `ModifierAttributeClampMultiply` (0.05). So Easy is × 0.75 and Hard × 1.25; Easy with a +0.10 health technology is × 0.85.'''
+tags = ["code", "data"]
+text = '''
+A multiplier of amount a makes the value × (1 + a). The cost attributes (`RECRUIT_COST` and `STRUCTURE_COST`) go the other way: the cost × (1 − a), so an amount above 0 makes things cheaper. Multipliers of the same attribute add up, not compound, and the result is never below × `ModifierAttributeClampMultiply` (0.05).
+So AA's Easy is health × 0.75 and recruit cost × 1.25, and with a +0.10 health technology as well health is × 0.85.
+'''
 
 [[topic.rule]]
 id = "attribute-case"
@@ -192,26 +246,37 @@ text = '''Attribute names are matched without regard to case: the data's `health
 id = "recruit-cost-multiplier"
 tags = ["code", "data"]
 text = '''
-`RECRUIT_COST` scales what recruiting costs (see [economy](economy.toml#paying-for-commissions)): regiments, Division HQ and other trucks, and anything else a building or HQ recruits. It doesn't touch:
-- things built in place by a builder, such as bunkers and supply depots, which go by `STRUCTURE_COST` instead;
+`RECRUIT_COST` scales what recruiting costs (see [economy](economy.toml#paying-for-commissions)): in AA regiments, Division HQ and other trucks, and anything else a building or HQ recruits; in Kohan II companies. It doesn't touch:
+- things built in place by a builder, such as bunkers and supply depots, or by a settlement: those go by `STRUCTURE_COST`;
 - research costs;
-- upkeep, production, or the regiment and building limits a thing uses. Shipped costs are all money, so only money is affected.
+- upkeep, production, or the regiment, company and building limits a thing uses. Shipped costs are all money (gold in Kohan II), so only money is affected.
 '''
 
 [[topic.rule]]
 id = "health-multiplier"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
-`HEALTH` scales the maximum health of every unit, vehicle and building the side owns (in a regiment, each man and vehicle).
-- Things the side already has when the handicap is given, the starting forces and buildings, keep the share of health they had: at full health they're at full scaled health.
+`HEALTH` scales the maximum health of every unit, vehicle and building it reaches (in a regiment, each man and vehicle). AA's handicaps change it, and in Kohan II the [Fallen faction](#faction-technology) does.
+- Things the side already has when it's given, the starting forces and buildings, keep the share of health they had: at full health they're at full scaled health.
 - Things that join the side later (recruited, unpacked, captured, given) take on its technologies as they join, and keep their share of health the same way, so a new unit starts at full scaled health.
 - A thing that leaves the side, captured by another say, loses the multiplier, keeping its share of health again.
 '''
 
 [[topic.rule]]
 id = "easy-and-hard-effect"
-tags = ["data"]
-text = '''So on Easy a side pays three quarters for its recruits but its things have three quarters of their health; on Hard it pays a quarter more but everything is a quarter tougher. That cost goes the other way to the descriptions, which call Easy a penalty and Hard a bonus in both.'''
+tags = ["code", "data"]
+text = '''
+So in AA a side on Easy pays a quarter more for its recruits and its things have three quarters of their health; on Hard it pays a quarter less and everything is a quarter tougher. In Kohan II a handicap changes only what a settlement pays, for companies, buildings and structures alike:
+
+| Handicap | Cost |
+|---|---|
+| Tutor | × 1.6 |
+| Easy | × 1.3 |
+| Hard | × 0.7 |
+| Impossible | × 0.4 |
+
+What isn't paid by a settlement costs the same on any of them: upgrades, whether of a centre, a structure or a mine, and what companies build.
+'''
 
 [[topic]]
 title = "Seeing it"
@@ -220,12 +285,12 @@ under = "Handicaps"
 [[topic.rule]]
 id = "technology-gained-message"
 tags = ["code", "data"]
-text = '''The side gets "Easy technology gained" or "Hard technology gained" in its message log as the match starts (see [messages](messages.toml)); a computer side's message reaches no one.'''
+text = '''The side gets "Easy technology gained" or "Hard technology gained" (in Kohan II "Easy Handicap technology gained" and so on) in its message log as the match starts (see [messages](messages.toml)); a computer side's message reaches no one.'''
 
 [[topic.rule]]
 id = "technology-display"
 tags = ["code", "data"]
-text = '''The technology display lists it as a technology named Easy or Hard, with the economic icon (`IconPropertyEconomic`); see [object display](object-display.toml#technology-display).'''
+text = '''The technology display lists it as a technology named Easy or Hard (in Kohan II "Tutor Handicap", "Easy Handicap", "Hard Handicap" or "Impossible Handicap"), with the economic icon (`IconPropertyEconomic`); see [object display](object-display.toml#technology-display). In Kohan II the display is the Technology page of its side panel, which lists the side's faction too.'''
 
 [[topic.rule]]
 id = "scaled-costs-shown"
@@ -243,20 +308,5 @@ text = '''Nothing in normal play takes it away. Only the `kingdom_loses_technolo
 
 [[topic.rule]]
 id = "saved-game-handicap"
-tags = ["guess"]
-text = '''A saved game keeps it; it isn't given again on loading.'''
-
-[[open]]
-q = '''What makes a player independent, as the `independent` target type in [combat](combat.toml) uses it?'''
-by = "analysis"
-asked = 2026-11-08
-
-[[open]]
-q = '''Can the lobby give a handicap to a slot a person holds, and in which game modes is the setting offered?'''
-by = "analysis"
-asked = 2026-11-12
-
-[[open]]
-q = '''What does the lobby show for a computer side whose map value is empty, and what does a new computer slot start at?'''
-by = "analysis"
-asked = 2026-11-12
+tags = ["code"]
+text = '''A saved game keeps what the handicap gave, and it isn't given again on loading.'''

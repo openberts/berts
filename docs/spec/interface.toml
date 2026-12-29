@@ -812,7 +812,7 @@ checked = ["k2"]
 [[topic.rule]]
 id = "side-panel-placement"
 tags = ["code", "data"]
-text = '''`SidePanel` sits at the top right under the resource bar (`L = 419r`, `T = 25`, 425 wide, to y 576). It shows one page at a time (`SidePanelMessageLogPanel`, `SidePanelCityManagement`, `SidePanelPolitics`, `SidePanelObjectives`, `SidePanelInfo`), picked with `SidePanelTabs` in the control panel, or none.'''
+text = '''`SidePanel` sits at the top right under the resource bar (`L = 419r`, `T = 25`, 425 wide, to y 576). It shows one page at a time (`SidePanelMessageLogPanel`, `SidePanelCityManagement`, `SidePanelPolitics`, `SidePanelObjectives`, `SidePanelTechnology`, `SidePanelInfo`), picked with `SidePanelTabs` in the control panel, or none.'''
 
 [[topic.rule]]
 id = "side-panel-empty-at-start"

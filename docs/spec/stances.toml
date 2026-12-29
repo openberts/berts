@@ -455,7 +455,7 @@ id = "kohan-ii-entrenched-state"
 tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
-text = '''Kohan II entrenches companies by the same rules. Its `actor_state_entrenched`: `AV_RANGED` +3, DV +3, `DETECTION_RANGE` +3, `MORALE_LOSS_RATE` +0.33. `entrenchment_time` is set in every fielded company's unit file (30, 60, 90, 300 or 999; most often 300 or 60); only ambient animals and random-company placeholders leave it to `K2AmbientCompany`'s 9999.'''
+text = '''Kohan II entrenches companies by the same rules. Its `actor_state_entrenched`: `AV_RANGED` +3, DV +3, `DETECTION_RANGE` +3, `MORALE_LOSS_RATE` +0.33. `entrenchment_time` is set in every fielded company's unit file (30, 60, 90, 300 or 999; most often 300 or 60); only ambient animals and random-company placeholders leave it to `K2AmbientCompany`'s 9999. A company of the Ceyah faction entrenches at 1.2 times the rate, so 300 seconds become 250 ([players](players.toml#faction-technology)).'''
 
 [[topic]]
 title = "Stance data"

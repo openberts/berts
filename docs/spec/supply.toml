@@ -155,15 +155,16 @@ id = "kohan-ii-range-modifiers"
 tags = ["code", "data"]
 only = ["k2"]
 text = '''
-Two things in Kohan II carry one:
+Three things in Kohan II carry one:
 - `increased_supply` ("Increased Supply Range"), +5 to supply range and to sight: what a Gauri bazaar gives its settlement while it stands, finished. The settlement hands it to everything it has, so its centre's zone grows; no other settlement gains by it.
 - `balthasars_ledger`, +10: a technology its side holds while it holds the artifact shrine `artifact_supply_bonus`, for every centre, fort and outpost of the side.
+- The Nationalist faction, +6, for every centre, fort and outpost of a side of that faction, all match ([players](players.toml#faction-technology)).
 '''
 
 [[topic.rule]]
 id = "no-other-range-bonuses"
 tags = ["data"]
-text = '''Nothing else in either game's data changes a range: no general, nation, terrain or veterancy bonus.'''
+text = '''Nothing else in either game's data changes a range: no general, nation, terrain or veterancy bonus, and no faction's but the Nationalists'.'''
 
 [[topic.rule]]
 id = "sabotage-doesnt-stack"
@@ -739,7 +740,7 @@ text = '''
 - `tech_plentiful_ammunition` ("Plentiful Ammunition"), +0.10: a technology researched at the artillery brigade of Britain and Japan;
 - `tech_foraging` ("Foraging"), +0.15: a technology researched at the Corps HQ of Britain and Japan;
 - the Resupply operations' property, +0.25 for 30 seconds.
-- Both technologies need the `org_unit` property, which every fighting regiment has (infantry, paratrooper, engineer, mechanized, armor and artillery) and HQ regiments don't. Once researched they're on every such regiment of the side, those recruited later included. No unit has `org_unit`, so they never reach the members: they speed up replacements, not healing. The Resupply property needs nothing and speeds up both.
+- Both technologies need the `org_unit` property, which every fighting regiment has (infantry, paratrooper, engineer, mechanized, armor and artillery) and HQ regiments don't. Once researched they're on every such regiment of the side, those recruited later included. No unit's own file lists `org_unit`, but its regiment [hands it down](movement.toml#requirements-met-by-the-regiment), so every member holds the technologies too: replacements and healing both speed up. With Foraging a rifleman (`resupply_rate` 0.3) heals 0.345 of his full health a second. The copy a member gets from its side and the one from its regiment count once. The Resupply property needs nothing and speeds up both as well.
 - The amounts add; they don't compound. The multiplier is 1 plus the sum of every such modifier's `amount` on the regiment: with all three stock ones, 1 + 0.10 + 0.15 + 0.25 = 1.5, not 1.58.
 - It can't go below `ModifierAttributeClampMultiply` (0.05 in the stock SVars): a sum that would take it lower leaves it at 0.05. There's no ceiling.
 '''
@@ -766,6 +767,7 @@ text = '''
 Kohan II's `RESUPPLY_RATE` modifiers:
 - `proselytize` and `black_ichor`, +0.15 each: technologies researched at temples. Both need the `front` property, which front-line units have. A company holds one as long as any of its places is for such a unit, so all its replacements come 15% faster, whatever their kind; of its wounded, only the front-line units heal faster.
 - `balthasars_ledger`, +0.10 ([kohan-ii-range-modifiers](#kohan-ii-range-modifiers)): it goes only to buildings, which don't resupply, and a building's denizens go by their own rate, so it has no effect.
+- The Royalist faction, +0.15, for every company of a side of that faction and all its soldiers, replacements and healing alike ([players](players.toml#faction-technology)).
 '''
 quirk = '''The ledger's resupply bonus is limited to buildings, where it can do nothing. Presumably it was meant for companies.'''
 

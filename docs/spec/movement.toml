@@ -131,7 +131,20 @@ text = '''Each modifier works on the unit that holds the property, on that unit'
 [[topic.rule]]
 id = "speed-property-requirements"
 tags = ["code", "data"]
-text = '''A property with `required_properties`, handed down from a regiment or given by a technology, reaches only the units that have them (a special operation gives its property without checking, [special operations](special-ops.toml)). A technology is given to every unit of its side that qualifies: `tech_diesel_engines` (`AATechnologyTank`, `required_properties = tank`) speeds up only the tanks of a mixed regiment, and `tech_superchargers` (`AATechnologyAirplane`, `aircraft`) only aircraft, delivery planes included, which fly at their top speed ([deliveries](deliveries.toml#the-air-transport)). In Kohan II `cavalry_tactics` speeds up only the cavalry of a mixed company. Handing down from the regiment checks each member the same way.'''
+text = '''A property with `required_properties`, handed down from a regiment or given by a technology, reaches only the units that have them, themselves or [from their regiment](#requirements-met-by-the-regiment) (a special operation gives its property without checking, [special operations](special-ops.toml)). A technology is given to every unit of its side that qualifies: `tech_diesel_engines` (`AATechnologyTank`, `required_properties = tank`) speeds up only the tanks of a mixed regiment, and `tech_superchargers` (`AATechnologyAirplane`, `aircraft`) only aircraft, delivery planes included, which fly at their top speed ([deliveries](deliveries.toml#the-air-transport)). In Kohan II `cavalry_tactics` speeds up only the cavalry of a mixed company. Handing down from the regiment checks each member the same way.'''
+
+[[topic.rule]]
+id = "requirements-met-by-the-regiment"
+tags = ["code", "data"]
+text = '''
+A member meets a requirement with any property it holds, those its regiment handed down included. A regiment or company hands down everything it holds, what its own template lists as much as its state, formation or technologies, but for properties that set `pass_down_members = false` (the default is true). It doesn't matter whether the technology or the member came first, and it goes for every kind of modifier. In the data the ones that some property requires are:
+- `org_unit`, from every fighting regiment in AA: Plentiful Ammunition and Foraging reach every member ([supply](supply.toml#resupply-rate-modifiers)). Entrenchment does too, but only a regiment's own entrenching rate is used;
+- `hq`, from every Division HQ regiment in AA, to its truck or building: Rapid Deployment ([economy](economy.toml#aa-recruit-cost-technologies));
+- `engineer`, from AA's engineer regiments, whose engineers have it themselves;
+- `faction_unit`, from every company in Kohan II: the Ceyah, Fallen and Royalist factions' properties ([players](players.toml#faction-technology)).
+
+AA's Division HQ regiments also list `money`, which isn't handed down. The other requirements, such as `infantry`, `tank`, `front` or `role_cavalry`, no regiment or company lists, so they do single out members. The regiment itself meets one if any member does, but then holds only the property that asked for it, not the one required, and hands it only to the members that meet it themselves.
+'''
 
 [[topic.rule]]
 id = "top-speed-changes"
@@ -175,6 +188,7 @@ Where Kohan II's `SPEED_MAX` modifiers come from, and who holds them:
 | State `actor_state_engaged` | company, handed down | +0.25 | while engaged |
 | State `actor_state_targeted` | company, handed down | −0.25 | while targeted |
 | Technologies: `blessing_speed` +0.10 (`front`); `cavalry_tactics`, `cavalry_tactics_cey` and `umbral_frenzy` +0.20 (`role_cavalry`); `shocktroops` +0.20 (`role_infantry`) | each unit with the property named | | once researched |
+| The Ceyah faction ([players](players.toml#faction-technology)) | company, and each of its units | +0.15 | all match |
 | Charge, Frenzy | the caster | +0.25 | 15 and 10 seconds |
 | Lethargy | up to 8 enemies within 3 | −0.25, −0.5, −0.75 by level | 20, 25 and 30 seconds |
 | Plague Shield's return blow | the enemy that struck | −0.25, −0.5, −0.75 by level | 10 seconds |

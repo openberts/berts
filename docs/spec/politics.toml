@@ -1,11 +1,12 @@
 subject = "Politics panel"
 summary = '''The list of a match's sides with how the viewing player stands to each: AA's politics panel (`PoliticsDisplay` in `UI/Game/politics_display.tgi`) and Kohan II's politics page of its side panel (`SidePanelPolitics`).'''
-checked = ["aa"]
-games = '''AA's program also holds the Kohan II page's code, which is where it was read.'''
+checked = ["aa", "k2"]
+games = '''What's said of the panel goes for Kohan II's page, and a value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
-title = "Opening and closing"
+title = "Opening and closing in Axis & Allies"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "closed-at-start"
@@ -24,7 +25,7 @@ text = '''It opens and closes without a sound of its own: its layout gives it no
 
 [[topic.rule]]
 id = "politics-button-toggle"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''The button is a toggle button: each press flips it between lit and unlit, and the panel opens or closes with it. Nothing ties the two together otherwise, so closing the panel with Backspace leaves the button lit, and the next press unlights it and opens the panel.'''
 quirk = '''The button is evidently meant to show whether the panel is open; closing the panel another way leaves the two out of step.'''
 
@@ -54,12 +55,12 @@ text = '''A side knocked out of the match keeps its row, with its name written i
 [[topic.rule]]
 id = "row-contents"
 tags = ["code", "game", "data"]
-text = '''A row reads: the gem in the side's colour, a space, the side's name in the row's own text colour, then the relation marker. That's the gem and name a message line gives a side ([messages](messages.toml#names-in-lines)), and the name follows the same rules ([players](players.toml#side-names)): the player's name for a side a player took ("Player", a nickname), "Kesselring AI" for a computer player, a " (1)" for a repeated name from the session's numbering, and in a campaign mission the map's own side names ("Kesselring's Force").'''
+text = '''A row reads: the gem in the side's colour, a space, the side's name in the row's own text colour, then the relation marker. That's the gem and name a message line gives a side ([messages](messages.toml#names-in-lines)), and the name follows the same rules ([players](players.toml#side-names)): the player's name for a side a player took ("Player", a nickname), "Kesselring AI" for a computer player, a " (1)" for a repeated name from the session's numbering, and in a campaign mission the map's own side names ("Kesselring's Force"). In Kohan II a computer player's is "Thurak".'''
 
 [[topic.rule]]
 id = "relation-marker"
 tags = ["code", "game", "data"]
-text = '''The relation marker is how the viewing player stands to that row's side ([players](players.toml#relations)): `glyph_ally` (`ch_ally`, a blue circle), `glyph_neutral` (`ch_neutral`) or `glyph_enemy` (`ch_enemy`, a red square). They're special glyphs from `Fonts/special_glyphs_AA.tgi` drawn in the row's text, so their pictures are the glyphs' own, not tinted. The viewer's own row has no marker.'''
+text = '''The relation marker is how the viewing player stands to that row's side ([players](players.toml#relations)): `glyph_ally` (`ch_ally`, a blue circle), `glyph_neutral` (`ch_neutral`) or `glyph_enemy` (`ch_enemy`, a red square). They're special glyphs from `Fonts/special_glyphs_AA.tgi` drawn in the row's text, so their pictures are the glyphs' own, not tinted. Kohan II's are `ch_shield`, `ch_eye` and `ch_sword`. The viewer's own row has no marker.'''
 
 [[topic.rule]]
 id = "viewing-player"
@@ -68,8 +69,8 @@ text = '''"The viewing player" is the side the player is playing or, while obser
 
 [[topic.rule]]
 id = "neutral-only-if-set"
-tags = ["code", "guess"]
-text = '''A side is neutral to another only where the match sets it so, as the map's relations or the teams do; anything unset is an enemy ([players](players.toml#relations)).'''
+tags = ["code", "data"]
+text = '''A side is neutral to another only where the map sets it so; anything unset is an enemy ([players](players.toml#enemy-by-default)). Sides made in the lobby are allies or enemies, so the neutral marker shows only in some campaign missions, Kohan II's tutorials among them.'''
 
 [[topic]]
 title = "Keeping up to date"
@@ -77,16 +78,17 @@ title = "Keeping up to date"
 [[topic.rule]]
 id = "live-updates"
 tags = ["code"]
-text = '''While it's open, the panel checks every frame and follows any change at once: a relation changing, a side being knocked out (turning grey), a side being renamed (a computer player taking over a leaver's side becomes "Bob AI", [multiplayer](multiplayer.toml)). A row appears or goes as sides join or leave the list, and the panel's height follows the number of rows.'''
+text = '''While it's open, the panel checks every frame and follows any change at once: a side being knocked out (turning grey), a side being renamed (a computer player taking over a leaver's side becomes "Bob AI", [multiplayer](multiplayer.toml)). A row appears or goes as sides join or leave the list, and AA's panel's height follows the number of rows.'''
 
 [[topic.rule]]
 id = "leaving-player-keeps-row"
-tags = ["code", "guess"]
-text = '''A player who leaves a multiplayer match doesn't lose their side's row: the side stays in the match under its new name.'''
+tags = ["code"]
+text = '''A player who leaves a multiplayer match doesn't lose their side's row: a computer player takes the side over and it stays in the match under its new name ([multiplayer](multiplayer.toml#takeover-computer-player)).'''
 
 [[topic]]
-title = "Layout"
+title = "Layout in Axis & Allies"
 only = ["aa"]
+checked = ["aa"]
 
 [[topic.rule]]
 id = "layout-units"
@@ -95,22 +97,22 @@ text = '''All in layout units ([interface](interface.toml#layout-units-and-place
 
 [[topic.rule]]
 id = "panel-size"
-tags = []
+tags = ["code", "data"]
 text = '''The panel runs from x 800 to the screen's right edge, from the top of the screen down. Its height is `offset_top` + `offset_bottom` + the rows' heights + `separation` between each two rows: with AA's 20, 20, 3 and 15-tall rows, two sides make it 20 + 15 + 3 + 15 + 20 = 73 tall. It grows downward as rows are added; the top stays put.'''
 
 [[topic.rule]]
 id = "row-placement"
-tags = []
+tags = ["code", "data"]
 text = '''Row n (from 0) starts `offset_top` + n × (row height + `separation`) below the panel's top. Each row is the `Label` in the layout: from 23 in from the panel's left, 188 wide and 15 tall, in the tiny font, left justified.'''
 
 [[topic.rule]]
 id = "marker-column"
-tags = []
+tags = ["code", "data"]
 text = '''The relation marker sits `offset_relation` (161) across from the start of the row's text, whatever the name's length, so the markers line up in a column.'''
 
 [[topic.rule]]
 id = "panel-background"
-tags = []
+tags = ["code", "data"]
 text = '''Behind the rows is the panel's background, sized to the whole panel: a tooltip-style frame (the tooltip box's corner, edge and centre textures, `SharedTooltipChildPanelVE`) over a black fill whose opacity is `transparency` (0 in AA, so no fill shows), clamped to 0..1.'''
 
 [[topic]]
@@ -122,46 +124,54 @@ tags = ["code", "data"]
 text = '''
 Each row has its own tooltip, built for the viewer and that row's side. The layout's `politics_display_Label_tooltip` ("set by code") is never shown.
 - The title: the side as the row shows it, gem then name.
-- If the side is in a team, a "Team" line with the team's name (`ui_tooltip_politics_team`).
+- If the side is in a team, a "Team" line (`ui_tooltip_politics_team`) with the team's name ([players](players.toml#team-name)).
 - A "Relation" line (`ui_tooltip_politics_relation`): "Self", "Ally", "Neutral" or "Enemy" (`ui_tooltip_politics_relation_self` and so on).
-- A blank line, then a description: "Your Side." for the viewer's own row (`ui_tooltip_politics_display_self`), and for the others `ui_tooltip_politics_display_ally_generic` ("Supply and visibility are shared with allied sides. ..."), `ui_tooltip_politics_display_neutral_generic` or `ui_tooltip_politics_display_enemy_generic`.
+- A blank line, then a description: "Your Side." for the viewer's own row (`ui_tooltip_politics_display_self`), and for the others `ui_tooltip_politics_display_ally_generic` ("Supply and visibility are shared with allied sides. ..."), `ui_tooltip_politics_display_neutral_generic` or `ui_tooltip_politics_display_enemy_generic`. Kohan II's read:
+  - self: "Your Kingdom.";
+  - ally: "Supply and visibility are shared with allied kingdoms. Objects and resources may be tributed to allied kingdoms using team commands.";
+  - neutral: "Neutral kingdoms will not attack you and cannot be attacked.";
+  - enemy: "Enemy kingdoms will try to destroy your kingdom."
 '''
 
 [[topic.rule]]
 id = "row-click"
 tags = ["code"]
-text = '''Clicking a row does nothing in AA.'''
+text = '''Clicking a row does nothing in AA. In Kohan II it selects it ([below](#k2-list-box)).'''
 
 [[topic]]
 title = "Kohan II's politics page"
 only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "k2-opening"
+tags = ["code", "data"]
+text = '''
+It's a page of the side panel ([interface](interface.toml#side-panel-placement)), closed at the start of a match. Its tab, "Politics" (`ButtonPolitics` in `SidePanelTabs`), or F3, which presses the tab, opens it.
+- The panel shows one page at a time, the one whose tab is lit: opening another page puts out this one's tab and replaces it.
+- Pressing the lit tab again puts it out and closes the page, and so does Backspace (`CloseSideOrDisplayPanel`).
+'''
 
 [[topic.rule]]
 id = "k2-same-rows"
-tags = ["code", "data", "guess"]
-text = '''It lists the same sides in the same order, each row written the same way (gem, name, then the relation marker at `offset_relation`, 150 in its layout), and keeps up to date the same way; so one model of rows fits both games. Its markers are `ch_shield`, `ch_sword` and `ch_eye` (ally, enemy, neutral). The row tooltips are presumably the same too.'''
+tags = ["code", "data"]
+text = '''It lists the same sides in the same order, each row written the same way (gem, name, then the relation marker at `offset_relation`, 150 in its layout), keeps up to date the same way and has the same tooltips; so one model of rows fits both games.'''
 
 [[topic.rule]]
 id = "k2-list-box"
-tags = ["code", "data", "guess"]
-text = '''What differs: its rows are items of a list box (`ListBoxKingdoms`, up to 16 visible, several selectable at once) on a side panel page rather than a panel of its own, and it adds a Send Tribute button (`ButtonSendTribute`). It's enabled only while the page has a viewing player and something it needs is set.'''
+tags = ["code", "data"]
+text = '''
+Its rows are items of a list box (`ListBoxKingdoms`), up to 16 visible at once, with a Send Tribute button (`ButtonSendTribute`, "Send Tribute") below.
+- A click selects the row alone; with Ctrl it adds the row to those selected, or takes it out if it's one of them. The selection is cleared each time the page opens.
+- Send Tribute is enabled only while there's a viewing player and at least one selected row is an ally's, the player's own not counting.
+'''
 
 [[topic.rule]]
 id = "k2-select-ally"
 tags = ["code"]
-text = '''Selecting a row of an allied side opens the command grid's team commands for that side, as choosing it on the ally page does ([team commands](team-commands.toml)).'''
+text = '''Selecting a row of an allied side opens the command grid's team commands for that side, as choosing it on the ally page does ([team commands](team-commands.toml#ally-page)). With several rows selected it's the first of them that is an ally.'''
 
 [[topic.rule]]
 id = "k2-send-tribute"
-tags = ["code", "guess"]
-text = '''Send Tribute opens the same number box as Give Resources, with no text, capped by the player's own money, and on OK gives that amount of money to each selected side that is an ally, as Give Resources does.'''
-
-[[open]]
-q = '''What a team's name is in the tooltip's Team line, where the map or the lobby gives one.'''
-by = "analysis"
-asked = 2026-11-22
-
-[[open]]
-q = '''Can anything change a relation during an AA match (a trigger effect, a player's choice), or are they fixed at launch?'''
-by = "analysis"
-asked = 2026-11-22
+tags = ["code"]
+text = '''Send Tribute opens the same number box as Give Resources, with no text, capped by the player's own money (gold), and on OK gives the amount typed, in full, to each selected ally in turn, as [Give Resources](team-commands.toml#give-resources) does: each gift is cut to what's left by then.'''
