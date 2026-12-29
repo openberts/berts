@@ -802,10 +802,46 @@ text = '''What pressing an entry does depends on the player's `UIStructureAutoPl
 id = "auto-placed-structures"
 tags = ["code", "data"]
 text = '''
-Automatic placing uses the settlement's layout. A settlement is given one when it's made: one of its `[StructureLayouts]` layouts at random, and a random position in it to start from, both kept for good. A layout is a list of positions (`pos`, seven in each stock layout), offsets from the settlement's position that never turn.
-- Each search carries on from the position after the last one tried, going round the list and trying each once. It takes the first where the structure has room and may stand ([structure-inside-walls](#structure-inside-walls)), snapped to the tiles.
-- With none, up to three times it picks a random point, in a random direction from the settlement's position and up to the walls' radius away, and looks outward from it over rings (half the structure's smaller dimension apart, at least half a tile; ring n has 6n points) for the nearest ring with a place where the structure may stand. The first two times the place must be at least `MinAutoConstructDistanceFromSettlementCenter` (1.2) × (the structure's size + the centre's) from the centre; the third time anywhere will do.
+Automatic placing uses the settlement's layout. A settlement is given one when it's made: one of its `[StructureLayouts]` layouts at random, and a random position in it to start from, both drawn, in that order, from the match's shared random numbers. The layout is kept for good. It's a list of positions (`pos`, seven in each stock layout), offsets from the settlement's position that never turn.
+- A press tries the positions in the list's order, from the settlement's next one and round to the start again, each once, and takes the first that's [good](#auto-placed-room). With none good it [searches from random points](#auto-placed-search).
+- Every position tried moves the settlement's next one on, the one taken included, so the next press starts just after the last position tried. It moves at the press, not when a site is made: an order then refused ([structure-order](#structure-order)) doesn't move it back. A press where every position fails has gone right round, so it leaves the next one where it was, whatever the random search finds.
+- A press the side can't afford looks for no place and moves nothing ([build-structure-entries](#build-structure-entries)). Nor does placing by hand.
+- The next position is part of a saved game.
 '''
+
+[[topic.rule]]
+id = "auto-placed-room"
+tags = ["code"]
+text = '''
+A place is good, for a layout position and in the random search alike, when a site could be made there at that moment:
+- there's [room to stand](objects.toml#room-conditions) at the nearest half tile, with the [building padding](objects.toml#building-padding) and [only enemy units](objects.toml#enemy-units-only) in the way: the side's own units, allied and neutral ones never are;
+- it may stand there as part of this settlement ([structure-inside-walls](#structure-inside-walls)).
+
+Nothing else is asked. Unlike [aiming](#structure-aiming), it makes no difference whether the ground is explored or in sight, and things the player can't see are in the way like any other. An enemy's guard zone isn't avoided: a place in one can be picked, and the order is then refused with its line.
+
+The order is given for the exact point, not the half tile. The order's guard zone and walls line tests go by that point, so one just outside the walls line is refused though its half tile is inside; the site itself is tested for room, and stands, at the half tile.
+'''
+
+[[topic.rule]]
+id = "auto-placed-search"
+tags = ["code", "data"]
+text = '''
+The random search makes up to three tries, each from a new random point, and takes the first [good](#auto-placed-room) place. If all three fail, no place is found.
+
+Sizes here are of the padded shapes ([building-padding](objects.toml#building-padding)): a thing's half-width is half its shorter side, or its radius if it's a circle. The step is half the structure's half-width, but at least half a tile.
+- The random point lies in a random direction from the settlement's position, a whole number of steps away: k, each of 0 to N − 1 as likely, where N is the walls' radius ([wall-shape](#wall-shape)) ÷ the step, rounded up. So it's even by distance, not by area, and can be the settlement's own position.
+- The point itself is tried first, then rings round it one step apart, ring n having 6n points evenly spaced, out to ring k + N − 1.
+- Every ring of a try starts in the same direction, picked at random for that try, and goes round clockwise seen from above. The first good place met is taken, so there's no choosing between several on a ring.
+- In the first two tries a place must also be at least `MinAutoConstructDistanceFromSettlementCenter` (1.2) × (twice the step + the centre's half-width) from the centre's position, measured from the exact point. In the third any distance will do. Layout positions aren't held to it.
+
+Every stock structure is a square of 4 and every centre one of 6, so the step is 2 and the least distance 1.2 × (4 + 5) = 10.8.
+
+The random numbers are the player's own game's, not the match's shared ones.
+'''
+
+[[topic.rule.example]]
+given = { structure = "human_market, SQUARE 4", centre = "SQUARE 6", walls_radius = 21.21, k = 3 }
+then = { step = 2, n = 11, point_distance = 6, last_ring = 13, last_ring_radius = 26, least_distance = 10.8 }
 
 [[topic.rule]]
 id = "structure-aiming"
@@ -820,7 +856,7 @@ As the order is carried out it's all judged again. It's dropped without a word i
 - the place is in an enemy's guard zone ([enemies-nearby](construction.toml#enemies-nearby));
 - the place isn't inside this settlement's walls line: "Structure %s must be completely within the settlement zone (%s)" (`settlement_error_within_zone`, the structure and the settlement);
 - the side can't afford it: `construct_error_affording`;
-- the site can't be made there, for want of room or for lying partly outside the zone: "Could not create %s" (`construct_error_creating`).
+- the site can't be made there, for want of room (counted as in [auto-placed-room](#auto-placed-room)) or for lying partly outside the zone: "Could not create %s" (`construct_error_creating`).
 
 Otherwise the site appears at once, with 1 health and facing as the centre does, and only then is its cost paid, whole, with the side's cost adjustments.
 '''
