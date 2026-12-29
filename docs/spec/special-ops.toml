@@ -66,11 +66,11 @@ text = '''Its regiments' experience: whenever one of the side's regiments gains 
 id = "regiment-gain-events"
 tags = ["code", "data"]
 text = '''
-Regiments gain experience from four events. Each is worth a base amount comparing the two sides' combat values ([combat](combat.toml#combat-value)): a unit's or building's own value, and a regiment's full value, counting every member at full health and an empty slot at its template's value:
+Regiments gain experience from four events. Each is worth a base amount comparing the two sides' combat values ([combat](combat.toml#combat-value)): a unit's or building's own value, with its stock's full value if it has one ([combat](combat.toml#stock-value)), and a regiment's full value, counting every member at full health and an empty slot at its template's value:
 
 base = 0.5 + 0.5 × victim's value ÷ gainer's value
 
-An even fight is worth 1, a target twice as strong 1.5, half as strong 0.75. A gainer with no value gets 0. A victim with no value counts as −1, unless its `[ExperienceComponent]` sets `fake_cv_value`, in which case it counts as `ExperienceDefaultValue` (1) rather than the value it names. No shipped component sets it, so a valueless victim (an unarmed building) is worth less than half.
+An even fight is worth 1, a target twice as strong 1.5, half as strong 0.75. A gainer with no value gets 0. A victim with no value counts as −1, unless its `[ExperienceComponent]` sets `fake_cv_value`, in which case it counts as `ExperienceDefaultValue` (1) rather than the value it names. No shipped component sets it, so a valueless victim (an unarmed building with no stock) is worth less than half.
 
 | Event | Who gains | Victim | Amount |
 |---|---|---|---|
@@ -92,7 +92,7 @@ Kills:
 - An enemy strike's hit counts as a hit by the side that used it. It replaces whatever unit hit came before it, so a thing a strike hits within 2 seconds of dying is the side's kill, whoever fired the last shot. No regiment gains experience or morale from it.
 - Killing a unit compares the unit's own value with the killing unit's own value, and pays the killer's regiment.
 - When the unit killed was the last of its regiment, the regiment dies too, and that is a second kill, paid straight after the first: the dead regiment's full value (by then every slot is empty, so the sum of its slots' template values) against the killer's regiment's full value. The killer is whoever last hit any of its members, which is normally the one that killed the last unit. So the last kill of a regiment pays twice.
-- Destroying a building is a kill like any other, compared with the building's own value; an unarmed building has none, so it's worth the valueless amount above (0.5 − 0.5 ÷ the killer's value, never below 0). A building that is disabled rather than destroyed hasn't died, and pays nothing. An unpacked building that is a regiment's member counts as one of its units.
+- Destroying a building is a kill like any other, compared with the building's value as above; an unarmed building with no stock has none, so it's worth the valueless amount above (0.5 − 0.5 ÷ the killer's value, never below 0). A building that is disabled rather than destroyed hasn't died, and pays nothing. An unpacked building that is a regiment's member counts as one of its units.
 - A killer that isn't in a regiment (a bunker, a defending building) earns nothing.
 '''
 
@@ -101,7 +101,7 @@ id = "capture-gains"
 tags = ["code"]
 text = '''
 Captures:
-- A building captured by an attack pays the regiment of the unit whose hit captured it, comparing the building's own value with that regiment's full value.
+- A building captured by an attack pays the regiment of the unit whose hit captured it, comparing the building's value, its stock's included ([regiment-gain-events](#regiment-gain-events)), with that regiment's full value.
 - A city that changes hands because of who holds its zone is taken by a side, not by a regiment: no regiment earns capture experience for it, whoever stands in the zone, and the side gains nothing from it either.
 '''
 

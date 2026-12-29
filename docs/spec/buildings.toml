@@ -298,7 +298,7 @@ A city centre keeps track of the things in its zone that count towards holding i
 [[topic.rule]]
 id = "occupant-weight"
 tags = ["code", "data"]
-text = '''An occupant's weight is its combat value ([combat](combat.toml#combat-value)) times its health fraction; a regiment's is the sum of that over its members. A thing's combat value comes from its best weapon, and the weapons of a `[DefenderComponent]` count as well as its own abilities. So armed buildings count like units: a Corps HQ, a bunker, a Division HQ through its regiment when it has one. Unarmed buildings weigh nothing and don't count. Shipped defenders are all destructible, so none is left out for that.'''
+text = '''An occupant's weight is its combat value ([combat](combat.toml#combat-value)) times its health fraction; a regiment's is the sum of that over its members. A thing's combat value comes from its best weapon, and the weapons of a `[DefenderComponent]` count as well as its own abilities. So armed buildings count like units: a Corps HQ, a bunker, a Division HQ through its regiment when it has one. An airfield's or carrier's planes add to its weight, home or out ([combat](combat.toml#stock-value)), so an airfield is an occupant though unarmed; with no planes left it still is one, but weighs nothing. Other unarmed buildings weigh nothing and don't count. Shipped defenders are all destructible, so none is left out for that.'''
 
 [[topic.rule]]
 id = "city-ownership"
