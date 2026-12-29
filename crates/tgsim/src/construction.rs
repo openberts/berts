@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How near full health counts as full, against rounding.
-const FULL: f32 = 1e-3;
+pub(crate) const FULL: f32 = 1e-3;
 
 impl World {
     /// The templates the organization at `r` can build, from what its
@@ -225,20 +225,25 @@ impl World {
             .get(building)
             .filter(|b| b.owner == player && !b.gone())
             .ok_or(Refused::NotYours)?;
-        match b.constructing {
+        // A wall piece's upgrade is its settlement's to see to.
+        let wall = self.rules.zones.wall_pieces.contains(&b.template);
+        match b.constructing || b.upgrading.is_some() && !wall {
             true => Ok(()),
             false => Err(Refused::Unable),
         }
     }
 
     /// Takes a site off the map without its dying, refunding its
-    /// template's whole cost.
+    /// template's whole cost, or gives up an upgrade.
     pub(crate) fn cancel_construction(
         &mut self,
         player: u32,
         building: usize,
     ) -> Result<(), Refused> {
         self.may_cancel_construction(player, building)?;
+        if self.drop_upgrade(building) {
+            return Ok(());
+        }
         let cost = self.site_cost(&self.buildings[building].template);
         self.refund(player, cost);
         self.remove(building, State::Sold(self.time));
@@ -459,8 +464,8 @@ impl World {
         if self.left(piece) || !self.targets_of(piece).any(|t| self.damaged(t)) {
             return false;
         }
-        let site = matches!(piece, Piece::Building(b) if self.buildings[b].constructing);
-        site || self.short(self.organizations[r].owner).is_none()
+        let going_up = matches!(piece, Piece::Building(b) if self.buildings[b].going_up());
+        going_up || self.short(self.organizations[r].owner).is_none()
     }
 
     /// Puts up the site of what the organization at `r` was sent to build,
@@ -758,17 +763,12 @@ impl World {
         }
     }
 
-    /// Finishes the site at `b` once it's at full health, returning whether
-    /// it did. Its owner's told, unless it's a wall piece
+    /// Finishes the site at `b`. Its owner's told, unless it's a wall piece
     /// ([construction#finishing]).
     ///
     /// [construction#finishing]: ../../../docs/spec/construction.toml
-    fn finish_full(&mut self, b: usize) -> bool {
-        let most = self.building_max_health(b);
+    pub(crate) fn finish_site(&mut self, b: usize) {
         let building = &mut self.buildings[b];
-        if !building.constructing || building.gone() || building.health < most - FULL {
-            return false;
-        }
         building.constructing = false;
         let (player, template) = (building.owner, building.template.clone());
         let wall = self.rules.zones.wall_pieces.contains(&template);
@@ -781,7 +781,6 @@ impl World {
                 building: b,
             });
         }
-        true
     }
 }
 

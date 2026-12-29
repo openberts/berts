@@ -87,6 +87,7 @@ mod structures;
 mod told;
 mod towns;
 mod triggers;
+mod upgrades;
 mod value;
 mod views;
 mod walk_out;
@@ -160,6 +161,7 @@ pub use tgmap::{Outcome, Player, Relation, Team};
 pub use triggers::{
     BannerText, Counter, DimmerChange, Scripted, Shown, Speech, SunChange, Switch, Triggers,
 };
+pub use upgrades::Upgrading;
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 pub use walk_out::Walkers;
@@ -439,7 +441,7 @@ pub struct World {
     wall_rounds: BTreeMap<u32, walls::Round>,
     /// What stood at each settlement's wall places, by its id, when its
     /// corners were last seen to.
-    walls_seen: BTreeMap<u32, Vec<Option<u32>>>,
+    walls_seen: BTreeMap<u32, Vec<Option<(u32, Id)>>>,
 }
 
 #[derive(Clone)]
@@ -1550,6 +1552,8 @@ pub struct Building {
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
+    /// What it's being upgraded into, which it does all it did meanwhile.
+    pub upgrading: Option<Upgrading>,
     /// The states the map stored it in that it's held ever since, which
     /// start only some of what entering them in play does
     /// ([effects](../../../docs/spec/effects.toml#stored-states-on-load)).
@@ -1576,10 +1580,12 @@ pub struct Building {
 /// A building as a side last saw it standing ([fog#remembered-things]).
 ///
 /// [fog#remembered-things]: ../../../docs/spec/fog.toml
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
     /// The game time it was taken.
     pub time: f32,
+    /// What it was, which an upgrade out of sight changes.
+    pub template: Id,
     pub owner: u32,
     pub health: f32,
     pub max_health: f32,
@@ -1950,6 +1956,9 @@ pub enum Command {
     /// Takes a site still going up off the map, giving its owner back
     /// what it cost.
     CancelConstruction { building: usize },
+    /// Upgrades a building, by index into [`World::buildings`], into one
+    /// of `template`, paid for at once.
+    Upgrade { building: usize, template: Id },
     /// Uses the `operation`th of the player's faction's special
     /// operations, aimed at `at`, or given on `on` there. Refused while
     /// it's recharging, when the side hasn't the experience for it, and for
@@ -2058,8 +2067,15 @@ impl Building {
         (self.obstacle.as_ref()).map_or(0.0, |o| bounding_radius(o.shape))
     }
 
-    /// The most health it can have.
+    /// The most health it can have: once it's being upgraded, what it's
+    /// becoming can.
     pub fn max_health(&self) -> f32 {
+        let upgrading = self.upgrading.as_ref();
+        upgrading.map_or(self.fighter.health, |u| u.health) * self.health_factor
+    }
+
+    /// The most health its own template gives it, whatever it's becoming.
+    pub fn own_max_health(&self) -> f32 {
         self.fighter.health * self.health_factor
     }
 
@@ -2085,6 +2101,11 @@ impl Building {
     /// Whether it's unpacking or packing, and so can't take orders.
     pub fn busy(&self) -> bool {
         self.unpacking.is_some() || self.packing.is_some() || self.constructing
+    }
+
+    /// Whether it's a site, or being upgraded.
+    pub fn going_up(&self) -> bool {
+        self.constructing || self.upgrading.is_some()
     }
 
     /// How far a point is from it, to the edge of the ground it covers.
@@ -2127,6 +2148,18 @@ pub struct TurretAim {
     pub yaw: f32,
     /// Seconds since it last turned toward something to fire on.
     idle: f32,
+}
+
+impl TurretAim {
+    /// Where each of `fighter`'s turrets points until it's aimed.
+    fn at_rest(fighter: &Fighter) -> Vec<TurretAim> {
+        (fighter.turrets.iter())
+            .map(|t| TurretAim {
+                yaw: wrap(t.start),
+                idle: 0.0,
+            })
+            .collect()
+    }
 }
 
 /// The tiles of a zone something stands on, and whose side it's on.
@@ -2629,7 +2662,7 @@ digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
     inside, besieged, bombarded, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
-    captured, unpacked_from, zone, members, supply, properties, created, constructing, stored, walkers,
+    captured, unpacked_from, zone, members, supply, properties, created, constructing, upgrading, stored, walkers,
     airbase, descent, landed, pictured, uncommanded,
 } skip {
     // Its template's, or as the map has it.
@@ -2638,6 +2671,7 @@ digest!(Building {
 
 digest!(Picture {
     time,
+    template,
     owner,
     health,
     max_health

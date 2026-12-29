@@ -434,6 +434,26 @@ impl World {
         }
     }
 
+    /// Counts the building at `b`, its upgrade just finished
+    /// ([scoring#built-upgraded]).
+    ///
+    /// [scoring#built-upgraded]: ../../../docs/spec/scoring.toml
+    pub(crate) fn score_upgraded(&mut self, b: usize) {
+        let (owner, id) = (self.buildings[b].owner, self.buildings[b].id);
+        let count = match self.counted(&self.buildings[b].template).building {
+            Some(BuildingKind::Structure) => Some(Count::StructuresUpgraded),
+            Some(BuildingKind::Resource) => Some(Count::ResourceBuildingsUpgraded),
+            Some(BuildingKind::Defense) => Some(Count::DefenseBuildingsUpgraded),
+            Some(BuildingKind::Tech | BuildingKind::Other) | None => None,
+        };
+        // Each upgrade of a centre is to its settlement's next level.
+        let settlement =
+            (self.settlements.iter().any(|s| s.centre == id)).then_some(Count::SettlementsUpgraded);
+        for count in count.into_iter().chain(settlement) {
+            self.count(owner, count, 1.0);
+        }
+    }
+
     /// Counts `by`'s capture of the building at `b`, still its loser's
     /// ([scoring#captured-surrendered]).
     ///

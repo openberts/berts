@@ -2131,6 +2131,7 @@ mod tests {
             ends: 1000.0,
             to: None,
             scripted: false,
+            mends: false,
         });
         let guard = |organization| Command::GuardFlare {
             organization,

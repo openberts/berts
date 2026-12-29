@@ -463,7 +463,7 @@ pub(crate) fn show_focus(
         let [fx, fy, _] = object.0.head.facing;
         let [x, y] = building.position;
         let owner = fog.owner(&sim.0, b).unwrap_or(building.owner);
-        for vfx in marks.on(&building.template, selected(thing), focused) {
+        for vfx in marks.on(fog.template(&sim.0, b), selected(thing), focused) {
             wanted.push(Wanted {
                 thing,
                 vfx,
@@ -682,7 +682,7 @@ pub(crate) fn show_health(
             };
             let [x, y] = building.position;
             let at = world(x, y, view.placed.y - bar_drop(ground_size));
-            let bar = marks.health_bar(&building.template);
+            let bar = marks.health_bar(fog.template(&sim.0, b));
             shown.push((at, bar, health / most, 0.0, 1.0));
             // A relay's supply stockpile, from the same point but drawn
             // just under its health.

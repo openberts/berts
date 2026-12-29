@@ -113,6 +113,7 @@ pub(crate) fn building_name(
     strings: &tgdata::Strings,
     map: &tgdata::Strings,
     b: usize,
+    template: &Id,
 ) -> String {
     // A city's name is the map's, where it gives one.
     let city = sim.city_of(b).map(|c| sim.buildings[c].id);
@@ -126,7 +127,7 @@ pub(crate) fn building_name(
     numbered(
         strings,
         building.number,
-        template_name(names, building.template.as_str()),
+        template_name(names, template.as_str()),
     )
 }
 

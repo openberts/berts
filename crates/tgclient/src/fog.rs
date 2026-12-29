@@ -63,6 +63,9 @@ pub struct Fog {
     /// Each building's owner when last seen, for those the person has a
     /// picture of.
     owners: Vec<Option<u32>>,
+    /// What each building was when last seen, as an upgrade changes it, for
+    /// those the person has a picture of.
+    templates: Vec<Option<Id>>,
     /// When, in game seconds, each building was last seen, for those seen
     /// since the start.
     seen_at: Vec<Option<f32>>,
@@ -224,6 +227,16 @@ impl Fog {
         }
     }
 
+    /// What the person knows the building at `b` to be: what it was when
+    /// last seen while it's out of sight, if it's been seen.
+    pub fn template<'a>(&'a self, sim: &'a World, b: usize) -> &'a Id {
+        let seen = match self.building(b) {
+            Look::Remembered => self.templates.get(b).and_then(Option::as_ref),
+            _ => None,
+        };
+        seen.unwrap_or(&sim.buildings[b].template)
+    }
+
     /// The building at `point` that shows only as it was last seen, if a
     /// click can land on it, whether or not it still stands
     /// ([selection#click-visible-or-remembered]).
@@ -306,9 +319,13 @@ impl Fog {
         let owners = (sim.buildings.iter().zip(&known))
             .map(|(b, &known)| known.then_some(b.owner))
             .collect();
+        let templates = (sim.buildings.iter().zip(&known))
+            .map(|(b, &known)| known.then(|| b.template.clone()))
+            .collect();
         Fog {
             known,
             owners,
+            templates,
             ..default()
         }
     }
@@ -349,16 +366,23 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     fog.known.resize(sim.buildings.len(), false);
     fog.healths.resize(sim.buildings.len(), None);
     fog.owners.resize(sim.buildings.len(), None);
+    fog.templates.resize(sim.buildings.len(), None);
     fog.seen_at.resize(sim.buildings.len(), None);
     fog.buildings = (0..sim.buildings.len())
         .map(|b| {
             if sim.sees_building(p, b) {
                 // No picture's kept of the dead or gone.
                 let standing = !sim.buildings[b].gone();
+                // An upgrade changes the ground it covers.
+                let ground = &sim.buildings[b].obstacle;
+                if ground.is_some() && fog.footprints[b] != *ground {
+                    fog.footprints[b].clone_from(ground);
+                }
                 fog.known[b] = standing;
                 let health = (sim.buildings[b].health, sim.building_max_health(b));
                 fog.healths[b] = Some(health);
                 fog.owners[b] = Some(sim.buildings[b].owner);
+                fog.templates[b] = Some(sim.buildings[b].template.clone());
                 fog.seen_at[b] = Some(sim.time);
                 return Look::Shown;
             }
@@ -367,6 +391,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
                 fog.known[b] = true;
                 fog.healths[b] = Some((picture.health, picture.max_health));
                 fog.owners[b] = Some(picture.owner);
+                fog.templates[b] = Some(picture.template.clone());
             }
             // A picture outlasts its building's remains, until it's seen gone.
             match fog.known[b] && sim.building_seen(p, b) != Seen::Unexplored {
@@ -652,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_sight_things_keep_the_owner_last_seen() {
+    fn out_of_sight_things_keep_the_owner_and_template_last_seen() {
         let mut world = crate::orders::testing::with_hq_by(1, tgsim::Rules::default());
         world.set_fog(tgdata::FogSetting::Explored);
         let mut app = App::new();
@@ -678,6 +703,23 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Fog>().building(0), Look::Remembered);
         assert_eq!(owner(&app), Some(1));
+
+        // Nor does an upgrade show until it's seen again.
+        let was = app.world().resource::<Sim>().0.buildings[0]
+            .template
+            .clone();
+        let template = |app: &App| {
+            let sim = &app.world().resource::<Sim>().0;
+            app.world().resource::<Fog>().template(sim, 0).clone()
+        };
+        app.world_mut().resource_mut::<Sim>().0.buildings[0].template = "castle".into();
+        app.world_mut().resource_mut::<Sim>().0.steps += 1;
+        app.update();
+        assert_eq!(template(&app), was);
+        app.insert_resource(Local(Some(2)));
+        app.world_mut().resource_mut::<Sim>().0.steps += 1;
+        app.update();
+        assert_eq!(template(&app), "castle");
     }
 
     #[test]

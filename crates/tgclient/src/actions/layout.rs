@@ -96,6 +96,13 @@ pub(crate) struct BuildingButtons<'a> {
     /// build any, and whether it can have each structure it builds now.
     structure: Option<Place>,
     structures: &'a [bool],
+    /// Where the first of its Upgrade buttons goes, the rest after it, and
+    /// how many it has.
+    upgrade: Option<Place>,
+    upgrades: usize,
+    /// Where its Cancel button goes, while it's being upgraded, beside
+    /// whatever else it goes on offering.
+    cancel: Option<Place>,
 }
 
 /// Where the selected lone units' buttons beside their orders go: the
@@ -236,6 +243,11 @@ pub(crate) fn builds(sim: &tgsim::World, selected: &[usize], building: Option<us
     let mut out = builder(sim, selected).map_or(Vec::new(), |r| sim.buildable(r));
     out.retain(|t| sim.rules().buildable.contains_key(t));
     out
+}
+
+/// What the selected `building` has Upgrade buttons for.
+pub(crate) fn upgrades(sim: &tgsim::World, building: Option<usize>) -> &[Id] {
+    building.map_or(&[], |b| sim.upgrades_offered(b).0)
 }
 
 /// Whether the organization at `r` has a member that repairs.
@@ -405,8 +417,9 @@ pub(crate) fn layout(
         }
         (_, Some(b)) if commands => {
             // In the game's order of commands.
-            let buttons = [
+            let before = [
                 (true, b.disband, Entry::Order(DISBAND)),
+                (true, b.cancel, Entry::CancelSite),
                 (b.offers(Menu::Deploy), b.deploy, Entry::Open(Menu::Deploy)),
                 (true, b.rally, Entry::Rally),
                 (
@@ -415,6 +428,17 @@ pub(crate) fn layout(
                     Entry::Open(Menu::Location),
                 ),
                 (true, b.sell, Entry::Sell),
+            ];
+            // One for each it can become, side by side
+            // (`commands#upgrade-buttons`).
+            let upgrades = (0..b.upgrades).map(|i| {
+                let place = b.upgrade.map(|p| Place {
+                    slot: p.slot + i,
+                    ..p
+                });
+                (true, place, Entry::Upgrade(i))
+            });
+            let after = [
                 (
                     true,
                     b.sally.map(|(place, _)| place),
@@ -437,8 +461,12 @@ pub(crate) fn layout(
                     Entry::Open(Menu::Research),
                 ),
             ];
-            let shown = buttons.into_iter().filter(|(shows, _, _)| *shows);
-            place(&mut out, shown.map(|(_, place, entry)| (place, entry)));
+            let buttons = before.into_iter().chain(upgrades).chain(after);
+            let shown: Vec<_> = buttons.filter(|(shows, _, _)| *shows).collect();
+            place(
+                &mut out,
+                shown.into_iter().map(|(_, place, entry)| (place, entry)),
+            );
         }
         (Page::Menu(Menu::Build), None) => {
             for (i, slot) in (0..builds).zip(&mut out[..MENU_CANCEL]) {
@@ -579,6 +607,7 @@ pub(crate) fn ready(
             (give, _) => give.is_some(),
         },
         Entry::Research(i) => researches[i] == Researchable::Ready,
+        Entry::Upgrade(_) => building.is_some_and(|b| sim.upgrades_offered(b).1),
         Entry::Pack => building.is_some_and(|building| {
             let pack = tgsim::Command::Pack { building };
             local.is_some_and(|p| sim.check(p, &pack).is_ok())
@@ -701,7 +730,8 @@ pub(super) fn contents(
             building.map(|b| {
                 let deploys = deploys(sim, b);
                 BuildingButtons {
-                    deploy: looks.deploy.0.filter(|_| deploys),
+                    // A settlement goes on recruiting while it's upgraded.
+                    deploy: (looks.deploy.0).filter(|_| deploys || sim.recruits_companies(b)),
                     location: looks.location.0.filter(|_| deploys),
                     recruits: &recruits,
                     research: looks.research.0.filter(|_| deploys),
@@ -739,6 +769,13 @@ pub(super) fn contents(
                     },
                     structure: looks.structure.0.filter(|_| sim.builds_structures(b)),
                     structures: &structures,
+                    upgrade: looks.upgrade.0,
+                    upgrades: upgrades(sim, building).len(),
+                    cancel: looks.site.filter(|_| {
+                        let cancel = tgsim::Command::CancelConstruction { building: b };
+                        sim.buildings[b].upgrading.is_some()
+                            && local.is_some_and(|p| sim.check(p, &cancel).is_ok())
+                    }),
                 }
             }),
             building.is_none().then(|| {
@@ -769,9 +806,15 @@ pub(super) fn contents(
     };
     let faces = entries.map(|entry| {
         entry.map(|e| Face {
-            icon: look_of(e, sim, looks, selected, building, recruiter, &builds)
-                .icon
-                .clone(),
+            icon: match e {
+                // A settlement's centre shows the command's own.
+                Entry::Upgrade(_) if building.is_some_and(|b| sim.settlement_of(b).is_some()) => {
+                    looks.upgrade.1.icon.clone()
+                }
+                _ => look_of(e, sim, looks, selected, building, recruiter, &builds)
+                    .icon
+                    .clone(),
+            },
             ready: ready(
                 e,
                 sim,
@@ -1249,6 +1292,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = layout(Page::Orders, &GAME, &all, Some(site), None, false, 0, None);
         assert_eq!(grid[11], Some(Entry::CancelSite));
@@ -1502,6 +1548,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1601,6 +1650,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1762,6 +1814,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1839,6 +1894,9 @@ mod tests {
                 sally: at(4).map(|place| (place, on)),
                 structure: None,
                 structures: &[],
+                upgrade: None,
+                upgrades: 0,
+                cancel: None,
             };
             let all = [true; ORDERS.len()];
             let grid = layout(
@@ -1876,6 +1934,9 @@ mod tests {
             sally: None,
             structure,
             structures: &[true, false, true],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = |page, structure| {
             let all = [true; ORDERS.len()];
@@ -1898,6 +1959,32 @@ mod tests {
         assert_eq!((menu[1], menu[2]), (None, Some(Entry::Structure(2))));
         assert_eq!(menu[MENU_CANCEL], Some(Entry::Cancel));
         assert_eq!(menu.iter().flatten().count(), 3);
+        // `commands#upgrade-buttons`, `commands#busy-states`
+        let quarry = BuildingButtons {
+            deploy: None,
+            upgrade: at(2),
+            upgrades: 2,
+            ..centre(None)
+        };
+        let all = [true; ORDERS.len()];
+        let orders = |b| layout(Page::Orders, &GAME, &all, Some(b), None, false, 0, None);
+        let grid = orders(quarry);
+        assert_eq!(
+            (grid[2], grid[3]),
+            (Some(Entry::Upgrade(0)), Some(Entry::Upgrade(1)))
+        );
+        assert_eq!(grid.iter().flatten().count(), 2);
+        // One being upgraded keeps what it still offers beside its Cancel.
+        let going_up = BuildingButtons {
+            rally: at(5),
+            cancel: high(11),
+            ..centre(None)
+        };
+        let grid = orders(going_up);
+        assert_eq!(
+            (grid[5], grid[11]),
+            (Some(Entry::Rally), Some(Entry::CancelSite))
+        );
     }
 
     #[test]
@@ -1919,6 +2006,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let all = [true; ORDERS.len()];
         let grid = layout(
@@ -2003,6 +2093,9 @@ mod tests {
             sally: None,
             structure: None,
             structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
         };
         let grid = layout(
             Page::Orders,

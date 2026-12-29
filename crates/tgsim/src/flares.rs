@@ -38,6 +38,10 @@ pub struct Flare {
     /// pressing than a person's.
     #[serde(default)]
     pub scripted: bool,
+    /// Whether it asks for the thing it's on to be mended, as a build flare
+    /// on one that was damaged does.
+    #[serde(default)]
+    pub mends: bool,
 }
 
 /// What a flare is placed on: a place, a thing, or another flare by its
@@ -207,6 +211,7 @@ impl World {
             at,
             ends: self.time + seconds,
             scripted,
+            mends: on.is_some_and(|piece| self.wants_mending(piece)),
         });
         self.notices.push(Notice::Flared { flare: id });
     }
@@ -382,7 +387,7 @@ impl World {
                 let order = self.rules.flares.get(&f.template).map(|t| &t.command);
                 let thing = f.on.is_none_or(|piece| {
                     let there = !self.left(self.standing_as(piece));
-                    there && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
+                    there && order.is_none_or(|o| self.still_suits(f, o, piece))
                 });
                 // A flare is never damaged, so a build flare on one asks
                 // for nothing.
@@ -399,10 +404,13 @@ impl World {
 
     /// Whether what a flare is on still suits it: an attack flare's thing
     /// is still an enemy's, a defend flare's still its side's or an ally's,
-    /// and a build flare's still friendly and not yet mended. A build flare
-    /// on a thing asks only for mending, so one on a whole thing goes at
-    /// once.
-    fn still_suits(&self, player: u32, order: &CommandId, piece: Piece) -> bool {
+    /// and a build flare's still friendly, and either not yet mended or, if
+    /// it was whole, one there's something to build on
+    /// ([team-commands#build-flare-on-thing]).
+    ///
+    /// [team-commands#build-flare-on-thing]: ../../../docs/spec/team-commands.toml
+    fn still_suits(&self, flare: &Flare, order: &CommandId, piece: Piece) -> bool {
+        let player = flare.owner;
         match order {
             CommandId::Kill | CommandId::Guard => {
                 self.flare_suits(player, order, self.piece_owner(piece))
@@ -412,10 +420,27 @@ impl World {
                 let friendly = owner == player
                     || self.is_ally(player, owner)
                     || self.sides.player(owner).is_none();
-                friendly && self.wants_mending(piece)
+                let wanted = match flare.mends {
+                    true => self.wants_mending(piece),
+                    false => self.wants_building(piece),
+                };
+                friendly && wanted
             }
             _ => true,
         }
+    }
+
+    /// Whether there's something to build on a finished thing: it can be
+    /// upgraded, or it's the centre of a settlement with room for another
+    /// structure.
+    fn wants_building(&self, piece: Piece) -> bool {
+        let Piece::Building(b) = piece else {
+            return false;
+        };
+        let building = &self.buildings[b];
+        !building.constructing
+            && (self.rules.upgrades.contains_key(&building.template)
+                || self.settlement_of(b).is_some_and(|s| self.has_places(s)))
     }
 
     /// Whether a finished thing is below its full health.
@@ -438,7 +463,8 @@ crate::hash::digest!(Flare {
     over,
     at,
     ends,
-    scripted
+    scripted,
+    mends
 });
 
 #[cfg(test)]

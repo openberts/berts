@@ -68,11 +68,13 @@ impl Housed {
 /// [settlements#worker-jobs]: ../../../docs/spec/settlements.toml
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Work {
+    /// Building or upgrading.
     Raise,
     MendHome,
     Mend,
     MendWall,
     RaiseWall,
+    UpgradeWall,
 }
 
 impl Work {
@@ -90,7 +92,8 @@ digest_enum!(Work {
     MendHome,
     Mend,
     MendWall,
-    RaiseWall
+    RaiseWall,
+    UpgradeWall
 });
 
 /// The work a building has for those living in it, each by the id of the
@@ -363,12 +366,13 @@ impl World {
             return None;
         }
         let wall = self.rules.zones.wall_pieces.contains(&building.template);
-        let work = match (building.constructing, wall) {
+        let work = match (building.going_up(), wall) {
             (true, false) => Work::Raise,
             (false, false) if i == b => Work::MendHome,
             (false, false) => Work::Mend,
             (false, true) => Work::MendWall,
-            (true, true) => Work::RaiseWall,
+            (true, true) if building.constructing => Work::RaiseWall,
+            (true, true) => Work::UpgradeWall,
         };
         let short = work.waits_for_income() && self.short(self.buildings[b].owner).is_some();
         (!short).then_some(work)
@@ -414,7 +418,8 @@ impl World {
 
     /// Goes round the walls of the settlement at `s`, centred on the
     /// building at `b`, for as much work as its limit leaves room for,
-    /// putting up the site of what's missing ([settlements#wall-order],
+    /// putting up the site of what's missing and starting on what's below
+    /// its level ([settlements#wall-order],
     /// [settlements#wall-job-limit], [settlements#connected-wall]).
     ///
     /// [settlements#wall-order]: ../../../docs/spec/settlements.toml
@@ -429,37 +434,63 @@ impl World {
             .filter_map(|&(_, id)| Some((self.work_on(b, self.building_by_id(id)?)?, id)))
             .collect();
         let out: Vec<usize> = self.out_of(self.buildings[b].id).collect();
-        let held = |id: u32| out.iter().any(|&r| self.works_at(r) == Some(id));
+        let at: Vec<u32> = out.iter().filter_map(|&r| self.works_at(r)).collect();
+        let held = |id: u32| at.contains(&id);
         // Should fewer be out than were, what they're at is kept.
         walls.sort_by_key(|&(_, id)| !held(id));
         let limit = out.len().max(1);
         walls.truncate(limit);
         let short = self.short(self.buildings[b].owner).is_some();
-        if walls.len() < limit
+        // An upgrade no one's at gives way to a missing piece.
+        let waiting = |walls: &[(Work, u32)]| {
+            (walls.iter()).rposition(|&(work, id)| work == Work::UpgradeWall && !held(id))
+        };
+        let room = |walls: &[(Work, u32)]| walls.len() < limit || waiting(walls).is_some();
+        let start = |walls: &mut Vec<(Work, u32)>, job: (Work, u32)| {
+            if walls.iter().any(|&(_, id)| id == job.1) {
+                return;
+            }
+            if walls.len() >= limit
+                && let Some(i) = waiting(walls)
+            {
+                walls.remove(i);
+            }
+            walls.push(job);
+        };
+        if room(walls)
             && !short
             && self.start_ring(s, b)
             && let Some(piece) = self.any_piece(s, |w, i| w.work_on(b, i).is_some())
             && let Some(work) = self.work_on(b, piece)
         {
-            let id = self.buildings[piece].id;
-            if !walls.iter().any(|&(_, w)| w == id) {
-                walls.push((work, id));
-            }
+            start(walls, (work, self.buildings[piece].id));
         }
+        // Those that needed no work to be upgraded, which had their turn.
+        let mut done = 0;
         for place in self.wall_round(s) {
-            if walls.len() >= limit {
-                break;
-            }
-            let piece = match self.wall_there(s, place) {
-                Some(piece) => piece,
-                None if short || self.is_corner(s, place) => continue,
-                None => match self.start_wall(s, b, place) {
-                    Some(piece) => piece,
-                    None => continue,
-                },
+            let full = walls.len() + done >= limit;
+            let Some(piece) = self.wall_there(s, place) else {
+                if !short
+                    && !self.is_corner(s, place)
+                    && (!full || room(walls))
+                    && let Some(piece) = self.start_wall(s, b, place)
+                    && let Some(work) = self.work_on(b, piece)
+                {
+                    start(walls, (work, self.buildings[piece].id));
+                }
+                continue;
             };
+            if full {
+                continue;
+            }
+            let mut work = self.work_on(b, piece);
+            // Corners are upgraded as what's beside them is.
+            if work.is_none() && !self.is_corner(s, place) && self.start_wall_upgrade(s, b, place) {
+                work = self.work_on(b, piece);
+                done += usize::from(work.is_none());
+            }
             let id = self.buildings[piece].id;
-            if let Some(work) = self.work_on(b, piece)
+            if let Some(work) = work
                 && !walls.iter().any(|&(_, w)| w == id)
             {
                 walls.push((work, id));
@@ -723,12 +754,7 @@ impl World {
         let hangar = &self.buildings[b].airbase.hangar;
         let works = self.works(template, &self.units[u].template);
         let own = hangar.iter().position(|p| p.outside == Some(u));
-        let worst = || {
-            (hangar.iter().enumerate())
-                .filter(|(_, p)| p.home() && self.works(template, &p.template) == works)
-                .min_by(|(_, p), (_, q)| p.health.total_cmp(&q.health))
-                .map(|(i, _)| i)
-        };
+        let worst = || self.most_wounded(template, hangar, works);
         if let Some(i) = own.or_else(worst) {
             let place = &mut self.buildings[b].airbase.hangar[i];
             let had = if own.is_some() { 0.0 } else { place.health };
@@ -771,6 +797,49 @@ impl World {
                 (housed.belongs, housed.job) = (false, None);
             }
         }
+    }
+
+    /// Moves the denizens of the building at `b`, just upgraded from one of
+    /// `was`, into the places it has now
+    /// ([settlements#denizens-upgraded]).
+    ///
+    /// [settlements#denizens-upgraded]: ../../../docs/spec/settlements.toml
+    pub(crate) fn move_denizens(&mut self, b: usize, was: &Id) {
+        let template = self.buildings[b].template.clone();
+        let mut places = self.hangar(&template, false);
+        let old = std::mem::take(&mut self.buildings[b].airbase.hangar);
+        let mut left = Vec::new();
+        for denizen in old {
+            let lives = denizen.outside.is_some() || denizen.health > 0.0;
+            let empty = |p: &&mut crate::Berth| {
+                p.template == denizen.template && p.home() && p.health <= 0.0
+            };
+            if !lives {
+                continue;
+            }
+            match places.iter_mut().find(empty) {
+                Some(place) => *place = denizen,
+                // One that's out finds it has none once it's back.
+                None if denizen.outside.is_none() => left.push(denizen),
+                None => {}
+            }
+        }
+        for denizen in left {
+            let works = self.works(was, &denizen.template);
+            if let Some(i) = self.most_wounded(&template, &places, works) {
+                places[i].health = (places[i].health + denizen.health).min(1.0);
+            }
+        }
+        self.buildings[b].airbase.hangar = places;
+    }
+
+    /// The place of the most wounded inside, of `places` in a building of
+    /// `template`, of those that work there or of the rest.
+    fn most_wounded(&self, template: &Id, places: &[crate::Berth], works: bool) -> Option<usize> {
+        (places.iter().enumerate())
+            .filter(|(_, p)| p.home() && self.works(template, &p.template) == works)
+            .min_by(|(_, p), (_, q)| p.health.total_cmp(&q.health))
+            .map(|(i, _)| i)
     }
 
     /// Has the companies out of the building at `b` go over to `owner` with

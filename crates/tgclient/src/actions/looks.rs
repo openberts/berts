@@ -10,13 +10,13 @@ use crate::favourites;
 use crate::ui::glyphs;
 use crate::{Loaded, Raising, Sim};
 
-use super::layout::{GameHas, Place};
+use super::layout::{GameHas, Place, upgrades};
 use super::tips::{Row, Said};
 use super::{
     AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK,
     COMMAND_ALL_HELP, COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF,
     ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
-    SALLY_FORTH, SELECT_ALLY, SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS,
+    SALLY_FORTH, SELECT_ALLY, SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS, UPGRADE,
 };
 
 /// How a button shows.
@@ -167,6 +167,9 @@ pub struct Looks {
     recall: (Option<Place>, Look),
     /// The button that opens a settlement's menu of structures.
     pub(crate) structure: (Option<Place>, Look),
+    /// Where the Upgrade buttons start, and the command's own look, which a
+    /// settlement's centre shows.
+    pub(crate) upgrade: (Option<Place>, Look),
     cancel: Look,
     /// Where a site's Cancel goes.
     pub(crate) site: Option<Place>,
@@ -197,6 +200,8 @@ pub struct Looks {
     pub(crate) research_affording: String,
     /// The same for a settlement's structure.
     pub(crate) construct_affording: String,
+    /// The same for an upgrade.
+    pub(crate) upgrade_affording: String,
     /// What research refused for anything else says, given its name.
     pub(crate) research_refused: String,
     /// What a technology that wants buildings says, given its name and
@@ -223,6 +228,8 @@ pub struct Looks {
     researches: HashMap<Id, Vec<Topic>>,
     /// How each template that can be built shows in its Build menu.
     buildings: HashMap<Id, Buildable>,
+    /// How the button to upgrade into each template shows.
+    upgrades: HashMap<Id, Buildable>,
     /// What each template and technology is called, for saying what a
     /// commission needs.
     pub(crate) names: HashMap<Id, String>,
@@ -302,6 +309,16 @@ impl Looks {
     /// How the building of `template` shows in the Build menu.
     pub(crate) fn buildable(&self, template: &Id) -> Option<&Buildable> {
         self.buildings.get(template)
+    }
+
+    /// How the selected `building`'s `i`th Upgrade button shows.
+    pub(crate) fn upgrade(
+        &self,
+        sim: &tgsim::World,
+        building: Option<usize>,
+        i: usize,
+    ) -> Option<&Buildable> {
+        self.upgrades.get(upgrades(sim, building).get(i)?)
     }
 
     /// The research menu of the selected building, as its research list
@@ -450,6 +467,7 @@ impl Looks {
             &self.sally_forth,
             &self.recall,
             &self.structure,
+            &self.upgrade,
             &self.custom_company,
             &self.reset_favourites,
         ];
@@ -465,7 +483,8 @@ impl Looks {
             .chain(self.team.iter().map(|t| &t.look))
             .chain(self.menus.values().flatten().map(|r| &r.look))
             .chain(self.researches.values().flatten().map(|t| &t.look))
-            .chain(self.buildings.values().map(|b| &b.look));
+            .chain(self.buildings.values().map(|b| &b.look))
+            .chain(self.upgrades.values().map(|b| &b.look));
         looks.filter_map(|look| look.icon.as_ref())
     }
 
@@ -552,6 +571,7 @@ pub fn setup(
     let sally_forth = look_of(game, &SALLY_FORTH);
     let recall = look_of(game, &RECALL);
     let structure = look_of(game, &BUILD_STRUCTURE);
+    let upgrade = look_of(game, &UPGRADE);
     let (site, cancel) = look_of(game, &CANCEL_LOOK);
     let cancel_flare = look_of(game, &CANCEL_FLARE);
     let strings = game.strings();
@@ -623,6 +643,11 @@ pub fn setup(
         "construct_error_affording|ss",
         "Insufficient funds for %s. Requires %s.",
     );
+    let upgrade_affording = title(
+        "construct_error_affording_upgrade|ss",
+        "Insufficient funds for %s. Requires %s.",
+    );
+    let upgrade_to = title("ui_tooltip_upgrade|s", "Upgrade to %s");
     let research_affording = title(
         "research_error_affording|ss",
         "Insufficient funds for %s. Requires %s.",
@@ -701,14 +726,16 @@ pub fn setup(
     let listings = game.listings();
     // Kohan II's companies have no icon of their own.
     let banner_icons = game.banner_icons();
-    // Buildings unpacked during the match need menus too: those of the
-    // map's trucks, and of what any menu commissions.
+    // Buildings that come during the match need menus too: those of the
+    // map's trucks and of what any menu commissions, and what's built or
+    // upgraded into.
     let mut menus = HashMap::new();
     let standing = sim.0.buildings.iter().map(|b| b.template.to_string());
     let mut templates: Vec<String> = standing.collect();
     // And lone units that recruit, such as battleships.
     let recruiting = sim.0.rules().recruit_lists.keys();
     templates.extend(recruiting.map(|t| t.to_string()));
+    templates.extend(sim.0.rules().buildable.keys().map(|t| t.to_string()));
     templates.extend(
         sim.0
             .organizations
@@ -795,6 +822,31 @@ pub fn setup(
             )
         })
         .collect();
+    let upgrades = (sim.0.rules().upgrades.values().flatten())
+        .map(|id| {
+            let listing = listings.get(id);
+            let name = listing.map_or(id.as_str(), |l| l.name.as_str());
+            let economy = listing.map_or_else(Vec::new, |l| {
+                economy(&[
+                    (&cost, &l.cost, Sign::Bare),
+                    (&production, &l.production, Sign::Earned),
+                    (&upkeep, &l.upkeep, Sign::Spent),
+                ])
+            });
+            let look = Look {
+                name: super::tips::fill(&upgrade_to, &[name]),
+                help: None,
+                disabled: upgrade.1.disabled.clone(),
+                icon: (listing.and_then(|l| l.icon.as_deref())).and_then(|p| image(game, p)),
+            };
+            let upgrade = Buildable {
+                look,
+                economy,
+                notes: Vec::new(),
+            };
+            (id.clone(), upgrade)
+        })
+        .collect();
     commands.insert_resource(Looks {
         orders,
         deploy,
@@ -810,6 +862,7 @@ pub fn setup(
         sally_forth,
         recall,
         structure,
+        upgrade,
         cancel,
         site,
         cancel_flare,
@@ -833,6 +886,7 @@ pub fn setup(
         },
         research_affording,
         construct_affording,
+        upgrade_affording,
         research_refused,
         choose_hero,
         hero,
@@ -845,6 +899,7 @@ pub fn setup(
         menus,
         researches,
         buildings,
+        upgrades,
         names: (listings.iter().map(|(id, l)| (id.clone(), l.name.clone())))
             .chain((technologies.iter()).map(|(id, t)| (id.clone(), t.name.clone())))
             .collect(),
@@ -885,6 +940,7 @@ pub(crate) fn look_of<'a>(
         Entry::Build(i) | Entry::Structure(i) => (builds.get(i))
             .and_then(|t| looks.buildable(t))
             .map_or(&looks.cancel, |b| &b.look),
+        Entry::Upgrade(i) => (looks.upgrade(sim, building, i)).map_or(&looks.cancel, |b| &b.look),
         Entry::CancelSite => &looks.cancel,
         Entry::CancelFlare => &looks.cancel_flare.1,
         Entry::Open(Menu::Build) => {

@@ -17,9 +17,9 @@ use crate::messages::MessageLog;
 use crate::ui::{ButtonId, Chosen};
 use crate::{Local, Selection, Sim};
 
-use super::layout::{allied, allies, builds, contents, escorted, lit};
+use super::layout::{allied, allies, builds, contents, escorted, lit, upgrades};
 use super::looks::Looks;
-use super::press::{bound, called};
+use super::press::{Lists, bound, called};
 use super::tips::Grounds;
 use super::{Designs, Entry, Menu, ORDERS, Page, Refusal, SLOTS, Shown, Slot, Tip};
 
@@ -145,10 +145,16 @@ pub(super) fn describe(
         recruiter,
         from,
     };
-    let within = (menu, &builds[..], &looks.team[..]);
+    let lists = Lists {
+        menu,
+        builds: &builds,
+        upgrades: upgrades(sim, building),
+        team: &looks.team,
+        researches: list,
+    };
     let one = |slot: usize| {
         let (entry, face) = (contents.entries[slot]?, contents.faces[slot].clone()?);
-        let id = called(entry, within, list, (&allies, escorted))?;
+        let id = called(entry, lists, (&allies, escorted))?;
         let (name, tip) = grounds.of(slot, entry);
         Some(Described {
             id,
@@ -158,7 +164,7 @@ pub(super) fn describe(
                 slot,
                 entry,
                 face,
-                carries: bound(entry, page, within, list),
+                carries: bound(entry, page, lists),
                 tip,
             },
         })

@@ -12,6 +12,7 @@ pub const STRUCTURE_PACKING: &str = "structure_packing";
 pub const STRUCTURE_UNPACKING: &str = "structure_unpacking";
 pub const STRUCTURE_RESEARCHING: &str = "structure_researching";
 pub const STRUCTURE_RECRUITING: &str = "structure_recruiting";
+pub const STRUCTURE_UPGRADING: &str = "structure_upgrading";
 pub const UNDER_SIEGE: &str = "under_siege";
 pub const CONSTRUCTION: &str = "construction";
 pub const OUT_OF_SUPPLY: &str = "out_of_supply";
@@ -29,13 +30,14 @@ pub const UNLOADING: &str = "unloading";
 
 impl World {
     /// The one structure state the building at `b` is in: packing or
-    /// unpacking, researching or recruiting while its queue's front item
-    /// is under way, and otherwise normal.
+    /// unpacking, being upgraded, researching or recruiting while its
+    /// queue's front item is under way, and otherwise normal.
     pub fn structure_state(&self, b: usize) -> &'static str {
         let building = &self.buildings[b];
         match building.queue.front().map(|c| &c.work) {
             _ if building.packing.is_some() => STRUCTURE_PACKING,
             _ if building.unpacking.is_some() => STRUCTURE_UNPACKING,
+            _ if building.upgrading.is_some() => STRUCTURE_UPGRADING,
             Some(Work::Research(_)) => STRUCTURE_RESEARCHING,
             Some(Work::Raise(_)) => STRUCTURE_RECRUITING,
             None => STRUCTURE_NORMAL,

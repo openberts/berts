@@ -14,7 +14,7 @@ use crate::messages::{About, Failed};
 use crate::{Local, Orders, Screen, Selection, Sim};
 
 use super::card_buttons::{AimedFor, CARD_BUTTON, CardOrder, card_order};
-use super::layout::{allies, builds, told_refused};
+use super::layout::{allies, builds, told_refused, upgrades};
 use super::looks::{Looks, Recruit, TeamCommand};
 use super::menu::{Action, Actions};
 use super::tips::fill;
@@ -22,17 +22,29 @@ use super::{
     AIR_ATTACK, AIR_RECON, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY,
     DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY,
     RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL,
-    TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target, WIDGET,
+    TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target, UPGRADE, WIDGET,
 };
+
+/// What the entries that are indexes are into, for the selection.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Lists<'a> {
+    pub(crate) menu: &'a [Recruit],
+    pub(crate) builds: &'a [Id],
+    pub(crate) upgrades: &'a [Id],
+    pub(crate) team: &'a [TeamCommand],
+    pub(crate) researches: &'a [tgdata::Research],
+}
 
 /// What the game's hotkeys call what a button does: the [`Intent`]s that
 /// press it, besides its own by its slot.
-pub(crate) fn bound(
-    entry: Entry,
-    page: Page,
-    (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
-    researches: &[tgdata::Research],
-) -> Vec<String> {
+pub(crate) fn bound(entry: Entry, page: Page, lists: Lists) -> Vec<String> {
+    let Lists {
+        menu,
+        builds,
+        upgrades,
+        team,
+        researches,
+    } = lists;
     let command = |ids: CommandId| format!("ActorCommand {ids}");
     match entry {
         Entry::Order(i) => vec![command(ORDERS[i].0.clone())],
@@ -64,6 +76,10 @@ pub(crate) fn bound(
             let template = builds.get(i).map_or("", Id::as_str);
             vec![format!("ActorDataSelectCommand {template}")]
         }
+        Entry::Upgrade(i) => {
+            let template = upgrades.get(i).map_or("", Id::as_str);
+            vec![format!("ActorDataUpgradeCommand {template}")]
+        }
         Entry::CancelSite => vec![command(CANCEL_LOOK)],
         Entry::CancelFlare => vec![command(CANCEL_FLARE)],
         Entry::CustomCompany => vec![favourites::CUSTOM.into()],
@@ -82,17 +98,14 @@ pub(crate) fn bound(
 
 /// Whether `action` is still what the selection's menus have in its place:
 /// it was offered last frame, and the selection may have changed since.
-fn stands(
-    action: &Action,
-    (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
-    researches: &[tgdata::Research],
-) -> bool {
+fn stands(action: &Action, lists: Lists) -> bool {
     match action.entry {
-        Entry::Recruit(i) if i >= menu.len() => false,
-        entry
-        @ (Entry::Recruit(_) | Entry::Research(_) | Entry::Build(_) | Entry::Structure(_)) => {
-            bound(entry, Page::Orders, (menu, builds, team), researches) == action.carries
-        }
+        Entry::Recruit(i) if i >= lists.menu.len() => false,
+        entry @ (Entry::Recruit(_)
+        | Entry::Research(_)
+        | Entry::Build(_)
+        | Entry::Structure(_)
+        | Entry::Upgrade(_)) => bound(entry, Page::Orders, lists) == action.carries,
         _ => true,
     }
 }
@@ -103,10 +116,16 @@ fn stands(
 /// it, so a script works with either.
 pub(crate) fn called(
     entry: Entry,
-    (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
-    researches: &[tgdata::Research],
+    lists: Lists,
     (allies, escorted): (&[String], bool),
 ) -> Option<String> {
+    let Lists {
+        menu,
+        builds,
+        upgrades,
+        team,
+        researches,
+    } = lists;
     let command = |ids: &CommandId| ids.as_str().to_string();
     let parts: Vec<String> = match entry {
         Entry::Order(i) => vec![command(&ORDERS[i].0)],
@@ -139,6 +158,7 @@ pub(crate) fn called(
         Entry::CommandAll => vec!["command_all".into()],
         Entry::Build(i) => vec![command(&CONSTRUCT), builds.get(i)?.to_string()],
         Entry::Structure(i) => vec![command(&BUILD_STRUCTURE), builds.get(i)?.to_string()],
+        Entry::Upgrade(i) => vec![command(&UPGRADE), upgrades.get(i)?.to_string()],
         Entry::CancelSite => vec![command(&CANCEL_LOOK)],
         Entry::CancelFlare => vec![command(&CANCEL_FLARE)],
         Entry::CustomCompany => vec!["custom_company".into()],
@@ -315,6 +335,8 @@ impl Presser<'_, '_> {
             },
             Entry::Build(i) => *self.page = Page::Placing(i),
             Entry::Structure(i) => self.press_structure(player, i),
+            Entry::Upgrade(i) if self.ready(slot) => self.press_upgrade(player, i),
+            Entry::Upgrade(_) => {}
             Entry::CancelSite => {
                 if let Some(building) = self.selection.building() {
                     let cancel = tgsim::Command::CancelConstruction { building };
@@ -830,8 +852,6 @@ impl Presser<'_, '_> {
         });
     }
 
-    /// Tells the player the selected building at `building` won't research
-    /// the `i`th item it lists, and why.
     /// Has the selected settlement build the `i`th of its structures where
     /// the game places it, or waits for a place, as the player's chosen
     /// ([settlements#structure-place-choice]).
@@ -875,6 +895,38 @@ impl Presser<'_, '_> {
         *self.page = Page::Orders;
     }
 
+    /// Upgrades the selected building into the `i`th of what it offers, or
+    /// tells the player what that takes
+    /// ([buildings#upgrade-order]).
+    ///
+    /// [buildings#upgrade-order]: ../../../../docs/spec/buildings.toml
+    fn press_upgrade(&mut self, player: u32, i: usize) {
+        let sim = &self.sim.0;
+        let Some(building) = self.selection.building() else {
+            return;
+        };
+        let Some(template) = sim.upgrades_offered(building).0.get(i).cloned() else {
+            return;
+        };
+        let cost = sim.site_cost(&template);
+        if cost > sim.stockpile(player) {
+            let name = (self.looks.names.get(&template)).map_or(template.as_str(), String::as_str);
+            let cost = cost.ceil().to_string();
+            self.failed.write(Failed {
+                text: fill(&self.looks.upgrade_affording, &[name, &cost]),
+                about: Some(About::Building(building)),
+                at: None,
+            });
+            return;
+        }
+        let upgrade = tgsim::Command::Upgrade { building, template };
+        if let Err(e) = self.orders.give(sim, player, upgrade) {
+            debug!("can't upgrade {}: {e:?}", sim.buildings[building].template);
+        }
+    }
+
+    /// Tells the player the selected building at `building` won't research
+    /// the `i`th item it lists, and why.
     fn refuse_research(&mut self, building: usize, i: usize, refused: tgsim::Refused) {
         let sim = &self.sim.0;
         let Some(item) = sim.research_list(building).get(i) else {
@@ -931,9 +983,15 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
         presser.selection.organizations(),
         presser.selection.building(),
     );
-    let within = (menu, &builds[..], &presser.looks.team[..]);
+    let lists = Lists {
+        menu,
+        builds: &builds,
+        upgrades: upgrades(sim, presser.selection.building()),
+        team: &presser.looks.team,
+        researches: list,
+    };
     let slot = (0..SLOTS).find(|&slot| {
-        let action = (presser.actions.at(slot)).filter(|a| stands(a, within, list));
+        let action = (presser.actions.at(slot)).filter(|a| stands(a, lists));
         action.is_some_and(|a| a.carries.iter().any(|name| wanted(name)) || wanted(&widget(slot)))
     });
     if let Some(slot) = slot {
@@ -1050,7 +1108,13 @@ mod tests {
             entry: Entry::Recruit(1),
             ..super::super::menu::tests::action(0, "ActorDataSelectCommand armor", true)
         };
-        let stands = |menu: &[Recruit]| stands(&action, (menu, &[], &[]), &[]);
+        let stands = |menu: &[Recruit]| {
+            let lists = Lists {
+                menu,
+                ..Default::default()
+            };
+            stands(&action, lists)
+        };
         assert!(stands(&hq));
         // Another building selected since, with a menu of its own.
         assert!(!stands(&[
@@ -1068,8 +1132,14 @@ mod tests {
         ];
         let builds = [Id::from("usa_bunker")];
         let allies = ["Kingdom 2".to_string()];
-        let called =
-            |entry, escorted| called(entry, (&menu, &builds, &[]), &[], (&allies, escorted));
+        let upgrades = [Id::from("human_fort")];
+        let lists = Lists {
+            menu: &menu,
+            builds: &builds,
+            upgrades: &upgrades,
+            ..Default::default()
+        };
+        let called = |entry, escorted| called(entry, lists, (&allies, escorted));
         let attack = ORDERS
             .iter()
             .position(|(c, _)| *c == CommandId::Kill)
@@ -1104,6 +1174,14 @@ mod tests {
             called(Entry::Ally(0), false).unwrap(),
             "action.ally.kingdom-2"
         );
+        assert_eq!(
+            called(Entry::Upgrade(0), false).unwrap(),
+            "action.upgrade.human-fort"
+        );
+        assert_eq!(
+            bound(Entry::Upgrade(0), Page::Orders, lists),
+            ["ActorDataUpgradeCommand human_fort"]
+        );
         // What's gone from its menu has no button to call.
         assert_eq!(called(Entry::Recruit(2), false), None);
     }
@@ -1124,7 +1202,7 @@ mod tests {
     fn buttons_go_by_the_names_the_hotkeys_bind() {
         let attach = ORDERS.iter().position(|(i, _)| *i == CommandId::HqAttach);
         let attach = Entry::Order(attach.unwrap());
-        let names = |entry, page| bound(entry, page, (&[], &[], &[]), &[]);
+        let names = |entry, page| bound(entry, page, Lists::default());
         assert_eq!(names(attach, Page::Orders), ["ActorCommand hq_attach"]);
         assert_eq!(names(Entry::CommandAll, Page::Orders)[0], "CommandAll");
         assert_eq!(

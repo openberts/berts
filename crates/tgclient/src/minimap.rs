@@ -841,7 +841,11 @@ fn take_marks(
         minimap.ranks.of(start(template), stands, picked, fixed)
     };
     for (b, building) in sim.buildings.iter().enumerate() {
-        if !minimap.radar.contains(&building.template) {
+        let template = match revealed {
+            true => &building.template,
+            false => fog.template(sim, b),
+        };
+        if !minimap.radar.contains(template) {
             continue;
         }
         // Marked as last seen, gone or not.
@@ -861,7 +865,7 @@ fn take_marks(
         };
         let side = sim.sides.player(owner).map(|p| p.independent);
         let stands = local.map(|p| sim.sides.relation(owner, p));
-        let icon = minimap.icons.contains_key(&building.template);
+        let icon = minimap.icons.contains_key(template);
         let Some(grey) = mark(side, stands, icon) else {
             continue;
         };
@@ -884,8 +888,8 @@ fn take_marks(
         if picked {
             last_picked = Some(tgsim::Piece::Building(b));
         }
-        let look = look(&building.template, building.facing, true);
-        let rank = rank(&building.template, stands, picked, true);
+        let look = look(template, building.facing, true);
+        let rank = rank(template, stands, picked, true);
         painter.mark(
             &mut picture,
             building.position,

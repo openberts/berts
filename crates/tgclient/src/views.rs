@@ -564,6 +564,57 @@ pub(crate) fn clear_scenery(
     }
 }
 
+/// Draws a building anew once it's upgraded into another, as it's next in
+/// sight; one under the fog stays as it was last seen.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_upgrades(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    loaded: Res<Loaded>,
+    fog: Res<fog::Fog>,
+    mut drawn: ResMut<Drawn>,
+    mut viewed: ResMut<Viewed>,
+    mut assets: MapAssets,
+    mut views: Query<(
+        Entity,
+        &BuildingView,
+        &MapObject,
+        Option<&mut effects::Seen>,
+    )>,
+) {
+    let now = sim.0.time;
+    for (old, view, object, seen) in &mut views {
+        let b = view.building;
+        let building = &sim.0.buildings[b];
+        let template = building.template.as_str();
+        if object.0.head.template == template || fog.building(b) != fog::Look::Shown {
+            continue;
+        }
+        let (at, facing) = (building.position, building.facing);
+        let ground = &loaded.map.ground;
+        let thing = standing(&drawn.0, ground, building.id, template, at, facing);
+        let (models, parts) = (&mut drawn.0, &mut assets.models());
+        let owner = Some(building.owner);
+        let clock = made_at(now, now);
+        let new = spawn_building_view(&mut commands, models, parts, &thing, owner, b, clock);
+        // Without a model of its own it keeps the one it had.
+        let Some(new) = new else {
+            continue;
+        };
+        commands.entity(new).insert(DespawnOnExit(Screen::Match));
+        if let Some(mut seen) = seen {
+            commands
+                .entity(new)
+                .insert(std::mem::take(&mut *seen).upgraded());
+        }
+        if let Some((packing, _)) = view.packing {
+            commands.entity(packing).despawn();
+        }
+        commands.entity(old).despawn();
+        viewed.buildings[b] = Some(new);
+    }
+}
+
 /// On a building's root, put on afresh each time its model is.
 #[derive(Component)]
 pub(crate) struct Redressed;

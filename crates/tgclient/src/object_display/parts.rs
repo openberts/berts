@@ -173,7 +173,13 @@ impl Shows<'_> {
 
     pub(crate) fn building_name(&self, b: usize) -> String {
         let looks = &self.looks;
-        building_name(self.sim, &looks.names, &looks.strings, &looks.map, b)
+        let (names, strings) = (&looks.names, &looks.strings);
+        building_name(self.sim, names, strings, &looks.map, b, self.template(b))
+    }
+
+    /// What the player knows the building shown, at `b`, to be.
+    pub(crate) fn template(&self, b: usize) -> &Id {
+        (self.detail.building.as_ref()).unwrap_or(&self.sim.buildings[b].template)
     }
 
     /// What `template` says of itself, if anything.
@@ -379,7 +385,7 @@ pub(crate) trait Parts<'a> {
             }
             Actor::Building(b) => {
                 self.structure(b);
-                let template = sim.buildings[b].template.clone();
+                let template = self.shows().template(b).clone();
                 // Selected, an HQ's building is its organization's; a
                 // Division HQ's is on its own only from its portrait.
                 let status = match sim.buildings[b].unpacked_from {
@@ -461,7 +467,7 @@ pub(crate) trait Parts<'a> {
     fn structure(&mut self, b: usize) {
         let shows = self.shows();
         let building = &shows.sim.buildings[b];
-        let (template, owner) = (building.template.clone(), building.owner);
+        let (template, owner) = (shows.template(b).clone(), building.owner);
         let name = shows.building_name(b);
         let stockpile = shows.detail.stockpile;
         self.title(name, owner, true);

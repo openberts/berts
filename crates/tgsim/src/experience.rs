@@ -336,7 +336,7 @@ impl World {
 
     /// Rescales the building at `b`'s maximum health as
     /// [`World::rescale_health`] does a unit's.
-    fn rescale_building_health(&mut self, b: usize) {
+    pub(crate) fn rescale_building_health(&mut self, b: usize) {
         let factor = (1.0 + self.building_boost(b).health).max(MULTIPLY_FLOOR);
         let building = &mut self.buildings[b];
         let standing = building.health > 0.0;

@@ -499,6 +499,9 @@ pub(crate) struct Offers {
     /// For `build`'s `template`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) build: Vec<String>,
+    /// For `upgrade`'s `template`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) upgrade: Vec<String>,
     /// For `formation`'s `formation`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) formation: Vec<String>,
@@ -520,6 +523,7 @@ impl Offers {
                 "recruit_at" => &mut offers.recruit_at,
                 "research" => &mut offers.research,
                 "build" => &mut offers.build,
+                "upgrade" => &mut offers.upgrade,
                 _ => &mut offers.action,
             };
             match (offer.why, offer.what) {
@@ -641,6 +645,7 @@ pub(super) fn shown(world: &World) -> Vec<Thing> {
                 let owner = fog.owner(sim, b).unwrap_or(building.owner);
                 known.push(Thing {
                     last_seen: fog.last_seen(b),
+                    template: fog.template(sim, b).to_string(),
                     ..thing("known", health, owner)
                 });
             }
@@ -740,6 +745,7 @@ fn given(offer: crate::actions::Offered) -> Option<Given> {
         Entry::Open(Menu::Build | Menu::Structures) | Entry::Build(_) | Entry::Structure(_) => {
             "build"
         }
+        Entry::Upgrade(_) => "upgrade",
         Entry::Open(Menu::Location) => "recruit_at",
         Entry::Recruit(_) if delivered => "recruit_at",
         Entry::Open(_) | Entry::Recruit(_) => "recruit",
@@ -796,6 +802,10 @@ mod tests {
         assert_eq!(
             given(Entry::Build(0), "action.construct.usa-bunker", None),
             Some(("build", some("usa-bunker"), None))
+        );
+        assert_eq!(
+            given(Entry::Upgrade(0), "action.upgrade.human-fort", None),
+            Some(("upgrade", some("human-fort"), None))
         );
         // A menu that can't be opened stands for all of it.
         assert_eq!(
