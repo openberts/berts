@@ -134,7 +134,7 @@ text = '''Each place in the inventory is a denizen for good: it's inside, out in
 id = "denizens-upgraded"
 tags = ["code", "data"]
 text = '''
-When a building is upgraded into one that also houses denizens (every outpost into its fort, and some mines into their next level), its denizens move in:
+When a building is upgraded into one that also houses denizens (every outpost into its fort, and some mines into their next level), the new one starts with every place empty, and the old one's denizens move in:
 - Each living denizen of the old building (inside with some health, or out in a company) takes a place of the same unit in the new building that is empty (inside, at no health), keeping its health. One that's out stays in its company, which now goes home to the new building.
 - One that finds no such place: if it's out, its company still goes home to the new building, and it's added there as one inside is; if it's inside, its health, as a share of its full health, is added to the new building's most wounded denizen inside (by share of full health) of the same kind, worker or fighter ([worker-denizens](#worker-denizens)), up to that one's full health, and the rest is lost.
 - Dead places (no health) bring nothing.
@@ -146,8 +146,10 @@ tags = ["data"]
 text = '''
 `[Organization]` blocks say which companies the denizens come out as: `organization_ids` (e.g. `workers_human`, `militia_bowman`) and `behavior`, one or more of:
 - `WORKER`: comes out to work on the settlement: building, repairing, upgrading, razing;
-- `MILITIA_OFFENSIVE`: comes out to fight when the settlement is under siege;
-- `MILITIA_DEFENSIVE`: comes out to fight when the settlement is under siege and its wall has been breached.
+- `MILITIA_OFFENSIVE`: comes out to fight enemies near the building;
+- `MILITIA_DEFENSIVE`: comes out to fight them once the settlement's wall is open.
+
+When militia really come out is in [Militia](#militia): the data's comments say "under siege", but it's enemies in range that count, not a siege.
 '''
 
 [[topic.rule]]
@@ -162,12 +164,63 @@ under = "Denizens"
 [[topic.rule]]
 id = "militia-guard-range"
 tags = ["code", "data"]
-text = '''Militia come out when enemies come within the building's `guard_range` (the template default is 10; Kohan II's centres use 38).'''
+text = '''
+What brings militia out is enemies the building has noticed, whether or not it's [under siege](buildings.toml#under-siege).
+- It notices an enemy that comes into its guard zone, a [zone](objects.toml#zones) of `guard_range` round it: a unit by the tile under its centre, a company as soon as any unit that's with it is inside (the whole company is then noticed), a building when any of its tiles is. One already inside is noticed each time it steps onto another tile.
+- It also notices whoever damages it (for a settlement's centre, or any of its settlement's structures or wall pieces) from within `guard_operational_range`.
+- Either way only if at that moment the enemy is visible to the building's side, `targetable` and not `invulnerable`. Nothing else is asked: companies, lone units, buildings and sites all count.
+
+It forgets one, looking once a second, when it's dead, no longer an enemy, no longer targetable, a company with no unit with it, or beyond `guard_operational_range`: the straight distance from the building's centre to the unit's or building's, for a company to its nearest unit. Going out of sight isn't enough.
+'''
+
+[[topic.rule]]
+id = "guard-ranges"
+tags = ["code", "data"]
+text = '''`guard_operational_range` left at 0 (the default) means `guard_range` + 2; one smaller than `guard_range` is a data error. So Kohan II's centres have 38 and 40, forts 24 and 26, outposts 22 and 24 (`human_outpost` 24 and 26), and lairs, camps and the other neutral buildings, which set both, 18 and 21. With `guard_range` 0 (mines) nothing is ever noticed. The template's default is 10.'''
 
 [[topic.rule]]
 id = "militia-offensive-defensive"
 tags = ["code"]
-text = '''`MILITIA_OFFENSIVE` militia come out whenever there are enemies in range. `MILITIA_DEFENSIVE` militia come out only when the settlement's walls aren't whole: a piece is missing or broken, or it has no walls at all (so a village without walls sends both kinds out), or the building belongs to no settlement. The player's sally order sends them out whatever the walls.'''
+text = '''
+While a building has noticed any enemy:
+- `MILITIA_OFFENSIVE` militia come out, whatever the walls;
+- `MILITIA_DEFENSIVE` militia come out only if the settlement's walls aren't whole (a segment, gate or corner is missing or unfinished, or it has no walls at all), or the building belongs to no settlement, as forts, outposts and lairs don't, or the [militia switch](#militia-switch-effect) is on.
+
+One enemy is enough to bring out every company that can be made up, one a second ([one-company-per-second](#one-company-per-second)): how many enemies there are, or how strong, plays no part. Workers and militia wanted in the same second make no pair: still only one company comes out, the first in the building's list ([which-company](#which-company)), which in every stock building with both is the workers.
+'''
+
+[[topic.rule]]
+id = "militia-fight"
+tags = ["code"]
+text = '''
+Once out, each company guards its building, as if ordered to ([guard-intruders](combat.toml#guard-intruders)), with the enemies the building has noticed as the intruders:
+- It goes for the one nearest to itself, whoever hit the building, and picks again as a guard does ([guard-old-target-bias](combat.toml#guard-old-target-bias), [guard-break-off](combat.toml#guard-break-off)). Each company picks for itself, so several may go for the same one.
+- It follows an enemy only until the building forgets it. Once engaged, the fight runs by its own rules until it ends, wherever that takes it.
+- It has no post to stand at: with no noticed enemy left it goes home.
+'''
+
+[[topic.rule]]
+id = "militia-go-home"
+tags = ["code", "data"]
+text = '''
+Militia go home ([company-goes-back](#company-goes-back)) when the building has no noticed enemy left. Defensive militia also go when they're no longer wanted though enemies remain: the walls are whole again, or the switch is turned off behind whole walls.
+- A company in a fight sees it through first ([move-out-of-fight](combat.toml#move-out-of-fight)).
+- Walking home they ignore enemies and don't answer hits, as workers do ([workers-attacked](#workers-attacked)).
+- If they're wanted again on the way, a defensive company turns round within a second, even after some of its units have gone in. An offensive one doesn't: it goes inside, and comes out again when it can be made up.
+'''
+quirk = '''Only workers and defensive militia are looked at again each second while out; offensive militia were evidently left off by oversight. Read in the code, not checked in the game.'''
+
+[[topic.rule]]
+id = "militia-switch-effect"
+tags = ["code"]
+text = '''
+The militia switch ([commands](commands.toml#militia-switch)) starts off for every building, whoever owns it. Turned on or off it takes effect at the building's next look, within a second. On, it changes this and nothing else:
+- the settlement's defensive militia come out for noticed enemies though its walls are whole. It brings nobody out without an enemy, and does nothing for offensive militia;
+- while the walls are whole and the settlement is under siege, militia of either kind come out only as complete companies ([company-make-up](#company-make-up));
+- other companies guarding the settlement's centre go for its noticed enemies even while its walls are whole ([guard-intruders](combat.toml#guard-intruders)).
+
+It stays as set through capture, any other change of side, and an upgrade, and is saved with the building ([saved state](saved-state.toml#denizens-sally-escort)). Computer players use it too ([bombarded-garrisons](computer-players.toml#bombarded-garrisons)).
+'''
 
 [[topic.rule]]
 id = "militia-dispatched"
@@ -244,7 +297,7 @@ tags = ["code"]
 text = '''
 It's made up position by position along the organization's own make-up (its template's `[OrganizationComponent]` slots, each slot's `number` of positions), each slot taking denizens whose unit fits its property (`front`, `flank`, ...), all of one unit:
 - Normally only a complete company comes out: every required slot filled to its `number`, from denizens at full health. An optional slot is filled whole if it can be and otherwise left empty.
-- Militia may come out short while the building is under siege ([buildings](buildings.toml#under-siege)): offensive militia whenever it is, defensive militia only when its walls are breached too. Then each required slot needs at least one denizen, slots take as many as there are up to their `number`, and a wounded denizen counts if its unit can't heal (`resupply_rate` 0); others must still be at full health. When workers are wanted at the same moment, only a complete company comes out.
+- Militia may come out short while the building is under siege ([buildings](buildings.toml#under-siege)): offensive militia whenever it is, defensive militia only when its walls are breached too, and neither while the [militia switch](#militia-switch-effect) is on and the walls are whole. Then each required slot needs at least one denizen, slots take as many as there are up to their `number`, and a wounded denizen counts if its unit can't heal (`resupply_rate` 0); others must still be at full health. It comes out at full health, its wounds gone. When workers are wanted at the same moment, only a complete company comes out.
 - Workers always come out complete.
 '''
 
@@ -281,7 +334,7 @@ tags = ["code", "data"]
 text = '''
 When a company has nothing left to do (no enemies to fight, no job waiting) it goes back to its building on its own:
 - It walks there together until any part of the building is within its `control_range` (14 for Kohan II's companies). From there each unit walks on to the building by itself and goes inside as it reaches it, one by one, keeping its health. The company is gone when the last is in.
-- If a job turns up before the first has gone in, it turns round and takes it; after that it doesn't.
+- If a job turns up before the first has gone in, workers turn round and take it; after that they don't. Militia: [militia-go-home](#militia-go-home).
 - If the company can't get there and gives up its move ([movement](movement.toml#moves-that-cant-be-made)), all its units go inside at once from wherever they stand. So does a single unit that can't make the last stretch.
 - Until it's inside, each can still be selected and attacked.
 '''
@@ -334,7 +387,7 @@ intro = '''Kohan II's lairs (a thing with a `[LairComponent]`, `Templates/Compon
 id = "lair-events"
 tags = ["code"]
 text = '''
-A lair has an event at most every `event_time` seconds, timed only while every one of its denizens is inside and at full health: the time starts when they all are, and is lost as soon as one is out or wounded, to start afresh when all are home and whole again. When the time runs out:
+A lair has an event at most every `event_time` seconds, timed only while every one of its denizens is inside and at full health: the time starts when they all are, and is lost as soon as one is out or wounded, to start afresh when all are home and whole again. Nothing else holds it up: not who owns the lair, a player included, nor a siege, nor there being no enemy anywhere near. A noticed enemy does so only by bringing its militia out. When the time runs out:
 - with chance `event_chance` it does something, else nothing;
 - if it does, with chance `marauder_chance` it sends out marauders ([lair-marauders](#lair-marauders)). Otherwise it upgrades itself to one of its upgrades picked at random, if it's a building that has any (no stock lair has); failing that it founds a child lair ([lair-children](#lair-children)) if it has `spawn_ids`, and sends out marauders if the child can't be founded; with no `spawn_ids` nothing happens.
 - A lair whose `unguarded` is set ([saved state](saved-state.toml#lair-unguarded)) skips the `marauder_chance` roll: every event it has is a raid.
@@ -343,12 +396,29 @@ A lair has an event at most every `event_time` seconds, timed only while every o
 [[topic.rule]]
 id = "lair-children"
 tags = ["code"]
-text = '''A child lair is the `spawn_ids` thing, owned by the lair's owner and facing as the lair does, at a distance picked evenly between `spawn_distance`'s two values, once per event. Up to `LairSpawnChildRetries` (10) times it picks a random direction from the lair and looks for room for the child round the point that far off, taking the first spot found; with none, the child can't be founded. A lair founds at most `spawn_max` children in its life: children destroyed since still count. A child is a lair in its own right, with its own events and count.'''
+text = '''A child lair is the `spawn_ids` thing, owned by the lair's owner and facing as the lair does, at a distance picked evenly between `spawn_distance`'s two values, once per event. Up to `LairSpawnChildRetries` (10) times it picks a random direction from the lair and looks for room for the child round the point that far off, taking the first spot found; with none, the child can't be founded. The child is founded as a site ([construction](construction.toml#under-construction)), which the lair's workers come out to build ([lair-workers](#lair-workers)). Once finished it has its denizens inside at full health, and its own event time starts at once. A lair founds at most `spawn_max` children in its life: children destroyed since still count. A child is a lair in its own right, with its own events and count.'''
+
+[[topic.rule]]
+id = "lair-workers"
+tags = ["code", "data"]
+text = '''
+Besides the jobs any building has for its workers ([worker-jobs](#worker-jobs)), a lair's come out to build:
+- each child it founded, while that's a site below full health;
+- the lair itself, while it's being upgraded.
+
+This goes one way: a child's workers do nothing for the lair that founded it. No lair looks after another in any other way: militia of neither come out for an attack on the other. Of the lairs with events, `bandit_*` and `rhaksha_hive` have no workers, and found no children.
+'''
 
 [[topic.rule]]
 id = "lair-marauders"
-tags = ["code", "data", "guess"]
-text = '''Marauders are the lair's `MILITIA_OFFENSIVE` militia, coming out as a company as militia do ([Militia](#militia)), but let go: their places in the lair are emptied, to fill again as a lost denizen's do ([Healing and replacing](#healing-and-replacing)), and the company never goes back. Every stock marauder company `rampages`, so it wanders off ([rampaging](rampaging.toml)) (that it rampages rather than doing anything else is a guess). A lair with no offensive militia sends nobody.'''
+tags = ["code", "data"]
+text = '''
+Marauders are one company of the lair's `MILITIA_OFFENSIVE` militia for each event, made up ([company-make-up](#company-make-up)) and appearing ([where-company-appears](#where-company-appears)) as militia do, so complete unless the lair is under siege. But they're let go:
+- their places in the lair are emptied, to fill again as a lost denizen's do ([Healing and replacing](#healing-and-replacing));
+- the lair is no longer their home, so they never go back, and with nothing else to do they rampage if their company `rampages` ([rampaging](rampaging.toml#rampage-when-idle)), as every stock marauder company does. The same company out as ordinary militia has a home, and goes back to it instead.
+
+A lair with no offensive militia, or that can't make up a company, sends nobody.
+'''
 
 [[topic.rule]]
 id = "lair-reward"
@@ -759,13 +829,3 @@ text = '''`[ConstructionComponent]` `required_object_ids`: the thing the buildin
 id = "placeholders-random-actors"
 tags = ["data"]
 text = '''A nation's `[Placeholder]` list (`placeholder_IDS`, `thing_IDS`) and a thing's `[RandomActor]` (`random_actor_ids`, `weight`) are in [match start](match-start.toml).'''
-
-[[open]]
-q = '''Whether a wounded denizen that comes out short (under siege) comes out with its wounds or at full health.'''
-by = "analysis"
-asked = 2026-11-16
-
-[[open]]
-q = '''At an upgrade, does the new building start with its inventory full ([denizen-inventory](#denizen-inventory)) or empty? Only its empty places take the old building's denizens, so a full one takes none and gets only the top-ups.'''
-by = "analysis"
-asked = 2026-12-04

@@ -10,7 +10,7 @@ title = "Who rampages"
 [[topic.rule]]
 id = "rampage-when-idle"
 tags = ["code"]
-text = '''A regiment with `rampages = true` rampages whenever it has nothing else to do: from its first look in the match (a regiment placed on the map starts resting), and again each time whatever it was doing ends (an order carried out or given up, a fight over) with no order queued behind it. Queued orders come first. Nothing else is asked of it: not its side, nor whether anyone owns it. So a rampage never ends by itself; it goes on until something else takes the regiment over ([rampage-interrupted](#rampage-interrupted)).'''
+text = '''A regiment with `rampages = true` rampages whenever it has nothing else to do: from its first look in the match (a regiment placed on the map starts resting), and again each time whatever it was doing ends (an order carried out or given up, a fight over) with no order queued behind it. Queued orders come first. Nothing else is asked of it: not its side, nor whether anyone owns it. Only a company with a home (Kohan II's denizens) doesn't rampage: it goes home instead ([settlements](settlements.toml#company-goes-back)). So a rampage never ends by itself; it goes on until something else takes the regiment over ([rampage-interrupted](#rampage-interrupted)).'''
 
 [[topic.rule]]
 id = "rampage-start-from-rest"
@@ -128,8 +128,3 @@ title = "Sandstorms"
 id = "sandstorms-rampage-as-herds"
 tags = ["code", "data"]
 text = '''Sandstorms rampage by exactly the rules above, with their own numbers ([rampaging-data](#rampaging-data), [sandstorm-distance-reversed](#sandstorm-distance-reversed)); nothing in a rampage is particular to them. Each is a one-member regiment, so it never has strays to gather. Its member (`sandstorm_small_single`, `sandstorm_large_single`) carries no weapon, is untargetable and invulnerable, and nothing in a rampage changes its damage or sight; the small one blocks (`blocking = true`), the large one doesn't. Starting to move plays `am_wind_sandstorm` (its `WhenStartMoving` effect).'''
-
-[[open]]
-q = '''Does a regiment with `rampages = true` and a denizen home (Kohan II) rampage, or go home? The data's description says it rampages only with no home; no AA rampager has one.'''
-by = "analysis"
-asked = 2026-12-13

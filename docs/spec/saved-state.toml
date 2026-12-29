@@ -319,7 +319,7 @@ title = "Lairs"
 [[topic.rule]]
 id = "lair-unguarded"
 tags = ["code"]
-text = '''`lair` `unguarded` is 0 for a lair that guards itself and the lairs it spawned, sending its denizens after whatever damages them; non-zero turns that off and makes every event it has a raid ([settlements](settlements.toml#lair-events)). Nothing in the game sets it.'''
+text = '''`lair` `unguarded` non-zero stops the lair's workers building its children and its own upgrade ([settlements](settlements.toml#lair-workers)) and makes every event it has a raid ([settlements](settlements.toml#lair-events)). It's 0 in every new lair, and nothing in the game sets it.'''
 
 [[topic.rule]]
 id = "lair-unused"

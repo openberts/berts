@@ -1887,7 +1887,8 @@ text = '''
 Whom it fights, looked at each time it thinks:
 - the regiments that are engaging the guarded thing right now;
 - if there are none, whatever the guarded thing is itself engaged with (its first target);
-- for a guarded thing that sends out its own defenders (AA's airfields and aircraft carriers, Kohan II's buildings with [militia](settlements.toml#militia)), the intruders that thing has noticed, in place of both of the above: the regiments engaging it don't count unless they're among its intruders.
+- for a guarded thing that sends out its own defenders (AA's airfields and aircraft carriers, Kohan II's buildings with [militia](settlements.toml#militia)), the intruders that thing has noticed, in place of both of the above: the regiments engaging it don't count unless they're among its intruders;
+- in Kohan II, nobody, for a company guarding a settlement's centre while the settlement's walls are whole and its [militia switch](settlements.toml#militia-switch-effect) is off: it keeps to its post. The settlement's own militia aren't held back by this.
 '''
 
 [[topic.rule]]

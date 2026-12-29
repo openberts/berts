@@ -132,7 +132,7 @@ What a lone Kohan II building of the player's offers:
 | 0 | Research | a structure with something to research ([research](research.toml#research-command)) |
 | 1 | Build Structure | a settlement's centre ([settlements](settlements.toml#building-structures)) |
 | 2 on | Upgrade | [upgrade-buttons](#upgrade-buttons) |
-| 4 | the militia switch | a building with defensive militia ([militia-switch](#militia-switch)) |
+| 4 | the militia switch | a settlement's centre with defensive militia ([militia-switch](#militia-switch)) |
 | 5 | Set Rally Point | a settlement's centre, beside Recruit |
 | 11 | Sell | a settlement's structures ([buildings](buildings.toml#who-can-sell)) |
 | 11 | Raze | [raze-offered](buildings.toml#raze-offered) |
@@ -155,7 +155,11 @@ Each button has a key of its own, by the building it leads to (`ActorDataUpgrade
 id = "militia-switch"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''Sally Forth and Recall are one switch with two faces, of which one shows: "Militia is Passive" (`sally_forth`) while it's off, which turns it on, and "Militia is Aggressive" (`recall`) while it's on, which turns it off. What it changes: [settlements](settlements.toml#militia).'''
+text = '''
+Sally Forth and Recall are one switch with two faces, of which one shows: "Militia is Passive" (`sally_forth`) while it's off, which turns it on, and "Militia is Aggressive" (`recall`) while it's on, which turns it off. It's offered by a building with defensive militia that belongs to a settlement (in the stock data, the centres), except while it's being razed; a fort, an outpost or a lair never offers it. What it changes: [settlements](settlements.toml#militia-switch-effect).
+
+With several buildings selected, each face shows if any of them offers it, and goes only to those that do. So when some are on and some off both show, Aggressive in slot 4 and Passive in the first free slot ([button-placement](#button-placement)): Passive turns on those that are off, Aggressive turns off those that are on.
+'''
 
 [[topic]]
 title = "A building's state and its commands"
