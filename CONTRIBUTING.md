@@ -13,6 +13,10 @@ for any tool you use, AI assistants included.
 What you can work from is the [behavior specs](docs/spec/README.md), the games'
 data files, and the games themselves, played.
 
+Papers, talks and interviews that the games' developers published are welcome too, but as sources
+for the specs: suggest one in an issue rather than coding from it, since it may describe how the
+original was built. Leaked or decompiled material never counts, wherever it was published.
+
 ## Small changes
 
 Open a pull request directly for something a reviewer can see is clean by
