@@ -416,7 +416,7 @@ kind = "omission"
 plays-out = "same"
 rules = ["campaigns#debriefing-buttons", "multiplayer#save-film"]
 text = '''The original interface's debriefing and score screen leave Save Film off, as there's no way to keep the match's film from there; the original offers to save it.'''
-see = ["crates/tgclient/src/leaving/original.rs#shown", "crates/tgclient/src/score/original.rs"]
+see = ["crates/tgclient/src/leaving/original.rs#BUTTONS", "crates/tgclient/src/score/original.rs"]
 
 [[group.divergence]]
 id = "campaign-progress"
