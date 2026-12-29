@@ -4,13 +4,13 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use tgdata::sai::{Ego, Filter, Profile};
+use tgdata::sai::{Ego, Filter, Filters, Profile};
 use tgdata::{FogSetting, Id, Statistic};
 
 use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    giving, keeping, learning, operations,
+    giving, keeping, learning, operations, structures,
 };
 use crate::{Command, Piece, Seen, World};
 
@@ -35,6 +35,8 @@ pub(super) enum Key {
     Unpack(usize),
     Attach(usize),
     Construct(usize),
+    /// A structure for the settlement of this id.
+    Build(u32, Id),
     Attack(usize),
     Defend(usize),
     /// Attacking a thing an ally flared.
@@ -67,6 +69,7 @@ impl Key {
             Key::Unpack(_) => "UNPACK",
             Key::Attach(_) => "ATTACH",
             Key::Construct(_) => "CONSTRUCT",
+            Key::Build(..) => "BUILD",
             Key::Attack(_) => "ATTACK_REGION",
             Key::Defend(_) => "DEFEND_REGION",
             Key::AttackThing(_) => "ATTACK_ACTOR",
@@ -334,11 +337,19 @@ fn statistic(picture: &Picture, filter: &Filter) -> Option<f32> {
         Statistic::Rate(resource) => Some(picture.rate(resource.as_str())),
         Statistic::Favorite(_) => {
             let stat = filter.stat.as_ref().map_or("", Id::as_str);
-            log::error!("a mood filter's statistic {stat} is a favourite, with no number");
+            log::error!("a filter's statistic {stat} is a favourite, with no number");
             Some(-1.0)
         }
         kept => picture.world.statistic(picture.player, kept),
     }
+}
+
+/// Whether the side's statistics lie within all of `filters`' items.
+pub(super) fn within(picture: &Picture, filters: &Filters) -> bool {
+    filters.item.iter().all(|f| {
+        let value = statistic(picture, f);
+        value.is_none_or(|value| f.min <= value && value <= f.max)
+    })
 }
 
 /// A planner's mood, from [`Planner::held_ego`].
@@ -397,6 +408,7 @@ pub struct Planner {
     /// own module changes.
     pub(super) flares: flares::Flares,
     pub(super) economy: economy::Memory,
+    pub(super) structures: structures::Memory,
     pub(super) delivering: delivering::Memory,
     pub(super) fighting: fighting::Memory,
     pub(super) air: air::Memory,
@@ -464,10 +476,16 @@ impl News {
 /// on news (computer-players#early-immediate-thinks): `most` is the most
 /// settlements it may hold and `until` the last game time.
 fn early(world: &World, player: u32, most: usize, until: f32) -> bool {
-    // A settlement is held by whoever holds its centre now.
+    world.time <= until && settlements_held(world, player) <= most
+}
+
+/// How many settlements `player` has: a settlement is held by whoever holds
+/// its centre now.
+pub(super) fn settlements_held(world: &World, player: u32) -> usize {
     let held = |id| (world.buildings.iter()).any(|b| b.id == id && b.owner == player && !b.gone());
-    let settlements = (world.settlements.iter()).filter(|s| held(s.centre));
-    world.time <= until && settlements.count() <= most
+    (world.settlements.iter())
+        .filter(|s| held(s.centre))
+        .count()
 }
 
 impl Planner {
@@ -497,6 +515,7 @@ impl Planner {
             strength: None,
             flares: Default::default(),
             economy: Default::default(),
+            structures: Default::default(),
             delivering: Default::default(),
             fighting: Default::default(),
             air: Default::default(),
@@ -651,6 +670,13 @@ impl Planner {
         self.strength = Some((0, strength));
     }
 
+    /// Has it play by `moods` from now on, in the first.
+    #[cfg(test)]
+    pub(super) fn set_moods(&mut self, moods: Vec<Ego>) {
+        Arc::make_mut(&mut self.profile).moods = moods;
+        self.mood = 0;
+    }
+
     /// Every mood of its profile.
     pub(super) fn moods(&self) -> &[Ego] {
         &self.profile.moods
@@ -703,14 +729,7 @@ impl Planner {
     /// whose filters do.
     // computer-players#mood-filters
     fn choose_mood(&mut self, picture: &Picture) {
-        let fits = |ego: &Ego| {
-            ego.filters.item.iter().all(|f| {
-                let Some(value) = statistic(picture, f) else {
-                    return true;
-                };
-                f.min <= value && value <= f.max
-            })
-        };
+        let fits = |ego: &Ego| within(picture, &ego.filters);
         self.no_mood = false;
         if fits(self.ego()) {
             return;
@@ -776,7 +795,9 @@ impl Planner {
         );
         operations::keep_explored(self, &picture);
         let mut goals = Vec::new();
+        structures::give_out(self, &picture);
         goals.extend(economy::goals(self, &picture));
+        goals.extend(structures::goals(self, &picture));
         goals.extend(fighting::goals(self, &picture));
         goals.extend(air::goals(self, &picture));
         goals.extend(bombarding::goals(self, &picture));

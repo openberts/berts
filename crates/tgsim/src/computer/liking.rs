@@ -135,6 +135,11 @@ impl Parts {
         military: true,
         distance: false,
     };
+    /// A structure for one of its settlements.
+    pub const STRUCTURE: Parts = Parts {
+        enemy: true,
+        ..Parts::MILITARY
+    };
     /// A thing of its own kept: repaired or built.
     pub const KEPT: Parts = Parts {
         enemy: true,

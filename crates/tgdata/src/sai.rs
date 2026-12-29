@@ -78,6 +78,62 @@ pub struct Ego {
     pub goal_engine: GoalEngine,
     pub reactive_ai: Reacting,
     pub learning: Learning,
+    settlement_template: Vec<Named>,
+    /// What it would like in its settlements, in the order it lists them.
+    #[serde(skip)]
+    pub settlement_templates: Vec<SettlementTemplate>,
+}
+
+/// The structures a computer player would like in a settlement.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct SettlementTemplate {
+    pub ids: Option<Id>,
+    pub filters: Filters,
+    pub links: TemplateLinks,
+    pub priority: TemplatePriority,
+    /// The structures, in the order it would have them.
+    pub build: Vec<BuildItem>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct TemplateLinks {
+    /// The template to go on to once this one's done with.
+    pub next_template: Option<Id>,
+}
+
+/// What a settlement template scores for a settlement.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct TemplatePriority {
+    pub priority: f32,
+    #[default(100.0)]
+    pub fuzziness: f32,
+    /// What it gains for the settlement that has it.
+    #[default(250.0)]
+    pub inertia: f32,
+    pub repeat_penalty: f32,
+    /// The share of a structure's price it gains for one it doesn't list,
+    /// and for one it does.
+    #[default(-0.2)]
+    pub mismatch_structure_cost_mult: f32,
+    #[default(0.2)]
+    pub match_structure_cost_mult: f32,
+    pub enemy_influence_mult: f32,
+}
+
+/// A structure a settlement template lists, and what building it, or one
+/// that upgrades into it, gains by that: as the next the settlement lacks,
+/// or as a later one.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct BuildItem {
+    pub ids: Option<Id>,
+    pub build_next_item_priority: f32,
+    pub build_later_item_priority: f32,
+    pub build_next_item_precursor_priority: f32,
+    pub build_later_item_precursor_priority: f32,
 }
 
 /// How far it weighs each thing's strength as felt round the map.
@@ -147,10 +203,14 @@ impl Learning {
     }
 }
 
-/// The scoring statistics a mood needs to lie within.
-#[derive(Debug, Clone, Default, Deserialize)]
+/// When a mood or a settlement template can be used: while the scoring
+/// statistics lie within its items.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Filters {
+    /// The most settlements a template goes to. Moods have no use for it.
+    #[default(10000.0)]
+    pub instances_max: f32,
     pub item: Vec<Filter>,
 }
 
@@ -352,6 +412,11 @@ pub struct ResourceManagement {
     pub other_plenty_value: f32,
     #[default(1.0)]
     pub other_plenty_need: f32,
+    /// The money held back for settlements, until when, and with fewer
+    /// settlements than how many.
+    pub settlement_reserved_resources_amt: f32,
+    pub settlement_reserved_resources_time: f32,
+    pub settlement_reserved_resources_max_settlements: usize,
     pub resource_need: Vec<ResourceNeed>,
 }
 
@@ -966,6 +1031,11 @@ pub struct Recruiting {
     pub max_goals_per_think: u32,
     #[default(1)]
     pub num_military_goals: u32,
+    /// Whether it recruits settlers when no settlement site is free, and
+    /// when none is held only by a camp either.
+    #[default(true)]
+    pub recruit_settlers_when_all_camped: bool,
+    pub recruit_settlers_when_all_settled: bool,
     #[default(3.0)]
     pub core_cv_multiplier: f32,
     pub core_cv_ratio_multiplier: f32,
@@ -1314,6 +1384,8 @@ impl GameData {
         let strength_refresh = self.svar_or(|v| v.dynamic_map_analysis_think_frequency, 10.0);
         let blocks: Vec<SaiBlock> = files.iter().flat_map(|f| f.read("SAI")).collect();
         let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
+        let templates: Vec<SettlementTemplate> =
+            (files.iter().flat_map(|f| f.read("SettlementTemplate"))).collect();
         let statistics = self.statistics();
         let strings = self.strings();
         ids.into_iter()
@@ -1322,6 +1394,10 @@ impl GameData {
                 let mut moods = moods(block, &egos, id);
                 for mood in &mut moods {
                     matched(&mut mood.filters, &statistics, id);
+                    mood.settlement_templates = listed(mood, &templates, id);
+                    for template in &mut mood.settlement_templates {
+                        matched(&mut template.filters, &statistics, id);
+                    }
                 }
                 Some(Profile {
                     id: id.clone(),
@@ -1354,10 +1430,28 @@ fn matched(filters: &mut Filters, statistics: &[(Id, Statistic)], profile: &Id) 
         f.statistic = found.map(|(_, s)| s.clone());
         if f.statistic.is_none() {
             let stat = f.stat.as_ref().map_or("", Id::as_str);
-            log::error!("{profile}: a mood filter names no statistic {stat:?}");
+            log::error!("{profile}: a filter names no statistic {stat:?}");
         }
         f.statistic.is_some()
     });
+}
+
+/// The settlement templates `mood` lists that `templates` define, for
+/// profile `id`.
+fn listed(mood: &Ego, templates: &[SettlementTemplate], id: &Id) -> Vec<SettlementTemplate> {
+    (mood.settlement_template.iter())
+        .filter_map(|e| e.ids.as_ref())
+        .filter_map(|name| {
+            let found = templates.iter().find(|t| t.ids.as_ref() == Some(name));
+            if found.is_none() {
+                log::warn!("{id}: no settlement template {name}");
+            }
+            let mut template = found?.clone();
+            let next = template.links.next_template.take();
+            template.links.next_template = crate::not_null(next);
+            Some(template)
+        })
+        .collect()
 }
 
 /// The moods `block` names that `egos` define, its initial one first, each
@@ -1425,6 +1519,37 @@ mod tests {
             ),
             ("sai/test.tgi".into(), tgi::parse(profile).into()),
         ]
+    }
+
+    #[test]
+    fn a_mood_has_the_settlement_templates_it_lists() {
+        let text = "[SettlementTemplate]\n{\n\tIDS = trade\n\t[Filters]\n\tinstances_max = 1\n\
+            \t[Links]\n\tnext_template = null\n\t[Priority]\n\tpriority = 1000\n\
+            \t[Build]\n\tIDS = market\n\tbuild_next_item_priority = 400\n\
+            \t[Build]\n\tIDS = mill\n}\n\
+            [Ego]\n{\n\tIDS = main\n\t[SettlementTemplate]\n\tIDS = trade\n\
+            \t[SettlementTemplate]\n\tIDS = lost\n}\n";
+        let files = vec![(
+            "sai/a.tgi".to_owned(),
+            std::sync::Arc::new(tgi::parse(text)),
+        )];
+        let files = scoped(&files);
+        let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
+        let templates: Vec<_> = (files.iter())
+            .flat_map(|f| f.read("SettlementTemplate"))
+            .collect();
+        let listed = listed(&egos[0], &templates, &Id::from("test"));
+        let [trade] = &listed[..] else {
+            panic!("{listed:?}");
+        };
+        assert_eq!(trade.filters.instances_max, 1.0);
+        assert_eq!(trade.links.next_template, None);
+        assert_eq!(
+            (trade.priority.priority, trade.priority.inertia),
+            (1000.0, 250.0)
+        );
+        assert_eq!(trade.build[0].build_next_item_priority, 400.0);
+        assert_eq!(trade.build[1].ids, Some(Id::from("mill")));
     }
 
     #[test]

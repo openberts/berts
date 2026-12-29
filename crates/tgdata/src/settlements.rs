@@ -30,6 +30,9 @@ pub struct ZoneRules {
     pub required: HashMap<Id, Id>,
     /// The structures that stand only inside a settlement.
     pub structures: HashSet<Id>,
+    /// What stands for each building that upgrades, once built: itself, and
+    /// all it upgrades into.
+    pub forms: HashMap<Id, Vec<Id>>,
     /// What walls are made of, and what stands in their place until then.
     pub wall_pieces: HashSet<Id>,
     /// The wall pieces that let their owner's friends through.
@@ -266,6 +269,12 @@ impl ZoneRules {
             || (self.required.get(template)).is_some_and(|r| self.reserving.contains(r))
     }
 
+    /// Whether a building of `template` is one of `into`, or upgrades into
+    /// it however many times over.
+    pub fn becomes(&self, template: &Id, into: &Id) -> bool {
+        template == into || (self.forms.get(template)).is_some_and(|f| f.contains(into))
+    }
+
     /// Whether things of `template` mark where some building stands.
     pub fn marks(&self, template: &Id) -> bool {
         self.required.values().any(|r| r == template)
@@ -316,6 +325,9 @@ impl GameData {
             gates: self.templates_where(|t| {
                 (t.wall_component.as_ref()).is_some_and(|w| w.gate == Some(true))
             }),
+            forms: (upgrades.keys())
+                .map(|t| (t.clone(), forms(t, &upgrades)))
+                .collect(),
             spacing: self
                 .svar(|v| v.min_auto_construct_distance_from_settlement_center)
                 .unwrap_or(0.0),
@@ -326,7 +338,7 @@ impl GameData {
                 .flat_map(|a| &a.structure)
                 .filter_map(|s| s.structure_ids.clone())
                 .map(|template| SettlementStructure {
-                    forms: crate::recruiting::meeting(&template, |s| vec![s.clone()], &upgrades),
+                    forms: forms(&template, &upgrades),
                     template,
                 })
                 .collect();
@@ -355,6 +367,11 @@ impl GameData {
         }
         rules
     }
+}
+
+/// A building of `template` and all it upgrades into.
+fn forms(template: &Id, upgrades: &HashMap<Id, Vec<Id>>) -> Vec<Id> {
+    crate::recruiting::meeting(template, |s| vec![s.clone()], upgrades)
 }
 
 /// Every piece of a settlement's walls at any level, and what stands in

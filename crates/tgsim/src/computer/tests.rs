@@ -3620,7 +3620,7 @@ fn builds(orders: &[Command]) -> bool {
 
 #[test]
 fn a_build_flare_on_a_place_raises_building_in_its_region() {
-    let mut w = builder();
+    let w = builder();
     let mut ego = mood();
     likes(&mut ego, "bunker", 100.0);
     ego.goal_engine.goal_priority.push(GoalPriority {
@@ -3630,15 +3630,14 @@ fn a_build_flare_on_a_place_raises_building_in_its_region() {
     });
     let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(!builds(&orders), "{orders:?}");
-    // In the other half, it adds nothing here.
-    let away = crate::FlareAim::Place([60.0, 20.0]);
-    w.apply(1, flare("team_build", None, away)).unwrap();
-    let orders = planner(vec![ego.clone()]).thought(&w, 1);
-    assert!(!builds(&orders), "{orders:?}");
-    let here = crate::FlareAim::Place([20.0, 20.0]);
-    w.apply(1, flare("team_build", None, here)).unwrap();
-    let orders = planner(vec![ego]).thought(&w, 1);
-    assert!(builds(&orders), "{orders:?}");
+    for flared in [[60.0, 20.0], [20.0, 20.0]] {
+        let mut w = w.clone();
+        w.apply(1, flare("team_build", None, crate::FlareAim::Place(flared)))
+            .unwrap();
+        let orders = planner(vec![ego.clone()]).thought(&w, 1);
+        let at = built_at(&orders).expect("it builds");
+        assert_eq!(w.regions.at(at), w.regions.at(flared), "{orders:?}");
+    }
 }
 
 /// Where `orders` have something built.
@@ -7825,4 +7824,498 @@ fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
     assert_eq!(sallies(true, 400.0, true), turned(false));
     assert_eq!(sallies(false, 200.0, false), []);
     assert_eq!(sallies(false, 200.0, true), turned(false));
+}
+
+/// [`crate::markers::tests::settlers`], whose builder builds centres on
+/// the marker at [`MARKER`], in halves of the map.
+fn settlers() -> World {
+    let mut w = crate::markers::tests::settlers();
+    halves(&mut w);
+    w
+}
+
+use crate::markers::tests::AT as MARKER;
+
+// computer-players#construct-goal, computer-players#required-object-ids
+#[test]
+fn it_founds_on_a_marker_it_has_explored_with_nothing_on_it() {
+    let mut w = settlers();
+    let founds = |w: &World| built_at(&planner(vec![likes_bunkers()]).thought(w, 1));
+    assert_eq!(founds(&w), Some(MARKER));
+    // A camp's on it.
+    let mut held = w.clone();
+    held.props[0].marker.as_mut().unwrap().under = Some(99);
+    assert_eq!(founds(&held), None);
+    // It has explored the region, but not the marker.
+    w.set_fog(tgdata::FogSetting::Full);
+    w.explore_as_saved(&[(1, vec![false; w.explored(1).len()])].into());
+    w.fog.explore(1, [20.0, 60.0], 3.0);
+    assert_eq!(w.seen(1, MARKER), crate::Seen::Unexplored);
+    assert_eq!(founds(&w), None);
+    w.fog.explore(1, MARKER, 6.0);
+    assert_eq!(founds(&w), Some(MARKER));
+}
+
+// computer-players#construct-flare-on-thing
+#[test]
+fn a_build_flare_on_a_place_adds_nothing_to_a_building_that_needs_a_marker() {
+    let mut w = with_flares(settlers());
+    let mut ego = likes_bunkers();
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    let place = crate::FlareAim::Place(MARKER);
+    w.apply(1, flare("team_build", None, place)).unwrap();
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+    w.rules.zones = Default::default();
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(builds(&orders), "{orders:?}");
+}
+
+/// A mood holding 200 back for settlements in the first 100 seconds, until
+/// it has 2.
+fn reserving(mut ego: Ego) -> Ego {
+    let r = &mut ego.goal_engine.resource_management;
+    r.settlement_reserved_resources_amt = 200.0;
+    r.settlement_reserved_resources_time = 100.0;
+    r.settlement_reserved_resources_max_settlements = 2;
+    ego
+}
+
+// computer-players#settlement-reserved-resources
+#[test]
+fn only_settling_spends_what_it_holds_back_for_settlements() {
+    let mut w = settlers();
+    w.set_stockpile(1, 250.0);
+    let given = |w: &World, building: &str, cost| {
+        let mut goal = building_goal(vec![0], None);
+        goal.cost = cost;
+        if let Work::Sent { order, .. } = &mut goal.work {
+            *order = Command::Build {
+                organization: 0,
+                template: building.into(),
+                at: MARKER,
+                facing: [0.0, -1.0],
+            };
+        }
+        // No house can go there, so what it holds says whether the goal was
+        // carried out.
+        let mut p = planner(vec![reserving(mood())]);
+        let mut goals = vec![goal];
+        p.weigh(w, &mut goals);
+        chooses(&mut p, w, goals);
+        p.carried_out(&Key::Construct(0))
+    };
+    assert!(given(&w, "bunker", 100.0));
+    assert!(!given(&w, "house", 100.0));
+    assert!(given(&w, "house", 50.0));
+    // What costs nothing isn't held up.
+    let mut poor = w.clone();
+    poor.set_stockpile(1, 0.0);
+    assert!(given(&poor, "house", 0.0));
+    // Nor is anything late on, or with nowhere left to settle.
+    let mut late = w.clone();
+    late.time = 101.0;
+    assert!(given(&late, "house", 100.0));
+    let mut settled = w.clone();
+    let centre = testing::building_of("bunker", 99, 2, MARKER);
+    settled.add_buildings(&[centre]);
+    settled.props[0].marker.as_mut().unwrap().under = Some(99);
+    assert!(given(&settled, "house", 100.0));
+    // A camp's site is still one to settle.
+    settled.buildings.last_mut().unwrap().template = "camp".into();
+    assert!(!given(&settled, "house", 100.0));
+}
+
+// computer-players#idle-for-money, computer-players#settlement-reserved-resources
+#[test]
+fn it_looks_for_no_building_while_the_last_it_chose_is_out_of_reach() {
+    let mut w = settlers();
+    let mut p = planner(vec![reserving(likes_bunkers())]);
+    w.set_stockpile(1, 100.0);
+    assert!(builds(&p.thought(&w, 1)));
+    // Now it can't count on what's held back.
+    w.time += 30.0;
+    assert!(!builds(&p.thought(&w, 1)));
+    w.set_stockpile(1, 300.0);
+    w.time += 30.0;
+    assert!(builds(&p.thought(&w, 1)));
+}
+
+/// [`village`], which can also recruit weak settlers who build centres,
+/// with a free settlement marker.
+fn settling_village() -> World {
+    let mut w = village();
+    rate(&mut w, "settler", 5.0);
+    let mut settlers = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    settlers.template = Id::from("company_settler");
+    for m in &mut settlers.members[..2] {
+        m.template = Id::from("settler");
+        let mut settler = testing::soldier(Vec::new());
+        settler.builds = vec![Id::from("village")];
+        m.fighter = Some(settler);
+    }
+    let rules = &mut w.rules;
+    let id = || Id::from("company_settler");
+    let takes = rules.economies[&Id::from("company_pikeman")].clone();
+    rules.economies.insert(id(), takes);
+    let logistics = rules.logistics[&Id::from("company_pikeman")];
+    rules.logistics.insert(id(), logistics);
+    rules.raisable.insert(id(), settlers);
+    let list = rules.recruit_lists.get_mut(&Id::from("settlement"));
+    list.unwrap().push(id());
+    let centres = &mut rules.zones.centres;
+    centres.insert("village".into(), "settlement".into());
+    mark(&mut w, 900, [60.0, 60.0]);
+    w
+}
+
+/// Covers the marker of [`settling_village`] with a building of `template`.
+fn cover(w: &mut World, template: &str) {
+    w.add_buildings(&[testing::building_of(template, 901, 2, [60.0, 60.0])]);
+    w.props[0].marker.as_mut().unwrap().under = Some(901);
+}
+
+/// A mood that recruits only the settlers it asks for.
+fn wants_settlers() -> Ego {
+    let mut ego = mood();
+    let recruiting = &mut ego.goal_engine.recruiting;
+    recruiting.num_military_goals = 0;
+    recruiting.specific_recruit_request.push(RecruitRequest {
+        recruit_ids: Some(Id::from("company_settler")),
+        base_priority: 1000.0,
+        ..Default::default()
+    });
+    ego
+}
+
+fn recruits(orders: &[Command], company: &str) -> bool {
+    (orders.iter()).any(|o| matches!(o, Command::Recruit { template, .. } if *template == company))
+}
+
+// computer-players#recruit-settlers
+#[test]
+fn it_recruits_settlers_until_every_site_is_settled() {
+    let wanted = |w: &World, camped, settled| {
+        let mut ego = wants_settlers();
+        let recruiting = &mut ego.goal_engine.recruiting;
+        recruiting.recruit_settlers_when_all_camped = camped;
+        recruiting.recruit_settlers_when_all_settled = settled;
+        recruits(&planner(vec![ego]).thought(w, 1), "company_settler")
+    };
+    let free = settling_village();
+    assert!(wanted(&free, false, false));
+    let mut camped = free.clone();
+    cover(&mut camped, "camp");
+    assert!(wanted(&camped, true, false));
+    assert!(!wanted(&camped, false, false));
+    let mut settled = free.clone();
+    cover(&mut settled, "village");
+    assert!(!wanted(&settled, true, false));
+    assert!(wanted(&settled, true, true));
+}
+
+// computer-players#disbanding-for-settlers
+#[test]
+fn a_company_however_strong_makes_way_for_its_sides_first_settlers() {
+    let mut w = settling_village();
+    let pikemen = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    let settlers = w.rules.raisable[&Id::from("company_settler")].clone();
+    w.add_organization(&pikemen);
+    let mut second = w.clone();
+    w.add_organization(&pikemen);
+    let orders = planner(vec![wants_settlers()]).thought(&w, 1);
+    assert!(orders.contains(&Command::Disband { organization: 0 }));
+    assert!(recruits(&orders, "company_settler"), "{orders:?}");
+    // It makes no room for more.
+    second.add_organization(&settlers);
+    let orders = planner(vec![wants_settlers()]).thought(&second, 1);
+    assert!(!recruits(&orders, "company_settler"), "{orders:?}");
+}
+
+// computer-players#disbanding-for-settlers
+#[test]
+fn settlers_are_disbanded_only_once_every_site_is_settled() {
+    let mut w = settling_village();
+    let settlers = w.rules.raisable[&Id::from("company_settler")].clone();
+    w.add_organization(&settlers);
+    w.add_organization(&settlers);
+    let disbands = |w: &World| {
+        let orders = planner(vec![mood()]).thought(w, 1);
+        (orders.iter()).any(|o| matches!(o, Command::Disband { .. }))
+    };
+    assert!(!disbands(&w));
+    cover(&mut w, "camp");
+    assert!(!disbands(&w));
+    w.buildings.last_mut().unwrap().template = "village".into();
+    assert!(disbands(&w));
+}
+
+/// A settlement template listing `items`, each worth 100 as the next, 50 as
+/// a later one, and a tenth of those as a precursor.
+fn template(id: &str, items: &[&str]) -> tgdata::sai::SettlementTemplate {
+    tgdata::sai::SettlementTemplate {
+        ids: Some(id.into()),
+        priority: tgdata::sai::TemplatePriority {
+            priority: 1000.0,
+            fuzziness: 0.0,
+            ..Default::default()
+        },
+        build: (items.iter())
+            .map(|&i| tgdata::sai::BuildItem {
+                ids: Some(i.into()),
+                build_next_item_priority: 100.0,
+                build_later_item_priority: 50.0,
+                build_next_item_precursor_priority: 10.0,
+                build_later_item_precursor_priority: 5.0,
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// [`crate::structures::tests::building_town`] in halves of the map, whose
+/// smithy upgrades into a forge.
+fn town() -> World {
+    let mut w = crate::structures::tests::building_town();
+    let forms = ["smithy", "forge"].map(Id::from).to_vec();
+    w.rules.zones.forms.insert("smithy".into(), forms);
+    halves(&mut w);
+    w
+}
+
+/// What `orders` have settlements put up.
+fn structures(orders: &[Command]) -> Vec<&str> {
+    (orders.iter())
+        .filter_map(|o| match o {
+            Command::BuildStructure { template, .. } => Some(template.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+// computer-players#structure-priority, computer-players#structure-goal-orders
+#[test]
+fn its_settlement_puts_up_what_its_template_lists_the_next_first() {
+    let w = town();
+    // The mill's had already, so the shrine is next.
+    let built = |items: &[&str]| {
+        let mut ego = mood();
+        ego.settlement_templates = vec![template("plan", items)];
+        let orders = planner(vec![ego]).thought(&w, 1);
+        structures(&orders)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(built(&["mill", "shrine", "smithy"]), ["shrine", "smithy"]);
+    assert_eq!(built(&["mill", "smithy", "shrine"]), ["smithy", "shrine"]);
+    // A smithy only leads to a forge.
+    assert_eq!(built(&["forge", "shrine"]), ["shrine", "smithy"]);
+    assert_eq!(built(&["mill"]), [""; 0]);
+}
+
+// computer-players#structure-goal
+#[test]
+fn its_settlement_puts_up_nothing_it_cant_order_or_afford() {
+    let mut ego = mood();
+    likes(&mut ego, "shrine", 100.0);
+    let built = |w: &World, ego: &Ego| {
+        let orders = planner(vec![ego.clone()]).thought(w, 1);
+        structures(&orders).len()
+    };
+    let w = town();
+    assert_eq!(built(&w, &ego), 1);
+    let mut besieged = w.clone();
+    let hall = crate::denizens::tests::HALL;
+    besieged.buildings[hall].besieged = Some(w.time);
+    assert_eq!(built(&besieged, &ego), 0);
+    // It can't use what's held back for settlements.
+    let mut camped = w.clone();
+    mark(&mut camped, 900, [20.0, 60.0]);
+    camped.set_stockpile(1, 250.0);
+    assert_eq!(built(&camped, &ego), 1);
+    assert_eq!(built(&camped, &reserving(ego)), 0);
+}
+
+// computer-players#structure-goal-place
+#[test]
+fn each_look_for_a_place_moves_its_settlements_layout_on() {
+    let mut w = town();
+    let places = [[0.0, 10.0], [-10.0, 0.0], [0.0, -10.0]];
+    let plan = w.rules.zones.plans.get_mut(&"settlement".into()).unwrap();
+    plan.layouts = vec![tgdata::StructureLayout {
+        id: "ring".into(),
+        places: places.to_vec(),
+    }];
+    let next = 0;
+    let id = Id::from("ring");
+    w.settlements[0].layout = Some(tgmap::Layout { id, next });
+    let mut ego = mood();
+    likes(&mut ego, "shrine", 100.0);
+    let mut p = planner(vec![ego]);
+    let mut tried = Vec::new();
+    for _ in 0..2 {
+        let orders = p.thought(&w, 1);
+        tried.extend(orders.iter().find_map(|o| match *o {
+            Command::BuildStructure { at, .. } => at,
+            _ => None,
+        }));
+        w.time += 30.0;
+    }
+    // The smithy, though it's worth nothing, has a place looked for too.
+    assert_eq!(tried, [[30.0, 40.0], [40.0, 50.0]]);
+}
+
+/// The template each of `w`'s settlements of player 1's follows, once `p`
+/// has given them out.
+fn follows(p: &mut Planner, w: &World) -> Vec<Option<String>> {
+    let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+    super::structures::give_out(p, &picture);
+    (w.settlements.iter())
+        .map(|s| {
+            let followed = p.structures.followed(s.id)?;
+            Some(followed.ids.as_ref()?.to_string())
+        })
+        .collect()
+}
+
+fn some(id: &str) -> Option<String> {
+    Some(id.to_owned())
+}
+
+// computer-players#settlement-template-qualifies, computer-players#settlement-template-score
+#[test]
+fn a_settlement_follows_the_template_nearest_what_it_has_that_it_can_build() {
+    let w = town();
+    let chosen = |templates: &[tgdata::sai::SettlementTemplate]| {
+        let mut ego = mood();
+        ego.settlement_templates = templates.to_vec();
+        follows(&mut planner(vec![ego]), &w).remove(0)
+    };
+    let (mills, shrines) = (
+        template("mills", &["mill"]),
+        template("shrines", &["shrine"]),
+    );
+    // By 20 either way for the mill it has, at 100.
+    assert_eq!(chosen(&[shrines.clone(), mills.clone()]), some("mills"));
+    let mut dear = shrines.clone();
+    dear.priority.priority += 50.0;
+    assert_eq!(chosen(&[dear, mills.clone()]), some("shrines"));
+    // It has no market, but its smithy upgrades into a forge.
+    assert_eq!(chosen(&[template("markets", &["mill", "market"])]), None);
+    assert_eq!(chosen(&[template("forges", &["forge"])]), some("forges"));
+    let mut worthless = mills;
+    worthless.priority.priority = -20.0;
+    assert_eq!(chosen(&[worthless]), None);
+}
+
+/// [`town`] with a second settlement like its first, but with no mill.
+fn towns() -> World {
+    let mut w = town();
+    w.add_buildings(&[testing::building_of("hall", 70, 1, [40.0, 10.0])]);
+    let mut second = w.settlements[0].clone();
+    (second.id, second.centre) = (61, 70);
+    second.structures.clear();
+    w.settlements.push(second);
+    w
+}
+
+// computer-players#settlement-template-choice
+#[test]
+fn a_template_goes_to_no_more_settlements_than_it_may() {
+    let w = towns();
+    let mut ego = mood();
+    let mut one = template("one", &["mill"]);
+    one.filters.instances_max = 1.0;
+    let mut other = template("other", &["mill"]);
+    other.priority.priority = 500.0;
+    ego.settlement_templates = vec![one, other];
+    // The one with the mill scores the more for both.
+    let given = follows(&mut planner(vec![ego.clone()]), &w);
+    assert_eq!(given, [some("one"), some("other")]);
+    ego.settlement_templates.pop();
+    let given = follows(&mut planner(vec![ego.clone()]), &w);
+    assert_eq!(given, [some("one"), None]);
+    // A penalty for each it's gone to rules it out as well.
+    let template = &mut ego.settlement_templates[0];
+    template.filters.instances_max = 10.0;
+    template.priority.repeat_penalty = 1000.0;
+    let given = follows(&mut planner(vec![ego]), &w);
+    assert_eq!(given, [some("one"), None]);
+}
+
+// computer-players#settlement-template-score, computer-players#settlement-next-template
+#[test]
+fn a_settlement_keeps_its_template_by_inertia_until_its_done() {
+    let w = town();
+    let after = |first: tgdata::sai::SettlementTemplate, extra: f32| {
+        let mut ego = mood();
+        let mut second = template("second", &["mill"]);
+        second.priority.priority = 0.0;
+        ego.settlement_templates = vec![first, second];
+        let mut p = planner(vec![ego.clone()]);
+        assert_eq!(follows(&mut p, &w), [some("first")]);
+        ego.settlement_templates[1].priority.priority = 1000.0 + extra;
+        p.set_moods(vec![ego]);
+        follows(&mut p, &w).remove(0)
+    };
+    let first = template("first", &["mill", "shrine"]);
+    assert_eq!(after(first.clone(), 200.0), some("first"));
+    assert_eq!(after(first.clone(), 300.0), some("second"));
+    // The next has the inertia only once it has all the first lists.
+    let linked = |items: &[&str]| {
+        let mut first = template("first", items);
+        first.links.next_template = Some("second".into());
+        first
+    };
+    assert_eq!(after(linked(&["mill", "shrine"]), 0.0), some("first"));
+    assert_eq!(after(linked(&["mill"]), 0.0), some("second"));
+}
+
+// computer-players#saving-for-goal, computer-players#settlement-reserved-resources
+#[test]
+fn a_goal_the_reserve_puts_out_of_reach_is_passed_over() {
+    let mut w = settlers();
+    w.set_stockpile(1, 310.0);
+    let research = Goal {
+        key: Key::Research("radar".into()),
+        priority: 500.0,
+        cost: 60.0,
+        work: Work::Orders(vec![Command::Stop { organization: 0 }]),
+    };
+    // Building is settled last but comes out worth the most, by its
+    // builder.
+    let mut settle = building_goal(vec![0], None);
+    settle.cost = 100.0;
+    settle.priority = 10.0;
+    if let Work::Sent { order, .. } = &mut settle.work {
+        *order = Command::Build {
+            organization: 0,
+            template: "bunker".into(),
+            at: MARKER,
+            facing: [0.0, -1.0],
+        };
+    }
+    let mut ego = reserving(mood());
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        actor_preference: vec![ActorPreference {
+            actor_ids: Some(w.organizations[0].template.clone()),
+            value: 5000.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut p = planner(vec![ego]);
+    let mut goals = vec![research, settle];
+    p.weigh(&w, &mut goals);
+    let orders = chooses(&mut p, &w, goals);
+    // It's carried out, but not paid for, nor saved for.
+    assert!(p.carried_out(&Key::Research("radar".into())));
+    assert!(!orders.contains(&Command::Stop { organization: 0 }));
+    assert!(builds(&orders), "{orders:?}");
 }
