@@ -162,7 +162,8 @@ pub(super) struct Given {
     pub(super) what: Option<String>,
     /// Where it goes, for what takes a place or a thing, such as `move`,
     /// `unpack` or `build`; and for `recruit`, where what's in
-    /// `recruit_at` is delivered.
+    /// `recruit_at` is delivered. A settlement's `build` takes none unless
+    /// the options leave placing structures to the player.
     #[serde(default)]
     pub(super) at: Option<Place>,
 }
@@ -591,10 +592,12 @@ impl Player<'_> {
     }
 
     /// The button that opens what's selected's menu of what it builds: a
-    /// settlement's has its own.
+    /// settlement's has its own, which another menu left open hides.
     fn build_menu(&self) -> Result<&'static str, Value> {
-        let settlement = |b: &String| b.starts_with(STRUCTURES);
-        Ok(match self.buttons()?.iter().any(settlement) {
+        let seen = self.look()?;
+        let things = seen["things"].as_array().into_iter().flatten();
+        let mut chosen = things.filter(|t| is_among(&seen["selected"], &t["id"]));
+        Ok(match chosen.any(|t| t["kind"] == "building") {
             true => STRUCTURES,
             false => "action.construct",
         })
@@ -742,6 +745,10 @@ impl Player<'_> {
         }
         Ok(())
     }
+}
+
+fn is_among(list: &Value, item: &Value) -> bool {
+    list.as_array().is_some_and(|l| l.contains(item))
 }
 
 /// Whether `thing`, as `look` says it, is one of the player's of
@@ -893,7 +900,7 @@ mod tests {
             match request["request"].as_str() {
                 Some("look") => Ok(seen.clone()),
                 Some("ui") => Ok(json!({"buttons": seen["buttons"]})),
-                Some("press") if is_in(&seen["aims"], &request["button"]) => {
+                Some("press") if is_among(&seen["aims"], &request["button"]) => {
                     seen["aiming"] = json!(true);
                     Ok(Value::Null)
                 }
@@ -914,10 +921,6 @@ mod tests {
                 _ => Ok(Value::Null),
             }
         }
-    }
-
-    fn is_in(list: &Value, item: &Value) -> bool {
-        list.as_array().is_some_and(|l| l.contains(item))
     }
 
     fn match_of(things: Value) -> Value {
@@ -979,6 +982,26 @@ mod tests {
         let mut seen = match_of(json!([truck(1), truck(2)]));
         seen["aims"] = aims;
         Fake::new(seen)
+    }
+
+    #[test]
+    fn a_settlement_builds_from_its_own_menu_though_another_is_open() {
+        let mut seen = match_of(json!([{"section": "mine", "kind": "building",
+            "template": "village", "id": 7, "at": [10.0, 10.0], "moving": false}]));
+        seen["buttons"] = json!([{"id": "action.recruit.horde-warg"}, {"id": "action.cancel"}]);
+        let fake = Fake::new(seen);
+        let order = Order::Build {
+            template: "quarry".into(),
+            builder: Thing::Id(7),
+            at: None,
+        };
+        Player { game: &fake }.give(&order).unwrap();
+        let asked = fake.asked.borrow();
+        let pressed: Vec<&Value> = (asked.iter().filter(|r| r["request"] == "press"))
+            .map(|r| &r["button"])
+            .collect();
+        let menu = [STRUCTURES, "action.build-structure.quarry"];
+        assert_eq!(pressed, ["action.cancel", menu[0], menu[1]]);
     }
 
     /// The right clicks asked for, by what they were on.

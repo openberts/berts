@@ -1416,12 +1416,18 @@ fn put_settlements(
         if let Some(level) = level {
             settlement.level = level as u32;
         }
-        if settlement.version >= 7 {
-            settlement.layout = Some(s.layout.as_ref().map(|l| SettlementLayout {
-                id: l.id.to_string(),
-                next: l.next as u32,
-            }));
+        // An older record has nowhere for its layout.
+        if settlement.version < Settlement::MAX_VERSION {
+            let old = std::mem::replace(settlement, new_settlement());
+            settlement.level = old.level;
+            settlement.updatable = old.updatable.or(settlement.updatable.take());
+            settlement.walls_changed = old.walls_changed.or(settlement.walls_changed);
+            settlement.damage = old.damage.or(settlement.damage.take());
         }
+        settlement.layout = Some(s.layout.as_ref().map(|l| SettlementLayout {
+            id: l.id.to_string(),
+            next: l.next as u32,
+        }));
         settlement.parts = vec![centre];
         (settlement.parts).extend(s.structures.iter().filter_map(|id| parts.remove(id)));
         settlement.structures = settlement.parts.len() - 1;
@@ -2506,6 +2512,50 @@ mod tests {
         let layout = kept.layout.as_ref().unwrap().as_ref().unwrap();
         assert_eq!((layout.id.as_str(), layout.next), ("ring", 3));
         assert_eq!((made.level, &made.walls[..]), (1, &[0][..]));
+    }
+
+    #[test]
+    fn a_settlement_from_an_older_map_is_saved_with_its_layout() {
+        let old = Settlement {
+            version: 5,
+            level: 3,
+            walls_changed: Some(9.0),
+            damage: None,
+            layout: None,
+            workers: None,
+            ..new_settlement()
+        };
+        let component = Component::Settlement(Box::new(old));
+        let records = vec![bodiless_thing(
+            10,
+            "town",
+            1,
+            Default::default(),
+            vec![component],
+        )];
+        let layout = Some(tgmap::Layout {
+            id: "ring".into(),
+            next: 3,
+        });
+        let settlement = tgmap::Settlement {
+            id: 10,
+            template: "town".into(),
+            owner: 1,
+            centre: 11,
+            structures: Vec::new(),
+            walls: Vec::new(),
+            layout,
+        };
+        let at = ([4.0, 5.0, 0.0], [0.0, 1.0]);
+        let mut things = vec![new_thing(11, "hall", 1, at, Vec::new())];
+        put_settlements(&[settlement], &Default::default(), &mut things, records);
+        let kept = things[0].settlement().unwrap();
+        assert_eq!((kept.level, kept.walls_changed), (3, Some(9.0)));
+        let new = new_settlement();
+        assert_eq!((kept.version, kept.workers), (new.version, new.workers));
+        assert!(kept.damage.is_some());
+        let layout = kept.layout.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!((layout.id.as_str(), layout.next), ("ring", 3));
     }
 
     #[test]
