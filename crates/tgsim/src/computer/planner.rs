@@ -264,8 +264,7 @@ pub(super) enum Work {
 }
 
 impl Work {
-    /// The one thing the goal concerns and takes, where it's worth its
-    /// priority with it and nothing without
+    /// The one thing the goal concerns and takes, but for a recover goal's
     /// ([computer-players#unit-specific-goals]).
     ///
     /// [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
@@ -273,6 +272,7 @@ impl Work {
         match *self {
             Work::Pack { building } => Some(Member::Building(building)),
             Work::GiveThing { member, .. } => member,
+            Work::Replace { organization, .. } => Some(Member::Organization(organization)),
             _ => None,
         }
     }

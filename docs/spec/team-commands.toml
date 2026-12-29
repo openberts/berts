@@ -473,7 +473,7 @@ tags = ["code"]
 text = '''
 Carried out, it gives the building as Give Building does, if the building passes Give Building's checks at that moment ([give-building-tributable](#give-building-tributable)). If it doesn't, nothing is given and nobody is told, and the goal goes on: it's tried again at every planning think in which it comes out above 0, so a building under siege is given once the siege is over, while a regiment, a flare or an HQ never is. If the side asking has lost, the building passes the checks but stays the computer's ([building-given](#building-given)), so both sides get those messages again each time.
 
-Where the thing asked for is one the computer can put to work (a regiment, a lone unit, a building), the goal must first take it from whatever other goal has it ([unit-specific-goals](computer-players.toml#unit-specific-goals)), and is worth 0 without it. So asking for a regiment never gets it, but while the goal holds it, the computer's other goals don't use it.
+Where the thing asked for is one the computer can put to work (a regiment, a lone unit, a building), the goal must first take it from whatever other goal has it ([unit-specific-goals](computer-players.toml#unit-specific-goals)), and is worth 0 without it. So asking for a regiment never gets it, and while the goal holds it the computer's other goals have to take it from there to use it ([own-thing-lost](computer-players.toml#own-thing-lost)).
 '''
 quirk = '''A request for something that can't be given can tie up a computer ally's regiment for as long as the goal comes out above 0. The goal was evidently meant for buildings only.'''
 

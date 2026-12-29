@@ -566,25 +566,26 @@ fn goals_are_paid_for_by_what_they_come_out_worth() {
 // computer-players#cost-counted-twice
 #[test]
 fn a_goal_settled_again_has_its_cost_counted_again() {
-    let mut w = builder();
-    let mut escort = testing::raised_company(&mut w, 1);
-    escort.place([12.0, 30.0], [0.0, 1.0]);
-    let r = w.add_organization(&escort);
-    let key = Key::Construct(0);
+    let mut w = contested();
     let kept = |w: &World| {
-        let mut p = planner(vec![mood()]);
-        let mut build = building_goal(vec![0, r], None);
-        build.cost = 250.0;
-        // It holds both, and loses one to a goal settled after it.
-        p.serve(Member::Organization(0), key.clone());
-        p.serve(Member::Organization(r), key.clone());
-        let mut other = building_goal(vec![r], None);
-        other.key = Key::Construct(1);
-        other.priority = 900.0;
-        let mut goals = vec![build, other];
+        // Wanting twice the strength there is, it comes to 500, below what's free.
+        let (mut p, mut both) = wants_both(2000.0, w);
+        let Work::Force { strength, .. } = &mut both.work else {
+            unreachable!()
+        };
+        strength.target *= 2.0;
+        strength.enough = strength.target;
+        both.cost = 250.0;
+        let key = both.key.clone();
+        let free = Goal {
+            key: Key::Research(Id::from("radar")),
+            priority: 1500.0,
+            cost: 0.0,
+            work: Work::Orders(Vec::new()),
+        };
+        let mut goals = vec![both, free];
         p.weigh(w, &mut goals);
         chooses(&mut p, w, goals);
-        assert_eq!(p.serving_of(r), Some(&Key::Construct(1)));
         p.carried_out(&key)
     };
     w.set_stockpile(1, 400.0);
@@ -632,6 +633,40 @@ fn no_room_for_a_company() -> (World, usize) {
     }
     let r = w.add_organization(&weak);
     (w, r)
+}
+
+// computer-players#own-thing-lost
+#[test]
+fn it_neither_disbands_nor_recruits_once_another_goal_has_what_it_would_disband() {
+    let (mut w, weak) = no_room_for_a_company();
+    w.set_stockpile(1, 1000.0);
+    rate(&mut w, "conscript", 50.0);
+    let recruit = |priority| Goal {
+        key: Key::Recruit(Id::from("company"), 1),
+        priority,
+        cost: 0.0,
+        work: Work::Replace {
+            organization: weak,
+            recruit: testing::commission(0, "company"),
+        },
+    };
+    let (key, defence) = (recruit(1.0).key, Key::Defend(0));
+    let goes = |priority: f32| {
+        let mut p = planner(vec![mood()]);
+        p.serve(Member::Organization(weak), defence.clone());
+        let mut goals = vec![recruit(priority), fight(0, false, 1000.0, &w)];
+        p.weigh(&w, &mut goals);
+        let orders = chooses(&mut p, &w, goals);
+        assert!(p.carried_out(&key));
+        let disbands = orders.contains(&Command::Disband { organization: weak });
+        let recruits = orders.contains(&testing::commission(0, "company"));
+        assert_eq!(disbands, recruits, "{orders:?}");
+        (p.serving_of(weak).cloned(), recruits)
+    };
+    // The defence takes it from below, though not from above for less than
+    // the recruit's priority.
+    assert_eq!(goes(100.0), (Some(defence.clone()), false));
+    assert_eq!(goes(5000.0), (Some(key.clone()), true));
 }
 
 #[test]
@@ -6666,6 +6701,94 @@ fn no_goal_takes_a_unit_off_its_recover_goal_before_thats_settled() {
     let key = goal.key.clone();
     p.choose(&picture, vec![goal]);
     assert_eq!(p.serving_of(ours), Some(&key));
+}
+
+// computer-players#settled-goal-reordering
+#[test]
+fn a_settled_goal_moves_past_its_neighbours_by_worth_until_one_it_cant_pass() {
+    let moved = |stored: &[f32], at: usize| {
+        let mut order: Vec<usize> = (0..stored.len()).collect();
+        let drops = super::choosing::reorder(&mut order, at, stored);
+        (order, drops)
+    };
+    // Down, stopping at the first that isn't worth more.
+    assert_eq!(
+        moved(&[500.0, 800.0, 300.0, 900.0], 0),
+        (vec![1, 0, 2, 3], true)
+    );
+    assert_eq!(moved(&[500.0, 500.0, 900.0], 0), (vec![0, 1, 2], false));
+    // Up, stopping at the first that isn't worth less, and then not down.
+    assert_eq!(
+        moved(&[100.0, 700.0, 300.0, 500.0, 900.0], 3),
+        (vec![0, 1, 3, 2, 4], false)
+    );
+    assert_eq!(moved(&[500.0, 500.0], 1), (vec![0, 1], false));
+}
+
+/// `goals` as `p` settles them in `w`, before units are shared again.
+fn settled(p: &Planner, w: &World, goals: Vec<Goal>) -> Vec<(Key, f32, Vec<Member>)> {
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    super::choosing::settled(p, &picture, goals)
+}
+
+/// A defence in [`contested`] with `priority`, wanting its engineer and its
+/// soldier, who's three quarters of what it wants, and a planner to which
+/// how far they are makes no difference.
+fn wants_both(priority: f32, w: &World) -> (Planner, Goal) {
+    let mut ego = mood();
+    ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+    let mut goal = fight(0, false, priority, w);
+    let Work::Force { strength, .. } = &mut goal.work else {
+        unreachable!()
+    };
+    strength.target = strength_of(w, 0) + strength_of(w, 2);
+    strength.enough = strength.target;
+    strength.exponent = 2.0;
+    (planner(vec![ego]), goal)
+}
+
+// computer-players#another-turn
+#[test]
+fn a_goal_that_drops_picks_up_what_the_goals_it_fell_below_let_go() {
+    let w = contested();
+    let (mut p, both) = wants_both(2000.0, &w);
+    // A site its engineer is at work on, which it can't pay for.
+    let mut site = building_goal(vec![0], None);
+    site.priority = 1500.0;
+    site.cost = 1e9;
+    let Work::Sent { order, .. } = &mut site.work else {
+        unreachable!()
+    };
+    *order = Command::Repair {
+        organization: 0,
+        piece: Piece::Building(0),
+    };
+    p.serve(Member::Organization(0), site.key.clone());
+    // The defence comes to 1125 without the engineer, so it goes after the
+    // site.
+    let [soldier, engineer] = [2, 0].map(Member::Organization);
+    let expected = [
+        (both.key.clone(), 2000.0, vec![soldier, engineer]),
+        (site.key.clone(), 0.0, vec![]),
+    ];
+    assert_eq!(settled(&p, &w, vec![both, site]), expected);
+}
+
+// computer-players#unit-lost-after-last-turn
+#[test]
+fn a_goal_that_loses_a_unit_after_its_last_turn_keeps_its_place_and_worth() {
+    let w = contested();
+    let (p, both) = wants_both(2000.0, &w);
+    // It gains a little more by the engineer than the 875 the defence loses.
+    let mut site = building_goal(vec![0], None);
+    site.priority = 900.0;
+    let [soldier, engineer] = [2, 0].map(Member::Organization);
+    let expected = [
+        (both.key.clone(), 2000.0, vec![soldier]),
+        (site.key.clone(), 900.0, vec![engineer]),
+    ];
+    assert_eq!(settled(&p, &w, vec![both, site]), expected);
 }
 
 // computer-players#carried-out-goals

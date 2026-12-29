@@ -11,10 +11,6 @@ use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, w
 use super::{air, economy, fighting, giving, liking, route};
 use crate::{Command, Order, Piece, Refused, Shelled, World};
 
-/// How many times one think settles a goal: once, and once more if units
-/// taken from it drop it below goals not yet settled.
-const MOST_VISITS: u8 = 2;
-
 /// How near an attack's target a unit gives it no direction to come from.
 const ON_TARGET: f32 = 0.0001;
 
@@ -157,6 +153,24 @@ pub(super) fn stored_at_start(planner: &Planner, picture: &Picture, goals: Vec<G
     Board::new(planner, picture, goals).stored
 }
 
+/// `goals` in the order settling leaves them in, each with its stored worth
+/// and its units, before units are shared again.
+#[cfg(test)]
+pub(super) fn settled(
+    planner: &Planner,
+    picture: &Picture,
+    goals: Vec<Goal>,
+) -> Vec<(Key, f32, Vec<Member>)> {
+    let mut board = Board::new(planner, picture, goals);
+    board.settle_all();
+    (board.order.iter())
+        .map(|&g| {
+            let key = board.goals[g].key.clone();
+            (key, board.stored[g], board.members[g].clone())
+        })
+        .collect()
+}
+
 /// The strength each fight of `goals` has as a think starts.
 #[cfg(test)]
 pub(super) fn strength_at_start(
@@ -184,17 +198,19 @@ struct Board<'a> {
     planner: &'a Planner,
     picture: &'a Picture<'a>,
     goals: Vec<Goal>,
-    /// Where each goal stands in the order: its priority until it's
-    /// settled, then the worth that left it with, 0 or less if it isn't
-    /// carried out.
-    rank: Vec<f32>,
+    /// The goals in order, highest first: by priority to start with, then as
+    /// settling moves them ([computer-players#settled-goal-reordering]).
+    ///
+    /// [computer-players#settled-goal-reordering]: ../../../../docs/spec/computer-players.toml
+    order: Vec<usize>,
     members: Vec<Vec<Member>>,
     /// The goal holding each unit.
     holder: HashMap<Member, usize>,
     /// The units on the goal they served before the think all through it.
     kept: HashSet<Member>,
     /// Each goal's stored worth: with the units it held at the start of
-    /// the think, then with those it ends up with once it's settled.
+    /// the think, then with those it ends up with once it's settled, when 0
+    /// or less means it isn't carried out.
     stored: Vec<f32>,
     /// For each fight, the steps from its region to every other.
     steps: Vec<Option<Vec<Option<u32>>>>,
@@ -213,9 +229,6 @@ struct Board<'a> {
     /// For each goal that takes any unit it fits, how each unit in `units`
     /// fits it.
     fits: Vec<Vec<Fit>>,
-    visits: Vec<u8>,
-    /// Whether each goal is settled for now.
-    settled: Vec<bool>,
     /// Whether each goal has its place in the queue it needs one in.
     placed: Vec<bool>,
     /// What this think has queued at each building.
@@ -289,10 +302,12 @@ impl<'a> Board<'a> {
         let units = member_facts(picture, combat, &all);
         let slot = (all.iter().enumerate()).map(|(i, &m)| (m, i)).collect();
         let fits = goal_fits(planner, picture, &goals, &all, &reaches);
+        let mut order: Vec<usize> = (0..n).rev().collect();
+        order.sort_by(|&a, &b| ranked(goals[b].priority).total_cmp(&ranked(goals[a].priority)));
         let mut board = Board {
             planner,
             picture,
-            rank: goals.iter().map(|g| ranked(g.priority)).collect(),
+            order,
             members: vec![Vec::new(); n],
             holder: HashMap::new(),
             kept: HashSet::new(),
@@ -304,8 +319,6 @@ impl<'a> Board<'a> {
             slot,
             units,
             fits,
-            visits: vec![0; n],
-            settled: vec![false; n],
             placed: vec![false; n],
             queued: HashMap::new(),
             blocking: route::blocking(picture),
@@ -320,7 +333,20 @@ impl<'a> Board<'a> {
         let index: HashMap<Key, usize> = (board.goals.iter().enumerate())
             .map(|(g, goal)| (goal.key.clone(), g))
             .collect();
+        // But what a recruit goal disbands is the recruit goal's from the
+        // start ([computer-players#disbanding-to-make-room]).
+        //
+        // [computer-players#disbanding-to-make-room]: ../../../../docs/spec/computer-players.toml
+        let disbanding: HashMap<Member, usize> = (board.goals.iter().enumerate())
+            .filter(|(_, goal)| matches!(goal.work, Work::Replace { .. }))
+            .filter_map(|(g, goal)| Some((goal.work.own()?, g)))
+            .collect();
         for m in board.all.clone() {
+            if let Some(&g) = disbanding.get(&m) {
+                board.holder.insert(m, g);
+                board.members[g].push(m);
+                continue;
+            }
             let held = planner.served(m).and_then(|k| index.get(k));
             if let Some(&g) = held
                 && board.serves(g, m)
@@ -329,7 +355,9 @@ impl<'a> Board<'a> {
                 board.members[g].push(m);
             }
         }
-        board.kept = board.holder.keys().copied().collect();
+        board.kept = (board.holder.keys().copied())
+            .filter(|m| !disbanding.contains_key(m))
+            .collect();
         board.strength = (0..n)
             .map(|g| {
                 (std::iter::once(&g).chain(&board.linked[g]))
@@ -546,12 +574,11 @@ impl<'a> Board<'a> {
                 self.best_single(g, set, |_| goal.priority)
             }
             Work::Recover { .. } => self.best_single(g, set, |_| 0.0),
-            Work::Replace { organization, .. } => {
-                match set.contains(&Member::Organization(*organization)) {
-                    true => goal.priority,
-                    false => 0.0,
-                }
-            }
+            // With what it disbands or without
+            // ([computer-players#own-thing-lost]).
+            //
+            // [computer-players#own-thing-lost]: ../../../../docs/spec/computer-players.toml
+            Work::Replace { .. } => goal.priority,
             // [computer-players#construct-in-progress] adds the bonus before
             // the escorts' curve, preferences and travel.
             //
@@ -701,7 +728,15 @@ impl<'a> Board<'a> {
 
     /// What taking unit `r` from goal `h` loses it from its stored worth,
     /// across the fights it's linked to.
+    ///
+    /// A recruit goal's loss of what it disbands is its priority, though
+    /// it's worth as much without ([computer-players#own-thing-lost]).
+    ///
+    /// [computer-players#own-thing-lost]: ../../../../docs/spec/computer-players.toml
     fn loss(&self, h: usize, r: Member) -> f32 {
+        if matches!(self.goals[h].work, Work::Replace { .. }) {
+            return self.goals[h].priority;
+        }
         -self.above_stored(h, -self.strength(r), |set| set.retain(|&m| m != r))
     }
 
@@ -788,34 +823,19 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// Moves unit `r` to goal `g`, from the goal holding it, which is met
-    /// again if it was settled.
+    /// Moves unit `r` to goal `g` from the goal holding it, if any, which
+    /// keeps its place and its stored worth
+    /// ([computer-players#unit-lost-after-last-turn]).
+    ///
+    /// [computer-players#unit-lost-after-last-turn]: ../../../../docs/spec/computer-players.toml
     fn take(&mut self, g: usize, r: Member) {
-        let left = self.leave(r);
+        self.leave(r);
         self.join(g, r);
-        let Some(h) = left else { return };
-        if self.settled[h] {
-            let worth = self.worth(h, &self.members[h]);
-            self.rank[h] = ranked(worth);
-            if self.rank[h] <= 0.0 {
-                self.unplace(h);
-            }
-            if self.visits[h] < MOST_VISITS {
-                self.settled[h] = false;
-            } else {
-                self.stored[h] = worth;
-                if self.rank[h] <= 0.0 {
-                    // Not met again, it isn't carried out, and what's left
-                    // on it is free for the rest.
-                    self.release(h);
-                }
-            }
-        }
     }
 
     /// Moves unit `r` to goal `g`, which is about it alone, from the goal
-    /// holding it. That one keeps its place in the order, and isn't met
-    /// again for it ([computer-players#unit-specific-goals]).
+    /// holding it. That one is weighed again at once, but keeps its place in
+    /// the order ([computer-players#unit-specific-goals]).
     ///
     /// [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
     fn take_own(&mut self, g: usize, r: Member) {
@@ -827,10 +847,6 @@ impl<'a> Board<'a> {
         if worth <= 0.0 {
             self.release(h);
             self.unplace(h);
-            // One whose turn is still to come has it all the same.
-            if self.settled[h] {
-                self.rank[h] = worth;
-            }
         }
     }
 
@@ -883,14 +899,6 @@ impl<'a> Board<'a> {
             }
             return;
         }
-        // What it makes room by disbanding it holds whatever it served.
-        if let Work::Replace { organization, .. } = self.goals[g].work {
-            let r = Member::Organization(organization);
-            if self.holder.get(&r) != Some(&g) {
-                self.take(g, r);
-            }
-            return;
-        }
         // Nothing to look for when nothing could serve it.
         if !self.wants_more(g) || !self.all.iter().any(|&m| self.serves(g, m)) {
             return;
@@ -901,14 +909,12 @@ impl<'a> Board<'a> {
         // Escorts can't join before there's someone to escort.
         free.sort_by_key(|&r| !self.works(g, r));
         self.take_any(g, free);
-        let others = |board: &Self, above: bool| {
-            let mut out: Vec<usize> = (0..board.goals.len())
-                .filter(|&h| h != g && (board.rank[h] >= board.rank[g]) == above)
-                .collect();
-            out.sort_by(|&a, &b| board.rank[a].total_cmp(&board.rank[b]));
-            out
-        };
-        for h in others(self, false) {
+        // Both from the lowest up.
+        let order = self.order.clone();
+        let mut above = order.rsplit(|&h| h == g);
+        let below = above.next().unwrap_or_default().iter().rev().copied();
+        let above = above.next().unwrap_or_default().iter().rev().copied();
+        for h in below {
             if !self.wants_more(g) {
                 return;
             }
@@ -918,7 +924,7 @@ impl<'a> Board<'a> {
             theirs.sort_by_key(|&r| !self.works(g, r));
             self.take_any(g, theirs);
         }
-        for h in others(self, true) {
+        for h in above {
             for r in self.members[h].clone() {
                 if !self.wants_more(g) {
                     return;
@@ -953,9 +959,12 @@ impl<'a> Board<'a> {
     }
 
     /// Settles each goal in turn, highest-ranked first, setting aside what
-    /// those worth carrying out cost ([computer-players#goal-payment]).
+    /// those worth carrying out cost ([computer-players#goal-payment]). One
+    /// that comes out below goals still to come has another turn after them
+    /// ([computer-players#another-turn]).
     ///
     /// [computer-players#goal-payment]: ../../../../docs/spec/computer-players.toml
+    /// [computer-players#another-turn]: ../../../../docs/spec/computer-players.toml
     fn settle_all(&mut self) {
         let world = self.picture.world;
         let engine = &self.planner.ego().goal_engine;
@@ -963,13 +972,9 @@ impl<'a> Board<'a> {
         let income = self.picture.money_rate().max(0.0) * saving_time / 60.0;
         let mut left = world.stockpile(self.picture.player) + income;
         let most_queued = engine.build_queue_max_items.max(1) as usize;
-        loop {
-            let next = (0..self.goals.len())
-                .filter(|&g| !self.settled[g])
-                .max_by(|&a, &b| self.rank[a].total_cmp(&self.rank[b]));
-            let Some(g) = next else { break };
-            self.visits[g] += 1;
-            self.settled[g] = true;
+        // Those before `at` have had their last turn.
+        let mut at = 0;
+        while let Some(&g) = self.order.get(at) {
             self.fill(g);
             let mut worth = self.worth(g, &self.members[g]);
             let goal = &self.goals[g];
@@ -1005,7 +1010,10 @@ impl<'a> Board<'a> {
                 self.release(g);
                 self.unplace(g);
             }
-            self.rank[g] = ranked(worth);
+            let drops = self.carried(g) && reorder(&mut self.order, at, &self.stored);
+            if !drops {
+                at += 1;
+            }
         }
     }
 
@@ -1038,6 +1046,11 @@ impl<'a> Board<'a> {
         }
     }
 
+    /// Whether goal `g`, once settled, is carried out.
+    fn carried(&self, g: usize) -> bool {
+        ranked(self.stored[g]) > 0.0
+    }
+
     /// Gives each goal carried out another turn at the units, highest worth
     /// first: at the free ones, then at those of each goal below it
     /// ([computer-players#units-shared-again]). Their costs needn't
@@ -1045,9 +1058,9 @@ impl<'a> Board<'a> {
     ///
     /// [computer-players#units-shared-again]: ../../../../docs/spec/computer-players.toml
     fn share_again(&mut self) {
-        let order = self.carried_by(&self.rank);
+        let order = self.all_carried();
         for (i, &g) in order.iter().enumerate() {
-            if self.rank[g] <= 0.0 {
+            if !self.carried(g) {
                 continue;
             }
             if self.goals[g].work.own().is_some() {
@@ -1059,10 +1072,10 @@ impl<'a> Board<'a> {
             }
             self.take_free(g);
             for &h in &order[i + 1..] {
-                if self.rank[g] <= 0.0 {
+                if !self.carried(g) {
                     break;
                 }
-                if self.rank[h] > 0.0 && self.shares(h) {
+                if self.carried(h) && self.shares(h) {
                     self.trade(g, h);
                     self.drop_worthless(g);
                     self.drop_worthless(h);
@@ -1071,13 +1084,11 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// The goals carried out, highest first by what `by` has for each.
-    fn carried_by(&self, by: &[f32]) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.goals.len())
-            .filter(|&g| self.rank[g] > 0.0)
-            .collect();
-        order.sort_by(|&a, &b| ranked(by[b]).total_cmp(&ranked(by[a])));
-        order
+    /// The goals carried out, in the order settling left them in.
+    fn all_carried(&self) -> Vec<usize> {
+        (self.order.iter().copied())
+            .filter(|&g| self.carried(g))
+            .collect()
     }
 
     /// Whether goal `g` shares units with others, rather than using none or
@@ -1216,7 +1227,7 @@ impl<'a> Board<'a> {
         };
         for &h in order {
             let about = self.goals[h].work.own() == Some(r);
-            if h == g || self.rank[h] <= 0.0 || !(about || self.shares(h) && self.usable(h, r)) {
+            if h == g || !self.carried(h) || !(about || self.shares(h) && self.usable(h, r)) {
                 continue;
             }
             let gain = match about {
@@ -1227,7 +1238,7 @@ impl<'a> Board<'a> {
                 self.leave(r);
                 self.join(h, r);
                 self.weigh_again(h);
-                self.weigh_again(g);
+                self.stored[g] = 0.0;
                 self.drop_worthless(g);
                 return;
             }
@@ -1237,12 +1248,11 @@ impl<'a> Board<'a> {
     /// Sets goal `g`'s worth again by the units now on it.
     fn weigh_again(&mut self, g: usize) {
         self.stored[g] = self.worth(g, &self.members[g]);
-        self.rank[g] = ranked(self.stored[g]);
     }
 
     /// Lets goal `g`'s units go if it's no longer worth carrying out.
     fn drop_worthless(&mut self, g: usize) {
-        if self.rank[g] <= 0.0 {
+        if !self.carried(g) {
             self.release(g);
             self.unplace(g);
         }
@@ -1388,12 +1398,21 @@ impl<'a> Board<'a> {
         let world = picture.world;
         let mut given: Vec<Command> = Vec::new();
         let mut sent_at = None;
+        let holds_own = (goal.work.own()).is_some_and(|m| self.members[g].contains(&m));
         match &goal.work {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
-            Work::Pack { building } => given.push(Command::Pack {
-                building: *building,
-            }),
+            // Neither this nor a recruit goal acts on its thing once
+            // another goal has it ([computer-players#own-thing-lost]).
+            //
+            // [computer-players#own-thing-lost]: ../../../../docs/spec/computer-players.toml
+            Work::Pack { building } => {
+                if holds_own {
+                    given.push(Command::Pack {
+                        building: *building,
+                    });
+                }
+            }
             // Sent apart, a gift once what's left for it is known.
             Work::Gift { .. } | Work::Recover { .. } | Work::GiveThing { .. } => {}
             Work::Sent { order, busy, .. } => {
@@ -1423,14 +1442,11 @@ impl<'a> Board<'a> {
                     organization: *organization,
                 };
                 // The recruit may only fit once the other's gone.
-                let room = world.check(picture.player, &disband).is_ok();
-                if room {
-                    given.push(disband);
-                }
-                if world.check(picture.player, recruit).is_ok()
-                    || (room && with_room(world, picture.player, recruit))
+                if holds_own
+                    && world.check(picture.player, &disband).is_ok()
+                    && with_room(world, picture.player, recruit)
                 {
-                    given.push(recruit.clone());
+                    given.extend([disband, recruit.clone()]);
                 }
                 return (as_one(given), None);
             }
@@ -1518,7 +1534,8 @@ impl<'a> Board<'a> {
     /// [computer-players#unpaid-goal]: ../../../../docs/spec/computer-players.toml
     fn carry_out(mut self) -> Chosen {
         let picture = self.picture;
-        let order = self.carried_by(&self.stored);
+        let mut order = self.all_carried();
+        order.sort_by(|&a, &b| ranked(self.stored[b]).total_cmp(&ranked(self.stored[a])));
         let mut orders = Vec::new();
         let mut serving = HashMap::new();
         let mut carried = Vec::new();
@@ -1677,6 +1694,26 @@ impl<'a> Board<'a> {
             fights: Fights(fights),
         }
     }
+}
+
+/// Moves the goal at `at` in `order`, just settled, to suit its worth in
+/// `stored`, and answers whether that's down, below goals still to come
+/// ([computer-players#settled-goal-reordering]).
+///
+/// [computer-players#settled-goal-reordering]: ../../../../docs/spec/computer-players.toml
+pub(super) fn reorder(order: &mut [usize], at: usize, stored: &[f32]) -> bool {
+    let worth = |g: usize| ranked(stored[g]);
+    let own = worth(order[at]);
+    let above = order[..at].iter().rev();
+    let up = above.take_while(|&&h| worth(h) < own).count();
+    if up > 0 {
+        order[at - up..=at].rotate_right(1);
+        return false;
+    }
+    let below = order[at + 1..].iter();
+    let down = below.take_while(|&&h| worth(h) > own).count();
+    order[at..=at + down].rotate_left(1);
+    down > 0
 }
 
 /// Where a goal of `worth` stands in the order: one with no value below
