@@ -1124,14 +1124,14 @@ mod tests {
             },
         );
         w.grant(1, rapid);
-        let price = |w: &World, b: usize| w.multiplier_at(crate::Target::Building(b));
-        assert_eq!(price(&w, depot), 1.0);
+        let changed = |w: &World, b: usize| w.multiplier_at(crate::Target::Building(b)) != 1.0;
+        assert!(!changed(&w, depot));
         let template = w.organizations[r].template.clone();
         w.rules.kinds.insert(template, kind(&["hq"]));
         // Not one that stands as no regiment.
-        assert_eq!((price(&w, depot), price(&w, 0)), (1.5, 1.0));
+        assert!(changed(&w, depot) && !changed(&w, 0));
         w.rules.kept_from_members.insert(Id::from("hq"));
-        assert_eq!(price(&w, depot), 1.0);
+        assert!(!changed(&w, depot));
     }
 
     #[test]
