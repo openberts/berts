@@ -809,7 +809,7 @@ tags = ["code", "data"]
 text = '''
 Military Gear Up's crate (`ger_infantry_supplies`, `rus_infantry_supplies`), Rapid Deployment's pallet (`deployment_crates`, appearing at once at the nearest clear spot) and Assembly Line's parts (`assembly_parts`, appearing at the exact point) each give the side a technology while they stand. Each has 3000 health and no defense, can be shot, and loses 10 a second, so it lasts 300 seconds.
 - Military Gear Up: `military_gearup_tech`, infantry +20% maximum health.
-- Rapid Deployment: `rapid_deployment_tech`, `RECRUIT_COST` +0.10 on things with `hq`. Only the Division HQ regiments carry `hq`, and a recruit's cost goes by the recruiting building's multipliers, which the Division HQ buildings never get, so it changes no cost ([economy](economy.toml#paying-for-commissions)).
+- Rapid Deployment: `rapid_deployment_tech`, `RECRUIT_COST` +0.10 on things with `hq`: every Division HQ's recruits are 10% cheaper ([economy](economy.toml#aa-recruit-cost-technologies)).
 - Assembly Line: `assembly_line_tech`, vehicles +15% maximum health.
 - The technology is gained when the crate appears (a falling crate already counts) and lost when it goes, with the usual "technology gained" and "technology lost" lines ([research](research.toml)). Maximum health rises and falls with it, keeping each unit's share of health. A second crate of the same kind adds nothing and says nothing; the technology stays until the last of them is gone. A scenario that bars the technology bars it here too.
 '''

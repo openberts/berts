@@ -328,7 +328,7 @@ A regiment hands down to its units every property it holds, as it gains it, unle
 - its activity's property (Guarding, Chasing, Reforming, Routing, Engaged), Exhausted and Targeted;
 - entrenchment, by kind: infantry take `infantry_entrench` and vehicles `vehicle_entrench` ([stances](stances.toml));
 - its experience level's property ([morale](morale.toml#a-regiments-experience)), since no AA unit keeps experience of its own;
-- its side's technologies, which the unit already holds from the side in any case, so they add nothing to its row.
+- its side's technologies. The unit mostly holds these from the side already, so they add nothing to its row; those needing a property only the regiment lists ([movement](movement.toml#requirements-met-by-the-regiment)), such as Foraging's `org_unit`, show on the unit as on the regiment.
 '''
 
 [[topic.rule]]
@@ -351,7 +351,7 @@ text = '''Being under siege gives a unit no icon: `actor_state_contested` needs 
 [[topic.rule]]
 id = "unit-row-order"
 tags = ["code"]
-text = '''Order, oldest first, for a unit made with its regiment (on the map at the start, recruited, or grown back as a replacement): its template's properties, then its side's technologies, then what its regiment holds at that moment in the regiment's own order (terrain, the regiment's own properties, then its formation, activity and so on), leaving out any it already has. After that, whatever it or its regiment gains in play goes to the end, as it comes. So a German rifleman in a regiment on forest reads Infantry, then the side's technologies that fit infantry, then Forest, then the regiment's own, then its formation; when the regiment engages, its new formation and Engaged are added at the end, and the man's own engagement adds nothing more.'''
+text = '''Order, oldest first, for a unit made with its regiment (on the map at the start, recruited, or grown back as a replacement): its template's properties, then its side's technologies that it qualifies for by its own properties, then what its regiment holds at that moment in the regiment's own order (terrain, the regiment's own properties, its technologies, then its formation, activity and so on), leaving out any it already has. After that, whatever it or its regiment gains in play goes to the end, as it comes. So a German rifleman in a regiment on forest reads Infantry, then the side's technologies that fit infantry, then Forest, then the regiment's own, then its formation; when the regiment engages, its new formation and Engaged are added at the end, and the man's own engagement adds nothing more.'''
 
 [[topic.rule]]
 id = "unit-row-tints"

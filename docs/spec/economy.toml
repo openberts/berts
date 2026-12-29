@@ -160,7 +160,7 @@ text = '''
 Research: a technology with a `ResourceProductionModifier` adds its `[Production]` to every actor of that side that has the technology's `required_properties`, per actor. For example `tech_oil_production` gives +5 oil to each building with the `oil` property.
 - It's added whatever the actor's own production, none included: an actor with the property and an `EconomyComponent` gets the extra. So Oil Production also gives +5 oil to each motor pool and engineer brigade and to oil trucks, and Ammunition Production +5 ammo to artillery and engineer brigades and ammo trucks, as well as to the depots. Military Surplus (`tech_military_surplus`, `money`) gives +5 money to the Corps HQ and to every Division HQ regiment.
 - It counts only while the actor itself counts (Who produces): not on a disabled building or one under construction.
-- A regiment counts it once for itself and once more for each member that has it: the regiment holds the technology when it has the properties itself or any of its positions does (a member, or for an empty position the type that belongs there), and each member holds it by its own properties. So a regiment with two qualifying members gets the extra three times. In stock data only the Division HQ regiments qualify, by their own `money`, and their members (the HQ truck or building) have none of the economy properties, so each gets the extra once.
+- A regiment counts it once for itself and once more for each member that has it: the regiment holds the technology when it has the properties itself or any of its positions does (a member, or for an empty position the type that belongs there), and each member holds it if it has them, [handed down](movement.toml#requirements-met-by-the-regiment) ones included. So a regiment with two qualifying members gets the extra three times. In stock data only the Division HQ regiments qualify, by their own `money`, which isn't handed down, and their members (the HQ truck or building) have none of the economy properties, so each gets the extra once.
 '''
 
 [[topic.rule]]
@@ -426,7 +426,7 @@ text = '''
 What changes recruit costs in AA:
 - `tech_conscription` (`infhq`) makes recruits 20% cheaper at Infantry Division HQs only, `tech_mechanized_production` (`mechhq`) 15% at Mechanized ones and `tech_tank_production` (`armorhq`) 10% at Armor ones. The Infantry Division HQ truck carries `infhq` too, but recruits nothing.
 - A handicap's technology has no `required_properties`, so it scales everything every recruiter charges: the Division HQs and trucks a Corps HQ commissions, regiments at Division HQs, and the Corps HQ trucks a battleship lands.
-- Rapid Deployment (`rapid_deployment_tech`, `hq`) lands on the Division HQ regiments, which recruit nothing; the Division HQ buildings that do recruit don't carry `hq`. So it changes no cost.
+- Rapid Deployment (`rapid_deployment_tech`, `hq`) makes recruits 10% cheaper at every Division HQ: the `hq` is the HQ regiment's, which [hands it down](movement.toml#requirements-met-by-the-regiment) to its building. It adds to the others, so with Conscription an Infantry Division HQ charges 30% less. A Corps HQ belongs to no regiment and charges the same.
 '''
 
 [[topic.rule]]
