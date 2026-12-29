@@ -40,8 +40,8 @@ by TimeGate's Kevin Dill and Denis Papp (2005). [The games spec](spec/games.toml
 share and where they differ.
 
 > [!NOTE]
-> That paper also describes how the original's computer players work inside. It's cited here for
-> history only: [what to work from](../CONTRIBUTING.md#clean-room) doesn't include it.
+> That paper also describes how the original's computer players work inside, so it's a source for
+> the specs and [not one to code from](../CONTRIBUTING.md#clean-room).
 
 ## After it
 

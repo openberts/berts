@@ -255,7 +255,18 @@ text = '''Every other side that isn't independent is given a computer player as 
 [[topic.rule]]
 id = "trigger-computer-control"
 tags = ["code", "data"]
-text = '''Whether a computer player actually plays is then up to the map's triggers, which can switch a side's or a thing's computer control off and on ([triggers](triggers.toml#computer-control)); most missions switch the enemy off at the start and on later, and the Tutorial keeps it off.'''
+text = '''
+Whether a computer player actually plays is then up to the map's triggers, which can switch a side's or a thing's computer control off and on ([triggers](triggers.toml#computer-control)). Most missions switch some of the computer sides off as they start:
+- every one, for the whole mission: both tutorials and Allies 8 (Market Garden), the player's American ally included;
+- some for the whole mission, while the rest play: Allies 1, 2, 3, 5, 6, 7 and 9, and Axis 2, 3, 4, 8 and 10;
+- some or all until later: Allies 7 (20 minutes), 11 (7) and 12 (3), Axis 1 (10), 2 (5), 5 (the end of the intro) and 7 (when its countdown starts);
+- none: Allies 4 and 10, and Axis 6, 9, 11 and 12.
+'''
+
+[[topic.rule]]
+id = "computer-sides-in-play"
+tags = ["code", "data"]
+text = '''A side switched off builds, recruits and attacks nothing of its own accord: its units stand where they are and fight what comes in range, and only the mission's triggers move them. A side left on plays as it would in any match, by its profile ([computer players](computer-players.toml)): it isn't told the mission's objectives, and takes back units the triggers send somewhere ([trigger-orders-replaced](computer-players.toml#trigger-orders-replaced)). A mission can steer it only by the flares its triggers place ([triggers](triggers.toml)), as Allies 2 and 4 and Axis 8 and 10 do.'''
 
 [[topic.rule]]
 id = "no-handicaps"
