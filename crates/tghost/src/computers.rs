@@ -156,8 +156,8 @@ impl Profiles {
         }
     }
 
-    /// How far into a period side `player`'s computer player plans its
-    /// second time early: the i-th of the n chosen for at launch by
+    /// How much of a period early side `player`'s computer player thinks
+    /// its second time: the i-th of the n chosen for at launch by
     /// i / (n + 1) of one ([computer-players#think-staggering]). Any other
     /// side, given one at random or taken over, takes the midpoint of a gap
     /// between those, in side order, then of the gaps left, so that it

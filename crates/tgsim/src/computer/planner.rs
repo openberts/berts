@@ -364,7 +364,7 @@ pub struct Planner {
     /// The game time of its next plan and reaction.
     next_plan: f32,
     next_react: f32,
-    /// The share of a period early its second plan comes.
+    /// The share of a period early its second plan and reaction come.
     stagger: f32,
     planned: u32,
     reacted: bool,
@@ -472,8 +472,8 @@ fn early(world: &World, player: u32, most: usize, until: f32) -> bool {
 
 impl Planner {
     /// A computer player playing by `profile`, drawing its chances from
-    /// `seed`, its plans after the first coming `stagger` of a period
-    /// early so that several don't plan together.
+    /// `seed`, its plans and reactions after the first coming `stagger` of
+    /// a period early so that several don't think together.
     pub fn new(profile: Arc<Profile>, seed: u64, stagger: f32) -> Planner {
         Planner {
             profile,
@@ -1035,6 +1035,7 @@ impl ComputerPlayer for Planner {
             batches.push(self.batch(orders, wait));
             let period = self.plan_period();
             self.next_plan = now + period;
+            // computer-players#think-staggering
             if first {
                 self.next_plan -= period * self.stagger;
             }
@@ -1048,7 +1049,11 @@ impl ComputerPlayer for Planner {
             orders.truncate(self.profile.max_rai_commands);
             let wait = self.ego().reactive_ai.reaction_time;
             batches.push(self.batch(orders, wait));
-            self.next_react = now + self.react_period();
+            let period = self.react_period();
+            self.next_react = now + period;
+            if first {
+                self.next_react -= period * self.stagger;
+            }
             turns.reactions.came(player, now, self.next_react, gap);
             self.reacted = true;
         }
