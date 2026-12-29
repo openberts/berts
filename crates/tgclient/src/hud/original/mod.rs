@@ -176,7 +176,7 @@ impl Plugin for OriginalHudPlugin {
                         chat::list.run_if(resource_exists::<crate::Orders>),
                         chat::light,
                     )
-                        .after(crate::chat::close_list),
+                        .after(crate::chat::tell),
                     file_dialog::show_rows,
                     file_dialog::fill_preview
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),

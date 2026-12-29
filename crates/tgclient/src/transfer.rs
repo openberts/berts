@@ -8,7 +8,9 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use crate::actions::Page;
+use crate::components::{Control, ControlOf};
 use crate::confirm;
+use crate::drawn::{self, Draws};
 use crate::fields::{Field, Focused, field};
 use crate::ui::{self, Font};
 use crate::{Orders, Screen, Sim};
@@ -44,9 +46,13 @@ pub(crate) enum Way {
 /// The box's amount field, and whose stockpile caps its step up: for
 /// Give the player's own, for Request the ally's.
 #[derive(Component)]
-struct Amount {
+pub(crate) struct Amount {
     capped_by: u32,
 }
+
+/// The control for the amount, which says what's typed.
+#[derive(Component)]
+pub(crate) struct AmountControl;
 
 /// Puts the box up for `player` to give `ally` money or ask it for some.
 pub(crate) fn open(
@@ -65,12 +71,17 @@ pub(crate) fn open(
         digits: true,
         ..Field::new("0", LONGEST)
     };
+    let described = Control::new("transfer.amount", &typing.text);
+    let control = commands
+        .spawn((described, AmountControl, ControlOf(asked.root())))
+        .observe(press_amount)
+        .id();
     let amount = commands
         .spawn((
             ChildOf(asked.dialog()),
             field(typing, percent(100)),
             Amount { capped_by },
-            ui::called("transfer.amount"),
+            Draws(control),
         ))
         .id();
     commands.insert_resource(Focused(Some(amount)));
@@ -92,21 +103,20 @@ pub(crate) fn open(
             ..ui::padded()
         };
         let words = format!("{by:+}");
-        commands
-            .spawn((
-                ChildOf(row),
-                ui::shaped_button(words, Font::Large, node),
-                ui::called(id),
-            ))
-            .observe(
-                move |_: On<Activate>, mut fields: Query<(&mut Field, &Amount)>, sim: Res<Sim>| {
-                    for (mut field, amount) in &mut fields {
-                        let cap = sim.0.stockpile(amount.capped_by).floor() as i64;
-                        field.text = stepped(&field.text, by, cap).to_string();
-                        field.selected = false;
-                    }
-                },
-            );
+        let step =
+            move |_: On<Activate>, mut fields: Query<(&mut Field, &Amount)>, sim: Res<Sim>| {
+                for (mut field, amount) in &mut fields {
+                    let cap = sim.0.stockpile(amount.capped_by).floor() as i64;
+                    field.text = stepped(&field.text, by, cap).to_string();
+                    field.selected = false;
+                }
+            };
+        let control = commands
+            .spawn((Control::new(id, &words), ControlOf(asked.root())))
+            .observe(step)
+            .id();
+        let button = ui::shaped_button(words, Font::Large, node);
+        drawn::draws(&mut commands.spawn((ChildOf(row), button)), control);
     }
     let ok = move |_: On<Activate>,
                    fields: Query<&Field, With<Amount>>,
@@ -140,6 +150,25 @@ pub(crate) fn open(
         confirm::nothing,
     );
     confirm::cancels(commands, cancel);
+}
+
+/// Gives the keyboard to the amount, as pressing it does.
+fn press_amount(_: On<Activate>, mut commands: Commands, amounts: Query<Entity, With<Amount>>) {
+    for entity in &amounts {
+        commands.trigger(Activate { entity });
+    }
+}
+
+/// Has the amount's control say what's typed.
+pub(crate) fn follow_typing(
+    amounts: Query<&Field, (With<Amount>, Changed<Field>)>,
+    mut controls: Query<&mut Control, With<AmountControl>>,
+) {
+    for field in &amounts {
+        for mut control in &mut controls {
+            control.words.clone_from(&field.text);
+        }
+    }
 }
 
 /// The amount typed: digits alone, too few to overflow.
@@ -180,7 +209,8 @@ mod tests {
             .init_resource::<Focused>()
             .insert_resource(orders)
             .insert_resource(Sim(world))
-            .insert_resource(Page::Team(Target::Side(2)));
+            .insert_resource(Page::Team(Target::Side(2)))
+            .add_systems(Update, follow_typing);
         let words = Words {
             title: "Resource Amount".into(),
             step: 25,
@@ -201,23 +231,7 @@ mod tests {
 
     fn press(app: &mut App, id: &str) {
         let world = app.world_mut();
-        let pressed = match id {
-            "transfer.ok" | "transfer.cancel" => {
-                let mut answers = world.query::<(Entity, &crate::components::Control)>();
-                (answers.iter(world))
-                    .find(|(_, a)| a.id == id)
-                    .map(|(e, _)| e)
-            }
-            _ => {
-                let mut buttons = world.query::<(Entity, &ui::ButtonId)>();
-                (buttons.iter(world))
-                    .find(|(_, b)| **b == ui::called(id))
-                    .map(|(e, _)| e)
-            }
-        };
-        world.trigger(Activate {
-            entity: pressed.expect("no such button"),
-        });
+        crate::components::activate(world, id).expect("no such control");
         app.update();
     }
 
@@ -250,6 +264,9 @@ mod tests {
         assert_eq!(amount(&mut app), "60");
         press(&mut app, "transfer.less");
         assert_eq!(amount(&mut app), "35");
+        app.update();
+        let control = crate::components::read(app.world_mut(), "transfer.amount");
+        assert_eq!(control.unwrap().words, "35");
         press(&mut app, "transfer.ok");
         let command = tgsim::Command::GiveResources {
             to: 2,

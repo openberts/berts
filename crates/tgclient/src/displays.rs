@@ -12,7 +12,8 @@ use bevy::ui_widgets::ScrollArea;
 use tgdata::GameData;
 use tgrender::textures;
 
-use crate::intent::{Asked, Asks, Intent};
+use crate::hud::controls::{self, HudControl};
+use crate::intent::{Asked, Intent};
 use crate::ui::Blocks;
 use crate::ui::{self, Font, Ink, Surface, label};
 use crate::{Orders, PerMatch, Screen};
@@ -74,10 +75,6 @@ impl Panel {
         }
     }
 }
-
-/// What scripts call the button that closes the panel that's up, in either
-/// interface.
-pub(crate) const CLOSE: &str = "panel.close";
 
 /// Which panel's up, and whether opening it paused the match.
 #[derive(Resource, Default)]
@@ -250,11 +247,10 @@ pub fn spawn_window(commands: &mut Commands, window: Window) -> (Entity, Entity)
                     ..default()
                 })
                 .with_children(|row| {
-                    row.spawn((
-                        ui::button("Close", Font::Hud),
-                        ui::called(CLOSE),
-                        Asks::new(panel.keys().1),
-                    ));
+                    let mut close = row.spawn(ui::button("Close", Font::Hud));
+                    let button = close.id();
+                    let close = &mut close.commands_mut().entity(button);
+                    controls::draws(close, HudControl::Close(panel));
                 });
         })
         .id();
@@ -429,6 +425,7 @@ mod tests {
     use tgdata::Hotkey;
 
     use super::*;
+    use crate::intent::Asks;
     use crate::keys::Bindings;
     use crate::pause::{self, PausePlugin};
 
