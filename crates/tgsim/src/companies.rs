@@ -215,6 +215,7 @@ pub(crate) mod tests {
             centre: 50,
             structures: Vec::new(),
             walls: Vec::new(),
+            layout: None,
         });
         let unit = |id, template: &str, x| {
             let mut m = member(id, [x, 0.0], 3.0);
@@ -617,6 +618,7 @@ pub(crate) mod tests {
             centre: 70,
             structures: Vec::new(),
             walls: Vec::new(),
+            layout: None,
         });
         assert_eq!(recruited(&mut w), Err(Refused::Lacking));
     }

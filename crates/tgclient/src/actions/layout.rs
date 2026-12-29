@@ -92,6 +92,10 @@ pub(crate) struct BuildingButtons<'a> {
     /// Where a settlement's militia switch goes, and whether it sends them
     /// out.
     sally: Option<(Place, bool)>,
+    /// Where a settlement's Build Structure button goes, while it can
+    /// build any, and whether it can have each structure it builds now.
+    structure: Option<Place>,
+    structures: &'a [bool],
 }
 
 /// Where the selected lone units' buttons beside their orders go: the
@@ -221,8 +225,14 @@ pub(crate) fn builder(sim: &tgsim::World, selected: &[usize]) -> Option<usize> {
         .find(|&r| sim.organizations[r].unpacks.is_none() && !sim.buildable(r).is_empty())
 }
 
-/// What the Build menu offers the selection.
-pub(crate) fn builds(sim: &tgsim::World, selected: &[usize]) -> Vec<Id> {
+/// What the selection's Build menu lists: what the selected organizations
+/// can build, or every structure of the settlement whose centre is the
+/// selected `building`, whether or not it can have it now.
+pub(crate) fn builds(sim: &tgsim::World, selected: &[usize], building: Option<usize>) -> Vec<Id> {
+    if let Some(settlement) = building.and_then(|b| sim.settlement_of(b)) {
+        let structures = sim.structures_offered(settlement);
+        return structures.into_iter().map(|(id, _)| id).collect();
+    }
     let mut out = builder(sim, selected).map_or(Vec::new(), |r| sim.buildable(r));
     out.retain(|t| sim.rules().buildable.contains_key(t));
     out
@@ -370,6 +380,7 @@ pub(crate) fn layout(
             | Page::AirRecon
             | Page::Delivering(_)
             | Page::Placing(_)
+            | Page::PlacingStructure(_)
     );
     let mut out = [None; SLOTS];
     match (page, building) {
@@ -409,6 +420,11 @@ pub(crate) fn layout(
                     b.sally.map(|(place, _)| place),
                     Entry::Sally(b.sally.is_some_and(|(_, on)| on)),
                 ),
+                (
+                    b.structure.is_some(),
+                    b.structure,
+                    Entry::Open(Menu::Structures),
+                ),
                 (true, b.air_attack, Entry::AirAttack),
                 (true, b.air_recon, Entry::AirRecon),
                 (true, b.escort, Entry::Escort),
@@ -427,6 +443,12 @@ pub(crate) fn layout(
         (Page::Menu(Menu::Build), None) => {
             for (i, slot) in (0..builds).zip(&mut out[..MENU_CANCEL]) {
                 *slot = Some(Entry::Build(i));
+            }
+            out[MENU_CANCEL] = Some(Entry::Cancel);
+        }
+        (Page::Menu(Menu::Structures), Some(b)) => {
+            for ((i, &offered), slot) in (b.structures.iter().enumerate()).zip(&mut out) {
+                *slot = offered.then_some(Entry::Structure(i));
             }
             out[MENU_CANCEL] = Some(Entry::Cancel);
         }
@@ -577,6 +599,7 @@ pub(crate) fn ready(
         | Entry::CommandAll
         | Entry::Sell
         | Entry::Build(_)
+        | Entry::Structure(_)
         | Entry::CancelSite
         | Entry::CancelFlare
         | Entry::CustomCompany
@@ -653,7 +676,12 @@ pub(super) fn contents(
     };
     researches.truncate(list.len());
     let order_slots: Vec<Option<Place>> = looks.orders.iter().map(|(s, _)| *s).collect();
-    let builds = builds(sim, selected);
+    let builds = builds(sim, selected, building);
+    let structures: Vec<bool> = (building.and_then(|b| sim.settlement_of(b)))
+        .map_or_else(Vec::new, |s| sim.structures_offered(s))
+        .into_iter()
+        .map(|(_, offered)| offered)
+        .collect();
     let allies = allies(sim, local);
     let team_places: Vec<Option<Place>> = (looks.team.iter())
         .map(|t| match page.team() {
@@ -709,6 +737,8 @@ pub(super) fn contents(
                         let may = local.is_some_and(|p| sim.check(p, &sally).is_ok());
                         (looks.sally(on).0.filter(|_| may)).map(|place| (place, on))
                     },
+                    structure: looks.structure.0.filter(|_| sim.builds_structures(b)),
+                    structures: &structures,
                 }
             }),
             building.is_none().then(|| {
@@ -1217,6 +1247,8 @@ mod tests {
             air_recon: None,
             escort: None,
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let grid = layout(Page::Orders, &GAME, &all, Some(site), None, false, 0, None);
         assert_eq!(grid[11], Some(Entry::CancelSite));
@@ -1468,6 +1500,8 @@ mod tests {
             air_recon: None,
             escort: None,
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let grid = layout(
             Page::Orders,
@@ -1565,6 +1599,8 @@ mod tests {
             air_recon: None,
             escort: None,
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let grid = layout(
             Page::Orders,
@@ -1724,6 +1760,8 @@ mod tests {
             air_recon: None,
             escort: None,
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let grid = layout(
             Page::Orders,
@@ -1799,6 +1837,8 @@ mod tests {
                 air_recon: None,
                 escort: None,
                 sally: at(4).map(|place| (place, on)),
+                structure: None,
+                structures: &[],
             };
             let all = [true; ORDERS.len()];
             let grid = layout(
@@ -1813,6 +1853,51 @@ mod tests {
             );
             assert_eq!(grid[4], Some(Entry::Sally(on)));
         }
+    }
+
+    #[test]
+    fn a_settlements_structures_keep_their_slots_empty_while_it_cant_have_them() {
+        // `settlements#build-structure-offered`,
+        // `settlements#build-structure-entries`
+        let centre = |structure| BuildingButtons {
+            deploy: at(0),
+            location: None,
+            recruits: &[],
+            research: None,
+            researches: &[],
+            rally: None,
+            pack: None,
+            sell: None,
+            disband: None,
+            site: None,
+            air_attack: None,
+            air_recon: None,
+            escort: None,
+            sally: None,
+            structure,
+            structures: &[true, false, true],
+        };
+        let grid = |page, structure| {
+            let all = [true; ORDERS.len()];
+            layout(
+                page,
+                &GAME,
+                &all,
+                Some(centre(structure)),
+                None,
+                false,
+                0,
+                None,
+            )
+        };
+        let orders = grid(Page::Orders, at(1));
+        assert_eq!(orders[1], Some(Entry::Open(Menu::Structures)));
+        assert!(grid(Page::Orders, None).iter().all(Option::is_none));
+        let menu = grid(Page::Menu(Menu::Structures), at(1));
+        assert_eq!(menu[0], Some(Entry::Structure(0)));
+        assert_eq!((menu[1], menu[2]), (None, Some(Entry::Structure(2))));
+        assert_eq!(menu[MENU_CANCEL], Some(Entry::Cancel));
+        assert_eq!(menu.iter().flatten().count(), 3);
     }
 
     #[test]
@@ -1832,6 +1917,8 @@ mod tests {
             air_recon: at(5),
             escort: at(9),
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let all = [true; ORDERS.len()];
         let grid = layout(
@@ -1914,6 +2001,8 @@ mod tests {
             air_recon: None,
             escort: None,
             sally: None,
+            structure: None,
+            structures: &[],
         };
         let grid = layout(
             Page::Orders,

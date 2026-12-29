@@ -834,6 +834,33 @@ pub struct SettlementComponent {
     pub placeholders: Option<WallPlaceholders>,
     /// The structures it can build besides its centres.
     pub available_structures: Option<AvailableStructures>,
+    /// The [`SettlementLayout`]s it may place them by.
+    pub structure_layouts: Option<StructureLayouts>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StructureLayouts {
+    #[serde(default)]
+    pub layout: Vec<StructureLayout>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StructureLayout {
+    pub layout_ids: Option<Id>,
+}
+
+/// Where a settlement's structures go when the game places them.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettlementLayout {
+    pub ids: Option<Id>,
+    #[serde(default)]
+    pub position: Vec<LayoutPosition>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LayoutPosition {
+    /// From the settlement.
+    pub pos: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1978,6 +2005,9 @@ pub struct SVars {
     /// The experience a side with a faction gains each second.
     pub experience_faction_gain_periodic: Option<f32>,
     pub building_padding_meters: Option<f32>,
+    /// How far from a settlement's centre a structure is placed for the
+    /// player, as a multiple of the two's sizes.
+    pub min_auto_construct_distance_from_settlement_center: Option<f32>,
     /// What a short-range route round what's near a unit keeps to: the
     /// fewest seconds between a unit's, the most cells looked at, and how
     /// many steps out moving units count and steps are swept.
@@ -2276,6 +2306,8 @@ pub struct UVars {
     /// Whether the options' Names, for the names effects put over things,
     /// starts on.
     pub view_show_vfx_object_name: Option<bool>,
+    /// Whether the game picks where a settlement's structures go.
+    pub ui_structure_auto_placement: Option<bool>,
     /// Whether damage and heal numbers start on.
     pub view_show_damage: Option<bool>,
     /// Whether the strip of control groups starts open.

@@ -98,22 +98,12 @@ impl Zones<'_> {
     /// [settlements#structure-inside-walls]: ../../../docs/spec/settlements.toml
     fn holds_structure(&self, new: &Newcomer) -> bool {
         let ground = new.ground;
-        // Here tiles go by their middles.
-        let under = |tile: &Tile| match ground.shape {
-            Shape::Point => false,
-            Shape::Circle { radius } => apart(ground.position, tile.centre()) < radius,
-            Shape::Rect { .. } => ground.distance(tile.centre()) == 0.0,
-        };
-        let tiles = || {
-            std::iter::once(Tile::at(ground.position))
-                .chain(spanned(ground.bounds(ground.shape)).filter(under))
-        };
         (self.claims.iter())
             .filter(|c| c.owner.is_some() && c.owner == new.owner)
             .filter(|c| self.within_walls(c, new.ground.position) && !self.on_wall(c, new.ground))
             .any(|c| {
                 let middle = Tile::at(c.position).centre();
-                tiles().all(|tile| apart(middle, tile.centre()) <= self.rules.radius)
+                tiles_under(ground).all(|tile| apart(middle, tile.centre()) <= self.rules.radius)
             })
     }
 
@@ -136,7 +126,7 @@ impl Zones<'_> {
 
     /// Whether `at` is inside the line of the walls of the settlement that
     /// makes `claim`, if it's one.
-    fn within_walls(&self, claim: &Claim, at: [f32; 2]) -> bool {
+    pub fn within_walls(&self, claim: &Claim, at: [f32; 2]) -> bool {
         let walls: Option<&Walls> = self.rules.walls.get(&claim.template);
         let [x, y] = claim.position;
         walls.is_some_and(|w| w.hold([at[0] - x, at[1] - y]))
@@ -163,6 +153,20 @@ impl Zones<'_> {
         let radius = self.rules.radius;
         Obstacle::new(at, [0.0, -1.0], Shape::Circle { radius })
     }
+}
+
+/// The tiles a structure on `ground` is on, going by their middles
+/// ([settlements#structure-inside-walls]).
+///
+/// [settlements#structure-inside-walls]: ../../../docs/spec/settlements.toml
+pub fn tiles_under(ground: &Obstacle) -> impl Iterator<Item = Tile> + '_ {
+    let under = |tile: &Tile| match ground.shape {
+        Shape::Point => false,
+        Shape::Circle { radius } => apart(ground.position, tile.centre()) < radius,
+        Shape::Rect { .. } => ground.distance(tile.centre()) == 0.0,
+    };
+    std::iter::once(Tile::at(ground.position))
+        .chain(spanned(ground.bounds(ground.shape)).filter(under))
 }
 
 /// Whether something of `template`, blocking, keeps settlements from

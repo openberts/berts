@@ -142,6 +142,7 @@ pub(crate) fn previewed(
         }),
         _ => None,
     };
+    let built = |i| builds(sim, selected, building).into_iter().nth(i);
     match hovered {
         Some(Entry::Recruit(i)) => (looks.menu(sim, recruiter).get(i)).and_then(|r| {
             Some(Previewed::Commission(
@@ -156,9 +157,9 @@ pub(crate) fn previewed(
         Some(Entry::Order(i)) if ORDERS[i].1 == Some(Give::Aim(Aim::Unpack)) => {
             unpacking.map(Previewed::Unpack)
         }
-        Some(Entry::Build(i)) => builds(sim, selected).get(i).cloned().map(Previewed::Build),
+        Some(Entry::Build(i) | Entry::Structure(i)) => built(i).map(Previewed::Build),
         _ => match page {
-            Page::Placing(i) => builds(sim, selected).get(i).cloned().map(Previewed::Build),
+            Page::Placing(i) | Page::PlacingStructure(i) => built(i).map(Previewed::Build),
             Page::Aiming(Aim::Unpack) => unpacking.map(Previewed::Unpack),
             Page::Delivering(_) => (looks.delivered(sim, recruiter, page))
                 .and_then(|r| Some(Previewed::Commission(recruiter?, Box::new(r.clone())))),
@@ -364,7 +365,7 @@ impl Grounds<'_> {
         let topics = looks.topics(sim, building);
         let list = building.map_or(&[][..], |b| sim.research_list(b));
         let list = &list[..list.len().min(topics.len())];
-        let builds = builds(sim, self.selected);
+        let builds = builds(sim, self.selected, building);
         // Why it can't be pressed, when that's down to the player.
         let mut why = None;
         let mut table = Vec::new();
@@ -398,7 +399,7 @@ impl Grounds<'_> {
                     only = Some(fill(&looks.research_requires, &with));
                 }
             }
-            Entry::Build(i) => {
+            Entry::Build(i) | Entry::Structure(i) => {
                 if let Some(b) = builds.get(i).and_then(|t| looks.buildable(t)) {
                     table.extend(b.economy.iter().cloned());
                     notes.extend(b.notes.iter().cloned());
@@ -511,8 +512,9 @@ fn prompted(
             prompt("Left click what to ask for")
         }
         (None, Page::Flaring(..)) => prompt("Left click what or where to flare"),
+        (None, Page::PlacingStructure(_)) => prompt("Left click where to build"),
         (None, Page::Placing(i)) => {
-            let built = builds(sim, selected).into_iter().nth(i);
+            let built = builds(sim, selected, None).into_iter().nth(i);
             prompt(
                 match built.is_some_and(|t| sim.rules().axis_locked.contains(&t)) {
                     true => "Left click where to build",

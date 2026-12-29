@@ -171,6 +171,11 @@ impl World {
             }
             Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Sally { building, .. } => self.may_sally(player, building),
+            Command::BuildStructure {
+                settlement,
+                ref template,
+                ..
+            } => self.may_build_structure(player, settlement, template),
             Command::Heard { ref command } => self.may_hear(command),
             Command::CutsceneEnded { ref video } => self.may_end_cutscene(video),
             Command::Ability { .. } | Command::Cheat(_) => Ok(()),
@@ -433,6 +438,14 @@ impl World {
             Command::Sally { building, on } => {
                 self.may_sally(player, building)?;
                 self.buildings[building].airbase.sallies = on;
+            }
+            Command::BuildStructure {
+                settlement,
+                template,
+                at,
+            } => {
+                self.may_build_structure(player, settlement, &template)?;
+                self.build_structure(player, settlement, template, at);
             }
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,

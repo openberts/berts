@@ -203,6 +203,7 @@ mod tests {
             centre: 50,
             structures: vec![51, 52, 53],
             walls: vec![Some(54), None, Some(55)],
+            layout: None,
         });
         let cost = tgdata::Economy {
             cost: amounts(&[("money", 40.0)]),

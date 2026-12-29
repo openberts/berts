@@ -58,6 +58,9 @@ impl World {
                 .map(|(t, role)| (role, tgmap::owner(t), t.head.template.as_str())),
         );
         world.settlements = map.settlements.clone();
+        for s in 0..world.settlements.len() {
+            world.give_layout(s);
+        }
         world.claims = map.claims.clone();
         world.badges = (map.things.iter())
             .filter_map(|t| {

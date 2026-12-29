@@ -13,21 +13,39 @@ use crate::{Loaded, Local, Orders, Selection, Sim};
 #[derive(Resource, Default)]
 pub struct Anchor(pub Option<[f32; 2]>);
 
+/// Whether the game picks where a settlement's structures go, as chosen
+/// in the options ([settlements#structure-place-choice]).
+///
+/// [settlements#structure-place-choice]: ../../../docs/spec/settlements.toml
+#[derive(Resource)]
+pub(crate) struct AutoPlacing(pub(crate) bool);
+
 /// What's being placed: its template, where and facing which way, and
 /// whether it would go up there; `None` while nothing is, or the cursor's
 /// off the map.
 pub(crate) fn placed(
     page: Page,
     sim: &tgsim::World,
-    selected: &[usize],
+    selection: &Selection,
     player: Option<u32>,
     anchor: Option<[f32; 2]>,
     cursor: Option<[f32; 2]>,
 ) -> Option<(tgdata::Id, [f32; 2], [f32; 2], bool)> {
+    if let Page::PlacingStructure(i) = page {
+        let b = selection.building()?;
+        let settlement = sim.settlement_of(b)?;
+        let template = actions::builds(sim, &[], Some(b)).into_iter().nth(i)?;
+        let building = sim.rules().buildable.get(&template)?;
+        // Pressed and dragged, it stays where it was pressed.
+        let at = sim.place_preview(building, anchor.or(cursor)?);
+        let facing = sim.buildings[b].facing;
+        let fits = player.is_some_and(|p| sim.room_for_structure(p, settlement, &template, at));
+        return Some((template, at, facing, fits));
+    }
     let Page::Placing(i) = page else {
         return None;
     };
-    let template = actions::builds(sim, selected).get(i)?.clone();
+    let template = (actions::builds(sim, selection.organizations(), None).into_iter()).nth(i)?;
     let building = sim.rules().buildable.get(&template);
     let snap = |at| building.map_or(at, |b| sim.place_preview(b, at));
     // Turned by where the mouse is, so a wobble across a tile line doesn't
@@ -65,7 +83,7 @@ pub fn place(
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
 ) {
-    if !matches!(*page, Page::Placing(_)) {
+    if !matches!(*page, Page::Placing(_) | Page::PlacingStructure(_)) {
         anchor.0 = None;
         return;
     }
@@ -91,13 +109,25 @@ pub fn place(
     let Some((template, at, facing, true)) = placed(
         *page,
         &sim.0,
-        selection.organizations(),
+        &selection,
         Some(player),
         Some(at),
         pointer.behind(&loaded.map.ground),
     ) else {
         return;
     };
+    if let Some(b) = selection.building() {
+        let build = (sim.0.settlement_of(b)).map(|settlement| tgsim::Command::BuildStructure {
+            settlement,
+            template,
+            at: Some(at),
+        });
+        if let Some(Err(e)) = build.map(|build| orders.give(&sim.0, player, build)) {
+            debug!("can't build a structure: {e:?}");
+        }
+        *page = Page::Orders;
+        return;
+    }
     let size = loaded.map.ground.size();
     orders.queue(crate::commanding::queuing(&keys));
     let mut sent = Vec::new();

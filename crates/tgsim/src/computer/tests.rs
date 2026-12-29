@@ -418,6 +418,7 @@ fn late_or_with_more_settlements_a_finished_building_waits_for_its_plan() {
                 centre,
                 structures: Vec::new(),
                 walls: Vec::new(),
+                layout: None,
             })
             .collect();
         w
@@ -3262,6 +3263,7 @@ fn neutral_buildings_draw_no_explorers_but_settlements_unseen_do() {
                 centre: 50,
                 structures: Vec::new(),
                 walls: Vec::new(),
+                layout: None,
             });
         }
         // The whole map starts explored, but no building's been seen.

@@ -48,6 +48,7 @@ command_ids! {
     AirRecon = "air_recon",
     Attach = "attach",
     Bombard = "bombard",
+    BuildStructure = "build_structure",
     CancelFlare = "cancel_flare",
     Construct = "construct",
     ConstructionCancel = "construction_cancel",
@@ -532,6 +533,12 @@ impl GameData {
     /// Whether names over things are shown as the options start.
     pub fn shows_object_names(&self) -> bool {
         self.uvar(|v| v.view_show_vfx_object_name).unwrap_or(true)
+    }
+
+    /// Whether the game picks where a settlement's structures go as the
+    /// options start; `None` for a game with no such choice.
+    pub fn places_structures(&self) -> Option<bool> {
+        self.uvar(|v| v.ui_structure_auto_placement)
     }
 
     /// Whether the options offer to show or hide names over things.

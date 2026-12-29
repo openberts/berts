@@ -107,6 +107,8 @@ const ESCORT_OFF: CommandId = CommandId::EscortOff;
 /// and keep them in again.
 const SALLY_FORTH: CommandId = CommandId::SallyForth;
 const RECALL: CommandId = CommandId::Recall;
+/// The command whose button opens a settlement's menu of structures.
+const BUILD_STRUCTURE: CommandId = CommandId::BuildStructure;
 /// The command that takes away the selected flare.
 const CANCEL_FLARE: CommandId = CommandId::CancelFlare;
 /// The command that sets where what a building commissions moves on to.
@@ -253,6 +255,9 @@ pub enum Page {
     /// selection put up there the entry at this index into its Build
     /// menu.
     Placing(usize),
+    /// Waiting for a click on the map to have the selected settlement put
+    /// up there the structure at this index into those it builds.
+    PlacingStructure(usize),
     /// One of the selected building's menus of what it recruits or
     /// researches.
     Menu(Menu),
@@ -287,6 +292,7 @@ impl Page {
                 | Page::AirRecon
                 | Page::Delivering(_)
                 | Page::Placing(_)
+                | Page::PlacingStructure(_)
                 | Page::Flaring(..)
         )
     }
@@ -318,13 +324,14 @@ pub enum Target {
 }
 
 /// Which of a building's menus something is in: Deploy for what comes out
-/// of it, Deploy to Location for what names a transport, and Research; or
-/// a regiment's Build menu.
+/// of it, Deploy to Location for what names a transport, Research, and
+/// Structures for what a settlement puts up; or a regiment's Build menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Menu {
     Deploy,
     Location,
     Research,
+    Structures,
     Build,
 }
 
@@ -381,6 +388,8 @@ pub enum Entry {
     CommandAll,
     /// Index into what the selection can build.
     Build(usize),
+    /// Index into the structures the selected settlement builds.
+    Structure(usize),
     /// Calls off the selected building site.
     CancelSite,
     /// Takes away the player's selected flare.
@@ -488,6 +497,7 @@ pub fn back_out(
         _ if theirs => true,
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
         Page::Aiming(_) => selection.organizations().is_empty(),
+        Page::PlacingStructure(_) | Page::Menu(Menu::Structures) => chosen.is_none() || switched,
         Page::Menu(_) => recruiter.is_none() || switched,
         Page::Rally => chosen.is_none(),
         // An air attack or recon is aimed for a building or the carriers

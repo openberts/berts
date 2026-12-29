@@ -932,6 +932,7 @@ pub(crate) mod tests {
             centre: 50,
             structures: vec![51],
             walls: Vec::new(),
+            layout: None,
         });
         w
     }
