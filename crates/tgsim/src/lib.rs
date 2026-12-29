@@ -1985,10 +1985,9 @@ pub enum Command {
     Sally { building: usize, on: bool },
     /// Has the settlement at this index into [`World::settlements`] put up
     /// a structure of `template` at `at`, or where the game picks, paid for
-    /// there and then. Refused
-    /// for one it doesn't [offer](World::structures_offered); anything
-    /// else in the way is told as a notice
-    /// ([settlements#structure-order]).
+    /// there and then. Refused for one it doesn't
+    /// [offer](World::structures_offered); anything else in the way is told
+    /// as a notice ([settlements#structure-order]).
     ///
     /// [settlements#structure-order]: ../../../docs/spec/settlements.toml
     BuildStructure {

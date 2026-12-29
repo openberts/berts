@@ -21,8 +21,9 @@ use tgrender::portrait::{Sitter, Stage};
 use tgsim::{Design, World as Sim};
 
 use crate::actions::{Menu, Page, Row, Tip};
+use crate::components::{Control, ControlOf, Dimmed};
 use crate::favourites::{self, Drawings, FavouriteButton, Line};
-use crate::intent::Intent;
+use crate::intent::{Asks, Intent};
 use crate::ui::{Marked, Shade};
 use crate::{Drawn, Loaded, Local, Screen, Selection};
 
@@ -231,20 +232,16 @@ impl Panel {
         ]
     }
 
-    /// What its button that does `what` is called by scripts.
-    pub(crate) fn part(&self, what: &str) -> String {
+    /// What its control that does `what` is called by scripts.
+    fn part(&self, what: &str) -> String {
         format!("editor.{}.{}", self.called, crate::ui::slug(what))
     }
 
-    pub(crate) fn place(&self, unit: &Id) -> String {
+    fn place(&self, unit: &Id) -> String {
         format!("{PLACE} {} {unit}", self.slot)
     }
 
-    pub(crate) fn clear(&self) -> String {
-        clear(self.slot)
-    }
-
-    pub(crate) fn scroll(&self, down: bool) -> String {
+    fn scroll(&self, down: bool) -> String {
         format!(
             "{SCROLL} {} {}",
             self.slot,
@@ -507,6 +504,170 @@ pub(crate) fn keep(
     }
 }
 
+/// The editor, whose controls are its [`Part`]s.
+#[derive(Component)]
+pub(crate) struct EditorControls;
+
+/// Which part of the editor a control is. A panel's are by its position's
+/// slot.
+#[derive(Component, Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Part {
+    /// This unit, listed for the position.
+    Candidate(usize, Id),
+    /// The arrow that turns the position's lists a page, down or up.
+    Scroll(usize, bool),
+    /// What's in the position.
+    Placed(usize),
+    /// Empties the position.
+    Clear(usize),
+    Recruit,
+    Save,
+    Cancel,
+}
+
+/// A part as it's to be described.
+#[derive(Debug)]
+struct Described {
+    part: Part,
+    id: String,
+    words: String,
+    /// What using it asks for, if it does anything.
+    asks: Option<String>,
+    disabled: bool,
+    /// Why using it would do nothing.
+    why: Option<String>,
+}
+
+impl Open {
+    /// Each part that's there to be used.
+    fn described(&self, looks: &Looks, names: &HashMap<Id, String>) -> Vec<Described> {
+        let plain = |part, id: String, words: &str, asks: String| Described {
+            part,
+            id,
+            words: words.to_string(),
+            asks: Some(asks),
+            disabled: false,
+            why: None,
+        };
+        let named = |unit: &Id| names.get(unit).map_or(unit.to_string(), Clone::clone);
+        let mut out = Vec::new();
+        for panel in &self.panels {
+            let slot = panel.slot;
+            for Listed { unit, offered, .. } in self.listed(panel) {
+                let (id, asks) = (panel.part(unit.as_str()), panel.place(&unit));
+                let why = (!offered).then(|| "Not available".to_string());
+                let words = named(&unit);
+                let part = plain(Part::Candidate(slot, unit), id, &words, asks);
+                out.push(Described { why, ..part });
+            }
+            let pages = panel
+                .pages()
+                .into_iter()
+                .zip([("up", false), ("down", true)]);
+            for (_, (way, down)) in pages.filter(|(there, _)| *there) {
+                let part = Part::Scroll(slot, down);
+                out.push(plain(part, panel.part(way), "", panel.scroll(down)));
+            }
+            if let Some(unit) = self.placed(panel) {
+                let id = panel.part("placed");
+                let part = plain(Part::Placed(slot), id, &named(unit), String::new());
+                out.push(Described { asks: None, ..part });
+            }
+            if !panel.required {
+                out.push(plain(
+                    Part::Clear(slot),
+                    panel.part("clear"),
+                    "",
+                    clear(slot),
+                ));
+            }
+        }
+        // There to be pressed only while there's a design to recruit.
+        let id = "editor.recruit".into();
+        let recruit = plain(Part::Recruit, id, &looks.recruit, RECRUIT.into());
+        out.push(Described {
+            disabled: !self.ready,
+            ..recruit
+        });
+        for (part, id, words, asks) in [
+            (Part::Save, "editor.save", &looks.save, SAVE),
+            (Part::Cancel, "editor.cancel", &looks.cancel, CLOSE),
+        ] {
+            out.push(plain(part, id.into(), words, asks.into()));
+        }
+        out
+    }
+}
+
+/// What the editor's controls are kept with.
+type Kept = (
+    Entity,
+    &'static Part,
+    &'static mut Control,
+    Option<&'static Dimmed>,
+    Has<InteractionDisabled>,
+);
+
+/// Keeps a control for each part of the editor while it's open. One that
+/// stays keeps its control, since an interface draws afresh only what's
+/// changed.
+pub(crate) fn describe(
+    mut commands: Commands,
+    editor: Res<Editor>,
+    looks: Option<Res<Looks>>,
+    units: Res<crate::actions::Looks>,
+    component: Single<Entity, With<EditorControls>>,
+    mut had: Query<Kept>,
+) {
+    if !editor.is_changed() {
+        return;
+    }
+    let open = editor.0.as_ref().zip(looks);
+    let now = open.map_or(Vec::new(), |(open, looks)| {
+        open.described(&looks, &units.names)
+    });
+    for (entity, part, ..) in &had {
+        if !now.iter().any(|d| d.part == *part) {
+            commands.entity(entity).despawn();
+        }
+    }
+    let mut order = Vec::with_capacity(now.len());
+    for now in now {
+        let mut control = match had.iter_mut().find(|(_, part, ..)| **part == now.part) {
+            Some((entity, _, mut control, dimmed, disabled)) => {
+                control.set_if_neq(Control::new(now.id, now.words));
+                let mut control = commands.entity(entity);
+                Dimmed::keep(&mut control, dimmed, now.why);
+                if disabled && !now.disabled {
+                    control.remove::<InteractionDisabled>();
+                }
+                control
+            }
+            None => {
+                let mut control = commands.spawn((Control::new(now.id, now.words), now.part));
+                if let Some(asks) = now.asks {
+                    control.insert(Asks::new(asks));
+                }
+                Dimmed::keep(&mut control, None, now.why);
+                control
+            }
+        };
+        if now.disabled {
+            control.insert(InteractionDisabled);
+        }
+        order.push(control.id());
+    }
+    if !order.is_empty() {
+        (commands.entity(*component)).replace_related::<ControlOf>(&order);
+    }
+}
+
+/// Has `button`, being spawned, draw the editor's `part`, and use it when
+/// pressed.
+pub(crate) fn draws(button: &mut EntityCommands, part: Part) {
+    crate::drawn::draws_the(button, part);
+}
+
 /// The whole editor as either interface has it up, laid out for these
 /// panels: each one's position, widget and name, and whether it has to be
 /// filled.
@@ -581,23 +742,6 @@ pub(crate) fn wheel(
     let panel = under.and_then(|(list, _)| open.panels.iter().find(|p| p.slot == list.slot));
     if let Some(panel) = panel {
         intents.write(Intent(panel.scroll(down)));
-    }
-}
-
-/// Leaves Recruit to be pressed only while there's a design to recruit.
-pub(crate) fn light_recruit(
-    mut commands: Commands,
-    editor: Res<Editor>,
-    buttons: Query<(Entity, Has<InteractionDisabled>), With<RecruitButton>>,
-) {
-    let ready = editor.0.as_ref().is_some_and(|open| open.ready);
-    for (button, disabled) in &buttons {
-        let mut button = commands.entity(button);
-        match (ready, disabled) {
-            (true, true) => _ = button.remove::<InteractionDisabled>(),
-            (false, false) => _ = button.insert(InteractionDisabled),
-            _ => {}
-        }
     }
 }
 
@@ -1025,6 +1169,87 @@ mod tests {
         assert_eq!(turned(true), (4, false));
         assert_eq!(turned(true), (4, false));
         assert_eq!(turned(false), (2, true));
+    }
+
+    fn looks() -> Looks {
+        Looks {
+            places: HashMap::new(),
+            builders: HashSet::new(),
+            besieged: String::new(),
+            toggle: 0.0,
+            recruit: "Recruit".into(),
+            save: "Save".into(),
+            cancel: "Cancel".into(),
+        }
+    }
+
+    #[test]
+    fn a_part_that_stays_keeps_its_control_as_others_come_and_go_in_order() {
+        use crate::components::{self, Unavailable};
+        use bevy::ui_widgets::Activate;
+        let mut app = App::new();
+        app.add_message::<Intent>()
+            .add_observer(crate::intent::send)
+            .insert_resource(looks())
+            .init_resource::<crate::actions::Looks>()
+            .insert_resource(paging(&["a", "b", "c"]))
+            .add_systems(Update, describe);
+        app.world_mut().spawn((EditorControls, Node::default()));
+        app.update();
+        let ids = |app: &mut App| {
+            let listed = components::list(app.world_mut()).into_iter();
+            listed.map(|c| c.id).collect::<Vec<_>>()
+        };
+        let buttons = ["editor.recruit", "editor.save", "editor.cancel"];
+        let with = |panel: &[&'static str]| [panel, &buttons[..]].concat();
+        assert_eq!(
+            ids(&mut app),
+            with(&["editor.front.a", "editor.front.down"])
+        );
+        let down = components::read(app.world_mut(), "editor.front.down").unwrap();
+        let recruit = components::activate(app.world_mut(), "editor.recruit");
+        assert_eq!(recruit, Err(Unavailable::Disabled));
+        // What it lists that isn't offered can be used, to no end.
+        let listed = components::read(app.world_mut(), "editor.front.a").unwrap();
+        assert!(!listed.disabled && listed.dimmed.is_some());
+
+        let mut editor = app.world_mut().resource_mut::<Editor>();
+        let open = editor.0.as_mut().unwrap();
+        open.panels[0].turn(true);
+        open.ready = true;
+        open.offered.insert("b".into());
+        open.design.units = vec![Some("a".into())];
+        app.update();
+        let panel = ["b", "up", "down", "placed"].map(|part| format!("editor.front.{part}"));
+        let panel = panel.each_ref().map(String::as_str);
+        assert_eq!(ids(&mut app), [&panel[..], &buttons[..]].concat());
+        let still = components::read(app.world_mut(), "editor.front.down").unwrap();
+        assert_eq!(still.entity, down.entity);
+        let listed = components::read(app.world_mut(), "editor.front.b").unwrap();
+        assert_eq!(listed.dimmed, None);
+        // What's placed is only there to be looked at.
+        for id in ["editor.front.placed", "editor.front.b", "editor.recruit"] {
+            components::activate(app.world_mut(), id).unwrap();
+        }
+        let mut asked = app.world_mut().resource_mut::<Messages<Intent>>();
+        let asked: Vec<_> = asked.drain().map(|i| i.0).collect();
+        assert_eq!(asked, ["EditorPlace 0 b", RECRUIT]);
+
+        // A button drawn for one uses it.
+        let mut commands = app.world_mut().commands();
+        let mut button = commands.spawn_empty();
+        draws(&mut button, Part::Scroll(0, true));
+        let entity = button.id();
+        app.world_mut().flush();
+        app.world_mut().trigger(Activate { entity });
+        app.world_mut().flush();
+        let mut asked = app.world_mut().resource_mut::<Messages<Intent>>();
+        let asked: Vec<_> = asked.drain().map(|i| i.0).collect();
+        assert_eq!(asked, ["EditorScroll 0 down"]);
+
+        app.world_mut().resource_mut::<Editor>().0 = None;
+        app.update();
+        assert!(ids(&mut app).is_empty());
     }
 
     /// Runs with K2 in `K2_INSTALL`; without it, it passes having checked

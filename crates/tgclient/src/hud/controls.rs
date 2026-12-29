@@ -1,6 +1,7 @@
 //! The controls of the match's panels, for either interface to draw: the
 //! control panel's buttons, the idle buttons, the command grid, the object
-//! display, the group strip and the special operations. Each asks for what
+//! display, the favourites bar, the company editor, the group strip and the
+//! special operations. Each asks for what
 //! its key does, so what it does is wherever that's answered, and it's kept
 //! here as chosen, as disabled and as hidden as the match has it.
 //!
@@ -10,9 +11,11 @@
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 
+use crate::company_editor::EditorControls;
 use crate::components::{Control, ControlOf};
 use crate::displays::{Displays, PANELS, Panel};
 use crate::drawn;
+use crate::favourites::{self, FavouriteControls};
 use crate::idle::Idle;
 use crate::intent::Asks;
 use crate::object_display::ObjectControls;
@@ -23,19 +26,22 @@ pub struct ControlsPlugin;
 
 impl Plugin for ControlsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::Match), describe.after(special_ops::setup))
-            .add_systems(
-                Update,
-                // Drawn as they are this frame.
-                ((keep, hide).in_set(Keep), drawn::follow)
-                    .chain()
-                    .after(clock::follow)
-                    .after(crate::idle::refresh)
-                    .after(actions::draw_slots)
-                    .after(crate::displays::Keys)
-                    .before(super::Draw)
-                    .run_if(in_state(Screen::Match)),
-            );
+        app.add_systems(
+            OnEnter(Screen::Match),
+            describe.after(special_ops::setup).after(favourites::setup),
+        )
+        .add_systems(
+            Update,
+            // Drawn as they are this frame.
+            ((keep, hide).in_set(Keep), drawn::follow)
+                .chain()
+                .after(clock::follow)
+                .after(crate::idle::refresh)
+                .after(actions::draw_slots)
+                .after(crate::displays::Keys)
+                .before(super::Draw)
+                .run_if(in_state(Screen::Match)),
+        );
     }
 }
 
@@ -164,6 +170,7 @@ fn describe(
     mut commands: Commands,
     loaded: Option<Res<Loaded>>,
     operations: Option<Res<special_ops::Panel>>,
+    designs: Option<Res<favourites::Looks>>,
 ) {
     let strings = loaded.map_or_else(Default::default, |l| l.game.strings());
     let mut panel = |controls: Vec<(HudControl, String, String)>| {
@@ -198,7 +205,7 @@ fn describe(
     panel(buttons.into_iter().chain(panels).map(plain).collect());
     panel(Idle::ALL.map(HudControl::Idle).map(plain).into());
     // Which offer their own.
-    let (menu, object) = (panel(Vec::new()), panel(Vec::new()));
+    let [menu, object, bar, editor] = std::array::from_fn(|_| panel(Vec::new()));
     panel(
         (0..control_groups::GROUPS)
             .map(HudControl::Group)
@@ -214,6 +221,10 @@ fn describe(
     commands.entity(menu).insert(actions::ActionMenu);
     commands.entity(object).insert(ObjectControls);
     crate::formations::describe(&mut commands, object);
+    commands.entity(bar).insert(FavouriteControls);
+    favourites::describe(&mut commands, bar, designs.map_or(0, |d| d.slots()));
+    // Its window goes over the rest.
+    (commands.entity(editor)).insert((EditorControls, GlobalZIndex(layer::HUD_TOP)));
 }
 
 /// How a [`HudControl`] stands.
@@ -271,20 +282,28 @@ fn keep(
     }
 }
 
+/// Whether a panel's up, and whether it's the object display or the
+/// favourites bar, which take turns.
+type PanelUp = (
+    &'static mut Visibility,
+    Has<ObjectControls>,
+    Has<FavouriteControls>,
+);
+
 /// Hides the panels for as long as the letterbox hides the interface. The
 /// curtains hide what's drawn only while a frame is, which would leave the
-/// controls there to use in between. The object display's are hidden too
-/// while the favourites bar is in its place.
+/// controls there to use in between. The favourites bar's are there
+/// only while it's up, in the object display's place.
 fn hide(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     shown: Option<Res<actions::Shown>>,
-    mut panels: Query<(&mut Visibility, Has<ObjectControls>), With<HudPanel>>,
+    mut panels: Query<PanelUp, With<HudPanel>>,
 ) {
     let up = crate::curtains::interface_up(sim, fixed);
     let favourites = shown.is_some_and(|s| s.favourites.is_some());
-    for (mut visibility, object) in &mut panels {
-        let there = up && !(object && favourites);
+    for (mut visibility, object, bar) in &mut panels {
+        let there = up && !(object && favourites) && !(bar && !favourites);
         visibility.set_if_neq(crate::ui::visible(there));
     }
 }

@@ -259,13 +259,8 @@ pub(super) fn favourite_why(favourite: &Favourite, looks: &Looks) -> Option<Stri
 }
 
 /// Why each of the favourites bar's buttons that can't do anything now
-/// can't.
-pub(crate) fn favourite_whys(world: &World) -> Vec<Option<String>> {
-    let (Some(shown), Some(looks)) = (world.get_resource::<Shown>(), world.get_resource::<Looks>())
-    else {
-        return Vec::new();
-    };
-    let editing = (world.get_resource::<Editor>()).is_some_and(|editor| editor.0.is_some());
+/// can't, `editing` a design or not.
+pub(crate) fn favourite_whys(shown: &Shown, looks: &Looks, editing: bool) -> Vec<Option<String>> {
     (shown.favourites.iter().flatten())
         .map(|f| match f {
             // Any can be loaded into the company editor.

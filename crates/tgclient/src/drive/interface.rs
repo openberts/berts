@@ -71,23 +71,13 @@ pub(crate) struct Ui {
 
 pub(crate) fn ui(world: &mut World) -> Ui {
     let (buttons, unnamed) = super::input::buttons(world);
-    let favourites = crate::actions::favourite_whys(world);
-    let why = |b: &super::input::Seen| {
-        if let Some(f) = world.get::<crate::favourites::FavouriteButton>(b.entity) {
-            return favourites.get(f.0)?.clone();
-        }
-        if let Some(c) = world.get::<crate::company_editor::Candidate>(b.entity) {
-            return (!c.offered).then(|| "Not available".to_string());
-        }
-        None
-    };
     let drawn: Vec<UiButton> = (buttons.iter().filter(|b| !b.draws))
         .map(|b| UiButton {
             id: b.id.clone(),
             words: None,
             chosen: b.chosen,
             disabled: b.disabled,
-            dimmed: why(b),
+            dimmed: None,
         })
         .collect();
     let controls = crate::components::list(world).into_iter();

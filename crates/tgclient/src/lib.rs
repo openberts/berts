@@ -1073,7 +1073,9 @@ fn plays(app: &mut App) {
                     actions::back_out,
                     company_editor::keep,
                     actions::offer,
-                    favourites::name,
+                    favourites::offer,
+                    favourites::sound,
+                    company_editor::describe,
                     button_flashes::follow,
                     actions::draw_slots,
                     actions::sound_slots,
@@ -1116,7 +1118,6 @@ fn plays(app: &mut App) {
                     (
                         company_editor::picture.after(hud::Draw),
                         company_editor::portray,
-                        company_editor::light_recruit,
                         company_editor::wheel
                             .before(actions::act)
                             .before(camera::Controls)

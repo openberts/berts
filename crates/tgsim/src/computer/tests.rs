@@ -162,6 +162,12 @@ fn waits(p: &mut Planner, w: &World, player: u32, turns: &mut Turns) -> Vec<f32>
 /// A planner whose plans' orders wait a second and reactions' half one,
 /// its strength refreshed too seldom to hold a plan back.
 fn waiting_planner() -> Planner {
+    staggered_planner(0.0)
+}
+
+/// [`waiting_planner`], its second thinks coming `stagger` of a period
+/// early.
+fn staggered_planner(stagger: f32) -> Planner {
     let mut ego = mood();
     ego.goal_engine.general_settings.reaction_time = 1.0;
     ego.reactive_ai.reaction_time = 0.5;
@@ -169,7 +175,7 @@ fn waiting_planner() -> Planner {
         strength_refresh: 3600.0,
         ..profile(vec![ego])
     };
-    Planner::new(Arc::new(seldom), 1, 0.0)
+    Planner::new(Arc::new(seldom), 1, stagger)
 }
 
 #[test]
@@ -206,6 +212,32 @@ fn computer_players_on_one_machine_think_first_a_tick_apart_then_a_gap_apart() {
     assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
     w.time += crate::TICK;
     assert_eq!(waits(&mut q, &w, 2, &mut turns), [0.5]);
+}
+
+// computer-players#think-staggering
+#[test]
+fn second_plans_and_reactions_come_early_by_the_stagger_then_every_period() {
+    for stagger in [0.25, 0.5, 0.75] {
+        let mut w = base();
+        let mut turns = Turns::default();
+        let mut p = staggered_planner(stagger);
+        assert_eq!(waits(&mut p, &w, 1, &mut turns), [1.0, 0.5]);
+        // Reactions come every 2 seconds and plans every 30.
+        let second = 2.0 * (1.0 - stagger);
+        for due in [second, second + 2.0] {
+            w.time = due - crate::TICK;
+            assert_eq!(waits(&mut p, &w, 1, &mut turns), []);
+            w.time = due;
+            assert_eq!(waits(&mut p, &w, 1, &mut turns), [0.5]);
+        }
+        let second = 30.0 * (1.0 - stagger);
+        for due in [second, second + 30.0] {
+            w.time = due - crate::TICK;
+            assert!(!waits(&mut p, &w, 1, &mut turns).contains(&1.0));
+            w.time = due;
+            assert!(waits(&mut p, &w, 1, &mut turns).contains(&1.0));
+        }
+    }
 }
 
 #[test]

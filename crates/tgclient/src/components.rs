@@ -39,6 +39,19 @@ impl Control {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct Dimmed(pub String);
 
+impl Dimmed {
+    /// Has `control`, dimmed as `was`, be dimmed for `why`, or not at all.
+    pub(crate) fn keep(control: &mut EntityCommands, was: Option<&Dimmed>, why: Option<String>) {
+        if was.map(|d| &d.0) == why.as_ref() {
+            return;
+        }
+        match why {
+            Some(why) => _ = control.insert(Dimmed(why)),
+            None => _ = control.remove::<Dimmed>(),
+        }
+    }
+}
+
 /// The component a [`Control`] is part of.
 #[derive(Component)]
 #[relationship(relationship_target = Controls)]
