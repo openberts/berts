@@ -4265,6 +4265,32 @@ mod tests {
     }
 
     #[test]
+    fn a_captured_building_stays_under_siege_until_its_last_blow_is_old() {
+        let fallen = |capturable: bool| {
+            let mut bunker = building(20, 2, [10.0, 40.0]);
+            bunker.fighter.capturable = capturable;
+            bunker.fighter.destructible = true;
+            let mut w = siege(&[bunker]);
+            w.land(Hit {
+                from: Some(Target::Unit(0)),
+                used: UseKind::Attack,
+                ..Hit::strike(Target::Building(0), 1e6, 1, None)
+            });
+            w
+        };
+        let mut w = fallen(true);
+        assert_eq!(w.buildings[0].owner, 1);
+        assert!(w.buildings[0].besieged.is_some());
+        let from = w.time;
+        run_until(&mut w, 20.0, |w| w.buildings[0].besieged.is_none());
+        assert!((7.0..=8.1).contains(&(w.time - from)));
+        // Destroyed instead, it's over at once.
+        let w = fallen(false);
+        assert!(matches!(w.buildings[0].state, State::Destroyed(_)));
+        assert!(w.buildings[0].besieged.is_none());
+    }
+
+    #[test]
     fn a_bombarder_under_orders_keeps_a_building_under_siege_longer() {
         let besieged = |ordered: bool| {
             let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
