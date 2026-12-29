@@ -2128,6 +2128,34 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_across_water_is_given_up_for_the_next_order() {
+        // `movement#regiment-move-failure`
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        for x in 0..40 {
+            for y in 8..12 {
+                w.pathing.set(Tile::new(x, y), tgmap::Domain::Naval);
+            }
+        }
+        w.rules.terrain_rules.areas = true;
+        w.apply(1, pursue(0, 1)).unwrap();
+        let back = crate::Command::Move {
+            organization: 0,
+            to: [20.0, 6.0],
+            facing: None,
+        };
+        let queued = crate::Command::Queued {
+            command: Box::new(back),
+        };
+        w.apply(1, queued).unwrap();
+        run(&mut w, 20.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(w.organizations[0].queue.is_empty());
+        let at = w.units[0].position;
+        assert!(distance(at, [20.0, 6.0]) < 1.0, "{at:?}");
+    }
+
+    #[test]
     fn organizations_only_pursue_enemies_and_only_when_armed() {
         let mut w = skirmish();
         w.organizations[1].owner = 1;
