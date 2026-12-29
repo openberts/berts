@@ -66,6 +66,10 @@ impl World {
                 });
                 if !done {
                     log::debug!("organization {id} can't carry on {carried:?}");
+                } else if let Carried::Move { speed, .. } = *carried
+                    && !queued
+                {
+                    self.organizations[r].task.ordered_speed = speed;
                 }
             }
             let beside = matches!(o.current, Some(Carried::GuardThing(_)));
@@ -355,7 +359,7 @@ impl World {
     ) -> Option<Vec<Command>> {
         let organization = r;
         Some(match *carried {
-            Carried::Move { to, facing } => vec![Command::Move {
+            Carried::Move { to, facing, .. } => vec![Command::Move {
                 organization,
                 to,
                 facing,
@@ -684,23 +688,19 @@ impl World {
                 },
             }),
             Order::Move => {
-                if let Some(p) = &t.pending {
-                    let facing = p.ordered.then_some(p.facing);
-                    return Some(Carried::Move { to: p.to, facing });
-                }
-                if let Some(to) = t.rally {
-                    return Some(Carried::Move { to, facing: None });
-                }
-                if let Some((to, facing)) = t.resume {
-                    return Some(Carried::Move {
-                        to,
-                        facing: Some(facing),
-                    });
-                }
-                (o.travelling || o.route_end.is_some()).then_some(Carried::Move {
-                    to: o.position,
-                    facing,
-                })
+                let (to, facing) = if let Some(p) = &t.pending {
+                    (p.to, p.ordered.then_some(p.facing))
+                } else if let Some(to) = t.rally {
+                    (to, None)
+                } else if let Some((to, facing)) = t.resume {
+                    (to, Some(facing))
+                } else if o.travelling || o.route_end.is_some() {
+                    (o.position, facing)
+                } else {
+                    return None;
+                };
+                let speed = t.ordered_speed;
+                Some(Carried::Move { to, facing, speed })
             }
         }
     }
@@ -708,7 +708,11 @@ impl World {
     /// The order a queued `command` gives, as a saved game keeps it.
     fn carried(&self, command: &Command) -> Option<Carried> {
         Some(match *command {
-            Command::Move { to, facing, .. } => Carried::Move { to, facing },
+            Command::Move { to, facing, .. } => Carried::Move {
+                to,
+                facing,
+                speed: None,
+            },
             Command::Run { to, facing, .. } => Carried::Run { to, facing },
             Command::Attack { to, facing, .. } => Carried::Attack { to, facing },
             Command::Pursue { enemy, unit, .. } => Carried::Pursue(match unit {
@@ -1301,7 +1305,8 @@ mod tests {
             saved.current,
             Some(Carried::Move {
                 to,
-                facing: Some(w.organizations[0].facing)
+                facing: Some(w.organizations[0].facing),
+                speed: None,
             })
         );
         assert_eq!(
@@ -1321,6 +1326,27 @@ mod tests {
             loaded.organizations[0].task.guard.map(|g| g.post),
             Some(next)
         );
+    }
+
+    #[test]
+    fn a_triggers_slow_move_loads_as_slow_and_its_next_is_not() {
+        // `movement#order-speed-lasts`
+        let fresh = || world(Pathing::uniform(40, Domain::Land));
+        let mut w = fresh();
+        let full = w.regiment_speed(0);
+        let thing = crate::targets::Thing::Organization(0);
+        assert!(w.move_by_trigger(thing, [10.0, 35.0], 0.5));
+        // Before it's planned, and on its way.
+        for _ in 0..2 {
+            let mut loaded = saved_and_loaded(&w, fresh());
+            assert_eq!(loaded.regiment_speed(0), full * 0.5);
+            run(&mut loaded, 3.0);
+            assert!(loaded.underway(0));
+            assert_eq!(loaded.units[0].speed, full * 0.5);
+            move_to(&mut loaded, 7, 0, [30.0, 30.0]);
+            assert_eq!(loaded.regiment_speed(0), full);
+            run(&mut w, 3.0);
+        }
     }
 
     #[test]
@@ -1357,7 +1383,8 @@ mod tests {
             w.orders(0).current,
             Some(Carried::Move {
                 to,
-                facing: Some(facing)
+                facing: Some(facing),
+                speed: None,
             })
         );
         w.organizations[0].order = Order::Attack;

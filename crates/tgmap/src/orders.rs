@@ -16,6 +16,11 @@ pub enum Carried {
     Move {
         to: [f32; 2],
         facing: Option<[f32; 2]>,
+        /// The speed it was ordered to go at, if not full speed
+        /// ([movement#order-speed-lasts]).
+        ///
+        /// [movement#order-speed-lasts]: ../../../docs/spec/movement.toml
+        speed: Option<f32>,
     },
     /// Moving onto a thing: next to a friend, or attacking an enemy.
     MoveOnto(u32),
@@ -199,7 +204,7 @@ impl Carried {
     /// [state of its own](Carried::unit_state).
     fn put_unit(&self, rest: &mut ElementMindRest) -> Option<&'static str> {
         Some(match *self {
-            Carried::Move { to, facing } | Carried::Run { to, facing } => {
+            Carried::Move { to, facing, .. } | Carried::Run { to, facing } => {
                 rest.move_activity = ACTIVE;
                 rest.move_target = 0;
                 rest.move_destination = to;
@@ -248,7 +253,7 @@ impl Carried {
     /// isn't one.
     fn command(&self) -> Option<Command> {
         let (name, target, at, facing) = match *self {
-            Carried::Move { to, facing } => ("move", None, Some(to), facing),
+            Carried::Move { to, facing, .. } => ("move", None, Some(to), facing),
             Carried::MoveOnto(t) | Carried::PursueOnto(t) => ("move", Some(t), None, None),
             Carried::Run { to, facing } => ("retreat", None, Some(to), facing),
             Carried::Attack { to, facing } => ("kill", None, Some(to), facing),
@@ -276,6 +281,10 @@ impl Carried {
             command.flags |= Command::FACING;
             command.facing = f;
         }
+        if let Carried::Move { speed: Some(s), .. } = *self {
+            command.flags |= Command::SPEED;
+            command.speed = s;
+        }
         if let Carried::Build { template, .. } = self {
             command.template = template.to_string();
         }
@@ -285,8 +294,14 @@ impl Carried {
     /// Sets the values of the state that carries it out in `rest`, as
     /// its activity, and names that state.
     fn put(&self, rest: &mut OrganizationMindRest) -> &'static str {
+        // Full speed, unless what it carries out says otherwise.
+        rest.move_speed = match *self {
+            Carried::Move { speed, .. } => speed.unwrap_or(0.0),
+            Carried::Rampage { speed, .. } => speed,
+            _ => 0.0,
+        };
         match *self {
-            Carried::Move { to, facing } | Carried::Run { to, facing } => {
+            Carried::Move { to, facing, .. } | Carried::Run { to, facing } => {
                 rest.move_activity = ACTIVE;
                 rest.move_target = 0;
                 rest.move_destination = to;
@@ -369,14 +384,9 @@ impl Carried {
                 }
                 "cai_unpack"
             }
-            Carried::Rampage {
-                leg,
-                speed,
-                gathering,
-            } => {
+            Carried::Rampage { leg, gathering, .. } => {
                 rest.rampage_activity = ACTIVE;
                 rest.rampage_gathering = u8::from(gathering);
-                rest.move_speed = speed;
                 match leg {
                     Some(to) => {
                         rest.move_activity = ACTIVE;
@@ -548,6 +558,7 @@ fn from_unit_state(
         ("uai_move", 0) => Carried::Move {
             to: rest.move_destination,
             facing,
+            speed: command.and_then(Command::speed),
         },
         ("uai_move", target) => Carried::MoveOnto(target),
         ("uai_kill", _) if rest.kill_target != 0 => Carried::Pursue(rest.kill_target),
@@ -581,6 +592,8 @@ fn from_state(
     command: Option<&Command>,
 ) -> Option<Carried> {
     let ordered_facing = command.and_then(Command::facing).and_then(facing);
+    // Its move block's speed is what it was going at, ordered or not.
+    let ordered_speed = command.and_then(Command::speed);
     Some(match state {
         "cai_move" => {
             let running = command.is_some_and(|c| c.name == "retreat");
@@ -592,6 +605,7 @@ fn from_state(
                 0 => Carried::Move {
                     to: rest.move_destination,
                     facing: ordered_facing,
+                    speed: ordered_speed,
                 },
                 target => Carried::MoveOnto(target),
             }
@@ -648,7 +662,11 @@ fn from_command(command: &Command) -> Option<Carried> {
     let turn = command.facing().and_then(facing);
     Some(match (command.name.as_str(), target, at) {
         ("move", Some(t), _) => Carried::MoveOnto(t),
-        ("move", None, Some(to)) => Carried::Move { to, facing: turn },
+        ("move", None, Some(to)) => Carried::Move {
+            to,
+            facing: turn,
+            speed: command.speed(),
+        },
         ("retreat", _, Some(to)) => Carried::Run { to, facing: turn },
         ("kill", Some(t), _) => Carried::Pursue(t),
         ("kill", None, Some(to)) => Carried::Attack { to, facing: turn },
@@ -682,10 +700,12 @@ mod tests {
             Carried::Move {
                 to: at,
                 facing: Some(facing),
+                speed: None,
             },
             Carried::Move {
                 to: at,
                 facing: None,
+                speed: Some(1.5),
             },
             Carried::MoveOnto(7),
             Carried::Run {
@@ -788,6 +808,40 @@ mod tests {
     }
 
     #[test]
+    fn a_move_at_a_lower_speed_keeps_it_in_its_order_and_its_state() {
+        let put = |mind: &mut Mind, speed| {
+            let current = Some(Carried::Move {
+                to: [7.0, 8.0],
+                facing: None,
+                speed,
+            });
+            Orders {
+                current,
+                queued: Vec::new(),
+            }
+            .put(mind);
+            let Mind::Organization(m) = mind else {
+                unreachable!()
+            };
+            let command = m.base.as_ref().unwrap().command.clone().flatten();
+            (
+                command.unwrap().speed(),
+                m.rest.as_ref().unwrap().move_speed,
+            )
+        };
+        let mut mind = Mind::Organization(OrganizationMind::default());
+        assert_eq!(put(&mut mind, Some(1.5)), (Some(1.5), 1.5));
+        assert_eq!(put(&mut mind, None), (None, 0.0));
+        // The speed it's going at at full speed is no order's.
+        let Mind::Organization(m) = &mut mind else {
+            unreachable!()
+        };
+        m.rest.as_mut().unwrap().move_speed = 3.125;
+        let read = Orders::of_mind(&mind).unwrap().current;
+        assert!(matches!(read, Some(Carried::Move { speed: None, .. })));
+    }
+
+    #[test]
     fn a_state_decides_over_the_order_that_led_to_it() {
         // A move onto an enemy building, which the game carries out by
         // attacking it.
@@ -826,6 +880,7 @@ mod tests {
             current: Some(Carried::Move {
                 to: [1.0, 2.0],
                 facing: None,
+                speed: None,
             }),
             queued: Vec::new(),
         }
@@ -849,6 +904,7 @@ mod tests {
             current: Some(Carried::Move {
                 to: [1.0, 2.0],
                 facing: None,
+                speed: None,
             }),
             queued: Vec::new(),
         }
@@ -894,7 +950,8 @@ mod tests {
             read.current,
             Some(Carried::Move {
                 to: [5.0, 6.0],
-                facing: None
+                facing: None,
+                speed: None,
             })
         );
     }

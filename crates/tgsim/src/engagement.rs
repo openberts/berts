@@ -125,9 +125,13 @@ impl World {
     ///
     /// [combat#engagement-triggers]: ../../../docs/spec/combat.toml
     fn answers_fire(&self, r: usize) -> bool {
-        // A move it's yet to plan has it on its way already.
-        let walking = self.organizations[r].task.pending.is_some() || self.regiment_moving(r);
-        let unpacking = self.unpacking(r) || self.activity(r) == "mind_unpacking";
+        let doing = self.activity(r);
+        // At its work it stands, though its members walk up to it. A move
+        // it's yet to plan has it on its way already.
+        let working = matches!(doing, "mind_building" | "mind_repairing");
+        let walking =
+            !working && (self.organizations[r].task.pending.is_some() || self.regiment_moving(r));
+        let unpacking = self.unpacking(r) || doing == "mind_unpacking";
         self.aggressive(r) || !(walking || unpacking)
     }
 
@@ -588,6 +592,14 @@ impl World {
                 (unit.target, unit.approaching) = (None, None);
                 unit.halt();
                 continue;
+            }
+            // Setting off after it is a move of its own, which takes up any
+            // rise in its top speed; aiming afresh on the way isn't
+            // ([movement#top-speed-changes]).
+            //
+            // [movement#top-speed-changes]: ../../../docs/spec/movement.toml
+            if lone && self.units[u].approaching != Some(t) {
+                self.organizations[r].given_speed = f32::INFINITY;
             }
             let unit = &mut self.units[u];
             // Going to another thing, it has to get right there.

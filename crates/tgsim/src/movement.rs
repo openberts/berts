@@ -813,6 +813,31 @@ impl World {
             .sum()
     }
 
+    /// What being engaged itself adds to the top speed of the unit at `u`,
+    /// unless its organization's being engaged already does
+    /// ([movement#engaged-speed-modifier]).
+    ///
+    /// [movement#engaged-speed-modifier]: ../../../docs/spec/movement.toml
+    fn engaged_speed(&self, u: usize) -> f32 {
+        let unit = &self.units[u];
+        let handed = !self.organizations[unit.organization].engaged.is_empty();
+        if handed || !self.unit_engaged(u) {
+            return 0.0;
+        }
+        (self.rules.combat_effects.get(&Id::from(tgdata::ENGAGED)))
+            .filter(|e| self.qualifies(&unit.template, &e.requires))
+            .map_or(0.0, |e| e.speed)
+    }
+
+    /// The top speed now of the unit at `u`, whose organization hands down
+    /// `effects`, its [`World::handed_effects`].
+    fn speed_under(&self, effects: [Option<&tgdata::CombatEffect>; 2], u: usize) -> f32 {
+        self.top_speed(
+            u,
+            self.handed_down_speed(effects, u) + self.engaged_speed(u),
+        )
+    }
+
     /// The unit at `u`'s top speed: its own, times what its properties and
     /// the `handed` down from its organization make of it.
     pub(crate) fn top_speed(&self, u: usize, handed: f32) -> f32 {
@@ -833,10 +858,10 @@ impl World {
     }
 
     /// How fast the unit at `u` can go now: its top speed, with what its
-    /// organization hands down.
+    /// organization hands down and its own part in a fight.
     pub fn unit_speed(&self, u: usize) -> f32 {
         let effects = self.handed_effects(self.units[u].organization);
-        self.top_speed(u, self.handed_down_speed(effects, u))
+        self.speed_under(effects, u)
     }
 
     /// How fast the organization at `r` moves left to itself: as fast as
@@ -844,7 +869,7 @@ impl World {
     pub fn unhurried_speed(&self, r: usize) -> f32 {
         let effects = self.handed_effects(r);
         let slowest = (self.survivors(r))
-            .map(|u| self.top_speed(u, self.handed_down_speed(effects, u)))
+            .map(|u| self.speed_under(effects, u))
             .fold(f32::INFINITY, f32::min);
         match slowest.is_finite() {
             true => slowest,
@@ -3386,6 +3411,19 @@ mod tests {
         // Once the slowest is gone the rest go at their own.
         w.units[0].die(0.0);
         assert_eq!(w.regiment_speed(0), 4.0);
+    }
+
+    #[test]
+    fn being_engaged_counts_once_for_a_regiments_member() {
+        // `movement#engaged-speed-modifier`
+        let soldiers = vec![soldier(Vec::new()), soldier(Vec::new())];
+        let mut w = battle(&[1, 2], soldiers, at_war());
+        (w.rules.combat_effects).insert(tgdata::ENGAGED.into(), speeding(0.25));
+        let speed = w.unit_speed(0);
+        w.units[0].target = Some(crate::Target::Unit(1));
+        assert_eq!(w.unit_speed(0), speed * 1.25);
+        w.organizations[0].engaged = vec![crate::Piece::Organization(1)];
+        assert_eq!(w.unit_speed(0), speed * 1.25);
     }
 
     #[test]

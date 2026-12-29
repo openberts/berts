@@ -1551,6 +1551,62 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn engineers_walk_up_to_their_work_at_their_broken_formations_speed() {
+        // `movement#formation-speed-modifiers`
+        let mut w = damaged_house(20.0);
+        (w.rules.formationless_states).insert("mind_repairing".into());
+        let quicker = tgdata::CombatEffect {
+            speed: 0.25,
+            ..Default::default()
+        };
+        let template = w.organizations[0].template.clone();
+        w.rules.broken_effects.insert(template, quicker);
+        w.units[0].fighter_mut().repairs[1].range = 0.5;
+        let plain = w.regiment_speed(0);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 20.0, |w| w.units[0].moving());
+        assert!(!w.organizations[0].task.at_work);
+        assert_eq!(w.activity(0), "mind_moving");
+        assert_eq!(w.regiment_speed(0), plain);
+        // In reach, the regiment's repairing while he walks the rest.
+        run_until(&mut w, 40.0, |w| {
+            w.organizations[0].task.at_work && w.units[0].closing.is_some() && w.units[0].moving()
+        });
+        assert_eq!(w.activity(0), "mind_repairing");
+        assert_eq!(w.unit_activity(0), "mind_moving");
+        run(&mut w, 0.25);
+        assert_eq!(w.units[0].speed, plain * 1.25);
+        // It's no longer on its way, so answers fire even though its state
+        // has it passive ([combat#engagement-triggers]).
+        //
+        // [combat#engagement-triggers]: ../../../docs/spec/combat.toml
+        assert!(w.units[0].moving() && !w.aggressive(0));
+        w.units[0].fighter_mut().weapons = vec![rifle(30.0, 1.0)];
+        w.engage(&[(0, Target::Unit(1))]);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    #[test]
+    fn a_member_sent_out_of_the_zone_is_called_back_while_the_rest_work() {
+        // `movement#stray-move-give-up`
+        let mut w = damaged_house(1.0);
+        let mut other = w.units[0].clone();
+        other.fighter_mut().repairs.clear();
+        w.units.push(other);
+        w.organizations[0].units.push(2);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 40.0, |w| w.buildings[0].health > 1.0);
+        let thing = crate::targets::Thing::Unit(2);
+        w.units[2].position = [38.0, 18.0];
+        assert!(!w.with_regiment(2));
+        assert!(w.move_by_trigger(thing, [38.0, 2.0], 0.0));
+        run_until(&mut w, 5.0, |w| {
+            assert_eq!(w.activity(0), "mind_repairing");
+            w.units[2].errand == Some(crate::astray::Errand::Rejoin)
+        });
+    }
+
+    #[test]
     fn an_engineer_back_at_work_after_a_fight_no_longer_idles_to_attack() {
         let mut w = damaged_house(20.0);
         w.apply(1, repair()).unwrap();
