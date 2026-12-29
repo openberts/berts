@@ -185,7 +185,8 @@ struct Board<'a> {
     picture: &'a Picture<'a>,
     goals: Vec<Goal>,
     /// Where each goal stands in the order: its priority until it's
-    /// settled, then its worth with the units it has.
+    /// settled, then the worth that left it with, 0 or less if it isn't
+    /// carried out.
     rank: Vec<f32>,
     members: Vec<Vec<Member>>,
     /// The goal holding each unit.
@@ -814,6 +815,27 @@ impl<'a> Board<'a> {
         }
     }
 
+    /// Moves unit `r` to goal `g`, which is about it alone, from the goal
+    /// holding it. That one keeps its place in the order, and isn't met
+    /// again for it ([computer-players#unit-specific-goals]).
+    ///
+    /// [computer-players#unit-specific-goals]: ../../../../docs/spec/computer-players.toml
+    fn take_own(&mut self, g: usize, r: Member) {
+        let left = self.leave(r);
+        self.join(g, r);
+        let Some(h) = left else { return };
+        let worth = self.worth(h, &self.members[h]);
+        self.stored[h] = worth;
+        if worth <= 0.0 {
+            self.release(h);
+            self.refund(h);
+            // One whose turn is still to come has it all the same.
+            if self.settled[h] {
+                self.rank[h] = worth;
+            }
+        }
+    }
+
     /// Gives back what goal `g` was paid, once it's no longer carried out.
     fn refund(&mut self, g: usize) {
         if !std::mem::take(&mut self.paid[g]) {
@@ -848,7 +870,7 @@ impl<'a> Board<'a> {
                     Some(&h) => self.goals[g].priority > self.loss(h, r),
                 };
             if take {
-                self.take(g, r);
+                self.take_own(g, r);
             }
             return;
         }
@@ -860,7 +882,7 @@ impl<'a> Board<'a> {
                     Some(&h) => self.goals[g].priority > self.loss(h, r),
                 };
             if take {
-                self.take(g, r);
+                self.take_own(g, r);
             }
             return;
         }
@@ -1010,7 +1032,7 @@ impl<'a> Board<'a> {
     ///
     /// [computer-players#units-shared-again]: ../../../../docs/spec/computer-players.toml
     fn share_again(&mut self) {
-        let order = self.by_rank();
+        let order = self.carried_by(&self.rank);
         for (i, &g) in order.iter().enumerate() {
             if self.rank[g] <= 0.0 {
                 continue;
@@ -1036,12 +1058,12 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// The goals carried out, highest worth first.
-    fn by_rank(&self) -> Vec<usize> {
+    /// The goals carried out, highest first by what `by` has for each.
+    fn carried_by(&self, by: &[f32]) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.goals.len())
             .filter(|&g| self.rank[g] > 0.0)
             .collect();
-        order.sort_by(|&a, &b| self.rank[b].total_cmp(&self.rank[a]));
+        order.sort_by(|&a, &b| ranked(by[b]).total_cmp(&ranked(by[a])));
         order
     }
 
@@ -1475,10 +1497,13 @@ impl<'a> Board<'a> {
         (as_one(given), sent_at)
     }
 
-    /// The orders of the goals carried out, highest-ranked first.
+    /// The orders of the goals carried out, highest worth first
+    /// ([computer-players#orders-by-goal]).
+    ///
+    /// [computer-players#orders-by-goal]: ../../../../docs/spec/computer-players.toml
     fn carry_out(mut self) -> Chosen {
         let picture = self.picture;
-        let order = self.by_rank();
+        let order = self.carried_by(&self.stored);
         let mut orders = Vec::new();
         let mut serving = HashMap::new();
         let mut carried = Vec::new();
@@ -1577,7 +1602,7 @@ impl<'a> Board<'a> {
                 picture.player,
                 goal.key.kind(),
                 goal.key,
-                self.rank[g],
+                self.stored[g],
                 goal.cost,
                 self.members[g],
                 given.len(),
