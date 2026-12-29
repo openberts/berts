@@ -1310,7 +1310,7 @@ A building that must stand on a given object (`required_object_ids`) isn't tried
 - no ground under the building there is in an enemy's guard zone;
 - no other thing that can't move is in the way.
 
-AA's data has no such building. Kohan II's settlement centres stand on `marker_settlement`, its mines on their own markers.
+AA's data has no such building. Kohan II's settlement centres stand on `marker_settlement`, its mines on a marker for their resource (`marker_gold` and so on), by the same rules throughout. Its outposts and forts need none, so they take a spot in rings like any other building ([spot-rings](#spot-rings)).
 '''
 
 [[topic.rule]]
@@ -1448,9 +1448,19 @@ Another side's settlers on their way to a marker aren't noticed: it's free until
 '''
 
 [[topic.rule]]
+id = "camp-held-sites"
+tags = ["code", "data"]
+text = '''
+Nothing links clearing a settlement site's camp to settling it: no goal plans both, and a settler waiting for a site adds nothing to an attack.
+- A camp it can see, or remembers seeing, is a target for its region's attack goal like any other thing of a side at war with its own ([region-attack-target](#region-attack-target)); one whose side is neutral to it isn't, and keeps its site. What draws attacks to it is the 1000 of `[ActorPriority]` stock data gives `settlement_camp`.
+- Once the camp is gone its marker is free, and the region's construct goal can choose a centre there from the next planning think. The camp's fall doesn't bring that think forward ([early-immediate-thinks](#early-immediate-thinks)).
+- Settlers are recruited meanwhile, since a site held by a camp still counts as one to settle ([recruit-settlers](#recruit-settlers)), so one may already be there to take it.
+'''
+
+[[topic.rule]]
 id = "founding-which-centre"
 tags = ["code", "data"]
-text = '''Where its settlers could build several kinds of centre, all are weighed at the same marker and the heaviest is built. Each stock settler builds only one, its own race's village.'''
+text = '''Where its settlers could build several kinds of centre, all are weighed at the same marker and the heaviest is built. Each stock settler builds only one, its own race's village. The Shadow's and the Undead's settlers also build their race's mines and outposts, which the other races leave to engineers; the construct goal weighs those against the centre as any buildings ([building-choice](#building-choice)).'''
 
 [[topic.rule]]
 id = "settlers-with-no-site"
