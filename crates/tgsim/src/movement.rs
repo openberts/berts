@@ -1029,11 +1029,23 @@ impl World {
     /// Has the organization at `organization`, whose move found no route
     /// or was given up, drop the move and rest where it stands, turned to
     /// the `facing` the move was given, if any. Its members make for their
-    /// places round there, those already in them staying put.
+    /// places round there, those already in them staying put. What it was
+    /// moved onto it doesn't try for again ([movement#regiment-move-failure]),
+    /// but a unit on its own already close enough to that stays with it
+    /// ([movement#lone-unit-onto-thing]).
+    ///
+    /// [movement#regiment-move-failure]: ../../../docs/spec/movement.toml
+    /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
     pub(crate) fn stay(&mut self, organization: usize, facing: Option<[f32; 2]>) {
         let here = self.standing_point(organization);
+        let beside = self.lone(organization)
+            && (self.organizations[organization].task.follow)
+                .is_some_and(|piece| self.in_reach(organization, piece));
         self.drop_route(organization);
         let r = &mut self.organizations[organization];
+        if !beside {
+            r.task.follow = None;
+        }
         r.position = here;
         r.travelling = false;
         r.turn_to = None;
@@ -1113,9 +1125,16 @@ impl World {
         let route = lead
             .and_then(|(l, place)| self.plan_led(l, place, exact, lone))
             .unwrap_or_default();
-        // Closed in where it stands, it goes nowhere until it gives up,
-        // nor do the rest.
-        let held = lead.is_some() && route.points.is_empty() && !near;
+        // With no route, as for the next stage of a long way, the move has
+        // failed, and nobody's handed anything
+        // ([movement#regiment-move-failure]).
+        //
+        // [movement#regiment-move-failure]: ../../../docs/spec/movement.toml
+        if lead.is_some() && route.points.is_empty() && !near {
+            let turn_to = self.organizations[organization].turn_to;
+            self.stay(organization, turn_to);
+            return;
+        }
         // A route ends facing along its last leg, its places turned with
         // it. The leader's own place is the regiment's position, whichever
         // way it faces.
@@ -1133,14 +1152,13 @@ impl World {
         });
         let r = &mut self.organizations[organization];
         let end = route.points.first().copied();
-        r.route_end = end.or(lead.filter(|_| held).map(|(_, place)| place));
+        r.route_end = end;
         r.route.clone_from(&route.points);
         r.heading = first_leg.or(end.map(|_| r.facing));
         (r.stage, r.stage_area) = (route.stage, route.area);
         r.resend_places = false;
-        // Each plan's a try, one that's closed in too, but for one moved
-        // onto something.
-        if (!route.points.is_empty() || held) && r.task.follow.is_none() {
+        // Each plan's a try, but for one moved onto something.
+        if !route.points.is_empty() && r.task.follow.is_none() {
             r.tries = r.tries.saturating_add(1);
         }
         let facing = r.facing;
@@ -1156,12 +1174,6 @@ impl World {
                     unit.take_route(route.clone(), goal, exact);
                     unit.closing = None;
                     unit.end_facing = facing;
-                }
-                None if held => {
-                    for &u in &self.organizations[organization].units {
-                        self.units[u].halt();
-                    }
-                    return;
                 }
                 None => self.take_place(l, place, facing, exact),
             }
@@ -1599,13 +1611,6 @@ impl World {
         let last = organization.tries.saturating_add(1) >= WAYS_TRIED;
         let tried = last && given >= self.rules.move_fail_seconds;
         let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
-            // Given up short of a building it was moved onto, it doesn't
-            // try again ([movement#building-out-of-reach]).
-            //
-            // [movement#building-out-of-reach]: ../../../docs/spec/movement.toml
-            if tried && self.moved_onto(r).is_some() {
-                self.organizations[r].task.follow = None;
-            }
             let turn_to = self.organizations[r].turn_to;
             self.stay(r, turn_to);
             return;
@@ -4873,8 +4878,9 @@ mod tests {
         w
     }
 
-    #[test]
-    fn a_move_whose_tile_route_is_cut_short_where_it_stands_fails_at_once() {
+    /// Ground on which a way from its corner to 1,5 is cut short where it
+    /// starts.
+    fn cut_short_at_the_start() -> Pathing {
         let mut pathing = Pathing::uniform(300, Domain::Land);
         // A corridor east along row 0 and back along row 2: 254 steps out
         // it's no nearer row 2's start than where it began.
@@ -4884,8 +4890,13 @@ mod tests {
         for x in 0..300 {
             pathing.set_blocked(Tile::new(x, 3));
         }
+        pathing
+    }
+
+    #[test]
+    fn a_move_whose_tile_route_is_cut_short_where_it_stands_fails_at_once() {
         let mut w = lone_vehicle();
-        w.pathing = pathing;
+        w.pathing = cut_short_at_the_start();
         w.units[0].stand_at([1.0, 1.0], [1.0, 0.0]);
         put_organization(&mut w, 0, [1.0, 1.0]);
         assert!(w.no_route(0, [1.0, 5.0]));
@@ -5050,6 +5061,62 @@ mod tests {
         assert!(near(w.units[0].position, [10.0, 14.0]));
         let r = &w.organizations[0];
         assert!(!r.travelling && r.route_end.is_none());
+    }
+
+    /// Has the regiment at 0 carry out `command`, with a move back up the
+    /// near shore queued after it, and checks it gives the first up and
+    /// goes on to the second.
+    fn gives_up_for_the_next(w: &mut World, command: crate::Command) {
+        w.apply(7, command).unwrap();
+        let back = crate::Command::Move {
+            organization: 0,
+            to: [30.0, 4.0],
+            facing: None,
+        };
+        let queued = crate::Command::Queued {
+            command: Box::new(back),
+        };
+        w.apply(7, queued).unwrap();
+        run(w, 30.0);
+        let r = &w.organizations[0];
+        assert_eq!((r.order, r.task.follow), (crate::Order::Move, None));
+        assert!(r.queue.is_empty());
+        let at = w.units[0].position;
+        assert!(distance(at, [30.0, 4.0]) < 1.0, "{at:?}");
+        assert!(w.resting(0));
+    }
+
+    #[test]
+    fn a_regiment_moved_onto_a_building_across_water_gives_up_for_its_next_order() {
+        // `movement#regiment-move-failure`
+        let hall = building(5, 7, [10.0, 36.0]);
+        let mut w = with_buildings(island_beyond_water(), &[hall]);
+        let onto = crate::Command::MoveOnto {
+            organization: 0,
+            piece: crate::Piece::Building(0),
+        };
+        gives_up_for_the_next(&mut w, onto);
+    }
+
+    #[test]
+    fn a_long_way_with_no_route_for_its_next_stage_is_given_up_at_that_look() {
+        // `movement#regiment-move-failure`
+        let mut w = island_beyond_water();
+        move_to(&mut w, 7, 0, [30.0, 14.0]);
+        w.plan_pending();
+        run(&mut w, 1.0);
+        assert!(w.underway(0));
+        // Planned again where it can find no way on.
+        w.units[0].stand_at([1.0, 1.0], [1.0, 0.0]);
+        w.pathing = cut_short_at_the_start();
+        put_organization(&mut w, 0, [1.0, 1.0]);
+        w.organizations[0].position = [1.0, 5.0];
+        w.organizations[0].turn_to = Some([-1.0, 0.0]);
+        w.take_places(0);
+        let r = &w.organizations[0];
+        assert!(!r.travelling && r.route_end.is_none() && r.route.is_empty());
+        assert_eq!(r.facing, [-1.0, 0.0]);
+        assert!(!w.units[0].moving());
     }
 
     #[test]

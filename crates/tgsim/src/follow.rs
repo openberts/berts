@@ -110,7 +110,7 @@ impl World {
     ///
     /// [movement#regiment-onto-thing]: ../../../docs/spec/movement.toml
     /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
-    fn in_reach(&self, r: usize, piece: Piece) -> bool {
+    pub(crate) fn in_reach(&self, r: usize, piece: Piece) -> bool {
         if self.lone(r) {
             return self.can_move(piece) && self.lone_gap(r, piece) < CLOSE_ENOUGH;
         }
@@ -434,6 +434,18 @@ mod tests {
             .collect();
         let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
         crate::World::from_organizations(crate::Sides::default(), pathing, &orgs)
+    }
+
+    #[test]
+    fn a_unit_on_its_own_giving_up_keeps_its_order_only_close_enough() {
+        // `movement#lone-unit-onto-thing`, `movement#unit-move-failure`
+        let other = Piece::Organization(1);
+        for (y, kept) in [(15.0, Some(other)), (40.0, None)] {
+            let mut w = tanks(&[[10.0, 10.0], [10.0, y]]);
+            w.organizations[0].task.follow = Some(other);
+            w.stay(0, None);
+            assert_eq!(w.organizations[0].task.follow, kept, "{y}");
+        }
     }
 
     /// A house of player 7's, `size` square, at `at`.
