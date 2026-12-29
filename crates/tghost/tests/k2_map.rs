@@ -5,15 +5,29 @@
 //! checked nothing.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use tgdata::GameData;
-use tghost::{Host, Local, Setup};
+use tgdata::{GameData, Id};
+use tghost::{Clock, Host, Local, Setup};
 use tgmap::Brief;
 use tgsim::World;
 
 /// Seconds of game time played: enough for each side to recruit, and too
 /// few for either to be beaten.
 const PLAYED: f32 = 120.0;
+
+/// Each side's nation and the profile its computer player plays by, which
+/// would be drawn afresh every run were they left to chance.
+const SIDES: [(&str, &str); 2] = [("shadow", "shadow_hard"), ("Undead", "undead_hard")];
+
+/// Plays the match until `time`, with `clock` keeping step so that computer
+/// players' orders, which wait in real time, don't go by this machine's speed.
+fn play_until(host: &mut Host<Local>, clock: &Clock, time: f32) {
+    while host.world().time < time {
+        clock.pass(Duration::from_secs_f32(tgsim::TICK));
+        host.tick();
+    }
+}
 
 /// How many settlements and companies `player` has.
 fn holdings(world: &World, player: u32) -> (usize, usize) {
@@ -37,29 +51,30 @@ fn a_map_loads_and_its_sides_play() {
     let map = game.find_map("(1v1)Battleground").unwrap();
     let brief = Brief::load(&game, &map).unwrap();
     let sides: Vec<u32> = brief.sides().map(|p| p.id).collect();
-    assert_eq!(sides.len(), 2);
+    assert_eq!(sides.len(), SIDES.len());
+    let chosen = || sides.iter().copied().zip(SIDES);
     let setup = Setup {
         map,
-        computers: sides.iter().map(|&p| (p, None)).collect(),
+        nations: chosen().map(|(p, (n, _))| (p, Id::from(n))).collect(),
+        computers: (chosen().map(|(p, (_, c))| (p, Some(Id::from(c))))).collect(),
         ..Setup::default()
     };
     let started = tghost::start(&game, &setup, |_| {}, || {}).unwrap();
     assert_eq!(started.map.warnings, Vec::<String>::new());
     let mut host = Host::<Local>::new(setup, started.world);
     host.computers_from(started.profiles);
+    let clock = Clock::stopped();
+    host.clock(clock.clone());
 
     // What the sides start with is raised within the first second.
-    while host.world().time < 1.0 {
-        host.tick();
-    }
+    play_until(&mut host, &clock, 1.0);
     for &side in &sides {
         assert_eq!(holdings(host.world(), side), (1, 1), "side {side}");
     }
-    while host.world().time < PLAYED {
-        host.tick();
-    }
+    play_until(&mut host, &clock, PLAYED);
     for &side in &sides {
         let (settlements, companies) = holdings(host.world(), side);
+        println!("side {side}: {settlements} settlements, {companies} companies");
         assert!(settlements >= 1, "side {side} lost its settlement");
         assert!(companies > 1, "side {side} recruited nothing");
     }
