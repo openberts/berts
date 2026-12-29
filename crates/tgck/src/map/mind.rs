@@ -102,6 +102,12 @@ impl Command {
         (self.flags & Self::FACING != 0).then_some(self.facing)
     }
 
+    /// The speed it's to be carried out at, where it counts and isn't
+    /// full speed.
+    pub fn speed(&self) -> Option<f32> {
+        (self.flags & Self::SPEED != 0 && self.speed > 0.0).then_some(self.speed)
+    }
+
     /// Its formation's id, where it counts.
     pub fn formation(&self) -> Option<&str> {
         let set = self.flags & Self::FORMATION != 0;

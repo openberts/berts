@@ -1560,6 +1560,38 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_unit_goes_after_what_hit_it_at_its_engaged_speed() {
+        // `movement#engaged-speed-modifier`, `movement#top-speed-changes`
+        let engaged = |w: &mut crate::World, speed| {
+            let effect = tgdata::CombatEffect {
+                speed,
+                ..Default::default()
+            };
+            (w.rules.combat_effects).insert(tgdata::ENGAGED.into(), effect);
+        };
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        w.units[0].fighter_mut().weapons = vec![rifle(3.0, 10.0)];
+        w.units[1].position = [10.0, 38.0];
+        put_organization(&mut w, 1, [10.0, 38.0]);
+        engaged(&mut w, 0.25);
+        // Standing, it's held to its plain speed.
+        run(&mut w, 1.0);
+        let plain = w.units[0].speed_max;
+        assert_eq!(w.unit_speed(0), plain);
+        hit_by(&mut w, 0, 1);
+        run(&mut w, 1.0);
+        assert!(w.units[0].closing.is_some());
+        assert_eq!(w.units[0].speed, plain * 1.25);
+        // A rise on the way waits for its next move, even as it aims
+        // afresh at one that's moved.
+        engaged(&mut w, 0.5);
+        w.units[1].position = [24.0, 38.0];
+        run_until(&mut w, 3.0, |w| w.units[0].course.path[0] == [24.0, 38.0]);
+        run(&mut w, 0.5);
+        assert_eq!(w.units[0].speed, plain * 1.25);
+    }
+
+    #[test]
     fn lone_units_walking_under_a_move_order_dont_fight_back() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
         move_to(&mut w, 1, 0, [30.0, 10.0]);

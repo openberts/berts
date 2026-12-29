@@ -244,14 +244,15 @@ impl World {
     /// Whether what the unit at `u` is doing is something other than a
     /// move, though it may walk it somewhere: fighting, bombarding,
     /// repairing or building, for its regiment or on its own.
-    /// Its regiment's approach to what it's to bombard is a move.
+    /// Its regiment's approach to what it's to bombard is a move, and one
+    /// walking a move of its own while the rest build or repair is on that.
     pub(crate) fn busy_elsewhere(&self, u: usize) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
         let bombard = self.organizations[r].task.bombard;
         let regiment = match self.activity(r) {
             "mind_bombard" => bombard.is_none_or(|b| !b.moving),
-            "mind_engaged" | "mind_building" | "mind_repairing" => true,
+            "mind_engaged" => true,
             _ => false,
         };
         regiment || self.on_its_own_business(u)

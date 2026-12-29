@@ -148,7 +148,9 @@ impl World {
     /// [combat#exhausted-settings-unread]: ../../../docs/spec/combat.toml
     pub fn activity(&self, r: usize) -> &'static str {
         let organization = &self.organizations[r];
-        let mending = organization.task.mending.filter(|_| !self.underway(r));
+        // Its members walking up to its work aren't it on its way there.
+        let at_work = organization.task.at_work && !self.lone(r);
+        let mending = (organization.task.mending).filter(|_| at_work || !self.underway(r));
         match organization.mind {
             Mind::Routing { .. } => "mind_routing",
             _ if !organization.engaged.is_empty() => "mind_engaged",
@@ -177,7 +179,7 @@ impl World {
             {
                 "mind_unpacking"
             }
-            _ if self.underway(r)
+            _ if self.underway(r) && !(at_work && mending.is_some())
                 || organization.task.unpack_at.is_some()
                 || self.company_moving(r) =>
             {

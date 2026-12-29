@@ -481,6 +481,7 @@ mod tests {
             current: Some(Carried::Move {
                 to: [30.0, 10.0],
                 facing: None,
+                speed: None,
             }),
             queued: Vec::new(),
         }
