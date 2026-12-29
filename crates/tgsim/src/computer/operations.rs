@@ -134,6 +134,15 @@ fn times_exploring(power: &GeneralPower) -> bool {
 }
 
 impl Memory {
+    /// Forgets the order its operations are weighed in on a change of mood,
+    /// so a whole new one is drawn ([computer-players#mood-change]).
+    ///
+    /// [computer-players#mood-change]: ../../../../docs/spec/computer-players.toml
+    pub(super) fn new_mood(&mut self) {
+        self.order.clear();
+        self.redraw_from = None;
+    }
+
     /// The game time its side last saw enough of `region`, the match's start if
     /// never.
     pub(super) fn explored_at(&self, region: usize) -> Option<f32> {
