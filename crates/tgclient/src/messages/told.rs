@@ -519,7 +519,7 @@ pub(crate) fn told(
         }
         Notice::CannotAfford {
             player,
-            organization,
+            builder,
             template,
         } if ours(player) => {
             let said = look.said(
@@ -528,7 +528,38 @@ pub(crate) fn told(
             );
             let cost = sim.site_cost(&template).ceil().to_string();
             let text = fill(&said, &[&look.name(template.as_str()), &cost]);
-            Told::Line("GENERIC_ERROR", text, at(About::Organization(organization)))
+            Told::Line("GENERIC_ERROR", text, at(builder.into()))
+        }
+        Notice::EnemiesNearby { player, builder } if ours(player) => {
+            let said = look.said("construct_error_enemies_nearby", "There are enemies nearby");
+            Told::Line("GENERIC_ERROR", said, at(builder.into()))
+        }
+        Notice::NoPlace {
+            player,
+            building,
+            template,
+        } if ours(player) => {
+            let said = look.said(
+                "settlement_auto_placement_failed|s",
+                "Failed to autoplace %s",
+            );
+            let text = fill(&said, &[&look.name(template.as_str())]);
+            Told::Line("GENERIC_ERROR", text, at(About::Building(building)))
+        }
+        Notice::OutsideWalls {
+            player,
+            building,
+            template,
+        } if ours(player) => {
+            let said = look.said(
+                "settlement_error_within_zone|ss",
+                "Structure %s must be completely within the settlement zone (%s)",
+            );
+            let text = fill(
+                &said,
+                &[&look.name(template.as_str()), &look.building(sim, building)],
+            );
+            Told::Line("GENERIC_ERROR", text, at(About::Building(building)))
         }
         Notice::AirUnaffordable {
             player,
@@ -553,12 +584,12 @@ pub(crate) fn told(
         }
         Notice::NotBuilt {
             player,
-            organization,
+            builder,
             template,
         } if ours(player) => {
             let said = look.said("construct_error_creating|s", "Could not create %s");
             let text = fill(&said, &[&look.name(template.as_str())]);
-            Told::Line("GENERIC_ERROR", text, at(About::Organization(organization)))
+            Told::Line("GENERIC_ERROR", text, at(builder.into()))
         }
         Notice::Constructed { player, building } if ours(player) => Told::Event(
             "building_construction_complete",

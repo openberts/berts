@@ -25,6 +25,8 @@ use crate::ui::slug;
 const PICKER: &str = "formation.picker";
 /// The button of a building's Recruit menu.
 const RECRUIT: &str = "action.recruit";
+/// The button that opens a settlement's menu of structures.
+const STRUCTURES: &str = "action.build-structure";
 
 /// A thing by its id, or the player's first of a template.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -86,12 +88,12 @@ pub(super) enum Order {
         building: Thing,
         at: Option<Place>,
     },
-    /// Has a builder put up a template at a place: a later look shows the
-    /// site, with its id.
+    /// Has a builder put up a template at a place, or a settlement put one
+    /// up where the game picks: a later look shows the site, with its id.
     Build {
         template: String,
         builder: Thing,
-        at: Place,
+        at: Option<Place>,
     },
     /// Has a building research a technology from its menu.
     Research { technology: String, building: Thing },
@@ -196,7 +198,7 @@ impl Given {
             "build" => Order::Build {
                 template: what()?,
                 builder: one()?,
-                at: at()?,
+                at: self.at.clone(),
             },
             "formation" => Order::Formation {
                 formation: what()?,
@@ -335,7 +337,7 @@ impl Player<'_> {
                 template,
                 builder,
                 at,
-            } => self.build(template, builder, at),
+            } => self.build(template, builder, at.as_ref()),
             Order::Research {
                 technology,
                 building,
@@ -461,7 +463,7 @@ impl Player<'_> {
             "recruit" if command.at.is_some() => entry("action.recruit-location"),
             "recruit" => entry(RECRUIT),
             "research" => entry("action.research"),
-            "build" => entry("action.construct"),
+            "build" => entry(self.build_menu()?),
             "formation" => Ok(format!("formation.{}", what()?)),
             act => {
                 let button = format!("action.{}", slug(act));
@@ -572,10 +574,30 @@ impl Player<'_> {
         }
     }
 
-    fn build(&self, template: &str, builder: &Thing, at: &Place) -> Result<Value, Value> {
+    fn build(&self, template: &str, builder: &Thing, at: Option<&Place>) -> Result<Value, Value> {
         self.select(std::slice::from_ref(builder))?;
-        self.choose("action.construct", &slug(template))?;
-        self.aim_at(at)
+        self.choose(self.build_menu()?, &slug(template))?;
+        // A settlement's goes where the game picks, unless the options
+        // leave that to the player.
+        let aiming = self.look()?["aiming"] == true;
+        match at {
+            Some(at) if aiming => self.aim_at(at),
+            Some(at) => Err(failed(format!(
+                "{template} takes no `at`: the game placed it, and {at} wasn't clicked"
+            ))),
+            None if aiming => Err(failed(format!("{template} takes an `at`"))),
+            None => Ok(Value::Null),
+        }
+    }
+
+    /// The button that opens what's selected's menu of what it builds: a
+    /// settlement's has its own.
+    fn build_menu(&self) -> Result<&'static str, Value> {
+        let settlement = |b: &String| b.starts_with(STRUCTURES);
+        Ok(match self.buttons()?.iter().any(settlement) {
+            true => STRUCTURES,
+            false => "action.construct",
+        })
     }
 
     fn press(&self, button: &str, mouse: Mouse) -> Result<Value, Value> {

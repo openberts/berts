@@ -19,10 +19,10 @@ use super::looks::{Looks, Recruit, TeamCommand};
 use super::menu::{Action, Actions};
 use super::tips::fill;
 use super::{
-    AIR_ATTACK, AIR_RECON, Aim, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION,
-    ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
-    SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS,
-    TEAM_REPORT, Target, WIDGET,
+    AIR_ATTACK, AIR_RECON, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY,
+    DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY,
+    RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL,
+    TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target, WIDGET,
 };
 
 /// What the game's hotkeys call what a button does: the [`Intent`]s that
@@ -42,6 +42,7 @@ pub(crate) fn bound(
         Entry::Open(Menu::Location) => vec![command(DEPLOY_TO_LOCATION)],
         Entry::Open(Menu::Research) => vec![command(RESEARCH)],
         Entry::Open(Menu::Build) => vec![command(CONSTRUCT)],
+        Entry::Open(Menu::Structures) => vec![command(BUILD_STRUCTURE)],
         Entry::Recruit(i) => vec![format!("ActorDataSelectCommand {}", menu[i].id)],
         Entry::Research(i) => {
             let technology = researches.get(i).map(|r| r.technology.as_str());
@@ -59,7 +60,7 @@ pub(crate) fn bound(
         Entry::Escort => vec![command(ESCORT_ON), command(ESCORT_OFF)],
         Entry::Sally(_) => vec![command(SALLY_FORTH), command(RECALL)],
         Entry::CommandAll => vec!["CommandAll".into()],
-        Entry::Build(i) => {
+        Entry::Build(i) | Entry::Structure(i) => {
             let template = builds.get(i).map_or("", Id::as_str);
             vec![format!("ActorDataSelectCommand {template}")]
         }
@@ -88,7 +89,8 @@ fn stands(
 ) -> bool {
     match action.entry {
         Entry::Recruit(i) if i >= menu.len() => false,
-        entry @ (Entry::Recruit(_) | Entry::Research(_) | Entry::Build(_)) => {
+        entry
+        @ (Entry::Recruit(_) | Entry::Research(_) | Entry::Build(_) | Entry::Structure(_)) => {
             bound(entry, Page::Orders, (menu, builds, team), researches) == action.carries
         }
         _ => true,
@@ -113,6 +115,7 @@ pub(crate) fn called(
         Entry::Open(Menu::Location) => vec![command(&DEPLOY_TO_LOCATION)],
         Entry::Open(Menu::Research) => vec![command(&RESEARCH)],
         Entry::Open(Menu::Build) => vec![command(&CONSTRUCT)],
+        Entry::Open(Menu::Structures) => vec![command(&BUILD_STRUCTURE)],
         Entry::Recruit(i) => {
             let recruit = menu.get(i)?;
             let opens = match recruit.menu {
@@ -135,6 +138,7 @@ pub(crate) fn called(
         Entry::Sally(on) => vec![command(if on { &SALLY_FORTH } else { &RECALL })],
         Entry::CommandAll => vec!["command_all".into()],
         Entry::Build(i) => vec![command(&CONSTRUCT), builds.get(i)?.to_string()],
+        Entry::Structure(i) => vec![command(&BUILD_STRUCTURE), builds.get(i)?.to_string()],
         Entry::CancelSite => vec![command(&CANCEL_LOOK)],
         Entry::CancelFlare => vec![command(&CANCEL_FLARE)],
         Entry::CustomCompany => vec!["custom_company".into()],
@@ -176,6 +180,7 @@ pub struct Presser<'w, 's> {
     favourites: Option<Res<'w, favourites::Looks>>,
     kept: ResMut<'w, Favourites>,
     editor: ResMut<'w, Editor>,
+    auto_placing: Res<'w, crate::placing::AutoPlacing>,
     drafting: Option<Res<'w, company_editor::Looks>>,
     commands: Commands<'w, 's>,
 }
@@ -309,6 +314,7 @@ impl Presser<'_, '_> {
                 None => {}
             },
             Entry::Build(i) => *self.page = Page::Placing(i),
+            Entry::Structure(i) => self.press_structure(player, i),
             Entry::CancelSite => {
                 if let Some(building) = self.selection.building() {
                     let cancel = tgsim::Command::CancelConstruction { building };
@@ -826,6 +832,49 @@ impl Presser<'_, '_> {
 
     /// Tells the player the selected building at `building` won't research
     /// the `i`th item it lists, and why.
+    /// Has the selected settlement build the `i`th of its structures where
+    /// the game places it, or waits for a place, as the player's chosen
+    /// ([settlements#structure-place-choice]).
+    ///
+    /// [settlements#structure-place-choice]: ../../../../docs/spec/settlements.toml
+    fn press_structure(&mut self, player: u32, i: usize) {
+        let sim = &self.sim.0;
+        let Some(b) = self.selection.building() else {
+            return;
+        };
+        let Some(settlement) = sim.settlement_of(b) else {
+            return;
+        };
+        let Some(template) = builds(sim, &[], Some(b)).into_iter().nth(i) else {
+            return;
+        };
+        let cost = sim.site_cost(&template);
+        if cost > sim.stockpile(player) {
+            let name = (self.looks.buildable(&template))
+                .map_or(template.as_str(), |b| b.look.name.as_str());
+            let cost = cost.ceil().to_string();
+            self.failed.write(Failed {
+                text: fill(&self.looks.construct_affording, &[name, &cost]),
+                about: Some(About::Building(b)),
+                at: None,
+            });
+            return;
+        }
+        if !self.auto_placing.0 {
+            *self.page = Page::PlacingStructure(i);
+            return;
+        }
+        let build = tgsim::Command::BuildStructure {
+            settlement,
+            template,
+            at: None,
+        };
+        if let Err(e) = self.orders.give(sim, player, build) {
+            debug!("can't build a structure: {e:?}");
+        }
+        *self.page = Page::Orders;
+    }
+
     fn refuse_research(&mut self, building: usize, i: usize, refused: tgsim::Refused) {
         let sim = &self.sim.0;
         let Some(item) = sim.research_list(building).get(i) else {
@@ -877,7 +926,11 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
     let sim = &presser.sim.0;
     let menu = (presser.looks).menu(sim, super::recruiter(sim, &presser.selection));
     let list = (presser.selection.building()).map_or(&[][..], |b| sim.research_list(b));
-    let builds = builds(sim, presser.selection.organizations());
+    let builds = builds(
+        sim,
+        presser.selection.organizations(),
+        presser.selection.building(),
+    );
     let within = (menu, &builds[..], &presser.looks.team[..]);
     let slot = (0..SLOTS).find(|&slot| {
         let action = (presser.actions.at(slot)).filter(|a| stands(a, within, list));

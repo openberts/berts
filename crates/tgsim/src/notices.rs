@@ -113,12 +113,27 @@ pub enum Notice {
     /// A company of `template` it recruited had nowhere to come out, so
     /// wasn't made.
     NotCreated { player: u32, template: Id },
-    /// An organization of its, by index into [`World::organizations`],
-    /// reached where it was to build one of `template` that it couldn't
-    /// pay for, and gave up.
+    /// It couldn't pay for the building of `template` that `builder`, an
+    /// organization of its or a settlement's centre, was to put up.
     CannotAfford {
         player: u32,
-        organization: usize,
+        builder: Piece,
+        template: Id,
+    },
+    /// `builder` couldn't put up what it was to, for the enemies nearby.
+    EnemiesNearby { player: u32, builder: Piece },
+    /// The game found nowhere for the structure of `template` its
+    /// settlement centred on `building` was to put up.
+    NoPlace {
+        player: u32,
+        building: usize,
+        template: Id,
+    },
+    /// The structure of `template` its settlement centred on `building`
+    /// was to put up would stand outside its walls.
+    OutsideWalls {
+        player: u32,
+        building: usize,
         template: Id,
     },
     /// A base of its, an airfield or a carrier, was ordered to send its
@@ -130,11 +145,11 @@ pub enum Notice {
         job: tgdata::AirJob,
         cost: f32,
     },
-    /// The building of `template` an organization of its was to put up
-    /// couldn't be made.
+    /// The building of `template` that `builder` was to put up couldn't be
+    /// made.
     NotBuilt {
         player: u32,
-        organization: usize,
+        builder: Piece,
         template: Id,
     },
     /// A site of its, by index into [`World::buildings`], is finished.

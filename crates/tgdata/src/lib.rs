@@ -127,7 +127,10 @@ pub use research::{Grant, Research};
 pub use scoring::{
     BuildingKind, Count, CountedAs, Favorite, Score, ScoreColumn, ScoreTab, ShownAs, Statistic,
 };
-pub use settlements::{SettlementLevel, SettlementPlan, WallPiece, WallPlace, Walls, ZoneRules};
+pub use settlements::{
+    SettlementLevel, SettlementPlan, SettlementStructure, StructureLayout, WallPiece, WallPlace,
+    Walls, ZoneRules,
+};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
 pub use stances::Stance;
 pub use strikes::{Affliction, Lookout, Strike, StrikeHit};

@@ -23,6 +23,17 @@ pub struct Settlement {
     /// The id of the piece at each of its [plan's](SettlementPlan::places)
     /// wall places, likewise, if there's one.
     pub walls: Vec<Option<u32>>,
+    /// The layout the game places its structures by, once it's been given
+    /// one.
+    pub layout: Option<Layout>,
+}
+
+/// The [layout](tgdata::StructureLayout) a settlement was given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub id: Id,
+    /// The next place in it to try.
+    pub next: usize,
 }
 
 impl Settlement {
@@ -36,6 +47,7 @@ impl Settlement {
             centre,
             structures: Vec::new(),
             walls: vec![None; places],
+            layout: None,
         }
     }
 
@@ -188,6 +200,10 @@ pub(crate) fn unpacked(things: &mut Vec<Thing>, gone: &HashSet<u32>) -> Vec<Sett
                 centre: centre.head.id,
                 structures: s.structures().iter().map(|t| t.head.id).collect(),
                 walls: s.wall_pieces().map(|p| Some(p?.head.id)).collect(),
+                layout: s.layout.iter().flatten().next().map(|l| Layout {
+                    id: l.id.as_str().into(),
+                    next: l.next as usize,
+                }),
             });
         }
         flat.append(t.members_mut().unwrap_or(&mut Vec::new()));
@@ -398,6 +414,7 @@ mod tests {
             centre: 51,
             structures: vec![60],
             walls: vec![Some(70), Some(71)],
+            layout: None,
         };
         assert_eq!(stored, [expected]);
         assert!(unpacked(&mut gone, &[50].into()).is_empty());

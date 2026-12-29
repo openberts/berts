@@ -83,6 +83,7 @@ mod terrain;
 mod testing;
 pub mod timings;
 use timings::timed;
+mod structures;
 mod told;
 mod towns;
 mod triggers;
@@ -1982,6 +1983,19 @@ pub enum Command {
     ///
     /// [settlements#militia-switch-effect]: ../../../docs/spec/settlements.toml
     Sally { building: usize, on: bool },
+    /// Has the settlement at this index into [`World::settlements`] put up
+    /// a structure of `template` at `at`, or where the game picks, paid for
+    /// there and then. Refused
+    /// for one it doesn't [offer](World::structures_offered); anything
+    /// else in the way is told as a notice
+    /// ([settlements#structure-order]).
+    ///
+    /// [settlements#structure-order]: ../../../docs/spec/settlements.toml
+    BuildStructure {
+        settlement: usize,
+        template: Id,
+        at: Option<[f32; 2]>,
+    },
     /// Has the thing with the map id `thing` stop and use, once, the
     /// ability of its `[PerformerComponent]` whose definition is `ability`
     /// on the thing with the id `target`, as a map's script can, or does
@@ -2664,8 +2678,11 @@ digest!(tgmap::Settlement {
     owner,
     centre,
     structures,
-    walls
+    walls,
+    layout
 });
+
+digest!(tgmap::Layout { id, next });
 
 crate::hash::digest_fieldless!(Step, Outcome);
 

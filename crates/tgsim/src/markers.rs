@@ -240,6 +240,7 @@ impl World {
         let rules = &self.rules.zones;
         let settlement = tgmap::Settlement::new(id, template, owner, centre, rules);
         self.settlements.push(settlement);
+        self.give_layout(self.settlements.len() - 1);
     }
 }
 
@@ -417,6 +418,19 @@ mod tests {
         assert!(!fits(&w, AT));
         w.remove(0, State::Sold(w.time));
         assert!(fits(&w, AT));
+    }
+
+    #[test]
+    fn a_centre_isnt_started_where_enemies_are_near() {
+        // `construction#enemies-nearby`
+        let mut w = settlers();
+        w.units[1].position = [AT[0] + 25.0, AT[1]];
+        let template = w.units[1].template.clone();
+        w.rules.guard_zones.insert(template, 24.0);
+        start(&mut w, AT);
+        assert!(w.buildings.is_empty());
+        let near = |n: &Notice| matches!(n, Notice::EnemiesNearby { player: 1, .. });
+        assert!(w.notices.iter().any(near));
     }
 
     #[test]

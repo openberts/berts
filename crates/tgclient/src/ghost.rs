@@ -64,14 +64,7 @@ pub fn show(
         let fits = (local.0).is_some_and(|me| sim.0.room_to_aim_unpack(me, u, p, facing));
         (&u.building, p, facing, fits)
     });
-    let placing = crate::placing::placed(
-        *page,
-        &sim.0,
-        selection.organizations(),
-        local.0,
-        anchor.0,
-        point,
-    );
+    let placing = crate::placing::placed(*page, &sim.0, &selection, local.0, anchor.0, point);
     let placing = placing.and_then(|(template, at, facing, fits)| {
         Some((sim.0.rules().buildable.get(&template)?, at, facing, fits))
     });

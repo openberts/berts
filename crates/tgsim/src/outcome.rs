@@ -754,6 +754,7 @@ mod tests {
             centre: 50,
             structures: Vec::new(),
             walls: Vec::new(),
+            layout: None,
         });
         rout(&mut w, 1);
         rout(&mut w, 2);

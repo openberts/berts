@@ -15,7 +15,8 @@ use tgck::map::{
     Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
     FlightPiece, FlightStates, Fly, Head, IdManager, Lair, Layout, MapFile, Mind, MindBase,
     Organization as Record, OrganizationMind, Placement, Position, Projectile, Property,
-    Settlement, State, Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
+    Settlement, SettlementLayout, State, Thing, Trailer, TrailerLists, Transport, Updatable,
+    Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -1415,6 +1416,12 @@ fn put_settlements(
         if let Some(level) = level {
             settlement.level = level as u32;
         }
+        if settlement.version >= 7 {
+            settlement.layout = Some(s.layout.as_ref().map(|l| SettlementLayout {
+                id: l.id.to_string(),
+                next: l.next as u32,
+            }));
+        }
         settlement.parts = vec![centre];
         (settlement.parts).extend(s.structures.iter().filter_map(|id| parts.remove(id)));
         settlement.structures = settlement.parts.len() - 1;
@@ -2452,6 +2459,10 @@ mod tests {
                 centre,
                 structures: structures.to_vec(),
                 walls: walls.to_vec(),
+                layout: Some(tgmap::Layout {
+                    id: "ring".into(),
+                    next: 3,
+                }),
             };
         let settlements = [
             // One from the file, one founded since, and one whose centre
@@ -2492,6 +2503,8 @@ mod tests {
         assert_eq!((kept.structures, kept.level), (1, 0));
         assert_eq!(kept.walls, [0, 0, 1]);
         assert_eq!(kept.workers, Some((7, 1)));
+        let layout = kept.layout.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!((layout.id.as_str(), layout.next), ("ring", 3));
         assert_eq!((made.level, &made.walls[..]), (1, &[0][..]));
     }
 

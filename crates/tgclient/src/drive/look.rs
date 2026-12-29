@@ -737,7 +737,9 @@ fn given(offer: crate::actions::Offered) -> Option<Given> {
     let what = name.splitn(3, '.').nth(2).map(String::from);
     let order = match entry {
         Entry::Open(Menu::Research) | Entry::Research(_) => "research",
-        Entry::Open(Menu::Build) | Entry::Build(_) => "build",
+        Entry::Open(Menu::Build | Menu::Structures) | Entry::Build(_) | Entry::Structure(_) => {
+            "build"
+        }
         Entry::Open(Menu::Location) => "recruit_at",
         Entry::Recruit(_) if delivered => "recruit_at",
         Entry::Open(_) | Entry::Recruit(_) => "recruit",

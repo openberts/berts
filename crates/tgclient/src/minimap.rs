@@ -1602,6 +1602,7 @@ mod tests {
             Page::AirAttack,
             Page::Delivering(0),
             Page::Placing(0),
+            Page::PlacingStructure(0),
             Page::Flaring(0, Target::All),
         ];
         assert!(given.iter().all(|&p| taken(p, false)));

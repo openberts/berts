@@ -12,7 +12,7 @@ use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
     Build, CONTACT, Mending, Notice, Order, Piece, Refused, State, Target, World, drifted,
-    squared_distance, within,
+    squared_distance, within, within_strictly,
 };
 
 /// How near full health counts as full, against rounding.
@@ -298,7 +298,12 @@ impl World {
 
     /// Where a building of `template` put up at `at` facing `facing` would
     /// [stand](World::stood_at).
-    fn footprint(&self, template: &Id, at: [f32; 2], facing: [f32; 2]) -> Option<Obstacle> {
+    pub(crate) fn footprint(
+        &self,
+        template: &Id,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> Option<Obstacle> {
         let site = self.rules.buildable.get(template)?;
         let shape = site.obstacle.as_ref().map(|o| o.shape);
         let at = self.stood_at(template, at);
@@ -309,7 +314,12 @@ impl World {
     /// at `at` facing `facing`: its blocking shape padded all round, so it
     /// keeps apart from what's near. One that blocks nothing needs only its
     /// point.
-    fn build_room(&self, template: &Id, at: [f32; 2], facing: [f32; 2]) -> Option<Obstacle> {
+    pub(crate) fn build_room(
+        &self,
+        template: &Id,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> Option<Obstacle> {
         let mut room = self.footprint(template, at, facing)?;
         if room.shape != Shape::Point {
             room.shape = room.shape.padded(self.rules.building_padding);
@@ -469,44 +479,99 @@ impl World {
         if self.barred(player, &template) {
             return;
         }
+        let builder = Piece::Organization(r);
+        if self.rules.zones.centres.contains_key(&template)
+            && (self.footprint(&template, build.at, build.facing))
+                .is_some_and(|ground| self.enemies_nearby(player, &ground))
+        {
+            self.notices.push(Notice::EnemiesNearby { player, builder });
+            return;
+        }
+        let Some(b) = self.raise_site(player, builder, template, build.at, build.facing) else {
+            return;
+        };
+        let site = Piece::Building(b);
+        self.organizations[r].task.mending = Some(site);
+        // It looks at once at how near it stands.
+        if !self.close_on_work(r, site) {
+            self.organizations[r].task.mending = None;
+        }
+    }
+
+    /// Whether any of `ground` lies in the guard zone of an enemy of
+    /// `player` ([construction#enemies-nearby]).
+    ///
+    /// [construction#enemies-nearby]: ../../../docs/spec/construction.toml
+    pub(crate) fn enemies_nearby(&self, player: u32, ground: &Obstacle) -> bool {
+        let guarded = self.guard_zones(player);
+        !guarded.is_empty()
+            && tgmap::tiles_under(ground).any(|tile| {
+                let at = tile.centre();
+                (guarded.iter()).any(|&(zone, range)| within_strictly(zone, at, range))
+            })
+    }
+
+    /// Whether a site of `template` could be made for `player` at `at`
+    /// facing `facing` now, and the marker it would stand on, if any.
+    /// Everything there counts against it, seen or not, but of the units
+    /// only `enemies` ([construction#room-retested]).
+    ///
+    /// [construction#room-retested]: ../../../docs/spec/construction.toml
+    pub(crate) fn clear_site(
+        &self,
+        player: u32,
+        template: &Id,
+        at: [f32; 2],
+        facing: [f32; 2],
+        enemies: &[Obstacle],
+    ) -> Option<Option<usize>> {
+        let room = self.build_room(template, at, facing)?;
+        let ground = self.footprint(template, at, facing)?;
+        let marker = self.marker_at(template, ground.position)?;
+        let under = marker.and_then(|p| self.marker_ground(p));
+        let clear = self.clear_but(&room, under)
+            && self.pathing.room_for(&room, Domain::Land, enemies)
+            && self.zones_admit(player, template, &ground);
+        clear.then_some(marker)
+    }
+
+    /// Puts up the site of a building of `template` for `player`, paying
+    /// for it, and returns its index; or tells them why `builder` can't.
+    pub(crate) fn raise_site(
+        &mut self,
+        player: u32,
+        builder: Piece,
+        template: Id,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> Option<usize> {
         let cost = self.site_cost(&template);
         if cost > self.stockpile(player) {
             self.notices.push(Notice::CannotAfford {
                 player,
-                organization: r,
+                builder,
                 template,
             });
-            return;
+            return None;
         }
-        // Now everything there counts against it, seen or not, but of the
-        // units only enemies' ([construction#room-retested]).
-        let room = self.build_room(&template, build.at, build.facing);
         let enemies = self.unit_spots(|u| self.in_way_of(player, u));
-        let ground = self.footprint(&template, build.at, build.facing);
-        let marker = (ground.as_ref()).and_then(|g| self.marker_at(&template, g.position));
-        let under = marker.flatten().and_then(|p| self.marker_ground(p));
-        let clear = |room: &Obstacle| {
-            marker.is_some()
-                && self.clear_but(room, under)
-                && self.pathing.room_for(room, Domain::Land, &enemies)
-                && (ground.as_ref()).is_some_and(|g| self.zones_admit(player, &template, g))
-        };
-        let site = (room.filter(clear)).and_then(|_| self.rules.buildable.get(&template).cloned());
-        let Some(mut site) = site else {
+        let clear = self.clear_site(player, &template, at, facing, &enemies);
+        let site = clear.zip(self.rules.buildable.get(&template).cloned());
+        let Some((marker, mut site)) = site else {
             self.notices.push(Notice::NotBuilt {
                 player,
-                organization: r,
+                builder,
                 template,
             });
-            return;
+            return None;
         };
         site.id = self.take_ids(1);
         site.owner = player;
         site.health = 1.0 / site.fighter.health.max(1.0);
-        if let Some(p) = marker.flatten() {
+        if let Some(p) = marker {
             self.stand_on(p, site.id);
         }
-        self.set_down(&mut site, build.at, build.facing);
+        self.set_down(&mut site, at, facing);
         if let Some(o) = &site.obstacle {
             self.clear_under(o);
         }
@@ -516,22 +581,10 @@ impl World {
         if !self.houses_denizens(&template) {
             self.empty_hangar(Target::Building(b));
         }
-        self.happen(Happening::Begun {
-            player,
-            template: template.clone(),
-        });
+        log::debug!("{builder:?} started {template}");
+        self.happen(Happening::Begun { player, template });
         self.spend(player, cost);
-        log::debug!(
-            "{} {} started {template}",
-            self.organizations[r].template,
-            self.organizations[r].id
-        );
-        let site = Piece::Building(b);
-        self.organizations[r].task.mending = Some(site);
-        // It looks at once at how near it stands.
-        if !self.close_on_work(r, site) {
-            self.organizations[r].task.mending = None;
-        }
+        Some(b)
     }
 
     /// Has the unit at `u`, with no enemy to take on, work on what its
@@ -898,7 +951,7 @@ pub(crate) mod tests {
         assert_eq!(w.buildings.len(), 1);
         assert!(w.notices.contains(&Notice::NotBuilt {
             player: 1,
-            organization: 0,
+            builder: Piece::Organization(0),
             template: Id::from("bunker"),
         }));
     }
@@ -916,7 +969,7 @@ pub(crate) mod tests {
         assert_eq!(w.organizations[0].task.build, None::<Build>);
         let told = Notice::NotBuilt {
             player: 1,
-            organization: 0,
+            builder: Piece::Organization(0),
             template: Id::from("bunker"),
         };
         assert!(w.notices.contains(&told));
@@ -1431,7 +1484,7 @@ pub(crate) mod tests {
         assert_eq!(w.organizations[0].task.build, None::<Build>);
         let told = Notice::CannotAfford {
             player: 1,
-            organization: 0,
+            builder: Piece::Organization(0),
             template: Id::from("bunker"),
         };
         assert!(w.notices.contains(&told));

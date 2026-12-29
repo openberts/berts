@@ -37,6 +37,9 @@ pub struct ZoneRules {
     /// What blocks and can't be cleared away: it's invulnerable, or is
     /// captured rather than destroyed.
     pub lasting: HashSet<Id>,
+    /// How far from its settlement's centre a structure the game places
+    /// off its layout goes if it can, as a multiple of the two's sizes.
+    pub spacing: f32,
 }
 
 /// What a settlement is made of.
@@ -53,6 +56,27 @@ pub struct SettlementPlan {
     pub walled_at_first: bool,
     /// Whether its wall goes up, and is damaged, as one.
     pub connected: bool,
+    /// What it can build besides its centres, in its menu's order.
+    pub structures: Vec<SettlementStructure>,
+    /// The layouts the game may place them by for the player, one of them
+    /// to a settlement.
+    pub layouts: Vec<StructureLayout>,
+}
+
+/// Where a settlement's structures go when the game places them, tried in
+/// turn: measured from the settlement, and not turning with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructureLayout {
+    pub id: Id,
+    pub places: Vec<[f32; 2]>,
+}
+
+/// Something a settlement can build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettlementStructure {
+    pub template: Id,
+    /// What stands for it once built: itself, and all it upgrades into.
+    pub forms: Vec<Id>,
 }
 
 /// What a settlement is at one of its levels.
@@ -264,6 +288,16 @@ impl GameData {
             .into_iter()
             .filter_map(|s: defs::WallSet| Some((s.ids.clone()?, s)))
             .collect();
+        let layouts: HashMap<Id, StructureLayout> = self
+            .read_all(|n| n.ends_with(".tgi"), "SettlementLayout")
+            .into_iter()
+            .filter_map(|l: defs::SettlementLayout| {
+                let id = l.ids?;
+                let places = l.position.iter().filter_map(|p| p.pos).collect();
+                Some((id.clone(), StructureLayout { id, places }))
+            })
+            .collect();
+        let upgrades = self.upgrades();
         let shapes: HashMap<Id, Shape> = (self.bodies().into_iter())
             .map(|(t, b)| (t, b.shape))
             .collect();
@@ -282,11 +316,21 @@ impl GameData {
             gates: self.templates_where(|t| {
                 (t.wall_component.as_ref()).is_some_and(|w| w.gate == Some(true))
             }),
+            spacing: self
+                .svar(|v| v.min_auto_construct_distance_from_settlement_center)
+                .unwrap_or(0.0),
             ..ZoneRules::default()
         };
         for (template, settlement) in &settlements {
-            let structures = (settlement.available_structures.iter()).flat_map(|a| &a.structure);
-            (rules.structures).extend(structures.filter_map(|s| s.structure_ids.clone()));
+            let structures: Vec<SettlementStructure> = (settlement.available_structures.iter())
+                .flat_map(|a| &a.structure)
+                .filter_map(|s| s.structure_ids.clone())
+                .map(|template| SettlementStructure {
+                    forms: crate::recruiting::meeting(&template, |s| vec![s.clone()], &upgrades),
+                    template,
+                })
+                .collect();
+            (rules.structures).extend(structures.iter().map(|s| s.template.clone()));
             rules.wall_pieces.extend(wall_pieces(settlement, &sets));
             let Some((walls, corner, places)) = walls(settlement, &sets, &shapes) else {
                 log::warn!("{template}: no walls fit it");
@@ -300,6 +344,11 @@ impl GameData {
                 placeholders: placeholders(settlement),
                 connected: settlement.connected_wall == Some(true),
                 walled_at_first: settlement.first_level_has_walls == Some(true),
+                structures,
+                layouts: (settlement.structure_layouts.iter())
+                    .flat_map(|l| &l.layout)
+                    .filter_map(|l| layouts.get(l.layout_ids.as_ref()?).cloned())
+                    .collect(),
             };
             rules.plans.insert(template.clone(), plan);
             rules.radius = rules.radius.max(walls.radius + corner + BEYOND_WALLS);
@@ -504,8 +553,7 @@ mod tests {
             levels: [1, 2].map(level).into(),
             places: vec![place],
             placeholders: [None, Some("stakes".into()), None],
-            walled_at_first: false,
-            connected: false,
+            ..Default::default()
         };
         assert_eq!(plan.placeholder(0), Some(&"stakes".into()));
         assert_eq!(plan.placeholder(1), None);

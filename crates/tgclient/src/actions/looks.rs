@@ -13,10 +13,10 @@ use crate::{Loaded, Raising, Sim};
 use super::layout::{GameHas, Place};
 use super::tips::{Row, Said};
 use super::{
-    AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, CANCEL_FLARE, CANCEL_LOOK, COMMAND_ALL_HELP,
-    COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry,
-    Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY,
-    SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS,
+    AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK,
+    COMMAND_ALL_HELP, COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF,
+    ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
+    SALLY_FORTH, SELECT_ALLY, SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS,
 };
 
 /// How a button shows.
@@ -121,7 +121,7 @@ impl HeroWords {
 
 /// One of the buildings a regiment can put up, as its button shows.
 pub(crate) struct Buildable {
-    look: Look,
+    pub(crate) look: Look,
     /// Its cost and upkeep, for the tooltip.
     pub(crate) economy: Vec<Row>,
     /// Its description, under them.
@@ -165,6 +165,8 @@ pub struct Looks {
     escort_off: (Option<Place>, Look),
     sally_forth: (Option<Place>, Look),
     recall: (Option<Place>, Look),
+    /// The button that opens a settlement's menu of structures.
+    pub(crate) structure: (Option<Place>, Look),
     cancel: Look,
     /// Where a site's Cancel goes.
     pub(crate) site: Option<Place>,
@@ -193,6 +195,8 @@ pub struct Looks {
     pub(crate) recruit: RecruitWords,
     /// The same for research.
     pub(crate) research_affording: String,
+    /// The same for a settlement's structure.
+    pub(crate) construct_affording: String,
     /// What research refused for anything else says, given its name.
     pub(crate) research_refused: String,
     /// What a technology that wants buildings says, given its name and
@@ -217,7 +221,7 @@ pub struct Looks {
     menus: HashMap<String, Vec<Recruit>>,
     /// What each building template researches, in its buttons' order.
     researches: HashMap<Id, Vec<Topic>>,
-    /// How each template a regiment can build shows in its Build menu.
+    /// How each template that can be built shows in its Build menu.
     buildings: HashMap<Id, Buildable>,
     /// What each template and technology is called, for saying what a
     /// commission needs.
@@ -445,6 +449,7 @@ impl Looks {
             &self.escort_off,
             &self.sally_forth,
             &self.recall,
+            &self.structure,
             &self.custom_company,
             &self.reset_favourites,
         ];
@@ -546,6 +551,7 @@ pub fn setup(
     let escort_off = look_of(game, &ESCORT_OFF);
     let sally_forth = look_of(game, &SALLY_FORTH);
     let recall = look_of(game, &RECALL);
+    let structure = look_of(game, &BUILD_STRUCTURE);
     let (site, cancel) = look_of(game, &CANCEL_LOOK);
     let cancel_flare = look_of(game, &CANCEL_FLARE);
     let strings = game.strings();
@@ -612,6 +618,10 @@ pub fn setup(
     let besieged = title(
         "ui_tooltip_cannot_recruit_while_under_siege",
         "Cannot recruit while under siege.",
+    );
+    let construct_affording = title(
+        "construct_error_affording|ss",
+        "Insufficient funds for %s. Requires %s.",
     );
     let research_affording = title(
         "research_error_affording|ss",
@@ -799,6 +809,7 @@ pub fn setup(
         escort_off,
         sally_forth,
         recall,
+        structure,
         cancel,
         site,
         cancel_flare,
@@ -821,6 +832,7 @@ pub fn setup(
             attach_affording,
         },
         research_affording,
+        construct_affording,
         research_refused,
         choose_hero,
         hero,
@@ -870,7 +882,7 @@ pub(crate) fn look_of<'a>(
     builds: &[Id],
 ) -> &'a Look {
     match entry {
-        Entry::Build(i) => (builds.get(i))
+        Entry::Build(i) | Entry::Structure(i) => (builds.get(i))
             .and_then(|t| looks.buildable(t))
             .map_or(&looks.cancel, |b| &b.look),
         Entry::CancelSite => &looks.cancel,
@@ -884,6 +896,7 @@ pub(crate) fn look_of<'a>(
         Entry::Open(Menu::Deploy) => &looks.deploy.1,
         Entry::Open(Menu::Location) => &looks.location.1,
         Entry::Open(Menu::Research) => &looks.research.1,
+        Entry::Open(Menu::Structures) => &looks.structure.1,
         Entry::Research(i) => &looks.topics(sim, building)[i].look,
         Entry::Rally => &looks.rally.1,
         Entry::AirAttack => &looks.air_attack.1,

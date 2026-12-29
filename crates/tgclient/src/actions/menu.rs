@@ -127,7 +127,7 @@ pub(super) fn describe(
     let recruiter = super::recruiter(sim, selection);
     let menu = looks.menu(sim, recruiter);
     let list = building.map_or(&[][..], |b| sim.research_list(b));
-    let builds = builds(sim, selected);
+    let builds = builds(sim, selected, building);
     // The ally page's actions are called by the sides they're for.
     let allies: Vec<String> = (allies(sim, from.local).into_iter())
         .filter_map(|side| sim.sides.player(side))

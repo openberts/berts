@@ -40,7 +40,7 @@ pub use pathing::{Domain, Pathing, Zone};
 pub use props::{Marker, Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
-pub use settlements::Settlement;
+pub use settlements::{Layout, Settlement};
 pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
 pub use tgck::map::{Denizen, Sortie as SortieRecord};
@@ -60,7 +60,7 @@ pub use units::{
     Packs, Player, Recruits, START_LOCATION, Team, Trailer, UNPACKED_FACING, Unpacks, owner,
     relation,
 };
-pub use zones::{Claim, Newcomer, Zones, keeps_settlements_off, same_spot};
+pub use zones::{Claim, Newcomer, Zones, keeps_settlements_off, same_spot, tiles_under};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

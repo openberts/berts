@@ -26,6 +26,7 @@ use crate::messages::LogSettings;
 use crate::options::{
     AntiAliasing, Display, Options, Page, WindowedSize, fitting, on_wayland, room, size_of,
 };
+use crate::placing::AutoPlacing;
 use crate::scrolling::{CameraRotation, CameraZoom, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::subtitles::Subtitles;
@@ -80,6 +81,7 @@ pub struct Chosen {
     pub supply_border: Option<bool>,
     pub elapsed_game_time: Option<bool>,
     pub object_names: Option<bool>,
+    pub auto_place_structures: Option<bool>,
     pub damage_numbers: Option<bool>,
     pub camera_rotation: Option<bool>,
     /// How fast the view scrolls at its fastest.
@@ -349,6 +351,9 @@ impl Saved {
         }
         if let Some(on) = chosen.object_names {
             world.insert_resource(ObjectNames(on));
+        }
+        if let Some(on) = chosen.auto_place_structures {
+            world.insert_resource(AutoPlacing(on));
         }
         if let Some(on) = chosen.damage_numbers {
             world.insert_resource(DamageNumbers(on));
@@ -662,6 +667,7 @@ struct Now<'w, 's> {
     border: Res<'w, Border>,
     elapsed: Res<'w, Elapsed>,
     names: Res<'w, ObjectNames>,
+    auto_placing: Res<'w, AutoPlacing>,
     damage: Res<'w, DamageNumbers>,
     rotation: Res<'w, CameraRotation>,
     scroll_speed: Res<'w, ScrollSpeed>,
@@ -703,6 +709,7 @@ impl Now<'_, '_> {
             || self.border.is_changed()
             || self.elapsed.is_changed()
             || self.names.is_changed()
+            || self.auto_placing.is_changed()
             || self.damage.is_changed()
             || self.rotation.is_changed()
             || self.scroll_speed.is_changed()
@@ -749,6 +756,7 @@ impl Now<'_, '_> {
             supply_border: Some(self.border.0),
             elapsed_game_time: Some(self.elapsed.0),
             object_names: Some(self.names.0),
+            auto_place_structures: Some(self.auto_placing.0),
             damage_numbers: Some(self.damage.0),
             camera_rotation: Some(self.rotation.0),
             camera_scroll_speed: Some(self.scroll_speed.0),
@@ -868,6 +876,7 @@ mod tests {
             hud: Some(Hud::Original),
             subtitles: Some(false),
             object_names: Some(false),
+            auto_place_structures: Some(false),
             volume: Levels {
                 music: Some(0.25),
                 ..default()

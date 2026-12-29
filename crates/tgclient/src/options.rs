@@ -24,6 +24,7 @@ use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::messages::{self, LogSettings, Notification};
 use crate::orders::Orders;
+use crate::placing::AutoPlacing;
 use crate::scrolling::{CameraRotation, CameraZoom, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
@@ -42,6 +43,7 @@ const DAMAGE: &str = "options_dialog_Child_text_14";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
+const AUTO_PLACE: &str = "options_dialog_Child_text_10";
 const ROTATION: &str = "options_dialog_Child_text_7";
 const SPEED: &str = "options_dialog_Child_text_5";
 const SCROLL: &str = "options_dialog_Child_text_3";
@@ -96,6 +98,9 @@ pub struct Options {
     /// What the game calls the choice to show names over things, where
     /// it offers one.
     names_label: Option<String>,
+    /// What the game calls the choice to have it place structures itself,
+    /// where it offers one.
+    auto_place_label: Option<String>,
     /// What the game calls the choice of how fast a match is played, and
     /// the speeds it may be, as powers of two.
     speed_label: String,
@@ -167,6 +172,9 @@ impl Options {
         if !game.offers_object_names() {
             options.names_label = None;
         }
+        if game.places_structures().is_none() {
+            options.auto_place_label = None;
+        }
         if let Some(label) = game.nickname_label() {
             options.nickname_label = label;
         }
@@ -197,6 +205,7 @@ impl Options {
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
+            auto_place_label: Some(said(AUTO_PLACE, "Auto-Place Structures")),
             rotation_label: said(ROTATION, "Camera Rotation"),
             speed_label: said(SPEED, "Game Speed"),
             speeds: -2.0..=2.0,
@@ -693,6 +702,18 @@ impl Switched for ObjectNames {
     }
 }
 
+impl Switched for AutoPlacing {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        options.auto_place_label.as_deref().unwrap_or_default()
+    }
+}
+
 /// Puts a checkbox switching `T` in `parent`, called `id` for the driver to press it by.
 fn switch_button<T: Switched>(
     commands: &mut Commands,
@@ -784,6 +805,7 @@ impl Plugin for OptionsPlugin {
                         show_switches::<Border>,
                         show_switches::<Elapsed>,
                         show_switches::<ObjectNames>,
+                        show_switches::<AutoPlacing>,
                         show_switches::<CameraRotation>,
                         show_switches::<Tooltips>,
                         show_switches::<Confirming>,
@@ -1052,6 +1074,10 @@ fn show_body(
             switch_button::<Confirming>(&mut commands, opts, ui, id);
             if options.names_label.is_some() {
                 switch_button::<ObjectNames>(&mut commands, opts, ui, "options.names");
+            }
+            if options.auto_place_label.is_some() {
+                let id = "options.auto-place-structures";
+                switch_button::<AutoPlacing>(&mut commands, opts, ui, id);
             }
             if !options.notifications.is_empty() {
                 let told = section(&mut commands, right, &options.notifications_title);
@@ -1913,6 +1939,7 @@ mod tests {
         .init_resource::<Border>()
         .insert_resource(Elapsed(false))
         .insert_resource(ObjectNames(true))
+        .insert_resource(AutoPlacing(true))
         .insert_resource(UiScaleSetting(1.0))
         .init_resource::<Hud>()
         .add_message::<WindowResized>();
@@ -2244,6 +2271,13 @@ mod tests {
         let mut app = app();
         press_id(&mut app, "options.names");
         assert!(!app.world().resource::<ObjectNames>().0);
+    }
+
+    #[test]
+    fn the_auto_place_switch_leaves_placing_structures_to_the_player() {
+        let mut app = app();
+        press_id(&mut app, "options.auto-place-structures");
+        assert!(!app.world().resource::<AutoPlacing>().0);
     }
 
     #[test]
