@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use tgdata::{Amounts, BuildingKind, Count, CountedAs, EconomyRules, Id, Score, Statistic};
+use tgdata::{
+    Amounts, BuildingKind, Count, CountedAs, EconomyRules, Favorite, Id, Score, Statistic,
+};
 
-use crate::hash::{Digest, Hasher, digest};
+use crate::hash::{Digest, Hasher, digest, digest_enum};
 use crate::triggers::Happening;
 use crate::{Ledger, World};
 
@@ -20,10 +22,40 @@ pub struct Tally {
     counts: BTreeMap<Count, f32>,
     /// How much of each resource has been produced.
     produced: Amounts,
+    /// What each favourite is chosen from, for those with anything tallied.
+    favorites: BTreeMap<Favorite, Favorites>,
     /// Each time its statistics were recorded, oldest first.
     pub recorded: Vec<Recorded>,
     /// Game seconds since they last were by the minute.
     since: f32,
+}
+
+/// What can be a side's favourite: a template, or for its favourite enemy a
+/// side.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Favored {
+    Template(Id),
+    Side(u32),
+}
+
+/// The tallies one favourite is chosen from.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Favorites {
+    tallies: BTreeMap<Favored, f32>,
+    /// The one with the highest, the first to reach it of equals.
+    first: Option<Favored>,
+}
+
+impl Favorites {
+    fn add(&mut self, favored: Favored, amount: f32) {
+        let tally = self.tallies.entry(favored.clone()).or_default();
+        *tally += amount;
+        let tally = *tally;
+        let best = self.first.as_ref().map(|f| self.tallies[f]);
+        if best.is_none_or(|best| tally > best) {
+            self.first = Some(favored);
+        }
+    }
 }
 
 /// What a side's statistics stood at at a game time.
@@ -54,6 +86,10 @@ impl Tally {
         }
     }
 
+    fn favor(&mut self, favorite: Favorite, favored: Favored, amount: f32) {
+        (self.favorites.entry(favorite).or_default()).add(favored, amount);
+    }
+
     fn count(&self, count: Count) -> f32 {
         self.counts.get(&count).copied().unwrap_or(0.0)
     }
@@ -74,11 +110,17 @@ impl World {
         let tally = self.tallies.get(&player)?;
         match statistic {
             Statistic::Count(count) => self.count_now(player, *count),
-            Statistic::Favorite => None,
+            Statistic::Favorite(_) => None,
             Statistic::Production(resource) => Some(tally.produced.get(resource.as_str())),
             Statistic::Rate(resource) => Some(self.net_rate(&self.ledger(player), resource)),
             Statistic::Score(score) => tally.score(&score.ids),
         }
+    }
+
+    /// What `player`'s `favorite` is now, if anything's been tallied for it.
+    pub fn favorite(&self, player: u32, favorite: Favorite) -> Option<&Favored> {
+        let tally = self.tallies.get(&player)?;
+        tally.favorites.get(&favorite)?.first.as_ref()
     }
 
     /// What `ledger` nets of `resource` a minute, as the resource bar has
@@ -180,6 +222,16 @@ impl World {
         }
     }
 
+    /// Adds `amount` to `player`'s tally of `favored` for its `favorite`
+    /// ([scoring#favourite-tallies]).
+    ///
+    /// [scoring#favourite-tallies]: ../../../docs/spec/scoring.toml
+    fn favor(&mut self, player: u32, favorite: Favorite, favored: Favored, amount: f32) {
+        if let Some(tally) = self.tally(player) {
+            tally.favor(favorite, favored, amount);
+        }
+    }
+
     /// Raises `player`'s `count` to `value`, if it's below it.
     pub(crate) fn count_most(&mut self, player: u32, count: Count, value: f32) {
         if let Some(tally) = self.tally(player) {
@@ -187,25 +239,52 @@ impl World {
         }
     }
 
-    /// Has `player`'s recruiting of `template` be done and out of its
-    /// building, telling the map's triggers ([scoring#recruited-produced]).
+    /// Has `player`'s recruiting of the organization at `r` be done and out
+    /// of its building, telling the map's triggers ([scoring#recruited-produced]).
     /// What's delivered isn't counted ([scoring#delivered-not-recruited]).
     ///
     /// [scoring#recruited-produced]: ../../../docs/spec/scoring.toml
     /// [scoring#delivered-not-recruited]: ../../../docs/spec/scoring.toml
-    pub(crate) fn recruited(&mut self, player: u32, template: Id) {
+    pub(crate) fn recruited(&mut self, player: u32, r: usize) {
+        let organization = &self.organizations[r];
+        let template = organization.template.clone();
+        let into = (organization.unpacks.as_ref()).map(|u| u.building.template.clone());
         let counted = self.counted(&template);
         if counted.organization {
             self.count(player, Count::OrganizationsRecruited, 1.0);
+            let favored = Favored::Template(template.clone());
+            self.favor(player, Favorite::Organization, favored, 1.0);
+            for unit in self.followers(r) {
+                self.favor(player, Favorite::Unit, Favored::Template(unit), 1.0);
+            }
         }
-        let raised = self.rules.raisable.get(&template);
-        if counted.unit && raised.is_none_or(|o| o.unpacks.is_none()) {
+        if counted.unit && into.is_none() {
             self.count(player, Count::UnitsProduced, 1.0);
+            let favored = Favored::Template(template.clone());
+            self.favor(player, Favorite::Unit, favored, 1.0);
+        }
+        if let Some(building) = into {
+            self.favor(player, Favorite::Building, Favored::Template(building), 1.0);
         }
         if counted.tech_unit {
             self.count(player, Count::TechUnitsProduced, 1.0);
         }
         self.happen(Happening::Recruited { player, template });
+    }
+
+    /// The unit type in each filled slot of the organization at `r` but its
+    /// leader's, as it was designed or else as its template has it.
+    fn followers(&self, r: usize) -> Vec<Id> {
+        let organization = &self.organizations[r];
+        let template = &organization.template;
+        let Some(design) = &organization.design else {
+            return (self.rules.followers.get(template).cloned()).unwrap_or_default();
+        };
+        let primary = (self.rules.blueprints.get(template)).and_then(|b| b.primary());
+        (design.iter().enumerate())
+            .filter(|&(i, _)| Some(i) != primary)
+            .filter_map(|(_, unit)| unit.clone())
+            .collect()
     }
 
     /// Counts what's been put on the map of the organization at `r`, just
@@ -323,6 +402,10 @@ impl World {
                 self.count(killer, killed, 1.0);
             }
         }
+        if let Some(killer) = killer.filter(|_| counted.unit && commanded) {
+            self.favor(killer, Favorite::Enemy, Favored::Side(owner), 1.0);
+            self.favor(owner, Favorite::Enemy, Favored::Side(killer), 1.0);
+        }
     }
 
     /// Counts the building at `b`, its construction just finished
@@ -331,7 +414,12 @@ impl World {
     /// [scoring#built-upgraded]: ../../../docs/spec/scoring.toml
     pub(crate) fn score_built(&mut self, b: usize) {
         let (owner, id) = (self.buildings[b].owner, self.buildings[b].id);
-        let count = match self.counted(&self.buildings[b].template).building {
+        let template = self.buildings[b].template.clone();
+        let counted = self.counted(&template);
+        if !counted.wall {
+            self.favor(owner, Favorite::Building, Favored::Template(template), 1.0);
+        }
+        let count = match counted.building {
             Some(BuildingKind::Structure) => Some(Count::StructuresBuilt),
             Some(BuildingKind::Tech) => Some(Count::TechBuildingsBuilt),
             Some(BuildingKind::Resource) => Some(Count::ResourceBuildingsBuilt),
@@ -383,10 +471,28 @@ impl World {
         }
     }
 
+    /// Adds a tick to the time each side's heroes have been in play, where
+    /// the data has a statistic it's for.
+    fn time_heroes(&mut self) {
+        let kept = |(_, s): &(Id, Statistic)| *s == Statistic::Favorite(Favorite::Hero);
+        if !self.rules.statistics.iter().any(kept) {
+            return;
+        }
+        let heroes: Vec<(u32, Id)> = (self.units.iter())
+            .filter(|u| u.alive() && self.counted(&u.template).hero)
+            .map(|u| (self.organizations[u.organization].owner, u.template.clone()))
+            .collect();
+        let step = self.step();
+        for (player, hero) in heroes {
+            self.favor(player, Favorite::Hero, Favored::Template(hero), step);
+        }
+    }
+
     /// Plays a tick of sides' statistics: the time they hold tech
-    /// buildings for, and recording them each minute, whether or not the
-    /// match is decided.
+    /// buildings and have heroes for, and recording them each minute,
+    /// whether or not the match is decided.
     pub(crate) fn keep_score(&mut self) {
+        self.time_heroes();
         let step = self.step();
         let players: Vec<u32> = self.tallies.keys().copied().collect();
         for player in players {
@@ -449,13 +555,21 @@ impl World {
 digest!(Tally {
     counts,
     produced,
+    favorites,
     recorded,
     since
 });
 
 digest!(Recorded { time, values });
 
-crate::hash::digest_fieldless!(Count);
+digest!(Favorites { tallies, first });
+
+digest_enum!(Favored {
+    Template(id),
+    Side(player),
+});
+
+crate::hash::digest_fieldless!(Count, Favorite);
 
 impl Digest for Amounts {
     fn digest(&self, h: &mut Hasher) {
@@ -465,10 +579,10 @@ impl Digest for Amounts {
 
 #[cfg(test)]
 mod tests {
-    use tgdata::{BuildingKind, Count, CountedAs, Id, Score, Statistic};
+    use tgdata::{BuildingKind, Count, CountedAs, Favorite, Id, Score, Statistic};
 
     use crate::testing::*;
-    use crate::{Command, SpecialOp, World};
+    use crate::{Command, Favored, SpecialOp, World};
 
     fn counts_as(w: &mut World, template: &str, counted: CountedAs) {
         w.rules.counted_as.insert(template.into(), counted);
@@ -573,6 +687,9 @@ mod tests {
         counts_as(&mut w, "soldier", tech);
         counts_as(&mut w, "tank", unit());
         counts_as(&mut w, "company", regiment());
+        // Two slots of its three, the leader's left out.
+        let followers = ["soldier", "soldier"].map(Id::from).to_vec();
+        w.rules.followers.insert("company".into(), followers);
         for template in ["truck", "tank", "company"] {
             w.apply(1, commission(0, template)).unwrap();
         }
@@ -583,6 +700,77 @@ mod tests {
         assert_eq!(count(&w, 1, C::TechUnitsProduced), 1.0);
         assert_eq!(count(&w, 1, C::OrganizationsRecruited), 1.0);
         assert_eq!(count(&w, 1, C::OrganizationsOwned), 1.0);
+        // `scoring#favourite-tallies`: the tank came first, but the
+        // regiment has two slots of soldiers.
+        let depot = truck().unpacks.unwrap().building.template;
+        for (favorite, template) in [
+            (Favorite::Unit, "soldier"),
+            (Favorite::Organization, "company"),
+            (Favorite::Building, depot.as_str()),
+        ] {
+            assert_eq!(w.favorite(1, favorite), Some(&thing(template)));
+            assert_eq!(w.favorite(2, favorite), None);
+        }
+    }
+
+    fn thing(template: &str) -> Favored {
+        Favored::Template(template.into())
+    }
+
+    #[test]
+    fn a_favourite_is_only_overtaken_by_a_higher_tally() {
+        let mut w = regiments();
+        let mut favor = |template: &str| {
+            w.favor(1, Favorite::Unit, thing(template), 1.0);
+            w.favorite(1, Favorite::Unit).cloned().unwrap()
+        };
+        assert_eq!(favor("tank"), thing("tank"));
+        assert_eq!(favor("gun"), thing("tank"));
+        assert_eq!(favor("gun"), thing("gun"));
+        assert_eq!(favor("tank"), thing("gun"));
+    }
+
+    #[test]
+    fn a_kill_makes_each_side_the_others_favourite_enemy() {
+        // `scoring#favourite-tallies`
+        let mut w = regiments();
+        hit_by(&mut w, 1, 0);
+        w.kill(1);
+        for (player, enemy) in [(1, 2), (2, 1)] {
+            let favorite = w.favorite(player, Favorite::Enemy);
+            assert_eq!(favorite, Some(&Favored::Side(enemy)));
+        }
+        // One nobody's credited with makes no enemy.
+        let mut w = regiments();
+        w.kill(1);
+        assert_eq!(w.favorite(2, Favorite::Enemy), None);
+    }
+
+    #[test]
+    fn the_favourite_hero_is_the_one_in_play_longest_with_its_type_together() {
+        // `scoring#favourite-tallies`
+        let soldiers = (0..3).map(|_| soldier(vec![])).collect();
+        let mut w = battle(&[1, 1, 1], soldiers, at_war());
+        let hero = CountedAs {
+            hero: true,
+            ..unit()
+        };
+        for (u, template) in ["ann", "bob", "bob"].into_iter().enumerate() {
+            w.units[u].template = template.into();
+            counts_as(&mut w, template, hero);
+        }
+        run(&mut w, 1.0);
+        assert_eq!(w.favorite(1, Favorite::Hero), None);
+        let kept = Statistic::Favorite(Favorite::Hero);
+        w.rules.statistics = vec![("FAVORITE_HERO".into(), kept)];
+        run(&mut w, 2.0);
+        assert_eq!(w.favorite(1, Favorite::Hero), Some(&thing("bob")));
+        w.kill(1);
+        w.kill(2);
+        run(&mut w, 1.0);
+        assert_eq!(w.favorite(1, Favorite::Hero), Some(&thing("bob")));
+        run(&mut w, 4.0);
+        assert_eq!(w.favorite(1, Favorite::Hero), Some(&thing("ann")));
     }
 
     #[test]
@@ -640,12 +828,26 @@ mod tests {
         w.heal(crate::Target::Building(0), 1e6, None);
         assert_eq!(count(&w, 2, C::DefenseBuildingsBuilt), 1.0);
         assert_eq!(count(&w, 2, C::BuildingsOwned), 1.0);
+        assert_eq!(w.favorite(2, Favorite::Building), Some(&thing("house")));
         w.buildings[0].fighter.destructible = true;
         w.buildings[0].struck = Some(struck(1, None, w.time));
         w.fall(0, None);
         assert_eq!(count(&w, 2, C::DefenseBuildingsLost), 1.0);
         assert_eq!(count(&w, 1, C::DefenseBuildingsKilled), 1.0);
         assert_eq!(count(&w, 2, C::BuildingsOwned), 0.0);
+    }
+
+    #[test]
+    fn a_wall_is_no_favourite_building() {
+        // `scoring#favourite-tallies`
+        let mut w = siege(&[building(20, 2, [10.0, 20.0])]);
+        let wall = CountedAs {
+            wall: true,
+            ..built_as(BuildingKind::Other)
+        };
+        counts_as(&mut w, "house", wall);
+        w.score_built(0);
+        assert_eq!(w.favorite(2, Favorite::Building), None);
     }
 
     #[test]

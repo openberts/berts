@@ -330,6 +330,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         counted_buildings: game.counted_buildings(),
         statistics: game.statistics(),
         counted_as: game.counted_as(),
+        followers: raising.followers(),
         constructed: game.constructed(),
         ranked_with_regiments: game.ranked_with_regiments(),
         uncommanded: game.uncommanded(),

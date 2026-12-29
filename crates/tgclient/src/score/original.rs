@@ -238,20 +238,7 @@ fn table(
                     let (_, line) = kit.letters.measure(&font, "");
                     // As tall as the line it's a letter of.
                     let size = *size * (line / size.y);
-                    let gem_at = Rect {
-                        right: at.left + size.x,
-                        bottom: at.top + size.y,
-                        ..at
-                    };
-                    commands.spawn((
-                        Laid::over(gem_at, Vec2::ZERO),
-                        Node::default(),
-                        ImageNode::new(image.clone())
-                            .with_mode(NodeImageMode::Stretch)
-                            .with_color(Color::srgb_from_array(side.rgb)),
-                        Pickable::IGNORE,
-                        ChildOf(button),
-                    ));
+                    marked(commands, button, at, (image, size), side.rgb);
                     at.left += size.x + GEM_GAP;
                 }
                 let laid = Laid::over(at, Vec2::ZERO);
@@ -263,13 +250,56 @@ fn table(
             continue;
         };
         for (i, c) in page.columns.iter().enumerate() {
-            let at = part
+            let mut at = part
                 .bounds
                 .place(moved(value.bounds(at), at.left, column(widget, i)));
+            let said = side.said(c);
+            if let (Some(rgb), Some((image, size))) = (side.gem(c), &gem) {
+                let font = kit.font(part);
+                let (words, line) = kit.letters.measure(&font, &said);
+                let size = *size * (line / size.y);
+                // The two are lined up together, as the label's words are.
+                let spare = (at.width() - size.x - GEM_GAP - words).max(0.0);
+                let before = match part.justify.as_deref().map(str::to_ascii_lowercase) {
+                    Some(j) if j.starts_with("center") => spare / 2.0,
+                    Some(j) if j.starts_with("right") => spare,
+                    _ => 0.0,
+                };
+                let gem_at = Rect {
+                    left: at.left + before,
+                    ..at
+                };
+                marked(commands, row, gem_at, (image, size), rgb);
+                at.left += size.x + GEM_GAP;
+            }
             let laid = Laid::over(at, Vec2::ZERO);
-            laid::label(commands, row, laid, part, side.said(c), kit);
+            laid::label(commands, row, laid, part, said, kit);
         }
     }
+}
+
+/// Draws a side's gem in its colour, `size` big, at the top left of `at`.
+fn marked(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Rect,
+    (image, size): (&Handle<Image>, Vec2),
+    rgb: [f32; 3],
+) {
+    let at = Rect {
+        right: at.left + size.x,
+        bottom: at.top + size.y,
+        ..at
+    };
+    commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(image.clone())
+            .with_mode(NodeImageMode::Stretch)
+            .with_color(Color::srgb_from_array(rgb)),
+        Pickable::IGNORE,
+        ChildOf(parent),
+    ));
 }
 
 /// `view` over the whole of what it's placed within, which its bounds have

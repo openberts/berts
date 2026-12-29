@@ -332,7 +332,7 @@ pub(super) fn weighted(ego: &Ego, kind: &str, priority: f32) -> f32 {
 fn statistic(picture: &Picture, filter: &Filter) -> Option<f32> {
     match filter.statistic.as_ref()? {
         Statistic::Rate(resource) => Some(picture.rate(resource.as_str())),
-        Statistic::Favorite => {
+        Statistic::Favorite(_) => {
             let stat = filter.stat.as_ref().map_or("", Id::as_str);
             log::error!("a mood filter's statistic {stat} is a favourite, with no number");
             Some(-1.0)

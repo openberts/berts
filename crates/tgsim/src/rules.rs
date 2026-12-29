@@ -33,6 +33,9 @@ pub struct Rules {
     pub statistics: Vec<(Id, tgdata::Statistic)>,
     /// What each template's things count as in them, by template.
     pub counted_as: HashMap<Id, tgdata::CountedAs>,
+    /// The unit type in each filled slot of each organization template's
+    /// layout but its leader's, by template.
+    pub followers: HashMap<Id, Vec<Id>>,
     /// The templates with a construction part: a lone unit of one can't be
     /// disbanded.
     pub constructed: HashSet<Id>,
@@ -432,6 +435,7 @@ impl Default for Rules {
             counted_buildings: HashSet::new(),
             statistics: Vec::new(),
             counted_as: HashMap::new(),
+            followers: HashMap::new(),
             constructed: HashSet::new(),
             ranked_with_regiments: HashSet::new(),
             uncommanded: HashSet::new(),

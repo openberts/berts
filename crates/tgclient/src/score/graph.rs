@@ -74,10 +74,10 @@ fn steps() -> impl Iterator<Item = i64> {
 }
 
 impl Chart {
-    /// Of each side's recorded values, oldest first, with no more marks
-    /// along the bottom and up the side than given.
-    pub fn of(lines: Vec<Vec<f32>>, [most_across, most_up]: [usize; 2]) -> Chart {
-        let records = lines.iter().map(Vec::len).max().unwrap_or(0);
+    /// Of each side's recorded values, oldest first, or none for a statistic
+    /// with no numbers, recorded `records` times, with no more marks along
+    /// the bottom and up the side than given.
+    pub fn of(lines: Vec<Vec<f32>>, records: usize, [most_across, most_up]: [usize; 2]) -> Chart {
         let counted = |step: &i64| records / *step as usize;
         let step = steps().find(|s| counted(s) <= most_across).unwrap_or(1);
         let minutes = (0..counted(&step).max(2))
@@ -198,10 +198,14 @@ mod tests {
     #[test]
     fn minutes_are_marked_at_the_smallest_step_that_keeps_to_the_most() {
         // `scoring#score-graph`
-        let marked = |records| Chart::of(vec![recorded(records, 1.0)], MOST).minutes;
+        let marked = |records| Chart::of(vec![recorded(records, 1.0)], records, MOST).minutes;
         assert_eq!(marked(21), (0..10).map(|i| i * 2).collect::<Vec<_>>());
         assert_eq!(marked(20), (0..20).collect::<Vec<_>>());
         assert_eq!(marked(1), [0, 1]);
+        // A favourite has no values, but was recorded as often.
+        let favourite = Chart::of(vec![Vec::new()], 21, MOST);
+        assert_eq!(favourite.minutes, marked(21));
+        assert!(favourite.line(0, AT).is_empty());
     }
 
     #[test]
@@ -209,7 +213,7 @@ mod tests {
         // `scoring#score-graph`
         let marked = |lines: &[&[f32]]| {
             let lines = lines.iter().map(|l| l.to_vec()).collect();
-            Chart::of(lines, MOST).marks
+            Chart::of(lines, 2, MOST).marks
         };
         assert_eq!(marked(&[&[0.0, 130.0], &[20.0, 5.0]]), [0, 50, 100, 150]);
         assert_eq!(marked(&[&[0.0, 0.0]]), [0, 1]);
@@ -220,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_line_joins_records_spaced_evenly_with_level_stretches_as_one() {
-        let chart = Chart::of(vec![vec![0.0, 0.0, 0.0, 0.0, 1.0], vec![1.0]], MOST);
+        let chart = Chart::of(vec![vec![0.0, 0.0, 0.0, 0.0, 1.0], vec![1.0]], 5, MOST);
         let line = chart.line(0, AT);
         assert_eq!(line.len(), 2);
         assert_eq!((line[0].at.left, line[0].at.right), (0.0, 150.0));
