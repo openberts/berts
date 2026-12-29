@@ -5,13 +5,12 @@
 use bevy::image::CompressedImageFormats;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
-use bevy::ui_widgets::Activate;
 use tgdata::widgets::Rect;
 use tgsim::Standing;
 
-use super::{Debrief, Debriefed};
+use super::{Debrief, Debriefed, Part};
 use crate::Screen;
-use crate::campaigns::Playing;
+use crate::drawn;
 use crate::hud::original::Pictures;
 use crate::hud::original::laid::{self, Kit, Laid, ROW, Stage};
 use crate::hud::original::lettering::{LayoutScale, Letters};
@@ -45,34 +44,18 @@ const SLOT: &str = "Slot";
 const SLOT_NAME: &str = "NameLabel";
 const SLOT_ICON: &str = "StatusIcon";
 
-/// The buttons, by what each does.
-const SAVE_FILM: &str = "SaveFilmButton";
-const SCORE: &str = "ScoringButton";
-const REPLAY: &str = "ReplayButton";
-const NEXT: &str = "PlayNextButton";
-const EXIT: &str = "ExitButton";
+/// The buttons, and the controls they draw. Its Save Film is left out, as
+/// the `save-film` divergence has it.
+const BUTTONS: [(&str, Part); 4] = [
+    ("ScoringButton", Part::Score),
+    ("ReplayButton", Part::Replay),
+    ("PlayNextButton", Part::Next),
+    ("ExitButton", Part::Exit),
+];
 
 /// The camera the screen is drawn by.
 #[derive(Component)]
 pub(crate) struct Drawer;
-
-/// What the debriefing's buttons do, and which it shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Shown {
-    Enabled,
-    Hidden,
-}
-
-/// How each button is shown, by its widget's name: Next Mission only when
-/// there's one to go on to, and Save Film as the `save-film` divergence
-/// has it.
-pub(super) fn shown(button: &str, next: bool) -> Shown {
-    match button {
-        NEXT if !next => Shown::Hidden,
-        SAVE_FILM => Shown::Hidden,
-        _ => Shown::Enabled,
-    }
-}
 
 /// The backdrop picture for a corner, won or not, as the screen's settings
 /// name it.
@@ -229,71 +212,14 @@ pub(super) fn spawn(
         }
     }
 
-    let Debriefed { playing, next, .. } = debriefed;
-    let buttons: [(&str, &str, Option<Does>); 5] = [
-        (SAVE_FILM, "debriefing.save_film", None),
-        (
-            SCORE,
-            "debriefing.score",
-            Some(Box::new(|b: &mut EntityCommands| {
-                b.observe(crate::menu::go(Screen::Score));
-            })),
-        ),
-        (
-            REPLAY,
-            "debriefing.replay",
-            Some(Box::new(replay(playing.clone()))),
-        ),
-        (
-            NEXT,
-            "debriefing.next",
-            Some(Box::new(next_mission(playing.clone()))),
-        ),
-        (
-            EXIT,
-            "debriefing.exit",
-            Some(Box::new(|b: &mut EntityCommands| {
-                b.observe(crate::menu::go(Screen::Campaign));
-            })),
-        ),
-    ];
-    for (name, id, on) in buttons {
-        let state = shown(name, *next);
-        let Some(widget) = named(name).filter(|_| state != Shown::Hidden) else {
+    for (name, which) in BUTTONS {
+        let there = which != Part::Next || debriefed.next;
+        let Some(widget) = named(name).filter(|_| there) else {
             continue;
         };
-        let mut spawned =
-            laid::button(commands, stage, (widget, Rect::SCREEN), id, false, &mut kit);
-        if let (Some(on), Shown::Enabled) = (on, state) {
-            on(&mut spawned);
-        }
-    }
-}
-
-/// What a button is given to do when pressed.
-type Does = Box<dyn FnOnce(&mut EntityCommands)>;
-
-/// Has a button play the next mission.
-fn next_mission(playing: Playing) -> impl FnOnce(&mut EntityCommands) {
-    move |button| {
-        let Playing { campaign, mission } = playing;
-        button.observe(move |_: On<Activate>, mut commands: Commands| {
-            commands.queue(move |world: &mut World| {
-                crate::campaigns::play(world, campaign, mission + 1, false)
-            });
-        });
-    }
-}
-
-/// Has a button play the mission again.
-fn replay(playing: Playing) -> impl FnOnce(&mut EntityCommands) {
-    move |button| {
-        let Playing { campaign, mission } = playing;
-        button.observe(move |_: On<Activate>, mut commands: Commands| {
-            commands.queue(move |world: &mut World| {
-                crate::campaigns::play(world, campaign, mission, true)
-            });
-        });
+        let placed = (widget, Rect::SCREEN);
+        let mut button = laid::button(commands, stage, placed, "", false, &mut kit);
+        drawn::draws_the(&mut button, which);
     }
 }
 
@@ -340,16 +266,6 @@ pub(super) fn leave(mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn next_mission_shows_only_when_offered_and_the_rest_keep_their_places() {
-        assert_eq!(shown(NEXT, true), Shown::Enabled);
-        assert_eq!(shown(NEXT, false), Shown::Hidden);
-        for button in [REPLAY, SCORE, EXIT] {
-            assert_eq!(shown(button, false), Shown::Enabled);
-        }
-        assert_eq!(shown(SAVE_FILM, true), Shown::Hidden);
-    }
 
     #[test]
     fn the_backdrop_follows_the_outcome() {

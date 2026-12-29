@@ -4,10 +4,12 @@
 use bevy::image::CompressedImageFormats;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
+use tgdata::Strings;
 use tgdata::widgets::{Rect, ViewElement, Widget};
 
-use super::{Page, Shown, graph};
+use super::{Page, Part, Shown, graph};
 use crate::Screen;
+use crate::drawn;
 use crate::hud::original::Pictures;
 use crate::hud::original::laid::{self, Kit, Laid, ROW, Stage};
 use crate::hud::original::lettering::Letters;
@@ -31,6 +33,24 @@ const REPLAY: &str = "ScoringReplay";
 /// The way out, by whether it's back to a debriefing.
 const OUT: [(&str, bool); 2] = [("Debriefing", true), ("Exit", false)];
 
+/// What the layout has the buttons that play the match again and that lead
+/// out, `back` to a debriefing or not, say.
+pub(super) fn ways_said(widgets: &[Widget], back: bool, strings: &Strings) -> [String; 2] {
+    let said = |name: &str| {
+        let client = widgets.iter().find(|w| w.name == name)?.child("Client")?;
+        let text = (client.view.as_ref()).and_then(|v| v.text.as_deref());
+        let text = text.or_else(|| client.label_part()?.text.as_deref())?;
+        Some(strings.localized(text)).filter(|said| !said.is_empty())
+    };
+    let out = OUT.iter().find(|(_, b)| *b == back);
+    let out = out.and_then(|(name, _)| said(name));
+    let or = if back { "Back" } else { "Exit" };
+    [
+        said(REPLAY).unwrap_or_else(|| "Replay".into()),
+        out.unwrap_or_else(|| or.into()),
+    ]
+}
+
 /// The space after a side's gem.
 const GEM_GAP: f32 = 3.0;
 
@@ -44,22 +64,22 @@ fn moved(at: Rect, from: f32, left: f32) -> Rect {
     }
 }
 
-/// Draws a toggle and what it says.
+/// Draws the toggle that's `which`, and what it says.
 fn toggle(
     commands: &mut Commands,
     parent: Entity,
     placed: (&Widget, Rect),
-    id: String,
+    which: Part,
     on: bool,
     said: &str,
     kit: &mut Kit,
-) -> Entity {
-    let (button, words) = laid::toggle(commands, parent, placed, id, on, kit);
+) {
+    let (button, words) = laid::toggle(commands, parent, placed, on, kit);
+    drawn::draws_the(&mut commands.entity(button), which);
     if let Some((at, part)) = words {
         let laid = Laid::over(at, Vec2::ZERO);
         laid::label(commands, button, laid, part, said.to_string(), kit);
     }
-    button
 }
 
 /// The most marks the layout has along the graph's bottom and up its side.
@@ -135,19 +155,16 @@ pub(super) fn spawn(
         }
         graphed(commands, stage, widget, page, kit);
     }
-    let mut button = |name: &str, id: &str| {
-        let widget = named(name)?;
-        let placed = (widget, Rect::SCREEN);
-        Some(laid::button(commands, stage, placed, id, false, kit).id())
-    };
-    let replay = page.replay.then(|| button(REPLAY, super::REPLAY)).flatten();
+    let replay = page.replay.map(|_| (REPLAY, Part::Replay));
     let out = OUT.iter().find(|(_, back)| *back == page.back);
-    let out = out.and_then(|(name, back)| button(name, super::exit_id(*back)));
-    if let Some(replay) = replay {
-        commands.entity(replay).observe(super::replay);
-    }
-    if let Some(out) = out {
-        commands.entity(out).observe(super::leave);
+    let out = out.map(|(name, _)| (*name, Part::Out));
+    for (name, which) in replay.into_iter().chain(out) {
+        let Some(widget) = named(name) else {
+            continue;
+        };
+        let placed = (widget, Rect::SCREEN);
+        let mut button = laid::button(commands, stage, placed, "", false, kit);
+        drawn::draws_the(&mut button, which);
     }
 }
 
@@ -166,9 +183,8 @@ fn tabs(
     let (first, width) = (number("tab_left_border"), number("tab_width"));
     for (i, tab) in page.results.tabs.iter().enumerate() {
         let at = moved(widget.bounds(at), at.left, first + width * i as f32);
-        let (id, on) = (super::tab_id(tab), i == page.viewing.tab);
-        let button = toggle(commands, stage, (widget, at), id, on, &tab.name, kit);
-        commands.entity(button).observe(super::show_tab(i));
+        let (which, on) = (Part::Tab(i), i == page.viewing.tab);
+        toggle(commands, stage, (widget, at), which, on, &tab.name, kit);
     }
 }
 
@@ -189,9 +205,9 @@ fn table(
     if let Some(widget) = sheet.child(HEADING) {
         for (i, c) in page.columns.iter().enumerate() {
             let at = moved(widget.bounds(at), at.left, column(sheet, i));
-            let (id, on) = (super::column_id(c), i == page.viewing.column);
-            let button = toggle(commands, stage, (widget, at), id, on, &c.name, kit);
-            commands.entity(button).observe(super::show_column(i));
+            let which = Part::Column(page.viewing.tab, i);
+            let on = i == page.viewing.column;
+            toggle(commands, stage, (widget, at), which, on, &c.name, kit);
         }
     }
     let Some(panel) = sheet.child(TABLE) else {
@@ -229,9 +245,8 @@ fn table(
         if let Some(name) = widget.child(NAME) {
             let on = !page.viewing.hidden.contains(&side.id);
             let placed = (name, name.bounds(at));
-            let (button, words) =
-                laid::toggle(commands, row, placed, super::side_id(side), on, kit);
-            commands.entity(button).observe(super::show_side(side.id));
+            let (button, words) = laid::toggle(commands, row, placed, on, kit);
+            drawn::draws_the(&mut commands.entity(button), Part::Side(side.id));
             if let Some((mut at, part)) = words {
                 if let Some((image, size)) = &gem {
                     let font = kit.font(part);
@@ -360,5 +375,49 @@ fn graphed(commands: &mut Commands, stage: Entity, widget: &Widget, page: &Page,
             let laid = Laid::over(part.bounds.place(at), Vec2::ZERO);
             laid::label(commands, stage, laid, part, said, kit);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_buttons_say_what_the_layout_names_for_them() {
+        let widget = |name: &str, view, children| Widget {
+            name: name.into(),
+            kind: None,
+            visible: true,
+            view,
+            parts: Vec::new(),
+            children,
+            videos: Vec::new(),
+            fields: Default::default(),
+        };
+        let button = |name: &str, text: &str| {
+            let view = ViewElement {
+                name: "View".into(),
+                kind: None,
+                bounds: Default::default(),
+                when: Vec::new(),
+                texture: None,
+                colour: [1.0; 3],
+                text: Some(text.into()),
+                font: None,
+                justify: None,
+                tiles: None,
+                children: Vec::new(),
+                fields: Default::default(),
+            };
+            widget(name, None, vec![widget("Client", Some(view), Vec::new())])
+        };
+        let mut strings = Strings::default();
+        strings.insert("text_2", "Again".into());
+        strings.insert("text_4", "Close".into());
+        let layout = [button(REPLAY, "#text_2"), button("Exit", "#text_4")];
+        assert_eq!(ways_said(&layout, false, &strings), ["Again", "Close"]);
+        // Where the layout has none.
+        assert_eq!(ways_said(&layout, true, &strings), ["Again", "Back"]);
+        assert_eq!(ways_said(&[], false, &strings), ["Replay", "Exit"]);
     }
 }
