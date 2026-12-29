@@ -11,11 +11,13 @@ mod giving;
 mod keeping;
 mod learning;
 mod liking;
+mod money;
 mod operations;
 mod pacing;
 mod picture;
 mod planner;
 mod route;
+mod structures;
 mod targeting;
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 //! The goals that build a side up: recruiting, research, unpacking its
 //! trucks, attaching companies to headquarters and putting up buildings.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use tgdata::Id;
 use tgdata::sai::{Ego, RecruitRequest, Recruiting};
@@ -11,10 +11,11 @@ use super::delivering::{self, Carried};
 use super::fighting::escort_wanted;
 use super::flares::{Asks, strongest};
 use super::liking;
+use super::money::{self, Purse};
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 use crate::economy::Change;
-use crate::{Command, Piece, Refused, Researchable};
+use crate::{Command, Piece, Refused, Researchable, Seen};
 
 /// The combat value one request for fighting strength asks for.
 const MILITARY_REQUEST: f32 = 10.0;
@@ -214,6 +215,12 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
     if offers.is_empty() {
         return Vec::new();
     }
+    // Whether settlers are candidates ([computer-players#recruit-settlers]).
+    //
+    // [computer-players#recruit-settlers]: ../../../../docs/spec/computer-players.toml
+    let (free, camped) = world.sites_left();
+    let settling = (free || recruiting.recruit_settlers_when_all_camped)
+        && (free || camped || recruiting.recruit_settlers_when_all_settled);
     let mut requests: Vec<(f32, Asked)> = Vec::new();
     for request in &recruiting.specific_recruit_request {
         // Each thing it answers, once whatever recruits it.
@@ -250,6 +257,9 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
         loop {
             let mut best: Option<(f32, &Offer)> = None;
             for offer in &offers {
+                if !settling && money::settles(world, offer.organization) {
+                    continue;
+                }
                 let templates = offer.templates();
                 let most = liking::most_per_think(&ego, world, &templates);
                 let fits = asked.answered_by(offer);
@@ -359,6 +369,9 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
     };
     let mut kept: Vec<Change> = Vec::new();
     let mut held: Vec<usize> = Vec::new();
+    let settled = world.sites_left() == (false, false);
+    let mut wants_settlers =
+        !(picture.organizations.iter()).any(|&r| money::are_settlers(world, r));
     let mut out = Vec::new();
     for Made {
         mut goal,
@@ -375,16 +388,21 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
             out.push(goal);
             continue;
         }
-        // Only a goal for fighting strength makes room, settlers aside
+        // Only a goal for fighting strength makes room, or one for its
+        // side's first settlers, whatever they replace
         // ([computer-players#disbanding-for-settlers]).
         //
         // [computer-players#disbanding-for-settlers]: ../../../../docs/spec/computer-players.toml
-        if !military {
+        let first = !military && wants_settlers && money::settles(world, offer.organization);
+        if !military && !first {
             continue;
         }
-        let most = ego.goal_engine.recruiting.replace_company_cv_mult * offer.combat_value;
+        let most = match first {
+            true => f32::INFINITY,
+            false => ego.goal_engine.recruiting.replace_company_cv_mult * offer.combat_value,
+        };
         let replaced = (picture.organizations.iter().copied())
-            .filter(|r| !held.contains(r) && replaceable(picture, *r))
+            .filter(|r| !held.contains(r) && replaceable(picture, *r, settled))
             .map(|r| (full_strength(world, r), r))
             .filter(|&(value, _)| value <= most)
             .filter(|&(_, r)| {
@@ -396,6 +414,7 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
         let Some((_, r)) = replaced else {
             continue;
         };
+        wants_settlers &= !first;
         held.push(r);
         kept.extend([Change::Disband(r), recruit]);
         let Work::Order(command) = goal.work else {
@@ -435,15 +454,18 @@ fn full_strength(world: &crate::World, r: usize) -> f32 {
 
 /// Whether the organization at `r` is one it would disband to make room:
 /// it can be disbanded now, and doesn't build, mend or recruit, nor will
-/// once its places are filled.
-fn replaceable(picture: &Picture, r: usize) -> bool {
+/// once its places are filled. Settlers go like any other once every site
+/// is `settled`.
+fn replaceable(picture: &Picture, r: usize, settled: bool) -> bool {
     let world = picture.world;
     let o = &world.organizations[r];
+    let spare = settled && money::are_settlers(world, r);
     let works = o.unpacks.is_some()
         || (world.rules.recruit_lists).contains_key(&o.template)
-        || (o.units.iter())
-            .filter_map(|&u| world.units[u].fighter.as_ref())
-            .any(|f| !f.builds.is_empty() || !f.repairs.is_empty());
+        || !spare
+            && (o.units.iter())
+                .filter_map(|&u| world.units[u].fighter.as_ref())
+                .any(|f| !f.builds.is_empty() || !f.repairs.is_empty());
     let disband = Command::Disband { organization: r };
     !works && world.check(picture.player, &disband).is_ok()
 }
@@ -825,13 +847,11 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         building_worth(&ego, picture, template, at)
             + defence_bonus(&ego, picture, &cities, template, at)
     };
-    // The regions it builds in: those holding anything of its, or a
-    // building it builds to defend, supplied or not, since supply is the
-    // spot's to meet.
-    let mut by_region: std::collections::BTreeSet<usize> = Default::default();
+    // The regions it builds in, supplied or not, since supply is the spot's
+    // to meet: all of them, or those holding a building it builds to defend.
+    let mut by_region: BTreeSet<usize> = Default::default();
     if c.construct_in_all_regions {
-        let organizations = picture.organizations.iter();
-        by_region.extend(organizations.filter_map(|&r| picture.region_of(r)));
+        by_region.extend(0..world.regions.regions.len());
     }
     for &b in &picture.buildings {
         let building = &world.buildings[b];
@@ -839,8 +859,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         let recruits = world.rules.recruit_lists.contains_key(template);
         let researches = world.rules.research_lists.contains_key(template);
         let city = world.settlement_of(b).is_some();
-        let defended = c.construct_in_all_regions
-            || (c.construct_to_defend_recruiters && recruits)
+        let defended = (c.construct_to_defend_recruiters && recruits)
             || (c.construct_to_defend_research && researches)
             || (c.construct_to_defend_cities && city);
         if !defended {
@@ -848,6 +867,9 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         }
         by_region.extend(picture.region(building.position));
     }
+    let explored = explored(picture);
+    by_region.retain(|&region| explored[region]);
+    let purse = Purse::new(&ego, picture);
     let can_build = |template: &Id| has.iter().any(|&r| world.buildable(r).contains(template));
     let guarded = world.guard_zones(picture.player);
     let (mut out, mut wanted) = (Vec::new(), Vec::new());
@@ -892,6 +914,17 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             });
             continue;
         }
+        // While what it last settled on is out of reach it looks for nothing
+        // else, and a centre can't count on the reserve
+        // ([computer-players#idle-for-money],
+        // [computer-players#settlement-reserved-resources]).
+        //
+        // [computer-players#idle-for-money]: ../../../../docs/spec/computer-players.toml
+        // [computer-players#settlement-reserved-resources]: ../../../../docs/spec/computer-players.toml
+        let last = planner.economy.sites.get(&region);
+        if last.is_some_and(|(template, _)| !purse.reaches(world.site_cost(template))) {
+            continue;
+        }
         // Each building weighed at the spot it finds for it here: the
         // heaviest of all, and the heaviest its own builders can build.
         let mut best: Option<(f32, &Id)> = None;
@@ -925,9 +958,14 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         let organization = workers[0];
         planner.economy.sites.insert(region, (template.clone(), at));
         // Build flares on places in the region raise whichever it builds,
-        // until its site stands.
+        // until its site stands, but for one that has to stand on something
+        // ([computer-players#construct-flare-on-thing]).
+        //
+        // [computer-players#construct-flare-on-thing]: ../../../../docs/spec/computer-players.toml
+        let anywhere = !world.rules.zones.required.contains_key(template);
         let flared = (planner.flares.heeded().iter())
-            .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
+            .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region))
+            .filter(|_| anywhere);
         out.push(Goal {
             key: Key::Construct(region),
             priority: weight + strongest(flared),
@@ -948,6 +986,26 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         });
     }
     (out, wanted)
+}
+
+/// Which regions its side has itself explored any ground of
+/// ([computer-players#construct-goal]).
+///
+/// [computer-players#construct-goal]: ../../../../docs/spec/computer-players.toml
+fn explored(picture: &Picture) -> Vec<bool> {
+    let world = picture.world;
+    let own = [picture.player];
+    let mut out = vec![false; world.regions.regions.len()];
+    let side = world.pathing.side as i32;
+    for (x, y) in (0..side).flat_map(|y| (0..side).map(move |x| (x, y))) {
+        let at = crate::Tile { x, y }.centre();
+        if world.seen_with(&own, at) != Seen::Unexplored
+            && let Some(region) = world.regions.at(at)
+        {
+            out[region] = true;
+        }
+    }
+    out
 }
 
 /// A spot in `region` for a building of `template`, with room for it, clear
@@ -971,15 +1029,24 @@ fn spot_for(
         .map_or(tgdata::Shape::Point, |o| o.shape);
     let placed = shape.padded(world.rules.building_padding);
     let facing = crate::packing::unpack_facing(tgmap::UNPACKED_FACING);
-    let fits = |at: [f32; 2]| {
+    let allowed = |at: [f32; 2]| {
         (!needs_supply || world.supplied(picture.player, at))
             && unguarded(guarded, &Obstacle::new(at, facing, placed))
-            && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
+    };
+    let fits = |at: [f32; 2]| {
+        allowed(at) && world.room_to_build(picture.player, template, at, tgmap::UNPACKED_FACING)
     };
     if let Some(needed) = world.rules.zones.required.get(template) {
+        let allies = world.sharing_sight(picture.player);
         return (world.free_markers(needed))
+            .filter(|&p| world.prop_seen_with(&allies, p) != Seen::Unexplored)
             .map(|p| world.props[p].position)
-            .find(|&at| world.regions.at(at) == Some(region) && fits(at));
+            .filter(|&at| world.regions.at(at) == Some(region) && allowed(at))
+            .find(|&at| {
+                let facing = tgmap::UNPACKED_FACING;
+                let clear = world.clear_site(picture.player, template, at, facing, &[]);
+                clear.is_some()
+            });
     }
     find_spot(planner, world, region, placement_step(&placed), fits)
 }
@@ -1008,13 +1075,20 @@ fn buildable(ego: &Ego, picture: &Picture, has: &[usize]) -> Vec<Id> {
 /// What a building of `template` at `at` is worth to it to build.
 fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> f32 {
     let one = liking::to_build(picture.world, template, Some(at));
-    let parts = liking::Parts::KEPT;
+    // How far off it is counts only for one that has to stand on something
+    // ([computer-players#worth-uses]).
+    //
+    // [computer-players#worth-uses]: ../../../../docs/spec/computer-players.toml
+    let parts = liking::Parts {
+        distance: picture.world.rules.zones.required.contains_key(template),
+        ..liking::Parts::KEPT
+    };
     liking::worth(ego, picture, picture.player, parts, &[one])
         + liking::priority(ego, picture, &[template], false)
 }
 
 /// Each city centre standing, with its zone.
-fn city_zones(world: &crate::World) -> Vec<(usize, std::sync::Arc<tgmap::Zone>)> {
+pub(super) fn city_zones(world: &crate::World) -> Vec<(usize, std::sync::Arc<tgmap::Zone>)> {
     (world.buildings.iter().enumerate())
         .filter(|(_, b)| !b.gone())
         .filter_map(|(c, b)| Some((c, world.pathing.zone(b.position, b.zone?))))
@@ -1025,7 +1099,7 @@ fn city_zones(world: &crate::World) -> Vec<(usize, std::sync::Arc<tgmap::Zone>)>
 /// side's supply, and in a city's zone, less the more of its side's and
 /// allies' buildings already defend that city
 /// (`computer-players#defence-bonuses`).
-fn defence_bonus(
+pub(super) fn defence_bonus(
     ego: &Ego,
     picture: &Picture,
     cities: &[(usize, std::sync::Arc<tgmap::Zone>)],

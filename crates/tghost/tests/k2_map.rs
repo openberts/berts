@@ -29,11 +29,12 @@ fn play_until(host: &mut Host<Local>, clock: &Clock, time: f32) {
     }
 }
 
-/// How many settlements and companies `player` has.
+/// How many settlements and companies `player` has, but for the workers its
+/// settlements send out to build.
 fn holdings(world: &World, player: u32) -> (usize, usize) {
     let settlements = world.settlements.iter().filter(|s| s.owner == player);
-    let companies =
-        (world.organizations.iter()).filter(|o| o.owner == player && !o.units.is_empty());
+    let companies = (world.organizations.iter())
+        .filter(|o| o.owner == player && !o.units.is_empty() && o.housed.is_none());
     (settlements.count(), companies.count())
 }
 

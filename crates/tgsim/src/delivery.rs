@@ -419,19 +419,19 @@ impl World {
         under: Option<&Obstacle>,
         enemies: bool,
     ) -> bool {
-        let sighted = match enemies {
-            true => self.sees_units(player),
-            false => Vec::new(),
-        };
-        let sighted = self
-            .unit_spots(|u| sighted.get(u).copied().unwrap_or(false) && self.in_way_of(player, u));
-        match self.ground_seen(player, footprint) {
+        let clear = match self.ground_seen(player, footprint) {
             Seen::Unexplored => false,
-            Seen::Explored => self.pathing.room_for(spot, Domain::Land, &sighted),
-            Seen::Visible => {
-                self.clear_but(spot, under) && self.pathing.room_for(spot, Domain::Land, &sighted)
-            }
+            Seen::Explored => self.pathing.room_for(spot, Domain::Land, &[]),
+            Seen::Visible => self.clear_but(spot, under),
+        };
+        // Which units it sees takes the longest to say, so only ground that's
+        // clear otherwise asks.
+        if !clear || !enemies {
+            return clear;
         }
+        let sighted = self.sees_units(player);
+        let sighted = self.unit_spots(|u| sighted[u] && self.in_way_of(player, u));
+        self.pathing.room_for(spot, Domain::Land, &sighted)
     }
 
     /// How well `player` sees the ground under `footprint`: as the least

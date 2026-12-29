@@ -156,25 +156,43 @@ impl World {
     ///
     /// [settlements#auto-placed-structures]: ../../../docs/spec/settlements.toml
     fn pick_place(&mut self, player: u32, s: usize, template: &Id) -> Option<[f32; 2]> {
+        let mut layout = self.settlements[s].layout.clone();
+        let mut rng = self.rng;
+        let mut chance = || crate::next_chance(&mut rng);
+        let at = self.find_place(player, s, template, &mut layout, &mut chance);
+        self.rng = rng;
+        self.settlements[s].layout = layout;
+        at
+    }
+
+    /// The place [`World::pick_place`] picks, going by `layout` and moving
+    /// it on, and drawing from `chance`.
+    pub(crate) fn find_place(
+        &self,
+        player: u32,
+        s: usize,
+        template: &Id,
+        layout: &mut Option<tgmap::Layout>,
+        chance: &mut dyn FnMut() -> f32,
+    ) -> Option<[f32; 2]> {
         let centre = self.centre_of(s)?;
         let [x, y] = self.buildings[centre].position;
         let enemies = self.unit_spots(|u| self.in_way_of(player, u));
-        if let Some(tgmap::Layout { id, next }) = self.settlements[s].layout.clone() {
+        if let Some(tgmap::Layout { id, next }) = layout {
             let plan = self.rules.zones.plans.get(&self.settlements[s].template);
-            let layout = plan.and_then(|p| p.layouts.iter().find(|l| l.id == id));
-            let places = layout.map_or_else(Vec::new, |l| l.places.clone());
+            let listed = plan.and_then(|p| p.layouts.iter().find(|l| l.id == *id));
+            let places = listed.map_or(&[][..], |l| &l.places);
             for i in 0..places.len() {
-                let tried = (next + i) % places.len();
+                let tried = (*next + i) % places.len();
                 let [dx, dy] = places[tried];
                 let at = [x + dx, y + dy];
                 if self.good_place(player, s, template, at, &enemies) {
-                    let next = (tried + 1) % places.len();
-                    self.settlements[s].layout = Some(tgmap::Layout { id, next });
+                    *next = (tried + 1) % places.len();
                     return Some(at);
                 }
             }
         }
-        self.search_place(player, s, template, &enemies)
+        self.search_place(player, s, template, &enemies, chance)
     }
 
     /// Whether a structure of `template` could go up at `at` in the
@@ -203,11 +221,12 @@ impl World {
     ///
     /// [settlements#auto-placed-search]: ../../../docs/spec/settlements.toml
     fn search_place(
-        &mut self,
+        &self,
         player: u32,
         s: usize,
         template: &Id,
         enemies: &[Obstacle],
+        chance: &mut dyn FnMut() -> f32,
     ) -> Option<[f32; 2]> {
         let centre = &self.buildings[self.centre_of(s)?];
         let (middle, facing) = (centre.position, centre.facing);
@@ -230,10 +249,10 @@ impl World {
             ]
         };
         for try_ in 0..TRIES {
-            let way = self.chance() * TAU;
-            let k = pick_index(self.chance(), steps)?;
+            let way = chance() * TAU;
+            let k = pick_index(chance(), steps)?;
             let from = along(middle, way, k as f32 * step);
-            let start = self.chance() * TAU;
+            let start = chance() * TAU;
             let rings = (1..k + steps).flat_map(|n| (0..6 * n).map(move |i| (n, i)));
             let round = rings.map(|(n, i)| {
                 let turned = TAU * i as f32 / (6 * n) as f32;
@@ -284,7 +303,7 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tgdata::{Id, SettlementStructure, Walls};
 
     use crate::construction::tests::engineers;
@@ -295,7 +314,7 @@ mod tests {
     /// The town, with room for one more structure besides its mill, whose
     /// side has 500 and can build a second mill, a smithy that upgrades
     /// into a forge, or a shrine.
-    fn building_town() -> World {
+    pub(crate) fn building_town() -> World {
         let mut w = town();
         let workshop = engineers().rules.buildable[&Id::from("bunker")].clone();
         let structure = |id: &str, forms: &[&str]| SettlementStructure {

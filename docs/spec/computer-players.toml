@@ -384,7 +384,7 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | recover (`RECOVER`) | each of its units | takes a damaged or shaken unit back to supply |
 | repair (`REPAIR`) | every building | sends a builder to repair one of its own or an ally's |
 | explore (`EXPLORE`) | as many as the mood says | scouts a region |
-| build | each thing a builder can build | builds in one of its settlements (Kohan II) |
+| build (`BUILD`) | each structure each of its settlements can offer (Kohan II) | builds it there ([Settlement structures](#settlement-structures)) |
 | construct (`CONSTRUCT`) | every region | builds a building there |
 | upgrade | each upgrade a thing offers | upgrades a building (Kohan II; AA's buildings offer none) |
 | pack (`PACK`), unpack (`UNPACK`) | its mobile buildings | packs one out of supply, unpacks one somewhere useful |
@@ -442,7 +442,7 @@ A goal's place, for the travel factor, is always a whole region, never a spot in
 | recover | the region of the spot its unit is recovering at, if it has one; it makes no difference ([recover-worth](#recover-worth)) |
 | explore, air recon, air attack, bombard, pack, give a building | none |
 
-An explore goal has none because its region is picked only after its explorer is. Attach, destroy, upgrade, recruit and research goals take no units, so nothing travels and no preference applies: they're worth their V alone.
+An explore goal has none because its region is picked only after its explorer is. Attach, build, destroy, upgrade, recruit and research goals take no units, so nothing travels and no preference applies: they're worth their V alone.
 '''
 
 [[topic.rule]]
@@ -773,7 +773,7 @@ Requests are taken in order of priority. For each, the computer player picks the
 id = "recruit-settlers"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''A settler is a candidate that can build a settlement centre, itself or through a member. No AA builder can. With `[Recruiting]` `recruit_settlers_when_all_camped` false, no settler is a candidate once no settlement site is free; with `recruit_settlers_when_all_settled` false, none once every site is settled, that is, none is free or held only by a camp. Both games' data set them true and false, so it recruits settlers until every site is settled.'''
+text = '''A settler is a candidate that can build a settlement centre, itself or through a member. No AA builder can. With `[Recruiting]` `recruit_settlers_when_all_camped` false, no settler is a candidate once no settlement site is free; with `recruit_settlers_when_all_settled` false, none once every site is settled, that is, none is free or held only by a camp. Both games' data set them true and false, so it recruits settlers until every site is settled. A site counts whether or not its side has explored it, though none can be built on until it has ([required-object-ids](#required-object-ids)).'''
 
 [[topic.rule]]
 id = "recruit-empty-slots"
@@ -966,7 +966,8 @@ Which parts each use takes:
 | a target to attack: region and thing attacks, air attacks, bombardment ([targets-by-worth](#targets-by-worth)) | | ✓ | ✓ | ✓ |
 | defending a thing ([Defending](#defending)); 0 for a thing that can move ([defend-worth](#defend-worth)) | | | ✓ | |
 | repairing ([repair-goal](#repair-goal)) | ✓ | ✓ | ✓ | |
-| a building weighed for building, at the spot found for it ([Building](#building)) | ✓ | ✓ | ✓ | only for one that must stand on a required object, which none of AA's do |
+| a building weighed for building, at the spot found for it ([Building](#building)) | ✓ | ✓ | ✓ | only for one that must stand on a required object ([required-object-ids](#required-object-ids)): none of AA's, Kohan II's settlement centres and mines |
+| a structure weighed for a settlement ([structure-priority](#structure-priority)) | ✓ | | ✓ | |
 | selling or disbanding ([economic-term](#economic-term)), giving a building to an ally ([team commands](team-commands.toml#building-goal)) | ✓ | ✓ | ✓ | ✓ |
 | a request for a particular thing ([specific-request-priority](#specific-request-priority)); weighed at no spot, so even a building counts as one that can move | | | ✓ | |
 | a special operation's `[ActorValue]` ([score-factors](#score-factors)) | | ✓ | ✓ | |
@@ -1120,7 +1121,8 @@ under = "Building up"
 [[topic.rule]]
 id = "construct-goal"
 tags = ["code", "data"]
-text = '''Each region it holds anything in has a construct goal. With `construct_in_all_regions` off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), whether or not that thing is in supply. `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
+checked = ["aa", "k2"]
+text = '''Each region has a construct goal, which can build once its side has itself explored any ground there; what its allies explored doesn't count, and it needn't hold anything in the region. With `construct_in_all_regions` on (Kohan II) that's enough; with it off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), whether or not that thing is in supply. `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
 
 [[topic.rule]]
 id = "building-choice"
@@ -1234,7 +1236,8 @@ text = '''A flare doesn't open a region to building: where the construct goal wo
 [[topic.rule]]
 id = "construct-flare-on-thing"
 tags = ["code", "data"]
-text = '''A build flare on a thing feeds a construct goal only for a building that has to be built on a thing of that kind, and only at that thing. No AA building needs one, and in AA such a flare doesn't last ([team commands](team-commands.toml#build-flare-on-thing)), so a build flare on a thing never feeds construction.'''
+checked = ["aa", "k2"]
+text = '''A build flare on a thing feeds a construct goal only for a building that has to be built on a thing of that kind, and only at that thing. No AA building needs one, and in AA such a flare doesn't last ([team commands](team-commands.toml#build-flare-on-thing)), so a build flare on a thing never feeds construction. In Kohan II one on a settlement or mine marker does, and there a flare on a place adds nothing to a building that needs a marker.'''
 
 [[topic]]
 title = "Repairing"
@@ -1298,7 +1301,17 @@ text = '''A point passes when it's on the map; in its side's supply if the goal 
 [[topic.rule]]
 id = "required-object-ids"
 tags = ["code", "data"]
-text = '''A building that must stand on a given object (`required_object_ids`) takes instead the first free one of that kind in the region that its side may use; AA's data never uses this.'''
+checked = ["k2"]
+text = '''
+A building that must stand on a given object (`required_object_ids`) isn't tried in rings. Its spot is an object of that kind in the region, the first that will do in the order they were put on the map, not the best or nearest. One will do when:
+- its side has explored it, an ally's exploring counting where [sight is shared](fog.toml#allies-share-sight);
+- no building stands on it, a site included, whoever's it is: so a settlement marker held by a camp won't do until the camp is gone;
+- it's in its side's supply, if the goal builds only in supply (Kohan II's don't);
+- no ground under the building there is in an enemy's guard zone;
+- no other thing that can't move is in the way.
+
+AA's data has no such building. Kohan II's settlement centres stand on `marker_settlement`, its mines on a marker for their resource (`marker_gold` and so on), by the same rules throughout. Its outposts and forts need none, so they take a spot in rings like any other building ([spot-rings](#spot-rings)).
+'''
 
 [[topic.rule]]
 id = "builders-sent"
@@ -1309,6 +1322,150 @@ text = '''At each planning think the goal is carried out and paid for ([unpaid-g
 id = "escort-orders"
 tags = ["code"]
 text = '''The escorts of a construct or unpack goal have no order of their own at a planning think: the builders' or truck's order goes to all the goal's units together, as one order to a group ([movement](movement.toml#groups)). A unit without the command goes to the building spot, or the site to be repaired, by a plain Move ([movement](movement.toml#group-order-refused)), taking its own place round it ([movement](movement.toml#group-stand-in-move)). It's never a guard or attack order. Every escort gets it again at each planning think the goal gives its orders, one that's fighting or has been given a target included; only reacting gives it a target again ([escort-targets](#escort-targets)). The exceptions are units sent to recover ([recover-before-defence](#recover-before-defence)) and a goal called back ([recover-whole-goal](#recover-whole-goal)).'''
+
+[[topic]]
+title = "Settlement templates"
+under = "Building up"
+only = ["k2"]
+checked = ["k2"]
+intro = '''A `[SettlementTemplate]` is a list of structures (`[Build]` entries, in order) that a computer player would like in a settlement. Each mood lists the ones it uses.'''
+
+[[topic.rule]]
+id = "settlement-template-when"
+tags = ["code"]
+text = '''Templates are given out afresh among all the side's settlements at every planning think, once the mood is settled and before any goal is weighed. So a new settlement gets one at the next think, and one it has is kept only by winning it again, helped by `inertia` ([settlement-template-score](#settlement-template-score)). A template the present mood doesn't list is lost at once.'''
+
+[[topic.rule]]
+id = "settlement-template-qualifies"
+tags = ["code"]
+text = '''
+A template can go to a settlement when:
+- the mood lists it;
+- every structure in its list is one the settlement's `[AvailableStructures]` has, or one that upgrades from or into one of those;
+- its `[Filters]` hold: fewer than `instances_max` other settlements of the side have it, and every `stat` lies within its `min` and `max`, as for [moods](#mood-filters).
+'''
+
+[[topic.rule]]
+id = "settlement-template-score"
+tags = ["code", "data"]
+text = '''
+Each template is scored for each settlement it can go to:
+
+`priority` + a random amount from 0 to `fuzziness` (100) + `inertia` (250) if the settlement has it now + the sum over the settlement's structures, sites included, of each one's price × a multiplier + the enemies' influence in the settlement's region ([region-influence](#region-influence)) × `enemy_influence_mult` (0)
+
+- The price is all its resources added up. The multiplier is `match_structure_cost_mult` (0.2) for a structure in the template's list, or one that can be upgraded, in one step or several, into one that is; else `mismatch_structure_cost_mult` (−0.2).
+- A score of 0 or less is dropped.
+- The enemies are every side at war with it.
+'''
+
+[[topic.rule]]
+id = "settlement-template-choice"
+tags = ["code", "data"]
+text = '''
+The highest score of all is given out first, then the next, each settlement getting one template at most. As they go, a template's scores fall by `repeat_penalty` (0) × the settlements already given it this think, and it's out of the running where that leaves 0 or less, or once its filters fail with that many given.
+
+A settlement nothing is left for has no template. That's common in stock play: many moods list a single template with `instances_max` 1, so one settlement follows it and the rest have none, and the easy and low-income moods list no template at all ([structure-priority](#structure-priority)).
+'''
+
+[[topic.rule]]
+id = "settlement-next-template"
+tags = ["code", "data"]
+text = '''`next_template` only moves the `inertia`: a settlement counts as having the next template, not its own, when its own is no longer listed by the mood or its filters fail, or when it has every structure of its own, and the next one's filters hold. The scores then decide as usual. No stock template sets one.'''
+
+[[topic]]
+title = "Settlement structures"
+under = "Building up"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "structure-goal"
+tags = ["code"]
+text = '''
+Each settlement of its side has a build goal for each structure in its `[AvailableStructures]`, whether or not a template lists it. The goal is idle while:
+- the settlement couldn't be ordered to build it: it's besieged, being razed or full, the map bars the structure, or it's there already, as a site or upgraded into another included ([settlements](settlements.toml#build-structure-entries));
+- it can't be afforded even with income ([idle-for-money](#idle-for-money));
+- no place is found for it ([structure-goal-place](#structure-goal-place)).
+
+A site going up holds back nothing but its own goal and the room it takes.
+'''
+
+[[topic.rule]]
+id = "structure-priority"
+tags = ["code"]
+text = '''
+A build goal's priority is the structure's worth at its place ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)) + what the settlement's template adds. If that's above 0, build flares on the settlement or its centre are then added: the strongest of the ordinary ones and all of the additive ones.
+
+What the template adds goes by the first item in its order that the settlement lacks and that is this structure, or that this structure can be upgraded into, in one step or several:
+
+| | that item is the next | it comes later |
+|---|---|---|
+| it's this structure | `build_next_item_priority` | `build_later_item_priority` |
+| this structure upgrades into it | `build_next_item_precursor_priority` | `build_later_item_precursor_priority` |
+
+The next item is the first in the list the settlement lacks; sites count as had, and so does a structure since upgraded into another. With no such item, or no template, nothing is added, so a structure outside the template is still built when its worth and `[ActorPriority]` alone carry it.
+'''
+
+[[topic.rule.example]]
+given = { template = ["market", "woodmill", "blacksmith"], has = ["market"], structure = "blacksmith" }
+then = { adds = "build_later_item_priority of blacksmith" }
+note = "The woodmill is next, so the blacksmith comes later."
+
+[[topic.rule]]
+id = "structure-goal-place"
+tags = ["code"]
+text = '''
+The place is found just as the player's automatic placing finds it ([auto-placed-structures](settlements.toml#auto-placed-structures)), afresh for every goal at every planning think, before it's known whether the goal will be carried out. So each search moves the settlement's next layout position on, whether or not anything is built.
+
+An enemy's guard zone isn't looked at: the goal is carried out and its order then refused ([structure-order](settlements.toml#structure-order)). The next think tries again from another place.
+'''
+
+[[topic.rule]]
+id = "structure-goal-orders"
+tags = ["code"]
+text = '''
+A build goal takes no units: it's worth its priority, and the settlement itself gets the order, the player's own Build Structure order for that place. Its price counts among the think's goals like any other's ([goal-payment](#goal-payment), [saving-for-goal](#saving-for-goal)) and is really paid when the site appears. It can't use the settlement reserve ([settlement-reserved-resources](#settlement-reserved-resources)).
+
+There's no limit of one: every build goal that comes out above 0 and can be paid gives its order, for one settlement or several. Nothing checks them against each other, so orders beyond the settlement's last free place, or for ground another has just taken, are refused when they're carried out. From one think to the next a goal keeps only what any does, its random amount and inertia ([goal-weighing](#goal-weighing)).
+'''
+
+[[topic]]
+title = "Founding settlements"
+under = "Building up"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "founding-goal"
+tags = ["code", "data"]
+text = '''
+A settlement is founded by the construct goal of the region its marker is in, the centre being one of the buildings weighed there ([building-choice](#building-choice)) and a settler the builder. A centre can use the money held back for settlements ([settlement-reserved-resources](#settlement-reserved-resources)); otherwise only its numbers set it apart:
+- against other buildings, a centre has 1000 of `[ActorPriority]` in stock data;
+- one site against another is one region's goal against another's: by [distance](#worth-distance) from the side's centre, the balance of [strength](#worth-enemy-strength) there, the settler's travel ([goal-weighing](#goal-weighing)) and the escort wanted where the enemy has influence ([construct-escorts](#construct-escorts));
+- within a region only the first marker that will do is weighed ([required-object-ids](#required-object-ids)).
+
+Another side's settlers on their way to a marker aren't noticed: it's free until a site stands on it.
+'''
+
+[[topic.rule]]
+id = "camp-held-sites"
+tags = ["code", "data"]
+text = '''
+Nothing links clearing a settlement site's camp to settling it: no goal plans both, and a settler waiting for a site adds nothing to an attack.
+- A camp it can see, or remembers seeing, is a target for its region's attack goal like any other thing of a side at war with its own ([region-attack-target](#region-attack-target)); one whose side is neutral to it isn't, and keeps its site. What draws attacks to it is the 1000 of `[ActorPriority]` stock data gives `settlement_camp`.
+- Once the camp is gone its marker is free, and the region's construct goal can choose a centre there from the next planning think. The camp's fall doesn't bring that think forward ([early-immediate-thinks](#early-immediate-thinks)).
+- Settlers are recruited meanwhile, since a site held by a camp still counts as one to settle ([recruit-settlers](#recruit-settlers)), so one may already be there to take it.
+'''
+
+[[topic.rule]]
+id = "founding-which-centre"
+tags = ["code", "data"]
+text = '''Where its settlers could build several kinds of centre, all are weighed at the same marker and the heaviest is built. Each stock settler builds only one, its own race's village. The Shadow's and the Undead's settlers also build their race's mines and outposts, which the other races leave to engineers; the construct goal weighs those against the centre as any buildings ([building-choice](#building-choice)).'''
+
+[[topic.rule]]
+id = "settlers-with-no-site"
+tags = ["code", "data"]
+text = '''A settler company with no marker to build on isn't held back or sent to wait. It's a company like any other: other goals can take it, exploring, defending and attacking among them, its strength counting there at `penalty_to_builder_cv` (0.3). Kohan II's data sets no preference against it. If no goal takes it, it gets no order. A construct goal that later finds a marker takes it as any goal takes a unit ([goal-filling](#goal-filling)), and it may be [disbanded](#disbanding-for-settlers) once every site is settled.'''
 
 [[topic]]
 title = "Attaching"
@@ -2711,7 +2868,7 @@ only = ["k2"]
 checked = ["k2"]
 text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
-- its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them (`[SettlementTemplate]`), research, wall strength (`[WallStrength]`), mixed forces ([mixed-forces](#mixed-forces)) and heroes (`[Heroes]`), none of which AA's data uses;
+- its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them ([Settlement templates](#settlement-templates)), research, wall strength (`[WallStrength]`), mixed forces ([mixed-forces](#mixed-forces)) and heroes (`[Heroes]`), none of which AA's data uses;
 - its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: until that time, while its side has fewer settlements than that, no settlement site is free and it knows of one a camp holds, the priority of an attack goal on anything but a settlement camp is × the multiplier, before flares. Its moods all set 1, so it does nothing in stock play;
 - it rates enemy things that have beaten it higher (`cv_exponent` 1); its longer `cv_duration` (600) changes nothing ([learning-age-weight](#learning-age-weight));
 - it has no air attacks (`UseAirAttacks` false) and stops once defeated (`DisableSAIWhenGameLost` true);
@@ -2754,7 +2911,7 @@ by = "analysis"
 asked = 2026-11-23
 
 [[open]]
-q = '''Kohan II's goals one by one.'''
+q = '''Kohan II's upgrade goal, its goals to attach or move a hero, and how its destroy goal clears structures a settlement's template doesn't list (`destroy_mismatch_priority`, `upgrade_settlement_priority`).'''
 by = "analysis"
 asked = 2026-11-23
 

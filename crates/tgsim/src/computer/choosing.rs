@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use tgdata::AirJob;
 
 use super::fighting::Told;
+use super::money::Purse;
 use super::picture::{self, Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
 use super::{air, economy, fighting, giving, liking, route};
@@ -243,6 +244,7 @@ struct Board<'a> {
     /// Whether the side has no supply anywhere, which makes its attacks
     /// worth more.
     unsupplied: bool,
+    purse: Purse,
 }
 
 /// What a think needs to know of one of its units, worked out once.
@@ -326,6 +328,7 @@ impl<'a> Board<'a> {
             routes: HashMap::new(),
             blocked: Vec::new(),
             unsupplied: !world.supply_somewhere(picture.player),
+            purse: Purse::new(planner.ego(), picture),
             goals,
         };
         // Each goal starts the think with the units it held at the end of
@@ -968,9 +971,7 @@ impl<'a> Board<'a> {
     fn settle_all(&mut self) {
         let world = self.picture.world;
         let engine = &self.planner.ego().goal_engine;
-        let saving_time = engine.resource_management.saving_time_limit;
-        let income = self.picture.money_rate().max(0.0) * saving_time / 60.0;
-        let mut left = world.stockpile(self.picture.player) + income;
+        let mut left = self.purse.stockpile + self.purse.income;
         let most_queued = engine.build_queue_max_items.max(1) as usize;
         // Those before `at` have had their last turn.
         let mut at = 0;
@@ -993,7 +994,7 @@ impl<'a> Board<'a> {
                 // ([computer-players#cost-counted-twice]).
                 //
                 // [computer-players#cost-counted-twice]: ../../../../docs/spec/computer-players.toml
-                if goal.cost > left {
+                if self.purse.needed(world, goal) > left {
                     worth = 0.0;
                 } else {
                     left -= goal.cost;
@@ -1035,7 +1036,10 @@ impl<'a> Board<'a> {
                 }
                 checked => checked.is_err(),
             },
-            Work::Replace { recruit, .. } => !with_room(world, player, recruit),
+            Work::Replace { recruit, .. } => {
+                !with_room(world, player, recruit)
+                    || self.purse.needed(world, goal) > self.purse.stockpile
+            }
             Work::Pack { building } => {
                 let pack = Command::Pack {
                     building: *building,
@@ -1546,7 +1550,7 @@ impl<'a> Board<'a> {
         let mut works = HashMap::new();
         let mut recover = Vec::new();
         let mut told = HashMap::new();
-        let mut left = picture.world.stockpile(picture.player);
+        let mut left = self.purse.stockpile;
         // Whether it's saving for a goal, so pays for none below it.
         let mut saving = false;
         for g in order {
@@ -1610,8 +1614,14 @@ impl<'a> Board<'a> {
                 serving.insert(r, goal.key.clone());
             }
             if goal.cost > 0.0 {
-                saving |= goal.cost > left;
-                if saving {
+                let needed = self.purse.needed(picture.world, goal);
+                // One out of reach even with income is passed over, the
+                // goals below it still paid for
+                // ([computer-players#saving-for-goal]).
+                //
+                // [computer-players#saving-for-goal]: ../../../../docs/spec/computer-players.toml
+                saving |= needed > left && needed <= left + self.purse.income;
+                if saving || needed > left {
                     log::debug!(
                         "{}: {:?} waits for {:.0}, with {left:.0} left",
                         picture.player,

@@ -43,6 +43,26 @@ impl World {
             .map(|(i, _)| i)
     }
 
+    /// Whether any settlement site is free, and whether any is held only by
+    /// a camp: by something other than a settlement's centre.
+    pub(crate) fn sites_left(&self) -> (bool, bool) {
+        let (mut free, mut camped) = (false, false);
+        for p in self.settlement_markers() {
+            match self.props[p].marker.as_ref().and_then(|m| m.under) {
+                None => free = true,
+                Some(id) => camped |= !self.centre_built(id),
+            }
+        }
+        (free, camped)
+    }
+
+    /// Whether the building of id `id` is a settlement's centre, finished
+    /// or not.
+    fn centre_built(&self, id: u32) -> bool {
+        let building = self.buildings.iter().find(|b| b.id == id);
+        building.is_some_and(|b| self.rules.zones.centres.contains_key(&b.template))
+    }
+
     /// Has each side explore the settlement markers `seers` come by, each its
     /// id, its side and where it is: those it nears, or takes another step
     /// beside ([fog#settlement-markers-explored]).
@@ -245,7 +265,7 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tgdata::{Id, Shape, Walls, ZoneRules};
     use tgmap::{Marker, Obstacle, Tile};
 
@@ -254,7 +274,7 @@ mod tests {
     use crate::testing::*;
     use crate::{Command, Notice, Prop, Seen, State, World};
 
-    const AT: [f32; 2] = [20.0, 30.0];
+    pub(crate) const AT: [f32; 2] = [20.0, 30.0];
 
     fn square(at: [f32; 2]) -> Obstacle {
         let shape = Shape::Rect {
@@ -286,7 +306,7 @@ mod tests {
 
     /// [`engineers`] who build bunkers, the centres of towns with zones 10
     /// across, only on markers, with one of those at [`AT`].
-    fn settlers() -> World {
+    pub(crate) fn settlers() -> World {
         let mut w = engineers();
         let bunker = Id::from("bunker");
         let walls = Walls {
