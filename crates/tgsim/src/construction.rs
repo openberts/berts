@@ -184,12 +184,15 @@ impl World {
     }
 
     pub(crate) fn order_repair(&mut self, organization: usize, piece: Piece) {
-        let (to, _) = self.near(organization, piece);
+        // Within reach already, it never sets off, even once a fight's over.
+        let to = match self.within_work_reach(organization, piece) {
+            true => self.standing_point(organization),
+            false => self.near(organization, piece).0,
+        };
         self.advance(organization, to, Order::Move, None, None);
         let task = &mut self.organizations[organization].task;
         (task.mending, task.at_work) = (Some(piece), false);
-        // Within reach already, it never sets off; in a fight, it looks once
-        // that's over.
+        // In a fight, it looks once that's over.
         if self.organizations[organization].engaged.is_empty() {
             self.close_on_work(organization, piece);
         }

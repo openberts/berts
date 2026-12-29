@@ -309,9 +309,12 @@ impl World {
                 // Its leader stopped short of the route's end, by the
                 // thing's own units say, it stands there.
                 let here = self.standing_point(r);
+                let reforming = self.organizations[r].hand_out;
                 self.drop_route(r);
                 let organization = &mut self.organizations[r];
                 (organization.position, organization.travelling) = (here, false);
+                // A formation chosen meanwhile it takes up at its next look.
+                organization.hand_out = reforming;
             }
             return moving;
         }
@@ -759,6 +762,23 @@ mod tests {
         assert!(!w.underway(0) && w.resting(0));
         assert!(!w.organizations[0].travelling);
         assert_eq!(w.organizations[0].route_end, None);
+    }
+
+    #[test]
+    fn a_formation_chosen_as_its_leader_is_stopped_in_reach_is_taken_up() {
+        let mut w = pair();
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        order(&mut w, 1, onto);
+        run_until(&mut w, 30.0, |w| w.in_reach(0, Piece::Organization(1)));
+        w.units[0].halt();
+        w.organizations[0].hand_out = true;
+        assert!(w.look_at_company(0));
+        assert!(w.organizations[0].hand_out && w.organizations[0].route_end.is_none());
+        run(&mut w, 2.0);
+        assert!(!w.organizations[0].hand_out);
     }
 
     #[test]
