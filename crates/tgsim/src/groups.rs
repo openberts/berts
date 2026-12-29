@@ -36,6 +36,12 @@ pub struct Group {
     ///
     /// [movement#group-explore]: ../../../docs/spec/movement.toml
     pub explorer: Option<usize>,
+    /// The spot that one last chose, which the group's circle has gone to:
+    /// what's moving instead of exploring is held to the circle there if
+    /// it plans again on the way ([movement#group-explore-stand-in]).
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    pub circle: Option<[f32; 2]>,
     /// The way it faces on the map.
     pub facing: [f32; 2],
     /// Each regiment's place from its centre, in its order: sideways,
@@ -76,6 +82,7 @@ crate::digest!(Group {
     orders,
     given,
     explorer,
+    circle,
     facing,
     places,
     aims,
@@ -206,6 +213,7 @@ impl World {
             orders: Vec::new(),
             given: None,
             explorer: None,
+            circle: None,
             facing,
             at: None,
             shared,
@@ -295,7 +303,7 @@ impl World {
         g.ordered = now;
         g.heading_for = heading_for;
         g.given = given;
-        g.explorer = None;
+        (g.explorer, g.circle) = (None, None);
         g.at = None;
         g.fight = None;
         if let Some(f) = facing {
@@ -568,24 +576,62 @@ impl World {
     /// its place laid onto the map as the group faces, pulled in to the
     /// first tile centre inside the circle of the group's zone radius.
     pub(crate) fn place_round(&self, id: u32, r: usize, point: [f32; 2]) -> Option<[f32; 2]> {
+        self.place_within(id, r, point, point)
+    }
+
+    /// Notes `to` as the spot the leader of the exploring group of the
+    /// organization at `r` has chosen.
+    pub(crate) fn move_circle(&mut self, r: usize, to: [f32; 2]) {
+        if let Some(g) = (self.organizations[r].group).and_then(|id| self.find_group_mut(id)) {
+            g.circle = Some(to);
+        }
+    }
+
+    /// Where the organization at `r`, planning again on a move that stands
+    /// in for exploring with its group, heads now that the group's circle
+    /// has gone to the spot its leader chose; none if it's on no such move
+    /// ([movement#group-explore-stand-in]).
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    pub(crate) fn place_now(&self, r: usize) -> Option<[f32; 2]> {
+        let o = &self.organizations[r];
+        let on_move = o.order == crate::Order::Move && o.task.guard.is_none();
+        let g = self.find_group(o.group?)?;
+        match self.group_order(r)? {
+            &Command::Move { to, .. } if on_move => self.place_within(g.id, r, to, g.circle?),
+            _ => None,
+        }
+    }
+
+    /// As [`place_round`](Self::place_round), the circle round `centre`:
+    /// with none of the way in to `point` inside it, the middle of
+    /// `point`'s own tile.
+    fn place_within(
+        &self,
+        id: u32,
+        r: usize,
+        point: [f32; 2],
+        centre: [f32; 2],
+    ) -> Option<[f32; 2]> {
         let g = self.group(id);
         let i = g.slot(r)?;
         let [dx, dy] = on_map(*g.places.get(i)?, g.facing);
         let at = [point[0] + dx, point[1] + dy];
         let reach = self.zone_radius(&g.organizations);
         let size = self.pathing.size();
-        if within(at, point, reach) {
+        if within(at, centre, reach) {
             return Some(onto_map(at, size));
         }
-        let length = distance(at, point);
+        // One whose place is the point itself has no way in to it.
+        let length = distance(at, point).max(f32::EPSILON);
         let step = CELL_SIZE / 2.0;
         let pulled = (0..=(length / step).ceil() as u32)
             .map(|n| {
                 let t = (n as f32 * step / length).min(1.0);
                 Tile::at(crate::lerp(at, point, t)).centre()
             })
-            .find(|&c| within(c, point, reach))
-            .unwrap_or(point);
+            .find(|&c| within(c, centre, reach))
+            .unwrap_or(Tile::at(point).centre());
         Some(onto_map(pulled, size))
     }
 
@@ -611,6 +657,7 @@ impl World {
             self.group_mut(id).facing = f;
         }
         self.pick_explorer(id);
+        self.group_mut(id).circle = None;
         let (owner, given) = self.members_orders(id);
         for (r, order) in given {
             let aim = self.place_aim(id, &order);
@@ -673,7 +720,7 @@ impl World {
         let g = self.group_mut(id);
         g.orders = Vec::new();
         g.given = None;
-        g.explorer = None;
+        (g.explorer, g.circle) = (None, None);
         g.aims.fill(None);
         g.at = Some(at);
         let (owner, members, queued) = (g.owner, g.organizations.clone(), !g.queue.is_empty());
@@ -809,7 +856,7 @@ impl World {
     /// The radius of the zone of a group of `organizations`: the widest
     /// control zone among them, and no narrower than the data's least
     /// [group zone range](crate::Rules::group_zone_range_min).
-    fn zone_radius(&self, organizations: &[usize]) -> f32 {
+    pub(crate) fn zone_radius(&self, organizations: &[usize]) -> f32 {
         (organizations.iter())
             .map(|&r| self.organizations[r].control_range)
             .fold(self.rules.group_zone_range_min, f32::max)

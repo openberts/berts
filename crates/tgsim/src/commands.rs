@@ -890,7 +890,7 @@ impl World {
         match (r.engaged.is_empty(), dragged) {
             (true, Some(facing)) => self.send(organization, target, facing),
             (true, None) => self.send_along(organization, target),
-            (false, _) => r.task.resume = Some((target, facing)),
+            (false, _) => (r.task.resume, r.task.held_up) = (Some((target, facing)), true),
         }
     }
 

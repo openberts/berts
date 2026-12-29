@@ -192,6 +192,9 @@ impl World {
             return;
         };
         let next = self.next_to_explore(r, explore);
+        if let Some(to) = next {
+            self.move_circle(r, to);
+        }
         self.head_on(r, next);
         self.lead_on(r, next);
     }
@@ -732,6 +735,79 @@ mod tests {
         );
         assert!(w.organizations[2].task.explore.is_none());
         assert!(crate::distance(w.sent_to(2), sent) < 1.0);
+    }
+
+    /// [movement#group-explore-stand-in].
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    #[test]
+    fn one_that_cant_explore_plans_again_for_its_place_in_the_circle_as_it_is_now() {
+        let point = [50.0, 50.0];
+        let again = |circle: Option<[f32; 2]>| {
+            let mut w = with_a_truck();
+            all_explore(&mut w, point);
+            let id = w.organizations[2].group.unwrap();
+            let slot = |w: &World| w.groups[0].organizations.iter().position(|&o| o == 2);
+            let i = slot(&w).unwrap();
+            w.groups[0].places[i] = [8.0, 0.0];
+            let to = w.place_round(id, 2, point).unwrap();
+            let facing = w.organizations[2].facing;
+            w.send_now(2, to, facing);
+            w.organizations[2].turn_to = None;
+            run(&mut w, 1.0);
+            assert_eq!(w.sent_to(2), to);
+            let u = w.organizations[2].units[0];
+            w.groups[0].circle = circle;
+            // On its way, it holds to where it was sent until it plans.
+            w.tick();
+            assert_eq!(w.sent_to(2), to);
+            w.units[u].drop_path();
+            w.tick();
+            assert!(w.units[u].moving());
+            assert_eq!(w.units[u].course.goal, Some(w.sent_to(2)));
+            (to, w.sent_to(2), w.zone_radius(&w.groups[0].organizations))
+        };
+        let (to, now, reach) = again(None);
+        assert_eq!(now, to);
+        // Its place still inside, it keeps it.
+        assert_eq!(again(Some(point)).1, to);
+        // Off the far side of the point, it comes in only as far as it must.
+        let away = crate::heading(to, point).unwrap();
+        let by = reach - 3.0;
+        let circle = [point[0] + away[0] * by, point[1] + away[1] * by];
+        let now = again(Some(circle)).1;
+        assert!(crate::within(now, circle, reach), "{now:?}");
+        assert!(crate::distance(now, to) > 1.0 && crate::distance(now, point) > 0.5);
+        // With none of the way inside, it goes right to the point's tile.
+        let far = [point[0] + away[0] * 70.0, point[1] + away[1] * 70.0];
+        assert_eq!(again(Some(far)).1, Tile::at(point).centre());
+    }
+
+    /// [movement#group-explore-stand-in].
+    ///
+    /// [movement#group-explore-stand-in]: ../../../docs/spec/movement.toml
+    #[test]
+    fn after_a_fight_only_one_still_on_its_way_heads_for_the_circle_as_it_is_now() {
+        let point = [30.0, 30.0];
+        let after_a_fight = |seconds: f32| {
+            let mut w = with_a_truck();
+            w.organizations[0].taking_part = false;
+            all_explore(&mut w, point);
+            run_until(&mut w, 1.0, |w| {
+                w.units[w.organizations[2].units[0]].moving()
+            });
+            if seconds > 0.0 {
+                run_until(&mut w, seconds, |w| !w.underway(2));
+            }
+            w.groups[0].circle = Some([75.0, 75.0]);
+            let before = w.sent_to(2);
+            w.hold(2, crate::Piece::Organization(0));
+            w.disengage(2);
+            (before, w.sent_to(2))
+        };
+        let (before, after) = after_a_fight(60.0);
+        assert!(crate::within(before, after, 0.5), "{before:?} {after:?}");
+        assert_eq!(after_a_fight(0.0).1, Tile::at(point).centre());
     }
 
     /// [movement#group-explore].
