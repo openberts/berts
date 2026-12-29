@@ -107,6 +107,8 @@ pub struct SavedStock {
     /// share of its most.
     pub places: Vec<(Option<u32>, f32)>,
     pub escort: bool,
+    /// Whether its militia were told to sally forth.
+    pub sallies: bool,
     /// The game time its runway last launched a plane, if it has.
     pub last_takeoff: Option<f32>,
     /// The thing ids of its planes waiting for the runway, in turn.
@@ -184,6 +186,7 @@ impl World {
             if let Some(escort) = stock.escort {
                 airbase.escort = escort;
             }
+            airbase.sallies = stock.sallied.unwrap_or(false);
             airbase.launched = stock.last_takeoff;
             let items = stock.inventory.iter().flatten();
             for (berth, (place, item)) in airbase.hangar.iter_mut().zip(items).enumerate() {
@@ -522,6 +525,7 @@ impl World {
                 id,
                 places,
                 escort: airbase.escort,
+                sallies: airbase.sallies,
                 last_takeoff: self.last_takeoff(base),
                 waiting,
                 groups: mine,

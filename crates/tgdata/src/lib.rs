@@ -30,6 +30,7 @@ mod hotkeys;
 mod id;
 mod install;
 mod interface;
+mod lairs;
 mod map_analysis;
 mod messages;
 mod metagame;
@@ -95,6 +96,7 @@ pub use interface::{
     CursorLook, FontLook, FormationLook, Hot, MinimapPeriods, OvalMarks, SupplyBorder, TargetFlash,
     Typeface,
 };
+pub use lairs::Lair;
 pub use map_analysis::MapAnalysisRules;
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{
@@ -1444,6 +1446,23 @@ impl GameData {
     /// Seconds an enemy's damage keeps what it hurt under siege.
     pub fn siege_seconds(&self) -> Option<f32> {
         self.svar(|v| v.under_siege_recently_damaged_seconds)
+    }
+
+    /// How far beyond itself a settlement marker shows the ground to a side
+    /// that comes by.
+    pub fn marker_reveal_padding(&self) -> Option<f32> {
+        self.svar(|v| v.marker_reveal_padding)
+    }
+
+    /// How many ways a lair tries to found another before it gives up.
+    pub fn lair_tries(&self) -> Option<u32> {
+        self.svar(|v| v.lair_spawn_child_retries)
+    }
+
+    /// Seconds before a side is told again of the militia of the same
+    /// building coming out.
+    pub fn dispatched_seconds(&self) -> Option<f32> {
+        self.uvar(|v| v.denizen_display_game_event_time)
     }
 
     /// What a building's aircraft are rebuilt and repaired at while it's

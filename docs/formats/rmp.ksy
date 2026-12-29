@@ -3291,16 +3291,16 @@ types:
         valid: 0
       - id: children
         type: u4s
-        doc: Thing ids of the lairs it has spawned.
+        doc: Thing ids of the lairs it has founded, those since destroyed included.
       - id: unguarded
         type: u4
         doc: |
-          0 for a lair that guards itself and the lairs it spawned, sending
-          its denizens after whatever damages them; non-zero turns that off.
-          Nothing in the game sets it.
-      - id: unused
+          Non-zero for a lair that never builds the lairs it founded, and
+          whose every event is a raid. 0 in every new lair, and nothing in
+          the game sets it.
+      - id: next_event
         type: f4
-        doc: -1 when the component is made, and never read.
+        doc: The game time its next event is due; -1 while it isn't waiting for one.
   city:
     seq:
       - id: updatable

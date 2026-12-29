@@ -25,12 +25,12 @@ pub struct Housed {
     pub belongs: bool,
     /// The id of the building it was last given to work on.
     job: Option<u32>,
-    way: Way,
+    pub(crate) way: Way,
 }
 
 /// How far a company has got with going home.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
+pub(crate) enum Way {
     /// It's out at its work, or a fight.
     Out,
     /// It's walking home together.
@@ -109,9 +109,9 @@ impl World {
     pub(crate) fn keep_denizens(&mut self) {
         self.empty_places();
         for b in 0..self.buildings.len() {
-            if self.on_beat(b) && self.sends_workers(b) {
+            if self.on_beat(b) && self.sends_out(b) {
                 self.find_jobs(b);
-                self.send_workers(b);
+                self.send_company(b);
             }
         }
         for r in 0..self.organizations.len() {
@@ -137,16 +137,13 @@ impl World {
         }
     }
 
-    /// Whether the building at `b` has workers to send out for anything
+    /// Whether the building at `b` has denizens to send out for anything
     /// ([construction#under-construction]).
     ///
     /// [construction#under-construction]: ../../../docs/spec/construction.toml
-    fn sends_workers(&self, b: usize) -> bool {
+    fn sends_out(&self, b: usize) -> bool {
         let building = &self.buildings[b];
-        !building.gone()
-            && !building.constructing
-            && (self.rules.airfields.get(&building.template))
-                .is_some_and(|a| a.companies.iter().any(|c| c.works))
+        !building.gone() && !building.constructing && self.houses_denizens(&building.template)
     }
 
     /// Whether `unit`, living in a building of `template`, is one of its
@@ -175,18 +172,36 @@ impl World {
         }
     }
 
-    /// A complete company of `template` made up from the denizens inside
-    /// the building at `b`, and the place each of its members came from;
-    /// none if they can't make one ([settlements#company-make-up]).
+    /// A company of `template` made up from the denizens inside the
+    /// building at `b`, and the place each of its members came from; none
+    /// if they can't make one. It's complete unless it may come out `short`,
+    /// which leaves some of its members with no place
+    /// ([settlements#company-make-up]).
     ///
     /// [settlements#company-make-up]: ../../../docs/spec/settlements.toml
-    fn make_up(&self, b: usize, template: &Id) -> Option<(tgmap::Organization, Vec<usize>)> {
+    pub(crate) fn make_up(
+        &self,
+        b: usize,
+        template: &Id,
+        short: bool,
+    ) -> Option<(tgmap::Organization, Vec<Option<usize>>)> {
         let hangar = &self.buildings[b].airbase.hangar;
         let blueprint = self.rules.blueprints.get(template)?;
-        let mut inside: Vec<usize> = (0..hangar.len()).filter(|&i| hangar[i].ready()).collect();
+        // One that can't heal inside goes out wounded rather than never.
+        let fit = |place: &crate::Berth| {
+            let heals = self.rules.resupply_rates.get(&place.template);
+            place.ready()
+                || short
+                    && place.home()
+                    && place.health > 0.0
+                    && heals.is_none_or(|&rate| rate <= 0.0)
+        };
+        let mut inside: Vec<usize> = (0..hangar.len()).filter(|&i| fit(&hangar[i])).collect();
         let mut taken: Vec<usize> = Vec::new();
         let mut units = Vec::new();
         for (slot, number) in blueprint.numbers().into_iter().enumerate() {
+            let required = blueprint.layout().required.get(slot) == Some(&true);
+            let least = if short { 1 } else { number };
             let of = |unit: &Id| -> Vec<usize> {
                 (inside.iter().copied())
                     .filter(|&i| hangar[i].template == *unit)
@@ -196,9 +211,9 @@ impl World {
             let filled = (inside.iter().map(|&i| &hangar[i].template))
                 .filter(|unit| self.fits_slot(template, slot, unit))
                 .map(|unit| (unit.clone(), of(unit)))
-                .find(|(_, places)| places.len() == number);
+                .find(|(_, places)| places.len() >= least);
             let Some((unit, places)) = filled else {
-                if blueprint.layout().required.get(slot) == Some(&true) {
+                if required {
                     return None;
                 }
                 units.push(None);
@@ -219,57 +234,97 @@ impl World {
                 let i = (taken.iter()).position(|&i| hangar[i].template == m.template)?;
                 Some(taken.remove(i))
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect();
         Some((company, places))
     }
 
-    /// Sends the first company of workers the building at `b` can make up
-    /// out by it, if there's work for one
-    /// ([settlements#one-company-per-second],
-    /// [settlements#where-company-appears]).
+    /// Sends the first company the building at `b` has something for and
+    /// can make up out to it ([settlements#one-company-per-second],
+    /// [settlements#which-company]).
     ///
     /// [settlements#one-company-per-second]: ../../../docs/spec/settlements.toml
+    /// [settlements#which-company]: ../../../docs/spec/settlements.toml
+    fn send_company(&mut self, b: usize) {
+        let job = self.first_job(b);
+        let enemy = self.nearest_intruder_of(b);
+        if job.is_none() && enemy.is_none() {
+            return;
+        }
+        let companies = self.rules.airfields[&self.buildings[b].template]
+            .companies
+            .clone();
+        for company in &companies {
+            let works = company.works && job.is_some();
+            if !works && !self.militia_wanted(b, company) {
+                continue;
+            }
+            // Militia face the job too, if there's one waiting.
+            let towards = match (job, enemy) {
+                (Some(job), _) => self.buildings[job].position,
+                (None, Some(enemy)) => self.middle(enemy),
+                (None, None) => self.buildings[b].position,
+            };
+            let short = job.is_none() && self.may_come_out_short(b, company);
+            let Some((made_up, places)) = self.make_up(b, &company.template, short) else {
+                continue;
+            };
+            if let Some(r) = self.let_out(b, made_up, &places, towards) {
+                self.organizations[r].housed = Some(Housed::out_of(self.buildings[b].id));
+                if !company.works {
+                    self.tell_dispatched(b);
+                }
+            }
+            return;
+        }
+    }
+
+    /// Puts `company`, made up from `places` of the building at `b`, on the
+    /// map by it on the side `towards`, returning its index; none with
+    /// nowhere clear for it ([settlements#where-company-appears]).
+    ///
     /// [settlements#where-company-appears]: ../../../docs/spec/settlements.toml
-    fn send_workers(&mut self, b: usize) {
-        let Some(job) = self.first_job(b) else {
-            return;
-        };
+    pub(crate) fn let_out(
+        &mut self,
+        b: usize,
+        mut company: tgmap::Organization,
+        places: &[Option<usize>],
+        towards: [f32; 2],
+    ) -> Option<usize> {
         let building = &self.buildings[b];
-        let companies = &self.rules.airfields[&building.template].companies;
-        let made_up =
-            (companies.iter().filter(|c| c.works)).find_map(|c| self.make_up(b, &c.template));
-        let Some((mut company, places)) = made_up else {
-            return;
-        };
-        let (at, home, owner) = (building.position, building.id, building.owner);
-        let to = heading(at, self.buildings[job].position);
-        let facing = to.filter(|_| job != b).unwrap_or(building.facing);
+        let (at, owner) = (building.position, building.owner);
+        let facing = heading(at, towards).unwrap_or(building.facing);
         let leader = company.primary.unwrap_or(0);
-        let Some(shape) = company.members.get(leader).map(|m| m.shape) else {
-            return;
-        };
+        let shape = company.members.get(leader)?.shape;
         let reach = building.radius() + shape.map_or(0.0, bounding_radius);
         let blocking = self.blocking();
-        let spot = (self.recruit_spots(at, facing, reach).into_iter())
-            .find(|&(p, f)| self.first_clear(once(p), f, shape, &blocking).is_some());
-        let Some((at, facing)) = spot else {
-            return;
-        };
+        let (at, facing) = (self
+            .recruit_spots(at, facing, reach, self.rules.recruit_search_step)
+            .into_iter())
+        .find(|&(p, f)| self.first_clear(once(p), f, shape, &blocking).is_some())?;
         company.owner = owner;
         company.place(at, facing);
         let r = self.add_new_organization(company);
         log::debug!(
-            "{} {} came out of {} {home}",
+            "{} {} came out of {} {}",
             self.organizations[r].template,
             self.organizations[r].id,
             self.buildings[b].template,
+            self.buildings[b].id,
         );
-        let organization = &mut self.organizations[r];
-        organization.uncommanded = true;
-        organization.housed = Some(Housed::out_of(home));
-        for (&place, &u) in places.iter().zip(&organization.units) {
-            self.buildings[b].airbase.hangar[place].outside = Some(u);
+        self.organizations[r].uncommanded = true;
+        for property in self.passes_down(b, &self.rules.passed_to_denizens) {
+            self.gain_own(crate::targets::Thing::Organization(r), property);
         }
+        let now = self.time;
+        for (&place, u) in places.iter().zip(self.organizations[r].units.clone()) {
+            match place {
+                Some(place) => self.buildings[b].airbase.hangar[place].outside = Some(u),
+                None => {
+                    self.units[u].disband(now);
+                }
+            }
+        }
+        Some(r)
     }
 
     /// What there is to do on the building at `i` for the workers of the one
@@ -292,7 +347,7 @@ impl World {
     }
 
     /// The building whose id is `id`, by index.
-    fn building_by_id(&self, id: u32) -> Option<usize> {
+    pub(crate) fn building_by_id(&self, id: u32) -> Option<usize> {
         self.buildings.iter().position(|b| b.id == id)
     }
 
@@ -311,6 +366,7 @@ impl World {
         let structures = settlement.map(|s| self.settlements[s].structures.as_slice());
         let found: Vec<(Work, u32)> = once(id)
             .chain(structures.into_iter().flatten().copied())
+            .chain(self.children_going_up(id))
             .filter_map(|id| Some((self.work_on(b, self.building_by_id(id)?)?, id)))
             .collect();
         jobs.town.retain(|job| found.contains(job));
@@ -521,7 +577,9 @@ impl World {
             }
             return;
         }
-        if housed.belongs {
+        if housed.belongs && self.fights_for(r, b) {
+            self.keep_militia(r, b, housed);
+        } else if housed.belongs {
             self.give_job(r, b, housed);
         } else if idle && housed.way == Way::Out {
             self.send_home(r, b);
@@ -536,7 +594,7 @@ impl World {
     /// Gives the company at `r` its work afresh, once a second and as soon
     /// as it's done with what it had, or sends it home for want of any
     /// ([settlements#changing-jobs]). One that has lost a member, or has one
-    /// inside already, takes none, nor does one of fighters.
+    /// inside already, takes none.
     ///
     /// [settlements#changing-jobs]: ../../../docs/spec/settlements.toml
     fn give_job(&mut self, r: usize, b: usize, housed: Housed) {
@@ -573,7 +631,7 @@ impl World {
         }
     }
 
-    fn set_way(&mut self, r: usize, way: Way) {
+    pub(crate) fn set_way(&mut self, r: usize, way: Way) {
         if let Some(housed) = &mut self.organizations[r].housed {
             housed.way = way;
         }
@@ -583,7 +641,7 @@ impl World {
     /// ([settlements#company-goes-back]).
     ///
     /// [settlements#company-goes-back]: ../../../docs/spec/settlements.toml
-    fn send_home(&mut self, r: usize, b: usize) {
+    pub(crate) fn send_home(&mut self, r: usize, b: usize) {
         self.set_way(r, Way::Home);
         let at = self.buildings[b].position;
         self.advance(r, at, Order::Move, None, None);
@@ -679,6 +737,8 @@ impl World {
             let organization = &mut self.organizations[r];
             organization.task.mending = None;
             organization.task.at_work = false;
+            // Militia guard it no more, but come back to attack it.
+            (organization.task.guard).take_if(|g| g.of == Some(Piece::Building(b)));
             if let Some(housed) = &mut organization.housed {
                 (housed.belongs, housed.job) = (false, None);
             }
@@ -775,6 +835,8 @@ pub(crate) mod tests {
         let lives = |template: &str, works| DenizenCompany {
             template: template.into(),
             works,
+            offensive: !works,
+            defensive: false,
         };
         w.rules.airfields.insert(
             "hall".into(),

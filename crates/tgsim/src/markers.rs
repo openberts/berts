@@ -2,10 +2,14 @@
 //! ground settlements' zones keep clear: "Settlement zones" and "Markers
 //! under buildings" in `docs/spec/settlements.toml`.
 
+use std::collections::BTreeMap;
+
 use tgdata::Id;
-use tgmap::{Claim, Newcomer, Obstacle, Zones, same_spot};
+use tgmap::{Claim, Newcomer, Obstacle, Tile, Zones, same_spot};
 
 use crate::World;
+use crate::geometry::bounding_radius;
+use tgmap::pathing::CELL_SIZE;
 
 impl World {
     /// The free marker a building of `template` standing at `at` would
@@ -37,6 +41,42 @@ impl World {
         (self.props.iter().enumerate())
             .filter(|(_, p)| p.marker.is_some() && p.standing() && settles.contains(&p.template))
             .map(|(i, _)| i)
+    }
+
+    /// Has each side explore the settlement markers `seers` come by, each its
+    /// id, its side and where it is: those it nears, or takes another step
+    /// beside ([fog#settlement-markers-explored]).
+    ///
+    /// [fog#settlement-markers-explored]: ../../../docs/spec/fog.toml
+    pub(crate) fn show_markers(&mut self, seers: &[(u32, u32, [f32; 2])]) {
+        let markers: Vec<usize> = self.settlement_markers().collect();
+        let near = self.rules.zones.radius + 2.0 * CELL_SIZE;
+        let mut by = BTreeMap::new();
+        for &(id, owner, at) in seers {
+            let tile = Tile::at(at);
+            for &p in &markers {
+                let marker = self.props[p].position;
+                if crate::distance(at, marker) > near {
+                    continue;
+                }
+                by.insert(id, tile);
+                let Some(before) = &self.by_markers else {
+                    continue;
+                };
+                let allies = self.sharing_sight(owner);
+                if before.get(&id) == Some(&tile)
+                    || self.prop_seen_with(&allies, p) != crate::Seen::Unexplored
+                {
+                    continue;
+                }
+                let own = self
+                    .marker_ground(p)
+                    .map_or(0.0, |o| bounding_radius(o.shape));
+                let radius = own + self.rules.marker_reveal_padding;
+                self.fog.explore(owner, marker, radius);
+            }
+        }
+        self.by_markers = Some(by);
     }
 
     /// The free marker a preview of `building` pointed to at `at` snaps to:
@@ -208,9 +248,10 @@ mod tests {
     use tgdata::{Id, Shape, Walls, ZoneRules};
     use tgmap::{Marker, Obstacle, Tile};
 
+    use super::CELL_SIZE;
     use crate::construction::tests::engineers;
     use crate::testing::*;
-    use crate::{Command, Notice, Prop, State, World};
+    use crate::{Command, Notice, Prop, Seen, State, World};
 
     const AT: [f32; 2] = [20.0, 30.0];
 
@@ -406,5 +447,36 @@ mod tests {
         assert!(!w.make_named(&bunker, 1, [40.0, 40.0], ""));
         w.rules.zones = ZoneRules::default();
         assert!(w.make_named(&bunker, 1, [40.0, 40.0], ""));
+    }
+
+    #[test]
+    fn a_marker_is_explored_by_a_side_that_comes_near_it() {
+        // `fog#settlement-markers-explored`
+        let mut w = settlers();
+        let sight = tgdata::Sight {
+            range: 1.0,
+            remote: 0.0,
+        };
+        let template = w.organizations[0].template.clone();
+        w.rules.sights.insert(template, sight);
+        let near = 10.0 + 2.0 * CELL_SIZE;
+        let put = |w: &mut World, off: f32| shift(w, 0, [AT[0] - off, AT[1]]);
+        // One already there as the match begins has to move first.
+        put(&mut w, near - 0.5);
+        w.set_fog(tgdata::FogSetting::Full);
+        let mark = |w: &World| (w.seen(1, AT), w.seen(2, AT));
+        w.tick();
+        assert_eq!(mark(&w), (Seen::Unexplored, Seen::Unexplored));
+        let mut stepped = w.clone();
+        put(&mut stepped, near - CELL_SIZE);
+        stepped.tick();
+        assert_eq!(mark(&stepped), (Seen::Explored, Seen::Unexplored));
+        put(&mut w, near + 3.0);
+        w.tick();
+        assert_eq!(mark(&w), (Seen::Unexplored, Seen::Unexplored));
+        put(&mut w, near - 0.5);
+        w.tick();
+        assert_eq!(mark(&w), (Seen::Explored, Seen::Unexplored));
+        assert_eq!(w.seen(1, [AT[0], AT[1] + 5.0]), Seen::Explored);
     }
 }

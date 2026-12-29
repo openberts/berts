@@ -170,6 +170,7 @@ impl World {
                 self.may_send(player, base, tgdata::AirJob::Recon, None)
             }
             Command::Escort { base, .. } => self.may_set_escort(player, base),
+            Command::Sally { building, .. } => self.may_sally(player, building),
             Command::Heard { ref command } => self.may_hear(command),
             Command::CutsceneEnded { ref video } => self.may_end_cutscene(video),
             Command::Ability { .. } | Command::Cheat(_) => Ok(()),
@@ -429,6 +430,10 @@ impl World {
             Command::AirAttack { base, at, on } => self.order_air_attack(player, base, at, on)?,
             Command::AirRecon { base, at } => self.order_air_recon(player, base, at)?,
             Command::Escort { base, on } => self.set_escort(player, base, on)?,
+            Command::Sally { building, on } => {
+                self.may_sally(player, building)?;
+                self.buildings[building].airbase.sallies = on;
+            }
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,
             Command::Heard { command } => self.hear(&command)?,

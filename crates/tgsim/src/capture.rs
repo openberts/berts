@@ -33,6 +33,7 @@ impl World {
             let (owner, struck) = (building.owner, building.struck);
             if let Some(by) = self.killer(struck, owner) {
                 self.credit_fall(b, by, false);
+                self.pay_for_lair(b, self.owner(by));
             }
             self.remove(b, State::Destroyed(now));
             self.tell_destroyed(owner, Piece::Building(b));

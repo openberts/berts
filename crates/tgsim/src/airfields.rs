@@ -92,6 +92,13 @@ pub struct Airbase {
     pub hangar: Vec<Berth>,
     /// Whether its air attacks take an escort.
     pub escort: bool,
+    /// Whether its defensive militia come out though its walls are whole
+    /// ([settlements#militia-switch-effect]).
+    ///
+    /// [settlements#militia-switch-effect]: ../../../docs/spec/settlements.toml
+    pub sallies: bool,
+    /// When its owner was last told its militia came out.
+    pub(crate) dispatched: Option<f32>,
     /// When its runway last launched a plane, as a saved game had it.
     pub launched: Option<f32>,
     /// The enemies it has noticed near it, in the order it noticed them.
@@ -1885,7 +1892,7 @@ impl World {
     /// enemy of its side's that can be targeted, within its guard
     /// operational range and, for a regiment, with some of its units
     /// still with it.
-    fn still_intruding(&self, base: Target, piece: Piece) -> bool {
+    pub(crate) fn still_intruding(&self, base: Target, piece: Piece) -> bool {
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
         let range = self
             .airfield(base)
@@ -1917,8 +1924,10 @@ impl World {
     /// its side sees coming into its guard zone: stepping onto one of its
     /// tiles, the zone coming to cover theirs, or changing sides in it.
     fn watch_for_intruders(&mut self, base: Target) {
-        let defends = self.airfield(base).and_then(|a| a.group(AirJob::Defensive));
-        if defends.is_none() || self.base_left(base) {
+        let flies = (self.airfield(base)).is_some_and(|a| a.group(AirJob::Defensive).is_some());
+        let militia = matches!(base, Target::Building(b) if self.has_militia(b));
+        let site = matches!(base, Target::Building(b) if self.buildings[b].constructing);
+        if !(flies || militia && !site) || self.base_left(base) {
             let airbase = self.airbase_mut(base);
             (airbase.intruders, airbase.inside) = (Vec::new(), BTreeMap::new());
             return;
@@ -1934,7 +1943,11 @@ impl World {
                     }
                     kept
                 });
-        intruders.retain(|&p| self.still_intruding(base, p));
+        // Militia's buildings look only once a second
+        // ([settlements#militia-guard-range]).
+        if flies || matches!(base, Target::Building(b) if self.on_beat(b)) {
+            intruders.retain(|&p| self.still_intruding(base, p));
+        }
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
         let zone = self.pathing.zone(at, range);
         let inside = self.footings(&zone);
@@ -2504,6 +2517,8 @@ crate::hash::digest!(Berth {
 crate::hash::digest!(Airbase {
     hangar,
     escort,
+    sallies,
+    dispatched,
     launched,
     intruders,
     inside

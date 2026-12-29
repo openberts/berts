@@ -102,6 +102,7 @@ impl World {
         world.resume_deliveries(&map.aloft);
         world.resume_boats(&map.afloat);
         world.resume_sorties(&map.aloft, &map.sorties, &map.stocks);
+        world.resume_lairs(&map.lairs);
         world
     }
 
@@ -239,6 +240,9 @@ impl World {
             next_commission: 0,
             badges: BTreeMap::new(),
             jobs: BTreeMap::new(),
+            dens: BTreeMap::new(),
+            by_markers: None,
+            sieges: None,
             wall_rounds: BTreeMap::new(),
             walls_seen: BTreeMap::new(),
             flying: Vec::new(),

@@ -42,9 +42,11 @@ mod groups;
 mod guard;
 mod hash;
 mod heroes;
+mod lairs;
 mod making;
 mod markers;
 pub mod metagame;
+mod militia;
 mod morale;
 mod motion;
 mod movement;
@@ -91,7 +93,7 @@ mod walls;
 mod workers;
 mod yards;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f32::consts::TAU;
 
 use tgdata::{DeployPoints, Fighter, Id, Shape, Turret, Weapon};
@@ -424,6 +426,14 @@ pub struct World {
     badges: BTreeMap<u32, Badge>,
     /// The work each building has for the workers living in it, by its id.
     jobs: BTreeMap<u32, denizens::Jobs>,
+    /// What each lair has been up to, by its id.
+    dens: BTreeMap<u32, lairs::Den>,
+    /// The tile each thing that sees is on, by its id, of those near a
+    /// settlement marker; none until they've first been looked for.
+    by_markers: Option<BTreeMap<u32, tgmap::Tile>>,
+    /// The ids of the settlements under siege; none until they've first
+    /// been looked for.
+    sieges: Option<BTreeSet<u32>>,
     /// The way each settlement goes round its walls, by its id, once it has.
     wall_rounds: BTreeMap<u32, walls::Round>,
     /// What stood at each settlement's wall places, by its id, when its
@@ -1966,6 +1976,12 @@ pub enum Command {
     AirRecon { base: Target, at: [f32; 2] },
     /// Sets whether a base's air attacks take an escort.
     Escort { base: Target, on: bool },
+    /// Sets whether a settlement centre's defensive militia come out to its
+    /// enemies though its walls are whole
+    /// ([settlements#militia-switch-effect]).
+    ///
+    /// [settlements#militia-switch-effect]: ../../../docs/spec/settlements.toml
+    Sally { building: usize, on: bool },
     /// Has the thing with the map id `thing` stop and use, once, the
     /// ability of its `[PerformerComponent]` whose definition is `ability`
     /// on the thing with the id `target`, as a map's script can, or does
@@ -2322,6 +2338,7 @@ impl World {
         timed!(self.clear_markers());
         timed!(self.keep_walls());
         timed!(self.keep_denizens());
+        timed!(self.keep_lairs());
         timed!(self.construct());
         timed!(self.close_in());
         timed!(self.occupy());
@@ -2415,7 +2432,7 @@ impl Sides {
 digest!(World {
     organizations, units, arrivals, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
     groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
-    next_commission, rng, sides, badges, jobs, wall_rounds, walls_seen,
+    next_commission, rng, sides, badges, jobs, dens, by_markers, sieges, wall_rounds, walls_seen,
 } skip {
     // Fixed by the map and the game's data.
     rules, tile_terrains, claims, regions, sunlight,

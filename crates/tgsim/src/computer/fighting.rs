@@ -1156,6 +1156,37 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let shelled = shelled_in_place(planner, world, player, &orders);
     orders.extend(shelled);
     orders.extend(formations(planner, world, player));
+    orders.extend(sallies(planner, world, player));
+    orders
+}
+
+/// Orders setting each of its settlements' militia switch: on while it's
+/// bombarded by no more than its garrison can take on
+/// ([computer-players#bombarded-garrisons]).
+///
+/// [computer-players#bombarded-garrisons]: ../../../../docs/spec/computer-players.toml
+fn sallies(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
+    let threat = |at: [f32; 2]| {
+        let region = world.regions.at(at)?;
+        planner.influence(region).map(|(_, enemy)| enemy)
+    };
+    let mut orders = Vec::new();
+    for s in 0..world.settlements.len() {
+        let Some(b) = world.centre_of(s) else {
+            continue;
+        };
+        let bombarders = world.bombarding(s, b);
+        let garrison = world.garrison_value(b);
+        let all: f32 = bombarders.iter().map(|&p| combat_value(world, p)).sum();
+        let regions = (bombarders.iter().map(|&p| world.middle(p)))
+            .chain([world.buildings[b].position])
+            .filter_map(threat);
+        let on = !bombarders.is_empty() && regions.chain([all]).all(|enemy| garrison > enemy);
+        let sally = Command::Sally { building: b, on };
+        if on != world.buildings[b].airbase.sallies && world.check(player, &sally).is_ok() {
+            orders.push(sally);
+        }
+    }
     orders
 }
 

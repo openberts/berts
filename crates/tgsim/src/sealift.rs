@@ -305,7 +305,8 @@ impl World {
         let (shape, domain) = self.made_body(&transport);
         let unit = &self.units[ship];
         let reach = unit.shape.map_or(0.0, bounding_radius) + shape.map_or(0.0, bounding_radius);
-        let spots = self.recruit_spots(unit.position, unit.facing, reach);
+        let step = self.rules.recruit_search_step;
+        let spots = self.recruit_spots(unit.position, unit.facing, reach, step);
         let blocking = self.blocking();
         let room = |&(p, f): &([f32; 2], [f32; 2])| {
             (self.pathing).room_for(&spot(p, f, shape), domain, &blocking)

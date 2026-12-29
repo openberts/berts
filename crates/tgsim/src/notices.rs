@@ -149,6 +149,19 @@ pub enum Notice {
         hero: Id,
         organization: usize,
     },
+    /// A settlement of its, centred on the building at this index into
+    /// [`World::buildings`], has come under siege.
+    Besieged { player: u32, building: usize },
+    /// The militia of a building of its, by index into
+    /// [`World::buildings`], have come out.
+    MilitiaDispatched { player: u32, building: usize },
+    /// It killed a lair, by index into [`World::buildings`], and got
+    /// `amount` in money from it.
+    LairReward {
+        player: u32,
+        building: usize,
+        amount: f32,
+    },
     /// It holds a technology it didn't.
     Gained { player: u32, technology: Id },
     /// It no longer holds a technology it did.

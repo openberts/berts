@@ -7382,3 +7382,40 @@ fn a_building_asked_for_is_packed_or_given_whichever_is_worth_more() {
     assert_eq!(packs(&damaged), Vec::<&Command>::new());
     assert_eq!(given_buildings(&damaged), [1]);
 }
+
+// computer-players#bombarded-garrisons
+#[test]
+fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
+    use crate::denizens::tests::{HALL, MILL};
+    use crate::militia::tests::{enemy, garrison};
+    let sallies = |bombarded: bool, foe_worth: f32, on: bool| {
+        let mut w = garrison(4);
+        let foe = enemy(&mut w, 25.0);
+        for (unit, worth) in [("guard", 50.0), ("pike", 50.0), ("soldier", foe_worth)] {
+            rate(&mut w, unit, worth);
+        }
+        let foes = w.units[w.organizations[foe].units[0]].template.clone();
+        rate(&mut w, foes.as_str(), foe_worth);
+        if bombarded {
+            w.buildings[MILL].bombarded.push(crate::Bombarder {
+                by: Piece::Organization(foe),
+                time: w.time,
+                length: 5.0,
+            });
+        }
+        w.buildings[HALL].airbase.sallies = on;
+        let mut p = planner(vec![mood()]);
+        p.refresh_strength(&w, 1);
+        let mut orders = super::fighting::react(&mut p, &w, 1);
+        orders.retain(|o| matches!(o, Command::Sally { .. }));
+        orders
+    };
+    let turned = |on| vec![Command::Sally { building: HALL, on }];
+    // Six denizens at 50 are worth 300.
+    assert_eq!(sallies(true, 200.0, false), turned(true));
+    assert_eq!(sallies(true, 200.0, true), []);
+    assert_eq!(sallies(true, 400.0, false), []);
+    assert_eq!(sallies(true, 400.0, true), turned(false));
+    assert_eq!(sallies(false, 200.0, false), []);
+    assert_eq!(sallies(false, 200.0, true), turned(false));
+}

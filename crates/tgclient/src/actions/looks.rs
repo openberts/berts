@@ -15,8 +15,8 @@ use super::tips::{Row, Said};
 use super::{
     AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, CANCEL_FLARE, CANCEL_LOOK, COMMAND_ALL_HELP,
     COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry,
-    Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal, SELECT_ALLY, SELL, Shown,
-    TEAM_CANCEL, TEAM_COMMANDS,
+    Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY,
+    SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS,
 };
 
 /// How a button shows.
@@ -163,6 +163,8 @@ pub struct Looks {
     pub(crate) air_recon: (Option<Place>, Look),
     escort_on: (Option<Place>, Look),
     escort_off: (Option<Place>, Look),
+    sally_forth: (Option<Place>, Look),
+    recall: (Option<Place>, Look),
     cancel: Look,
     /// Where a site's Cancel goes.
     pub(crate) site: Option<Place>,
@@ -248,6 +250,15 @@ impl Looks {
     /// Whether the team command at `i` asks for a building.
     pub(crate) fn requests_building(&self, i: usize) -> bool {
         (self.team.get(i)).is_some_and(|t| t.ids == CommandId::TeamRequestActor)
+    }
+
+    /// The militia switch's button that sends them out, or if not `on`,
+    /// keeps them in.
+    pub(crate) fn sally(&self, on: bool) -> &(Option<Place>, Look) {
+        match on {
+            true => &self.sally_forth,
+            false => &self.recall,
+        }
     }
 
     /// The escort switch an airfield whose escort is `on` shows: the one
@@ -432,6 +443,8 @@ impl Looks {
             &self.air_recon,
             &self.escort_on,
             &self.escort_off,
+            &self.sally_forth,
+            &self.recall,
             &self.custom_company,
             &self.reset_favourites,
         ];
@@ -531,6 +544,8 @@ pub fn setup(
     let air_recon = look_of(game, &AIR_RECON);
     let escort_on = look_of(game, &ESCORT_ON);
     let escort_off = look_of(game, &ESCORT_OFF);
+    let sally_forth = look_of(game, &SALLY_FORTH);
+    let recall = look_of(game, &RECALL);
     let (site, cancel) = look_of(game, &CANCEL_LOOK);
     let cancel_flare = look_of(game, &CANCEL_FLARE);
     let strings = game.strings();
@@ -782,6 +797,8 @@ pub fn setup(
         air_recon,
         escort_on,
         escort_off,
+        sally_forth,
+        recall,
         cancel,
         site,
         cancel_flare,
@@ -878,6 +895,7 @@ pub(crate) fn look_of<'a>(
             };
             &looks.escort(on).1
         }
+        Entry::Sally(on) => &looks.sally(on).1,
         Entry::CommandAll => &looks.command_all,
         Entry::CustomCompany => &looks.custom_company.1,
         Entry::ResetFavourites => &looks.reset_favourites.1,

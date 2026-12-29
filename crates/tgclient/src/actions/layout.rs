@@ -88,6 +88,9 @@ pub(crate) struct BuildingButtons<'a> {
     air_recon: Option<Place>,
     /// Where an airfield's escort switch goes.
     escort: Option<Place>,
+    /// Where a settlement's militia switch goes, and whether it sends them
+    /// out.
+    sally: Option<(Place, bool)>,
 }
 
 /// Where the selected lone units' buttons beside their orders go: the
@@ -400,6 +403,11 @@ pub(crate) fn layout(
                     Entry::Open(Menu::Location),
                 ),
                 (true, b.sell, Entry::Sell),
+                (
+                    true,
+                    b.sally.map(|(place, _)| place),
+                    Entry::Sally(b.sally.is_some_and(|(_, on)| on)),
+                ),
                 (true, b.air_attack, Entry::AirAttack),
                 (true, b.air_recon, Entry::AirRecon),
                 (true, b.escort, Entry::Escort),
@@ -562,6 +570,7 @@ pub(crate) fn ready(
         | Entry::AirAttack
         | Entry::AirRecon
         | Entry::Escort
+        | Entry::Sally(_)
         | Entry::Open(_)
         | Entry::Rally
         | Entry::CommandAll
@@ -693,6 +702,12 @@ pub(crate) fn contents(
                     }),
                     escort: (looks.escort(sim.buildings[b].airbase.escort).0)
                         .filter(|_| deploys && airfield(sim, b, tgdata::AirJob::Escort)),
+                    sally: {
+                        let on = !sim.buildings[b].airbase.sallies;
+                        let sally = tgsim::Command::Sally { building: b, on };
+                        let may = local.is_some_and(|p| sim.check(p, &sally).is_ok());
+                        (looks.sally(on).0.filter(|_| may)).map(|place| (place, on))
+                    },
                 }
             }),
             building.is_none().then(|| {
@@ -1204,6 +1219,7 @@ mod tests {
             air_attack: None,
             air_recon: None,
             escort: None,
+            sally: None,
         };
         let grid = layout(Page::Orders, &GAME, &all, Some(site), None, false, 0, None);
         assert_eq!(grid[11], Some(Entry::CancelSite));
@@ -1454,6 +1470,7 @@ mod tests {
             air_attack: None,
             air_recon: None,
             escort: None,
+            sally: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1550,6 +1567,7 @@ mod tests {
             air_attack: None,
             air_recon: None,
             escort: None,
+            sally: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1708,6 +1726,7 @@ mod tests {
             air_attack: None,
             air_recon: None,
             escort: None,
+            sally: None,
         };
         let grid = layout(
             Page::Orders,
@@ -1765,6 +1784,41 @@ mod tests {
     }
 
     #[test]
+    fn a_settlements_militia_switch_shows_the_face_that_turns_it_the_other_way() {
+        // `commands#militia-switch`
+        for on in [true, false] {
+            let centre = BuildingButtons {
+                deploy: at(0),
+                location: None,
+                recruits: &[],
+                research: None,
+                researches: &[],
+                rally: at(5),
+                pack: None,
+                sell: None,
+                disband: None,
+                site: None,
+                air_attack: None,
+                air_recon: None,
+                escort: None,
+                sally: at(4).map(|place| (place, on)),
+            };
+            let all = [true; ORDERS.len()];
+            let grid = layout(
+                Page::Orders,
+                &GAME,
+                &all,
+                Some(centre),
+                None,
+                false,
+                0,
+                None,
+            );
+            assert_eq!(grid[4], Some(Entry::Sally(on)));
+        }
+    }
+
+    #[test]
     fn an_airfield_has_air_attack_air_recon_and_its_escort_switch_and_aims_them() {
         let airfield = BuildingButtons {
             deploy: None,
@@ -1780,6 +1834,7 @@ mod tests {
             air_attack: at(4),
             air_recon: at(5),
             escort: at(9),
+            sally: None,
         };
         let all = [true; ORDERS.len()];
         let grid = layout(
@@ -1861,6 +1916,7 @@ mod tests {
             air_attack: None,
             air_recon: None,
             escort: None,
+            sally: None,
         };
         let grid = layout(
             Page::Orders,

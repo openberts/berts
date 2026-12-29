@@ -194,6 +194,7 @@ pub struct Thing {
     pub supply_component: Option<SupplyComponent>,
     pub hq_component: Option<HqComponent>,
     pub denizen_component: Option<DenizenComponent>,
+    pub lair_component: Option<LairComponent>,
     pub flare_component: Option<FlareComponent>,
     pub settlement_component: Option<SettlementComponent>,
     pub element_component: Option<ElementComponent>,
@@ -686,6 +687,25 @@ pub struct DenizenComponent {
     pub air_recon_cost: Option<Resources>,
 }
 
+/// What makes a thing a lair.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LairComponent {
+    /// The most other lairs it founds in its life.
+    pub spawn_max: Option<u32>,
+    /// What it founds.
+    pub spawn_ids: Option<Id>,
+    /// The nearest and farthest from it one goes.
+    pub spawn_distance: Option<[f32; 2]>,
+    /// Seconds at its full strength before it may do something.
+    pub event_time: Option<f32>,
+    /// The chance that it then does.
+    pub event_chance: Option<f32>,
+    /// The chance that what it does is send out marauders.
+    pub marauder_chance: Option<f32>,
+    /// The least and most its killer gets.
+    pub reward: Option<[f32; 2]>,
+}
+
 /// What makes a thing a team command's flare.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FlareComponent {
@@ -989,6 +1009,9 @@ pub struct Property {
     /// Whether what a holder recruits takes a copy of it.
     #[serde(default)]
     pub pass_down_recruit: bool,
+    /// Whether the companies that come out of a holder take a copy of it.
+    #[serde(default)]
+    pub pass_down_denizen: bool,
     /// Whether it says what part a unit plays, as `role_archer` does, and
     /// the picture a favourite design shows for it.
     #[serde(default)]
@@ -1903,6 +1926,10 @@ pub struct Glyph {
 /// The game's tuning settings.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SVars {
+    /// How far beyond itself a settlement marker is shown.
+    pub marker_reveal_padding: Option<f32>,
+    /// How many ways a lair tries to found another.
+    pub lair_spawn_child_retries: Option<u32>,
     /// The lowest and highest the ground can be.
     pub elevation_min: Option<f32>,
     pub elevation_max: Option<f32>,
@@ -2207,6 +2234,8 @@ pub struct SVars {
 /// The interface's settings.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UVars {
+    /// Seconds before a building's denizens coming out are told of again.
+    pub denizen_display_game_event_time: Option<f32>,
     /// What marks a figure or option that's no good, such as a shortfall.
     pub ui_color_option_invalid: Option<[f32; 3]>,
     /// What marks the key for something in its name.

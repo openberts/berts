@@ -100,6 +100,10 @@ pub const AIR_RECON: CommandId = CommandId::AirRecon;
 /// The commands that switch an airfield's escort on and off.
 const ESCORT_ON: CommandId = CommandId::EscortOn;
 const ESCORT_OFF: CommandId = CommandId::EscortOff;
+/// The commands that let a settlement's militia out through whole walls,
+/// and keep them in again.
+const SALLY_FORTH: CommandId = CommandId::SallyForth;
+const RECALL: CommandId = CommandId::Recall;
 /// The command that takes away the selected flare.
 const CANCEL_FLARE: CommandId = CommandId::CancelFlare;
 /// The command that sets where what a building commissions moves on to.
@@ -367,6 +371,9 @@ pub enum Entry {
     AirRecon,
     /// Switches the selected airfield's or carriers' escort on or off.
     Escort,
+    /// Has the selected settlement's militia sally forth, or if `false`
+    /// stay within its walls.
+    Sally(bool),
     /// Selects the organizations attached to the selected HQ.
     CommandAll,
     /// Index into what the selection can build.

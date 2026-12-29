@@ -80,7 +80,9 @@ impl World {
     /// Whether the organization at `r` has nothing else to do, nothing
     /// queued, and none of its members busy on its own.
     fn free_to_rampage(&self, r: usize) -> bool {
+        // One of a building's goes home instead.
         self.resting(r)
+            && self.organizations[r].housed.is_none()
             && self.organizations[r].queue.is_empty()
             && self.survivors(r).all(|u| !self.units[u].moving())
     }

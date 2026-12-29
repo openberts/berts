@@ -27,7 +27,11 @@ pub struct Airfield {
     pub recon_cost: BTreeMap<Id, f32>,
     /// How near it an enemy has to come to be noticed as an intruder.
     pub guard_range: f32,
-    /// How far from it an intruder has to go to be forgotten.
+    /// How far from it an intruder has to go to be forgotten: a little
+    /// further than it was noticed, where the data gives nothing
+    /// ([settlements#guard-ranges]).
+    ///
+    /// [settlements#guard-ranges]: ../../../docs/spec/settlements.toml
     pub guard_operational_range: f32,
 }
 
@@ -37,6 +41,10 @@ pub struct DenizenCompany {
     pub template: Id,
     /// Whether it comes out to work.
     pub works: bool,
+    /// Whether it comes out to fight whatever its building's walls.
+    pub offensive: bool,
+    /// Whether it comes out to fight once its building's walls are open.
+    pub defensive: bool,
 }
 
 /// Planes that go out together.
@@ -184,10 +192,15 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         .collect();
     let companies = (denizens.organization.iter())
         .filter_map(|o| {
-            let jobs = o.behavior.iter().flat_map(|b| b.split('+'));
+            let does = |job: &str| {
+                let jobs = o.behavior.iter().flat_map(|b| b.split('+'));
+                (jobs.map(str::trim)).any(|j| j.eq_ignore_ascii_case(job))
+            };
             Some(DenizenCompany {
                 template: o.organization_ids.clone()?,
-                works: (jobs.map(str::trim)).any(|j| j.eq_ignore_ascii_case("WORKER")),
+                works: does("WORKER"),
+                offensive: does("MILITIA_OFFENSIVE"),
+                defensive: does("MILITIA_DEFENSIVE"),
             })
         })
         .collect();
@@ -236,7 +249,10 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         attack_cost: cost(&denizens.air_attack_cost),
         recon_cost: cost(&denizens.air_recon_cost),
         guard_range: denizens.guard_range(),
-        guard_operational_range: denizens.guard_operational_range(),
+        guard_operational_range: match denizens.guard_operational_range() {
+            0.0 => denizens.guard_range() + 2.0,
+            range => range,
+        },
     })
 }
 
@@ -383,9 +399,15 @@ mod tests {
         ))
         .expect("a stock");
         let companies: Vec<_> = (centre.companies.iter())
-            .map(|c| (c.template.as_str(), c.works))
+            .map(|c| (c.template.as_str(), c.works, c.offensive, c.defensive))
             .collect();
-        assert_eq!(companies, [("workers", true), ("militia", false)]);
+        assert_eq!(
+            companies,
+            [
+                ("workers", true, false, false),
+                ("militia", false, true, true)
+            ]
+        );
         assert_eq!(centre.stock, vec![Id::from("worker"); 4]);
     }
 
@@ -406,7 +428,7 @@ mod tests {
         assert_eq!((runway.length, runway.delay), (4.0, 0.5));
         assert_eq!(
             (found.guard_range, found.guard_operational_range),
-            (10.0, 0.0)
+            (10.0, 12.0)
         );
     }
 }

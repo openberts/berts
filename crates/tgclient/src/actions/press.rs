@@ -19,9 +19,9 @@ use super::looks::{Looks, Recruit, TeamCommand};
 use super::tips::fill;
 use super::{
     AIR_ATTACK, AIR_RECON, Aim, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION,
-    ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal,
-    SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target,
-    WIDGET,
+    ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
+    SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS,
+    TEAM_REPORT, Target, WIDGET,
 };
 
 /// What the game's hotkeys call what a button does, and the button
@@ -57,6 +57,7 @@ pub(crate) fn bound(
         Entry::AirRecon => vec![command(AIR_RECON)],
         // Either switch, whichever shows.
         Entry::Escort => vec![command(ESCORT_ON), command(ESCORT_OFF)],
+        Entry::Sally(_) => vec![command(SALLY_FORTH), command(RECALL)],
         Entry::CommandAll => vec!["CommandAll".into()],
         Entry::Build(i) => {
             let template = builds.get(i).map_or("", Id::as_str);
@@ -117,6 +118,7 @@ pub(crate) fn called(
         Entry::AirRecon => vec![command(&AIR_RECON)],
         // The switch that shows, which turns it the other way.
         Entry::Escort => vec![command(if escorted { &ESCORT_OFF } else { &ESCORT_ON })],
+        Entry::Sally(on) => vec![command(if on { &SALLY_FORTH } else { &RECALL })],
         Entry::CommandAll => vec!["command_all".into()],
         Entry::Build(i) => vec![command(&CONSTRUCT), builds.get(i)?.to_string()],
         Entry::CancelSite => vec![command(&CANCEL_LOOK)],
@@ -383,6 +385,14 @@ impl Presser<'_, '_> {
                         if let Err(e) = self.orders.give(sim, player, escort) {
                             debug!("can't set {base:?}'s escort: {e:?}");
                         }
+                    }
+                }
+            }
+            Entry::Sally(on) => {
+                if let Some(building) = self.selection.building() {
+                    let sally = tgsim::Command::Sally { building, on };
+                    if let Err(e) = self.orders.give(sim, player, sally) {
+                        debug!("can't set how {building}'s militia come out: {e:?}");
                     }
                 }
             }
@@ -1002,6 +1012,9 @@ mod tests {
         );
         // The switch that shows, which turns the escort the other way.
         assert_eq!(called(Entry::Escort, true).unwrap(), "action.escort-off");
+        let sallies = |on| called(Entry::Sally(on), false).unwrap();
+        assert_eq!(sallies(true), "action.sally-forth");
+        assert_eq!(sallies(false), "action.recall");
         assert_eq!(
             called(Entry::Ally(0), false).unwrap(),
             "action.ally.kingdom-2"

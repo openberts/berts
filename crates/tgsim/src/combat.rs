@@ -36,7 +36,7 @@ impl TurretAim {
 }
 
 /// Puts what's been hurt under siege until at least `until`.
-fn besiege(besieged: &mut Option<f32>, until: f32) {
+pub(crate) fn besiege(besieged: &mut Option<f32>, until: f32) {
     *besieged = Some(besieged.map_or(until, |u| u.max(until)));
 }
 
@@ -1618,7 +1618,9 @@ impl World {
                 {
                     building.struck = Some(struck);
                     besiege(&mut building.besieged, now + window);
+                    self.attacked(b, hit.from, now + window);
                 }
+                let building = &mut self.buildings[b];
                 building.health -= hit.amount;
                 let fell = building.health <= 0.0;
                 self.share_ring_health(b);
@@ -1713,7 +1715,11 @@ impl World {
             self.forget_bombarders(Piece::Building(b));
             let building = &mut self.buildings[b];
             lifts(&mut building.besieged, building.bombarded.is_empty());
+            if self.open_to_intruders(b) {
+                besiege(&mut self.buildings[b].besieged, now);
+            }
         }
+        self.share_sieges();
         for unit in &mut self.units {
             let due = crate::staggered(now, step, unit.id as usize, crate::BEAT);
             lifts(&mut unit.besieged, due);

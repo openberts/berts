@@ -143,11 +143,12 @@ impl World {
     fn lone_spots(&self, b: usize, shape: Option<tgdata::Shape>) -> Vec<([f32; 2], [f32; 2])> {
         let building = &self.buildings[b];
         let reach = building.radius() + shape.map_or(0.0, bounding_radius);
-        self.recruit_spots(building.position, building.facing, reach)
+        let step = self.rules.recruit_search_step;
+        self.recruit_spots(building.position, building.facing, reach, step)
     }
 
     /// The 33 spots looked at for room for a single unit a recruiter at
-    /// `at` facing `facing` makes, the rings `reach` out
+    /// `at` facing `facing` makes, the rings `reach` out and `step` apart
     /// ([recruiting#clear-spot-rings]): `at`, then four rings of eight
     /// round it and round a step from it along `facing` and that turned
     /// 120° and 240° clockwise. Each comes with the way the unit would
@@ -159,8 +160,8 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
         reach: f32,
+        step: f32,
     ) -> Vec<([f32; 2], [f32; 2])> {
-        let step = self.rules.recruit_search_step;
         let along = bearing(facing);
         let off = |turn: f32| at_angle(at, along - turn.to_radians(), step);
         let centres = [at, off(0.0), off(120.0), off(240.0)];
@@ -201,15 +202,18 @@ impl World {
     ///
     /// [recruiting#pass-down-recruit]: ../../../docs/spec/recruiting.toml
     fn pass_down(&mut self, b: usize, r: usize) {
-        for property in self.passes_down(b) {
+        for property in self.passes_down(b, &self.rules.passed_to_recruits) {
             self.gain_own(crate::targets::Thing::Organization(r), property);
         }
     }
 
-    /// The properties the building at `b` holds and passes down to what it
-    /// recruits.
-    pub(crate) fn passes_down(&self, b: usize) -> Vec<tgdata::Id> {
-        let table = &self.rules.passed_to_recruits;
+    /// The properties the building at `b` holds that `table` has passed
+    /// down, each with what a thing needs for it to be on it.
+    pub(crate) fn passes_down(
+        &self,
+        b: usize,
+        table: &std::collections::HashMap<tgdata::Id, Vec<tgdata::Id>>,
+    ) -> Vec<tgdata::Id> {
         if table.is_empty() {
             return Vec::new();
         }

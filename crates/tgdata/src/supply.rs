@@ -357,6 +357,14 @@ impl GameData {
         })
     }
 
+    /// The same, for what the denizens who come out of a building take from
+    /// it.
+    pub fn passed_to_denizens(&self) -> HashMap<Id, Vec<Id>> {
+        self.property_effects(|p| {
+            (p.pass_down_denizen).then(|| listed(p.required_properties.as_deref()))
+        })
+    }
+
     /// Every property, by id, with whether it's a technology a side can
     /// hold.
     pub fn properties(&self) -> HashMap<Id, bool> {
