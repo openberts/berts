@@ -216,7 +216,6 @@ tags = ["code"]
 text = '''
 The militia switch ([commands](commands.toml#militia-switch)) starts off for every building, whoever owns it. Turned on or off it takes effect at the building's next look, within a second. On, it changes this and nothing else:
 - the settlement's defensive militia come out for noticed enemies though its walls are whole. It brings nobody out without an enemy, and does nothing for offensive militia;
-- while the walls are whole and the settlement is under siege, militia of either kind come out only as complete companies ([company-make-up](#company-make-up));
 - other companies guarding the settlement's centre go for its noticed enemies even while its walls are whole ([guard-intruders](combat.toml#guard-intruders)).
 
 It stays as set through capture, any other change of side, and an upgrade, and is saved with the building ([saved state](saved-state.toml#denizens-sally-escort)). Computer players use it too ([bombarded-garrisons](computer-players.toml#bombarded-garrisons)).
@@ -297,9 +296,10 @@ tags = ["code"]
 text = '''
 It's made up position by position along the organization's own make-up (its template's `[OrganizationComponent]` slots, each slot's `number` of positions), each slot taking denizens whose unit fits its property (`front`, `flank`, ...), all of one unit:
 - Normally only a complete company comes out: every required slot filled to its `number`, from denizens at full health. An optional slot is filled whole if it can be and otherwise left empty.
-- Militia may come out short while the building is under siege ([buildings](buildings.toml#under-siege)): offensive militia whenever it is, defensive militia only when its walls are breached too, and neither while the [militia switch](#militia-switch-effect) is on and the walls are whole. Then each required slot needs at least one denizen, slots take as many as there are up to their `number`, and a wounded denizen counts if its unit can't heal (`resupply_rate` 0); others must still be at full health. It comes out at full health, its wounds gone. When workers are wanted at the same moment, only a complete company comes out.
+- Militia may come out short while the building is under siege ([buildings](buildings.toml#under-siege)): of both kinds, whether or not it belongs to a settlement (forts, outposts and lairs too), and whatever its walls and the [militia switch](#militia-switch-effect): those only decide whether defensive militia come out at all ([militia-offensive-defensive](#militia-offensive-defensive)). Then each required slot needs at least one denizen, slots take as many as there are up to their `number`, and a wounded denizen counts if its unit can't heal (`resupply_rate` 0); others must still be at full health. It comes out at full health, its wounds gone.
 - Workers always come out complete.
 '''
+quirk = '''The game does look at the walls here, and evidently meant defensive militia to come out short only behind breached ones and never while the switch is on behind whole ones. But it looks for walls on the building itself, and only the settlement has them, so they always count as open.'''
 
 [[topic.rule]]
 id = "make-up-cap"
@@ -309,7 +309,7 @@ text = '''A company never takes more than its make-up: the inventory's other den
 [[topic.rule]]
 id = "where-company-appears"
 tags = ["code"]
-text = '''Where it appears: the game starts at the building's position, facing the way the building faces, or towards the job's target when the job is somewhere else (another structure, a wall, an enemy). From there it looks for a clear spot as a recruited unit does in [recruiting](recruiting.toml#a-single-unit), with a ring radius of the building's radius plus that of the company's leader (its primary slot's unit, or the first unit when there's none). Here a clear spot is used as it should be: the company appears at the first one, facing away from the ring's centre. When none of the 33 points is clear, nothing comes out and the denizens stay inside.'''
+text = '''Where it appears: the game starts at the building's position, facing the way the building faces, or towards what it's coming out for when that's somewhere else: for militia the noticed enemy nearest the building's centre (which needn't be the one the company then goes for, [militia-fight](#militia-fight)), for workers the first job waiting. If workers are wanted in the same second, militia face that job too. Marauders with no enemy noticed face as the building does. From there it looks for a clear spot as a recruited unit does in [recruiting](recruiting.toml#a-single-unit), with a ring radius of the building's radius plus that of the company's leader (its primary slot's unit, or the first unit when there's none). Here a clear spot is used as it should be: the company appears at the first one, facing away from the ring's centre. When none of the 33 points is clear, nothing comes out and the denizens stay inside.'''
 
 [[topic.rule]]
 id = "companies-out"
