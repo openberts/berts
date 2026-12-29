@@ -13,7 +13,6 @@ use tgsim::{Objective, Outcome, Standing};
 use crate::campaigns::{Campaigns, Playing, Progress};
 use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn};
-use crate::hud::original::laid;
 use crate::orders::Orders;
 use crate::score::Kind;
 use crate::ui::{Font, Ink, Surface, label, panel};
@@ -21,40 +20,13 @@ use crate::{Loaded, Local, Screen, Sim, confirm};
 
 mod original;
 
-pub(crate) use original::Drawer;
-
 pub struct LeavingPlugin;
 
 impl Plugin for LeavingPlugin {
     fn build(&self, app: &mut App) {
-        let laid_out = || in_state(Screen::Debriefing).or_else(in_state(Screen::Score));
         app.add_systems(OnExit(Screen::Match), put_away)
             .add_systems(Update, note_people.run_if(resource_added::<Sim>))
-            .add_systems(OnEnter(Screen::Debriefing), (describe, spawn).chain())
-            .add_systems(OnExit(Screen::Debriefing), original::leave)
-            .add_systems(OnExit(Screen::Score), original::leave)
-            .add_systems(
-                PostUpdate,
-                (
-                    original::fit,
-                    (laid::lay, crate::hud::original::lettering::scale)
-                        .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
-                )
-                    .chain()
-                    .before(bevy::ui::UiSystems::Prepare)
-                    .run_if(laid_out())
-                    .run_if(any_with_component::<laid::Stage>),
-            )
-            .add_systems(
-                Update,
-                (
-                    laid::show_buttons,
-                    (laid::whole_rows, laid::show_bars).chain(),
-                    laid::let_go,
-                )
-                    .run_if(laid_out())
-                    .run_if(resource_exists::<crate::hud::original::lettering::LayoutScale>),
-            );
+            .add_systems(OnEnter(Screen::Debriefing), (describe, spawn).chain());
         // A match can also be left, or fail to load, before it's begun.
         for entered in [
             Screen::MainMenu,

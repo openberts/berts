@@ -22,6 +22,7 @@ use tgrender::space::map_point;
 use tgrender::terrain::{self, Prepared};
 use tgrender::{Edge, MapAssets, Playing};
 
+use crate::hud::Hud;
 use crate::{Data, Look, Screen};
 
 /// Which stretch of which map the backdrop shows.
@@ -75,19 +76,24 @@ pub struct BackdropPlugin;
 
 impl Plugin for BackdropPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::MainMenu), show)
-            .add_systems(OnExit(Screen::MainMenu), hide)
-            .add_systems(OnEnter(Screen::Loading), clear)
-            .add_systems(OnEnter(Screen::WorldMap), clear)
-            .add_systems(
-                Update,
-                (
-                    arrive,
-                    fade_in,
-                    (march, advance, fly).before(tgrender::Animate),
-                )
-                    .run_if(in_state(Screen::MainMenu)),
-            );
+        // The original's main menu has its own background.
+        let ours = |hud: Res<Hud>| *hud == Hud::Modern;
+        app.add_systems(
+            OnEnter(Screen::MainMenu),
+            (show.run_if(ours), clear.run_if(not(ours))),
+        )
+        .add_systems(OnExit(Screen::MainMenu), hide)
+        .add_systems(OnEnter(Screen::Loading), clear)
+        .add_systems(OnEnter(Screen::WorldMap), clear)
+        .add_systems(
+            Update,
+            (
+                arrive,
+                fade_in,
+                (march, advance, fly).before(tgrender::Animate),
+            )
+                .run_if(in_state(Screen::MainMenu)),
+        );
     }
 }
 

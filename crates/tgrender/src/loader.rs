@@ -27,7 +27,7 @@ use crate::textures;
 /// Textures loaded for models: from files by archive path, and those
 /// stored in a model by its path and the texture's index in it.
 pub(crate) struct Textures {
-    loaded: HashMap<TextureSource, Option<Handle<Image>>>,
+    loaded: HashMap<(TextureSource, [bool; 2]), Option<Handle<Image>>>,
     particles: particles::Layers,
     /// Bevy's texture formats this GPU can sample compressed.
     formats: CompressedImageFormats,
@@ -170,7 +170,7 @@ impl<'a> Loader<'a, '_> {
                 None => s.av.transform,
             };
             let props = &shape.properties;
-            if let Some(mut part) = self.part(g, props, &transform) {
+            if let Some(mut part) = self.part(g, props, &transform, s.skin.is_some()) {
                 part.team = team::marked(nif, &s.av);
                 part.animation = painting(nif, props).map(Arc::new);
                 meshes.push((part, i));
@@ -180,12 +180,13 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// A mesh and its material, with `props` the properties in effect for
-    /// it, nearest first.
+    /// it, nearest first, and `skinned` whether bones hold it.
     fn part(
         &mut self,
         g: &nif::Geometry,
         props: &[nif::Ref],
         transform: &nif::Transform,
+        skinned: bool,
     ) -> Option<Part> {
         let nif = self.nif;
         let texturing = nif.property::<nif::Texturing>(props);
@@ -261,8 +262,19 @@ impl<'a> Loader<'a, '_> {
             || coloured
             || (unlit && vertex_colours.is_some_and(|v| v.stand_for() == VertexColors::Emissive));
         let ambient = ambient.extend(f32::from(kept));
-        let glow = (alpha.filter(|_| alpha_mode == AlphaMode::Add && material.is_some()))
-            .and_then(|a| Glow::new(ambient, a.source()));
+        let glow = match alpha_mode {
+            AlphaMode::Add if material.is_some() => {
+                alpha.and_then(|a| Glow::new(ambient, a.source()))
+            }
+            // Its colour whole, whatever its alpha.
+            AlphaMode::Multiply => Glow::new(ambient, nif::BlendFactor::One),
+            _ => None,
+        };
+        // Vertex colours aren't told from the texture, so aren't capped.
+        let capped = match skinned && !unlit && !coloured {
+            true => Vec4::new(r, g, b, 1.0),
+            false => Vec4::ZERO,
+        };
         let materials = &mut self.assets.materials;
         let material = match glow {
             Some(glow) => PartMaterial::Glow(materials.glow.add(GlowMaterial {
@@ -276,10 +288,10 @@ impl<'a> Loader<'a, '_> {
             })),
             _ => PartMaterial::Lit(materials.lit.add(LitMaterial {
                 base: standard,
-                extension: if alpha_mode == AlphaMode::Blend && writes_depth {
-                    Lit::writing_depth(ambient)
-                } else {
-                    Lit::new(ambient)
+                extension: Lit {
+                    capped,
+                    writes_depth: alpha_mode == AlphaMode::Blend && writes_depth,
+                    ..Lit::new(ambient)
                 },
             })),
         };
@@ -287,7 +299,10 @@ impl<'a> Loader<'a, '_> {
             mesh: self.assets.meshes.add(mesh),
             material,
             animation: None,
-            blended: matches!(alpha_mode, AlphaMode::Blend | AlphaMode::Add),
+            blended: matches!(
+                alpha_mode,
+                AlphaMode::Blend | AlphaMode::Add | AlphaMode::Multiply
+            ),
             team: false,
         })
     }
@@ -361,7 +376,7 @@ impl<'a> Loader<'a, '_> {
                     }
                     (None, painting) => (placed.transform, painting),
                 };
-            if let Some(mut part) = self.part(g, props, &mesh_transform) {
+            if let Some(mut part) = self.part(g, props, &mesh_transform, false) {
                 part.animation = animation.map(Arc::new);
                 part.team = team::marked(nif, &placed.shape.av);
                 parts.push(part);
@@ -475,9 +490,12 @@ impl<'a> Loader<'a, '_> {
             Some(skin) => skin?,
             None => self.base_source(props)?,
         };
+        let base = self.nif.property::<nif::Texturing>(props)?.base.as_ref()?;
+        let wraps = base.wraps();
         let (game, formats, images) = (self.game, self.textures.formats, &mut self.assets.images);
-        cached(&mut self.textures.loaded, &source.key(), || {
-            let image = source.load(game, formats)?;
+        cached(&mut self.textures.loaded, &(source.key(), wraps), || {
+            let mut image = source.load(game, formats)?;
+            image.sampler = textures::wrapping(wraps);
             Some(images.add(image))
         })
     }
@@ -535,6 +553,7 @@ fn alpha_mode(alpha: Option<&nif::Alpha>, opacity: f32) -> AlphaMode {
     // that test are cut out, which writes depth only where they show.
     match alpha {
         Some(a) if a.blend() && a.adds() => AlphaMode::Add,
+        Some(a) if a.blend() && a.multiplies() => AlphaMode::Multiply,
         Some(a) if a.test() => AlphaMode::Mask(a.threshold as f32 / 255.0),
         Some(a) if a.blend() => AlphaMode::Blend,
         _ if opacity < 1.0 => AlphaMode::Blend,
@@ -634,6 +653,18 @@ pub(crate) fn embedded_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shapes_that_scale_whats_behind_by_their_colour_multiply_it() {
+        let mode = |flags| {
+            let threshold = 75;
+            alpha_mode(Some(&nif::Alpha { flags, threshold }), 1.0)
+        };
+        assert_eq!(mode(0x1043), AlphaMode::Multiply);
+        assert_eq!(mode(0x10ed), AlphaMode::Blend);
+        // Not blending at all.
+        assert_eq!(mode(0x1042), AlphaMode::Opaque);
+    }
 
     #[test]
     fn additive_shapes_add_even_when_they_test_alpha() {

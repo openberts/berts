@@ -445,6 +445,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             children: Vec::new(),
             fields: Default::default(),
         }
@@ -522,6 +523,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             children: Vec::new(),
             fields: Default::default(),
         });

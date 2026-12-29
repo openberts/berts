@@ -481,6 +481,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             fields: Default::default(),
             children: Vec::new(),
         };

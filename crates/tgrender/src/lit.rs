@@ -24,6 +24,11 @@ pub struct Lit {
     /// material's own, so the fog of war doesn't dim it (w).
     #[uniform(100)]
     pub ambient: Vec4,
+    /// The base colour without its texture (rgb), for one whose light is
+    /// capped at 1 before its texture is seen in it (w is 1), as a skin's
+    /// is ([lighting](../../../docs/spec/lighting.toml#skinned-model-light)).
+    #[uniform(101)]
+    pub capped: Vec4,
     /// Whether it writes depth even though it blends with what's behind
     /// it, so it still hides its own farther parts.
     pub writes_depth: bool,
@@ -33,6 +38,7 @@ impl Lit {
     pub fn new(ambient: Vec4) -> Self {
         Lit {
             ambient,
+            capped: Vec4::ZERO,
             writes_depth: false,
         }
     }

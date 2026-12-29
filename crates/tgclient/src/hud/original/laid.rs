@@ -10,17 +10,53 @@ use bevy::prelude::*;
 use bevy::text::Font as Face;
 use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Button, ScrollArea};
-use tgdata::widgets::{RESTING, Rect, Tiles, ViewElement, Widget};
+use tgdata::widgets::{Bounds, Edge, RESTING, Rect, Tiles, ViewElement, Widget};
 use tgrender::textures;
 
 use super::Pictures;
 use super::lettering::{LayoutScale, Letters, PLAIN};
+use crate::Screen;
 
 /// The least a row of a list is.
 pub(crate) const ROW: f32 = 20.0;
 
 const ITEMS: &str = "ItemPanel";
 const SCROLL_BAR: &str = "SCROLLBAR";
+
+/// Keeps a screen outside a match that's drawn on a [`Stage`] laid out,
+/// lettered and lit.
+pub(crate) struct LaidPlugin;
+
+impl Plugin for LaidPlugin {
+    fn build(&self, app: &mut App) {
+        let screens = [Screen::MainMenu, Screen::Debriefing, Screen::Score];
+        for screen in screens {
+            app.add_systems(OnExit(screen), leave);
+        }
+        let on_one = move |screen: Res<State<Screen>>| screens.contains(screen.get());
+        app.add_systems(
+            PostUpdate,
+            (
+                fit_stage,
+                (lay, super::lettering::scale).run_if(resource_exists::<LayoutScale>),
+            )
+                .chain()
+                .before(bevy::ui::UiSystems::Prepare)
+                .run_if(on_one)
+                .run_if(any_with_component::<Stage>),
+        )
+        .add_systems(
+            Update,
+            (show_buttons, push, (whole_rows, show_bars).chain(), let_go)
+                .run_if(on_one)
+                .run_if(resource_exists::<LayoutScale>),
+        );
+    }
+}
+
+/// The camera a [`Stage`] is drawn by.
+#[derive(Component)]
+pub(crate) struct Drawer;
 
 /// A node standing for the layouts' screen, fitted to the window's
 /// largest rectangle of its shape, what's drawn by its layout within it.
@@ -29,7 +65,7 @@ pub(crate) struct Stage;
 
 /// A node's place and size in the layouts' pixels, within its parent,
 /// kept to the [`LayoutScale`].
-#[derive(Component, Clone, Copy, Default)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Laid {
     pub at: Option<Vec2>,
     pub width: Option<f32>,
@@ -424,7 +460,8 @@ fn strip(
 
 /// A horizontal strip's picture, its ends either side of its centre
 /// repeated, as wide as `at` and as tall as its ends, and where it goes:
-/// across `at`, centred down it.
+/// across `at`, centred down it, or all the way down it if its ends are a
+/// texel tall, as the grey behind the main menu's buttons is.
 pub(crate) fn stripped(
     at: Rect,
     element: &ViewElement,
@@ -450,10 +487,13 @@ pub(crate) fn stripped(
         }
     }
     let top = at.top + (at.height() - h as f32) / 2.0;
-    let placed = Rect {
-        top,
-        bottom: top + h as f32,
-        ..at
+    let placed = match h {
+        1 => at,
+        _ => Rect {
+            top,
+            bottom: top + h as f32,
+            ..at
+        },
     };
     Some((pictures.images.add(image(UVec2::new(w, h), data)), placed))
 }
@@ -749,6 +789,46 @@ pub(crate) fn pressed(widget: &Widget, click: crate::ui::Click) -> Option<crate:
     }
 }
 
+/// Fits the [`Stage`] to the largest rectangle of the layouts' shape
+/// centred in what's drawn to, black beside it, setting the [`LayoutScale`]
+/// to match. Set here rather than as the screen opens, as the match's
+/// interface takes its own down as the match is left.
+fn fit_stage(
+    mut commands: Commands,
+    cameras: Query<&Camera, With<Drawer>>,
+    ui: Res<UiScale>,
+    layout: Option<ResMut<LayoutScale>>,
+    mut stages: Query<&mut Node, With<Stage>>,
+) {
+    let Some((size, scale)) = cameras
+        .iter()
+        .find_map(|c| Some((c.physical_target_size()?, c.target_scaling_factor()?)))
+    else {
+        return;
+    };
+    let (at, size) = super::fit(size);
+    let fitted = LayoutScale::of(size.y as f32 / scale / ui.0, size.y as f32);
+    match layout {
+        Some(mut layout) => _ = layout.set_if_neq(fitted),
+        None => commands.insert_resource(fitted),
+    }
+    for mut node in &mut stages {
+        let mut placed = node.clone();
+        crate::ui_scale::place_on_map(
+            &mut placed,
+            at.as_vec2() / scale,
+            size.as_vec2() / scale,
+            &ui,
+        );
+        node.set_if_neq(placed);
+    }
+}
+
+/// Takes down the [`LayoutScale`] [`fit_stage`] set.
+fn leave(mut commands: Commands) {
+    commands.remove_resource::<LayoutScale>();
+}
+
 /// A node filling its parent.
 fn fill() -> Node {
     Node {
@@ -1002,10 +1082,11 @@ pub(crate) fn saying<'a>(
     let words = client.and_then(|c| {
         let client_at = c.bounds(at);
         match c.view.as_ref().filter(|v| v.text.is_some()) {
-            Some(view) => Some((client_at, view.clone())),
+            Some(view) => Some((client_at, held_client(widget, at), view.clone())),
             None => {
                 let label = c.label_part().filter(|l| worded(l))?;
-                Some((label.bounds.place(client_at), label.clone()))
+                let held = held_client(widget, at).map(|held| label.bounds.place(held));
+                Some((label.bounds.place(client_at), held, label.clone()))
             }
         }
     });
@@ -1013,7 +1094,7 @@ pub(crate) fn saying<'a>(
     let words = words.or_else(|| {
         let parts = widget.view.iter().flat_map(|v| &v.children);
         let label = (parts.filter(|p| p.kind.as_deref() == Some("LABEL"))).find(|p| worded(p))?;
-        Some((label.bounds.place(at), label.clone()))
+        Some((label.bounds.place(at), None, label.clone()))
     });
     let id = commands
         .spawn((
@@ -1046,7 +1127,7 @@ pub(crate) fn saying<'a>(
             None => picture.insert(fill()),
         };
     }
-    if let Some((client_at, part)) = words {
+    if let Some((client_at, held, part)) = words {
         let font = kit.font(&part);
         let colour = Color::srgb_from_array(part.colour);
         let disabled = (part.children.iter())
@@ -1061,13 +1142,21 @@ pub(crate) fn saying<'a>(
                 Laid::over(client_at, Vec2::new(at.left, at.top)),
                 Node {
                     justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
+                    // From the top of where they go, however tall that is.
+                    align_items: AlignItems::Start,
                     ..default()
                 },
                 Pickable::IGNORE,
                 ChildOf(id),
             ))
             .id();
+        if let Some(held) = held {
+            let corner = Vec2::new(at.left, at.top);
+            commands.entity(holder).insert(Pushed {
+                rest: Laid::over(client_at, corner),
+                held: Laid::over(held, corner),
+            });
+        }
         commands.spawn((
             kit.letters.text(&font, &text, colour),
             TextLayout::new(Justify::Center, LineBreak::NoWrap),
@@ -1104,22 +1193,35 @@ pub(crate) fn lit(
     }
 }
 
+/// Where a button laid out by `widget`, over `at`, has its client while
+/// it's held down.
+fn held_client(widget: &Widget, at: Rect) -> Option<Rect> {
+    let edge = |key: &str| widget.fields.value(key).and_then(Edge::parse);
+    let bounds = Bounds {
+        left: edge("pressed_client_L")?,
+        top: edge("pressed_client_T")?,
+        right: edge("pressed_client_R")?,
+        bottom: edge("pressed_client_B")?,
+    };
+    Some(bounds.place(at))
+}
+
 /// Something on a button that moves while the button's held down: where it
 /// is, and where it goes.
 #[derive(Component)]
 pub(crate) struct Pushed {
-    pub rest: Vec2,
-    pub held: Vec2,
+    rest: Laid,
+    held: Laid,
 }
 
 impl Pushed {
     /// What's at `at` on the button `widget` lays out.
     pub fn on(widget: &Widget, at: Rect) -> Pushed {
         let by = |key: &str| widget.fields.number::<f32>(key).unwrap_or(0.0);
-        let rest = Vec2::new(at.left, at.top);
+        let by = Vec2::new(by("pressed_client_L"), by("pressed_client_T"));
         Pushed {
-            rest,
-            held: rest + Vec2::new(by("pressed_client_L"), by("pressed_client_T")),
+            rest: Laid::over(at, Vec2::ZERO),
+            held: Laid::over(at, -by),
         }
     }
 }
@@ -1131,10 +1233,7 @@ pub(crate) fn push(
 ) {
     for (pushed, button, mut laid) in &mut pushed {
         let held = buttons.get(button.parent()).unwrap_or(false);
-        let at = Some(if held { pushed.held } else { pushed.rest });
-        if laid.at != at {
-            laid.at = at;
-        }
+        laid.set_if_neq(if held { pushed.held } else { pushed.rest });
     }
 }
 
@@ -1310,6 +1409,47 @@ pub(crate) fn show_bars(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_buttons_words_keep_to_every_side_its_layout_gives() {
+        use bevy::ecs::system::RunSystemOnce;
+        // The connection window's Send button's.
+        let sides = [("L", "4"), ("T", "4"), ("R", "2r"), ("B", "2b")];
+        let fields = sides.map(|(side, at)| (format!("pressed_client_{side}"), at.to_string()));
+        let widget = Widget {
+            name: "SendButton".into(),
+            kind: None,
+            visible: true,
+            view: None,
+            parts: Vec::new(),
+            children: Vec::new(),
+            videos: Vec::new(),
+            fields: tgdata::widgets::Fields(fields.into()),
+        };
+        let rect = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let at = rect(100.0, 50.0, 179.0, 68.0);
+        let held = held_client(&widget, at).unwrap();
+        assert_eq!(held, rect(104.0, 54.0, 177.0, 66.0));
+
+        let corner = Vec2::new(at.left, at.top);
+        let rest = Laid::over(rect(113.0, 50.0, 166.0, 67.0), corner);
+        let held = Laid::over(held, corner);
+        let mut world = World::new();
+        let button = world.spawn_empty().id();
+        let words = (Pushed { rest, held }, rest, ChildOf(button));
+        let words = world.spawn(words).id();
+        world.entity_mut(button).insert(bevy::ui::Pressed);
+        world.run_system_once(push).unwrap();
+        assert_eq!(*world.get::<Laid>(words).unwrap(), held);
+        world.entity_mut(button).remove::<bevy::ui::Pressed>();
+        world.run_system_once(push).unwrap();
+        assert_eq!(*world.get::<Laid>(words).unwrap(), rest);
+    }
 
     #[test]
     fn a_grip_dragged_its_whole_travel_scrolls_its_box_to_the_end() {

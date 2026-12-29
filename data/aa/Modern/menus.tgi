@@ -1,0 +1,15 @@
+;; Company logos in the original's menus, which this project draws them
+;; without.
+
+[CompanyLogo]
+{
+	;; The developer's, under a ledge that stays: all but it and its shadow.
+	texture = /UI/Default/Menus/MainMenu/MainMenuBottom.tga
+	within = 0, 26, 236, 72
+}
+
+[CompanyLogo]
+{
+	;; The publisher's.
+	texture = /UI/Default/Menus/MainMenu/MainMenuAtariLogo.tga
+}

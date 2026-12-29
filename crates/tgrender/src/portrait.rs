@@ -13,6 +13,7 @@ use crate::Playing;
 use crate::light::light_unit;
 use crate::models::{ModelAssets, ModelClock, Models, Plays, idle, root};
 use crate::particles::Frames;
+use crate::rig::Nodes;
 use crate::shot;
 use crate::space::{bevy_transform, column, world};
 
@@ -20,6 +21,21 @@ use crate::space::{bevy_transform, column, world};
 /// leave alone; a stage [apart](Stage::apart) has the one after, and a
 /// [third](Stage::third) the one after that.
 const LAYER: usize = 1;
+
+/// The layer a [scene](Models::stage_scene) is drawn in, after every
+/// stage's.
+const SCENE_LAYER: usize = LAYER + 3;
+
+/// What's spawned for a [scene](Models::stage_scene).
+pub struct Scene {
+    pub camera: Entity,
+    /// Everything, the camera too.
+    pub all: Vec<Entity>,
+}
+
+/// How far ahead of its camera a scene's lights are taken to shine
+/// towards, in the scene's units.
+const SCENE_AHEAD: f32 = 60.0;
 
 /// Where sitters stand, well under any map, so that nothing of theirs that
 /// misses the layer shows over one.
@@ -314,22 +330,84 @@ impl Models {
         let (image, _) = stage.picture_of(sitter);
         let mut eye = seen.transform;
         eye.translation += AT;
-        commands.entity(stage.camera).insert((
-            eye,
-            RenderTarget::from(image),
-            Projection::Perspective(PerspectiveProjection {
-                fov: seen.fov,
-                near: seen.near,
-                far: seen.far,
-                ..default()
-            }),
-        ));
+        commands
+            .entity(stage.camera)
+            .insert((eye, RenderTarget::from(image), seen.projection()));
         commands
             .entity(stage.camera)
             .entry::<Camera>()
             .and_modify(|mut c| c.is_active = true);
         stage.sitter = Some((sitter.clone(), root));
         true
+    }
+
+    /// Spawns the model at `path` as a scene of its own, playing the
+    /// animation its nodes carry and lit by the lights it holds, drawn
+    /// `into` a picture as its camera named `camera` sees it. Gives what it
+    /// spawned, or `None` if it can't be drawn.
+    pub fn stage_scene(
+        &mut self,
+        commands: &mut Commands,
+        assets: &mut ModelAssets,
+        path: &str,
+        camera: &str,
+        into: Handle<Image>,
+    ) -> Option<Scene> {
+        let nif = self.parse(path)?;
+        let frames = Nodes::new(&nif).frames;
+        let seen = Seen::through(camera_named(&nif, &frames, camera)?);
+        let at = Transform::from_translation(AT);
+        let root = self.spawn_effect(commands, assets, path, &[], at)?;
+        commands.entity(root).insert(Sitting(SCENE_LAYER));
+        let mut eye = seen.transform;
+        eye.translation += AT;
+        let layer = || RenderLayers::layer(SCENE_LAYER);
+        let mut spawned = vec![root];
+        let mut ambient = Vec3::ZERO;
+        for (i, object) in nif.objects.iter().enumerate() {
+            let nif::Object::Light(light) = object else {
+                continue;
+            };
+            ambient += Vec3::from(light.ambient) * light.dimmer;
+            if light.attenuation.is_none() {
+                continue;
+            }
+            let from = bevy_transform(&frames.placed(i, &light.av)).translation;
+            let shining = Transform::default().looking_to(seen.middle() - from, Vec3::Y);
+            let [r, g, b] = light.diffuse.map(|c| c * light.dimmer);
+            let light = DirectionalLight {
+                illuminance: std::f32::consts::PI * light_unit(),
+                color: crate::stored::rgb([r, g, b]),
+                ..default()
+            };
+            spawned.push(commands.spawn((light, shining, layer())).id());
+        }
+        let camera = (
+            crate::stored::world_camera(),
+            Camera {
+                order: -1,
+                clear_color: ClearColorConfig::Custom(Color::BLACK),
+                ..default()
+            },
+            RenderTarget::from(into),
+            layer(),
+            // Smoothing takes samples past a shape's edge, where a texture
+            // that repeats shows its other side, a line down K2's sky.
+            Msaa::Off,
+            eye,
+            seen.projection(),
+            AmbientLight {
+                color: crate::stored::rgb(ambient.to_array()),
+                brightness: light_unit(),
+                ..default()
+            },
+        );
+        let camera = commands.spawn(camera).id();
+        spawned.push(camera);
+        Some(Scene {
+            camera,
+            all: spawned,
+        })
     }
 
     /// Spawns a face, idling and fidgeting, seen by its model's camera.
@@ -412,8 +490,17 @@ pub(crate) fn camera<'a>(
     nif: &'a Nif,
     frames: &Frames,
 ) -> Option<(&'a nif::Camera, nif::Transform)> {
+    camera_named(nif, frames, CAMERA)
+}
+
+/// The camera named `name` a model holds, as [`camera`] gives it.
+fn camera_named<'a>(
+    nif: &'a Nif,
+    frames: &Frames,
+    name: &str,
+) -> Option<(&'a nif::Camera, nif::Transform)> {
     let (at, camera) = nif.objects.iter().enumerate().find_map(|(i, o)| match o {
-        nif::Object::Camera(c) if c.av.name.eq_ignore_ascii_case(CAMERA) => Some((i, c)),
+        nif::Object::Camera(c) if c.av.name.eq_ignore_ascii_case(name) => Some((i, c)),
         _ => None,
     })?;
     let placed = frames.placed(at, &camera.av);
@@ -422,13 +509,33 @@ pub(crate) fn camera<'a>(
 
 /// How the camera a face's model holds sees it; `None` if it holds none.
 pub(crate) fn seen_by(nif: &Nif, frames: &Frames) -> Option<Seen> {
-    let (camera, placed) = camera(nif, frames)?;
-    Some(Seen {
-        transform: eye(&placed),
-        fov: camera.top.atan() - camera.bottom.atan(),
-        near: camera.near,
-        far: camera.far,
-    })
+    camera(nif, frames).map(Seen::through)
+}
+
+impl Seen {
+    /// As a model's camera, placed in it, sees it.
+    fn through((camera, placed): (&nif::Camera, nif::Transform)) -> Seen {
+        Seen {
+            transform: eye(&placed),
+            fov: camera.top.atan() - camera.bottom.atan(),
+            near: camera.near,
+            far: camera.far,
+        }
+    }
+
+    /// Somewhere in the middle of what it sees.
+    fn middle(&self) -> Vec3 {
+        self.transform.translation + self.transform.forward() * SCENE_AHEAD
+    }
+
+    fn projection(&self) -> Projection {
+        Projection::Perspective(PerspectiveProjection {
+            fov: self.fov,
+            near: self.near,
+            far: self.far,
+            ..default()
+        })
+    }
 }
 
 /// Where a model's camera placed at `placed` in the model looks from, as a

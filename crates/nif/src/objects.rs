@@ -35,6 +35,7 @@ objects! {
     Node(Node),
     Shape(Shape),
     Camera(Camera),
+    Light(Light),
     Geometry(Geometry),
     Texturing(Box<Texturing>) as Texturing,
     SourceTexture(SourceTexture),
@@ -75,6 +76,7 @@ impl Object {
             Object::Node(n) => Some(&n.av),
             Object::Shape(s) => Some(&s.av),
             Object::Camera(c) => Some(&c.av),
+            Object::Light(l) => Some(&l.av),
             Object::ParticleSystem(p) => Some(&p.shape.av),
             Object::OldParticles(p) => Some(&p.shape.av),
             _ => None,
@@ -191,6 +193,21 @@ pub struct Camera {
     pub orthographic: bool,
 }
 
+/// A light on the shapes around it.
+#[derive(Debug, Clone)]
+pub struct Light {
+    pub av: SceneObject,
+    /// What its colours are scaled by.
+    pub dimmer: f32,
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 3],
+    pub specular: [f32; 3],
+    /// For one that shines from where it is, what its light is divided
+    /// by: the first, and the others by the distance and its square; none
+    /// for one that shines everywhere alike.
+    pub attenuation: Option<[f32; 3]>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Shape {
     pub av: SceneObject,
@@ -227,6 +244,14 @@ pub struct TextureSlot {
     pub uv_set: u32,
     /// Where the texture lies on the mesh, if the slot moves it.
     pub placement: Option<TexturePlacement>,
+}
+
+impl TextureSlot {
+    /// Whether the texture repeats across and down past its edges, rather
+    /// than its last texels carrying on.
+    pub fn wraps(&self) -> [bool; 2] {
+        [self.clamp & 2 != 0, self.clamp & 1 != 0]
+    }
 }
 
 impl Texturing {
@@ -322,6 +347,14 @@ impl Alpha {
     /// one, as for glows and ripples.
     pub fn adds(&self) -> bool {
         (self.flags >> 5) & 0xf == 0
+    }
+    /// Whether blending multiplies what's behind by the colour drawn, as
+    /// for shadows: each is scaled by the other, or by nothing.
+    pub fn multiplies(&self) -> bool {
+        matches!(
+            ((self.flags >> 1) & 0xf, (self.flags >> 5) & 0xf),
+            (1, 2) | (4, 1)
+        )
     }
     /// What the colour drawn is scaled by.
     pub fn source(&self) -> BlendFactor {

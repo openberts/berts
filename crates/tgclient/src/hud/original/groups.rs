@@ -209,6 +209,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
+            scenes: Vec::new(),
             children: Vec::new(),
             fields: Default::default(),
         };

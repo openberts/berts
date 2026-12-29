@@ -1,5 +1,5 @@
-// Additive models: lit as lighting.wesl lights them, then scaled by their
-// source factor.
+// Additive and multiplying models: lit as lighting.wesl lights them, then
+// scaled by their source factor.
 
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
@@ -33,7 +33,7 @@ fn fragment(
     }
 
     var out: FragmentOutput;
-    // Alpha 1 so the additive blend's premultiply leaves the colour be.
+    // Alpha 1 so the blend's premultiply leaves the colour be.
     out.color = main_pass_post_lighting_processing(pbr_input, vec4(added, 1.0));
     return out;
 }
