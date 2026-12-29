@@ -23,7 +23,7 @@ mod testing;
 
 pub use client::{Client, NotJoined, enter, join, welcome};
 pub use clock::Clock;
-pub use computers::Profiles;
+pub use computers::{Profiles, Running};
 pub use door::{Refusal, refuse};
 pub use film::{Film, NotFilm};
 pub use host::{Charge, Event, Host, allows};

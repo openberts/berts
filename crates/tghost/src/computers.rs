@@ -6,9 +6,21 @@ use std::sync::Arc;
 
 use tgdata::sai::Profile;
 use tgdata::{GameData, Id, Sai};
-use tgsim::{ComputerPlayer, Planner};
+use tgsim::{ComputerPlayer, Pacing, Planner};
 
 use crate::Setup;
+
+/// The computer players a client's machine runs, giving their orders as it
+/// does its person's.
+#[derive(Default)]
+pub struct Running {
+    /// Their sides, by player id.
+    pub sides: Vec<u32>,
+    /// Each side's, once it's first thought for.
+    pub players: BTreeMap<u32, Box<dyn ComputerPlayer>>,
+    /// Their thinks' turns and the orders waiting to go.
+    pub pacing: Pacing,
+}
 
 /// The profiles a match's computer players play by.
 #[derive(Debug, Clone, Default)]
