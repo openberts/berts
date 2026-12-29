@@ -87,7 +87,24 @@ impl World {
             thing: Some(Target::Unit(u)),
         };
         let repair = (self.units[u].fighter.as_ref()).and_then(|f| f.repairs.get(i));
-        repair.is_some_and(|r| self.reaches(user, &r.targets, t))
+        repair.is_some_and(|r| {
+            self.reaches(user, &r.targets, t) && r.requires.iter().all(|p| self.unit_holds(u, p))
+        })
+    }
+
+    /// The health a use of the unit at `u`'s repair `i` adds to `t`.
+    fn mends_by(&self, u: usize, i: usize, t: Target) -> f32 {
+        let user = User {
+            player: self.owner(Target::Unit(u)),
+            thing: Some(Target::Unit(u)),
+        };
+        let repair = (self.units[u].fighter.as_ref()).and_then(|f| f.repairs.get(i));
+        let heals = repair.map_or(&[][..], |r| &r.heals);
+        let amount: f32 = (heals.iter())
+            .filter(|(targets, _)| self.reaches(user, targets, t))
+            .map(|(_, amount)| amount)
+            .sum();
+        (amount + self.boost(u).heal).max(0.0)
     }
 
     /// Whether `t` is below its most health.
@@ -496,7 +513,9 @@ impl World {
         let b = self.buildings.len();
         self.push_buildings(std::slice::from_ref(&site), true);
         self.buildings[b].constructing = true;
-        self.empty_hangar(Target::Building(b));
+        if !self.houses_denizens(&template) {
+            self.empty_hangar(Target::Building(b));
+        }
         self.happen(Happening::Begun {
             player,
             template: template.clone(),
@@ -626,9 +645,7 @@ impl World {
         self.units[u].mending = None;
         let (i, t) = (mending.repair, mending.on);
         if self.damaged(t) && self.repairs_with(u, i, t) {
-            let repairs = self.units[u].fighter.as_ref().map(|f| &f.repairs);
-            let amount = repairs.map_or(0.0, |r| r[i].amount);
-            let amount = (amount + self.boost(u).heal).max(0.0);
+            let amount = self.mends_by(u, i, t);
             let unit = &mut self.units[u];
             unit.mended_ago[i] = self.time - mending.started;
             unit.mended = Some((self.time, i));
@@ -667,27 +684,51 @@ impl World {
                 if let Some(gain) = gained(!building.gone(), was, building.health) {
                     self.note_heal(t, gain, by);
                 }
-                let building = &mut self.buildings[b];
-                let full = building.health >= most - FULL;
-                let player = building.owner;
-                if full && building.constructing {
-                    building.constructing = false;
-                    let template = building.template.clone();
-                    self.found_settlement(b);
-                    self.score_built(b);
-                    self.happen(Happening::Finished { player, template });
-                    self.notices.push(Notice::Constructed {
-                        player,
-                        building: b,
-                    });
-                } else if full && was < most - FULL {
-                    self.notices.push(Notice::Mended {
-                        player,
-                        building: b,
-                    });
+                if !self.finish_full(b) && was < most - FULL {
+                    let building = &self.buildings[b];
+                    // `construction#repair-complete`: nothing for a settlement's.
+                    if building.health >= most - FULL && !self.in_settlement(b) {
+                        self.notices.push(Notice::Mended {
+                            player: building.owner,
+                            building: b,
+                        });
+                    }
+                }
+                let ring = self.ring_of(b);
+                if !ring.is_empty() {
+                    self.share_ring_health(b);
+                    for o in ring {
+                        self.finish_full(o);
+                    }
                 }
             }
         }
+    }
+
+    /// Finishes the site at `b` once it's at full health, returning whether
+    /// it did. Its owner's told, unless it's a wall piece
+    /// ([construction#finishing]).
+    ///
+    /// [construction#finishing]: ../../../docs/spec/construction.toml
+    fn finish_full(&mut self, b: usize) -> bool {
+        let most = self.building_max_health(b);
+        let building = &mut self.buildings[b];
+        if !building.constructing || building.gone() || building.health < most - FULL {
+            return false;
+        }
+        building.constructing = false;
+        let (player, template) = (building.owner, building.template.clone());
+        let wall = self.rules.zones.wall_pieces.contains(&template);
+        self.found_settlement(b);
+        self.score_built(b);
+        self.happen(Happening::Finished { player, template });
+        if !wall {
+            self.notices.push(Notice::Constructed {
+                player,
+                building: b,
+            });
+        }
+        true
     }
 }
 
@@ -705,7 +746,8 @@ pub(crate) mod tests {
         Repair {
             range: 1.0,
             recharge: 1.5,
-            amount: 5.0,
+            heals: vec![(Targets::default(), 5.0)],
+            requires: Vec::new(),
             targets: Targets {
                 required: ids(required),
                 excluded: ids(excluded),
@@ -1313,6 +1355,32 @@ pub(crate) mod tests {
         run_until(&mut w, 2.0, |w| w.units[0].mending.is_some());
         w.units[0].mended = None;
         w
+    }
+
+    #[test]
+    fn a_repair_adds_only_the_heals_that_reach_what_its_on() {
+        // `combat#ability-and-effect-targets`
+        let mut w = damaged_house(50.0);
+        let walls = Targets {
+            required: vec![Id::from("walls")],
+            ..Default::default()
+        };
+        for repair in &mut w.units[0].fighter_mut().repairs {
+            repair.heals.push((walls.clone(), 50.0));
+        }
+        let house = Target::Building(0);
+        assert_eq!(w.mends_by(0, 1, house), 5.0);
+        w.buildings[0].fighter.flags.push(Id::from("walls"));
+        assert_eq!(w.mends_by(0, 1, house), 55.0);
+    }
+
+    #[test]
+    fn a_repair_is_only_for_those_holding_what_it_requires() {
+        let mut w = damaged_house(50.0);
+        let house = Target::Building(0);
+        assert_eq!(w.repair_for(0, house), Some(1));
+        w.units[0].fighter_mut().repairs[1].requires = vec![Id::from("mender")];
+        assert_eq!(w.repair_for(0, house), None);
     }
 
     #[test]

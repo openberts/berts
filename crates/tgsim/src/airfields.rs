@@ -58,21 +58,29 @@ const CLIMB_UNSIZED: f32 = 24.0;
 const APPROACH_LENGTHS: f32 = 3.0;
 const LANDING_UNSIZED: f32 = 6.0;
 
-/// A place in an airfield's stock, for one plane.
+/// A place in an airfield's stock, for one plane, or in a building's that
+/// houses denizens, for one of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Berth {
-    /// The plane's template.
+    /// The plane's or denizen's template.
     pub template: Id,
     /// Its health as a share of its most: 0 for a place that's empty.
     pub health: f32,
     /// Whether its plane is away, by index into [`World::sorties`].
     pub out: Option<usize>,
+    /// Its denizen while out in a company, by index into [`World::units`].
+    pub outside: Option<usize>,
 }
 
 impl Berth {
-    /// Whether its plane is at home, at full health.
+    /// Whether its plane or denizen is at home.
+    pub(crate) fn home(&self) -> bool {
+        self.out.is_none() && self.outside.is_none()
+    }
+
+    /// Whether its plane or denizen is at home, at full health.
     pub fn ready(&self) -> bool {
-        self.out.is_none() && self.health >= 1.0
+        self.home() && self.health >= 1.0
     }
 }
 
@@ -441,8 +449,17 @@ impl World {
                 template: t.clone(),
                 health: if stocked { 1.0 } else { 0.0 },
                 out: None,
+                outside: None,
             })
             .collect()
+    }
+
+    /// Whether a building of `template` houses denizens, who are all there
+    /// from the moment it is ([settlements#denizen-inventory]).
+    ///
+    /// [settlements#denizen-inventory]: ../../../docs/spec/settlements.toml
+    pub(crate) fn houses_denizens(&self, template: &Id) -> bool {
+        (self.rules.airfields.get(template)).is_some_and(|a| !a.companies.is_empty())
     }
 
     /// Empties the stock of `base`, as one put up or recruited in play
@@ -2343,31 +2360,45 @@ impl World {
         }
     }
 
-    /// Rebuilds and repairs each base's planes: one place at a time, a
-    /// damaged plane at home before an empty place, at its plane's
-    /// resupply rate, slowed by its side's shortage and while an airfield
-    /// is under siege.
+    /// Rebuilds and repairs each base's planes, and heals and replaces
+    /// each building's denizens ([settlements#denizens-heal]): one place at
+    /// a time, and one worker's beside it, a damaged one at home before an
+    /// empty place, at its own resupply rate, slowed by its side's shortage
+    /// and while a building is under siege.
+    ///
+    /// [settlements#denizens-heal]: ../../../docs/spec/settlements.toml
     pub(crate) fn rebuild_planes(&mut self) {
         for base in self.bases() {
+            let template = match base {
+                Target::Building(b) => &self.buildings[b].template,
+                Target::Unit(u) => &self.units[u].template,
+            };
             let going_up = matches!(base, Target::Building(b) if self.buildings[b].constructing);
             if !self.base_standing(base) || going_up {
                 continue;
             }
             let hangar = &self.airbase(base).hangar;
-            let home = |p: &&crate::Berth| p.out.is_none() && p.health < 1.0;
-            let damaged = (hangar.iter().enumerate())
-                .filter(|(_, p)| home(p))
-                .find(|(_, p)| p.health > 0.0);
-            let empty = (hangar.iter().enumerate()).find(|(_, p)| home(p));
-            let Some((i, place)) = damaged.or(empty) else {
-                continue;
+            // Denizens go from the last of the stock back.
+            let mut wanting: Vec<usize> = (0..hangar.len())
+                .filter(|&i| hangar[i].home() && hangar[i].health < 1.0)
+                .collect();
+            if self.houses_denizens(template) {
+                wanting.reverse();
+            }
+            let next = |works: bool| {
+                let of_kind = || {
+                    (wanting.iter().map(|&i| (i, &hangar[i])))
+                        .filter(|(_, p)| self.works(template, &p.template) == works)
+                };
+                let damaged = of_kind().find(|(_, p)| p.health > 0.0);
+                let (i, place) = damaged.or_else(|| of_kind().next())?;
+                let rate = self.rules.resupply_rates.get(&place.template);
+                Some((i, rate.copied().unwrap_or(0.0)))
             };
-            let rate = self
-                .rules
-                .resupply_rates
-                .get(&place.template)
-                .copied()
-                .unwrap_or(0.0);
+            let healing = [next(true), next(false)];
+            if healing == [None; 2] {
+                continue;
+            }
             let short = self.short(self.owner(base)).unwrap_or(0.0);
             // A carrier is never under siege.
             let besieged = match base {
@@ -2378,9 +2409,12 @@ impl World {
                 true => self.rules.denizen_siege_rate,
                 false => 1.0,
             };
-            let gain = rate * (1.0 - short) * siege * self.step();
-            let place = &mut self.airbase_mut(base).hangar[i];
-            place.health = (place.health + gain).min(1.0);
+            let step = self.step();
+            for (i, rate) in healing.into_iter().flatten() {
+                let gain = rate * (1.0 - short) * siege * step;
+                let place = &mut self.airbase_mut(base).hangar[i];
+                place.health = (place.health + gain).min(1.0);
+            }
         }
     }
 
@@ -2463,7 +2497,8 @@ fn against(w: [f32; 2]) -> [f32; 2] {
 crate::hash::digest!(Berth {
     template,
     health,
-    out
+    out,
+    outside
 });
 
 crate::hash::digest!(Airbase {
@@ -2593,6 +2628,7 @@ pub(crate) mod tests {
                     group("fighter", [1, 1], &[AirJob::Defensive, AirJob::Recon]),
                     group("fighter", [1, 2], &[AirJob::Escort]),
                 ],
+                companies: Vec::new(),
                 runway: Some(Runway {
                     offset: [0.0, 5.0],
                     height: 0.0,

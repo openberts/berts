@@ -675,6 +675,9 @@ pub struct DenizenComponent {
     /// Which of its stock go out together, for which jobs.
     #[serde(default)]
     pub denizen_group: Vec<DenizenGroup>,
+    /// The companies its stock come out as.
+    #[serde(default)]
+    pub organization: Vec<DenizenOrganization>,
     /// Where its aircraft take off and land.
     pub runway: Option<Runway>,
     /// What sending out an air attack costs.
@@ -715,6 +718,13 @@ pub struct DenizenGroup {
     /// Where each member flies from the first.
     #[serde(default)]
     pub formation_positions: Vec<GroupPosition>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DenizenOrganization {
+    pub organization_ids: Option<Id>,
+    /// `+` separated jobs, such as `WORKER`.
+    pub behavior: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -790,6 +800,10 @@ impl Runway {
 /// Kohan II centre building with the rest of its town.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SettlementComponent {
+    /// Whether it has walls at its first level.
+    pub first_level_has_walls: Option<bool>,
+    /// Whether its wall goes up, and is damaged, as one.
+    pub connected_wall: Option<bool>,
     /// The layouts a company designed there can start from, the first of
     /// them where nothing else says.
     pub default_layout_ids: Option<String>,

@@ -1621,6 +1621,7 @@ impl World {
                 }
                 building.health -= hit.amount;
                 let fell = building.health <= 0.0;
+                self.share_ring_health(b);
                 if hit.amount > 0.0 {
                     let kind = hit.kind.clone();
                     self.note_damage(hit.target, hit.amount, hit.from, kind, hit.additive);
@@ -1658,6 +1659,7 @@ impl World {
             };
             if crate::falls_due(self.time, self.step(), created, crate::BEAT) {
                 self.buildings[b].health -= rate;
+                self.share_ring_health(b);
                 if rate > 0.0 {
                     self.note_damage(Target::Building(b), rate, None, None, false);
                 }
@@ -1676,7 +1678,11 @@ impl World {
     pub(crate) fn regrow(&mut self) {
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
-            let heals = !building.gone() && !building.constructing && building.besieged.is_none();
+            // A centre going up has a healing of its own, by its stance.
+            let centre = self.rules.zones.centres.contains_key(&building.template);
+            let heals = !building.gone()
+                && !(building.constructing && centre)
+                && building.besieged.is_none();
             let rate = self.rules.regrowths.get(&building.template);
             let Some(&rate) = rate.filter(|_| heals) else {
                 continue;

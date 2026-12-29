@@ -275,6 +275,7 @@ impl World {
             }
             Target::Building(b) => {
                 self.buildings[b].health -= amount;
+                self.share_ring_health(b);
                 if self.buildings[b].health <= 0.0 {
                     self.fall(b, None);
                 }

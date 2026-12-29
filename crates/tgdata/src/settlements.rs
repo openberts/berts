@@ -49,6 +49,10 @@ pub struct SettlementPlan {
     pub places: Vec<WallPlace>,
     /// What stands at its corner, segment and gate places, built or not.
     pub placeholders: [Option<Id>; 3],
+    /// Whether it has walls at its first level.
+    pub walled_at_first: bool,
+    /// Whether its wall goes up, and is damaged, as one.
+    pub connected: bool,
 }
 
 /// What a settlement is at one of its levels.
@@ -283,6 +287,8 @@ impl GameData {
                 levels,
                 places,
                 placeholders: placeholders(settlement),
+                connected: settlement.connected_wall == Some(true),
+                walled_at_first: settlement.first_level_has_walls == Some(true),
             };
             rules.plans.insert(template.clone(), plan);
             rules.radius = rules.radius.max(walls.radius + corner + BEYOND_WALLS);
@@ -487,6 +493,8 @@ mod tests {
             levels: [1, 2].map(level).into(),
             places: vec![place],
             placeholders: [None, Some("stakes".into()), None],
+            walled_at_first: false,
+            connected: false,
         };
         assert_eq!(plan.placeholder(0), Some(&"stakes".into()));
         assert_eq!(plan.placeholder(1), None);

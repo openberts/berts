@@ -23,6 +23,7 @@ mod construction;
 mod dealt;
 mod deaths;
 mod delivery;
+mod denizens;
 mod designs;
 mod disposal;
 pub mod economy;
@@ -86,6 +87,7 @@ mod triggers;
 mod value;
 mod views;
 mod walk_out;
+mod walls;
 mod workers;
 mod yards;
 
@@ -114,6 +116,7 @@ pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use dealt::{Dealing, Dealt};
 pub use deaths::Death;
 pub use delivery::{Delivery, Descent, SavedRun};
+pub use denizens::Housed;
 pub use designs::Design;
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
 pub use experience::{Commander, Operated, SpecialOp};
@@ -419,6 +422,13 @@ pub struct World {
     rng: u32,
     /// The badge each HQ holds, by its organization's object id.
     badges: BTreeMap<u32, Badge>,
+    /// The work each building has for the workers living in it, by its id.
+    jobs: BTreeMap<u32, denizens::Jobs>,
+    /// The way each settlement goes round its walls, by its id, once it has.
+    wall_rounds: BTreeMap<u32, walls::Round>,
+    /// What stood at each settlement's wall places, by its id, when its
+    /// corners were last seen to.
+    walls_seen: BTreeMap<u32, Vec<Option<u32>>>,
 }
 
 #[derive(Clone)]
@@ -439,6 +449,8 @@ pub struct Organization {
     ///
     /// [selection#uncommanded-things]: ../../../docs/spec/selection.toml
     pub uncommanded: bool,
+    /// For a company of those who live in a building, what it goes by.
+    pub housed: Option<Housed>,
     /// Indices into [`World::units`].
     pub units: Vec<usize>,
     /// Its slowest member's, which they all keep to so as to stay together.
@@ -2308,6 +2320,8 @@ impl World {
         timed!(self.keep_company());
         timed!(self.clear_towns());
         timed!(self.clear_markers());
+        timed!(self.keep_walls());
+        timed!(self.keep_denizens());
         timed!(self.construct());
         timed!(self.close_in());
         timed!(self.occupy());
@@ -2401,7 +2415,7 @@ impl Sides {
 digest!(World {
     organizations, units, arrivals, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
     groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
-    next_commission, rng, sides, badges,
+    next_commission, rng, sides, badges, jobs, wall_rounds, walls_seen,
 } skip {
     // Fixed by the map and the game's data.
     rules, tile_terrains, claims, regions, sunlight,
@@ -2425,7 +2439,7 @@ digest!(Sides { names, computers, people } skip {
 
 digest!(Organization {
     group, group_speed, taking_part,
-    id, template, task, number, owner, uncommanded, units, speed, position, banner, facing, formation, combat, retreat,
+    id, template, task, number, owner, uncommanded, housed, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
     arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, rested_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,

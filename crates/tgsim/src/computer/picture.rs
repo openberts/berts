@@ -544,9 +544,12 @@ pub(super) fn morale_share(world: &World, r: usize) -> f32 {
 /// Whether the organization at `r` counts in its own right, towards its
 /// side's strength and as a thing to fight: on the map, arrived and not
 /// destroyed, whether or not computer control is on for it. One unpacked
-/// counts as its building does, the building now its member.
+/// counts as its building does, the building now its member. One out of the
+/// building it lives in counts with that
+/// (`computer-players#stock-counted-with-home`).
 pub(super) fn counted(world: &World, r: usize) -> bool {
-    !world.organizations[r].arriving && !world.destroyed(r)
+    let organization = &world.organizations[r];
+    !organization.arriving && organization.housed.is_none() && !world.destroyed(r)
 }
 
 /// Whether `player`'s computer player has the organization at `r` to

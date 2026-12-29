@@ -233,9 +233,15 @@ pub struct Repair {
     pub range: f32,
     /// Seconds between uses, as for [`Weapon::recharge`].
     pub recharge: f32,
-    /// The health each use adds, before its user's properties add to it.
-    pub amount: f32,
+    /// The health each use adds, before its user's properties add to it:
+    /// each amount to what it reaches among what the ability does
+    /// ([combat#ability-and-effect-targets]).
+    ///
+    /// [combat#ability-and-effect-targets]: ../../../docs/spec/combat.toml
+    pub heals: Vec<(Targets, f32)>,
     pub targets: Targets,
+    /// The properties its user must all hold to have it.
+    pub requires: Vec<Id>,
     /// The ids of the animation its user plays to use it.
     pub animation: Option<String>,
     /// Played as each use starts.
@@ -859,15 +865,18 @@ pub(crate) fn fighter(
     };
     let abilities = abilities.filter_map(|(a, p)| Some((a, a.ability_definition.as_ref()?, p)));
     for (a, d, performed) in abilities {
-        let heals = d.effect.iter().filter(|e| is(&e.kind, "HEAL"));
-        let heal: Option<f32> = heals.map(|e| e.amount.unwrap_or(0.0)).reduce(|a, b| a + b);
-        if let (Some(amount), Some(range)) = (heal, d.range) {
+        let heals: Vec<(Targets, f32)> = (d.effect.iter())
+            .filter(|e| is(&e.kind, "HEAL"))
+            .map(|e| (Targets::of(e.targets.as_deref()), e.amount.unwrap_or(0.0)))
+            .collect();
+        if let (false, Some(range)) = (heals.is_empty(), d.range) {
             let lasts = choice(a, animations).lasts;
             fighter.repairs.push(Repair {
                 range,
                 recharge: d.recharge_time.max(lasts),
-                amount,
+                heals,
                 targets: Targets::of_ability(d.targets.as_deref()),
+                requires: listed(a.required_properties.as_deref()),
                 animation: (a.animation1.clone()).filter(|ids| named(ids).is_some()),
                 start_sounds: cues(&d.when_start),
                 sounds: cues(&d.when_do),
@@ -1428,6 +1437,7 @@ mod tests {
         [Ability]
         {
             animation1 = build1
+            required_properties = mender
             [AbilityDefinition]
             {
                 range = 1
@@ -1437,6 +1447,12 @@ mod tests {
                 {
                     type = HEAL
                     amount = 5
+                }
+                [Effect]
+                {
+                    type = HEAL
+                    amount = 50
+                    targets = walls
                 }
                 [WhenStart]
                 {
@@ -1458,10 +1474,13 @@ mod tests {
         let [repair] = &engineer.repairs[..] else {
             panic!("{:?}", engineer.repairs);
         };
-        assert_eq!(
-            (repair.range, repair.recharge, repair.amount),
-            (1.0, 1.5, 5.0)
-        );
+        assert_eq!((repair.range, repair.recharge), (1.0, 1.5));
+        assert_eq!(repair.requires, [Id::from("mender")]);
+        let walls = Targets {
+            required: vec![Id::from("walls")],
+            ..Default::default()
+        };
+        assert_eq!(repair.heals, [(Targets::default(), 5.0), (walls, 50.0)]);
         assert_eq!(repair.animation.as_deref(), Some("build1"));
         let audio = |cues: &[Cue]| cues.iter().map(|c| c.audio.clone()).collect::<Vec<_>>();
         assert_eq!(audio(&repair.start_sounds), [Id::from("cast")]);

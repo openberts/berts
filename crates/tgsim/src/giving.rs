@@ -687,6 +687,7 @@ mod tests {
             template: "zero".into(),
             health: 1.0,
             out: None,
+            outside: None,
         });
         assert!(w.team_command_takes(piece));
         // Nor a crate, which no player commands.
