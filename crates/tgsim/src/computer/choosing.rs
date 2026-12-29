@@ -9,7 +9,7 @@ use super::fighting::Told;
 use super::picture::{self, Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
 use super::{air, economy, fighting, giving, liking, route};
-use crate::{Command, Order, Piece, Shelled, World};
+use crate::{Command, Order, Piece, Refused, Shelled, World};
 
 /// How many times one think settles a goal: once, and once more if units
 /// taken from it drop it below goals not yet settled.
@@ -216,9 +216,8 @@ struct Board<'a> {
     visits: Vec<u8>,
     /// Whether each goal is settled for now.
     settled: Vec<bool>,
-    paid: Vec<bool>,
-    /// The money left to pay for goals with.
-    left: f32,
+    /// Whether each goal has its place in the queue it needs one in.
+    placed: Vec<bool>,
     /// What this think has queued at each building.
     queued: HashMap<usize, usize>,
     /// Which regions hold an enemy building that blocks a way.
@@ -307,8 +306,7 @@ impl<'a> Board<'a> {
             fits,
             visits: vec![0; n],
             settled: vec![false; n],
-            paid: vec![false; n],
-            left: world.stockpile(picture.player),
+            placed: vec![false; n],
             queued: HashMap::new(),
             blocking: route::blocking(picture),
             ways: HashMap::new(),
@@ -800,7 +798,7 @@ impl<'a> Board<'a> {
             let worth = self.worth(h, &self.members[h]);
             self.rank[h] = ranked(worth);
             if self.rank[h] <= 0.0 {
-                self.refund(h);
+                self.unplace(h);
             }
             if self.visits[h] < MOST_VISITS {
                 self.settled[h] = false;
@@ -828,7 +826,7 @@ impl<'a> Board<'a> {
         self.stored[h] = worth;
         if worth <= 0.0 {
             self.release(h);
-            self.refund(h);
+            self.unplace(h);
             // One whose turn is still to come has it all the same.
             if self.settled[h] {
                 self.rank[h] = worth;
@@ -836,12 +834,11 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// Gives back what goal `g` was paid, once it's no longer carried out.
-    fn refund(&mut self, g: usize) {
-        if !std::mem::take(&mut self.paid[g]) {
+    /// Gives up goal `g`'s place in a queue, once it's no longer carried out.
+    fn unplace(&mut self, g: usize) {
+        if !std::mem::take(&mut self.placed[g]) {
             return;
         }
-        self.left += self.goals[g].cost;
         if let Some(b) = queue_at(&self.goals[g]) {
             *self.queued.entry(b).or_default() -= 1;
         }
@@ -955,16 +952,16 @@ impl<'a> Board<'a> {
         }
     }
 
-    /// Settles each goal in turn, highest-ranked first, paying for those
-    /// worth carrying out.
+    /// Settles each goal in turn, highest-ranked first, setting aside what
+    /// those worth carrying out cost ([computer-players#goal-payment]).
+    ///
+    /// [computer-players#goal-payment]: ../../../../docs/spec/computer-players.toml
     fn settle_all(&mut self) {
         let world = self.picture.world;
         let engine = &self.planner.ego().goal_engine;
-        // What it can count on coming in, or going out while income is
-        // negative.
-        let saving_for =
-            self.picture.money_rate() * engine.resource_management.saving_time_limit / 60.0;
-        let mut saving = false;
+        let saving_time = engine.resource_management.saving_time_limit;
+        let income = self.picture.money_rate().max(0.0) * saving_time / 60.0;
+        let mut left = world.stockpile(self.picture.player) + income;
         let most_queued = engine.build_queue_max_items.max(1) as usize;
         loop {
             let next = (0..self.goals.len())
@@ -976,59 +973,75 @@ impl<'a> Board<'a> {
             self.fill(g);
             let mut worth = self.worth(g, &self.members[g]);
             let goal = &self.goals[g];
-            if worth > 0.0 && !self.paid[g] {
+            if worth > 0.0 && !self.placed[g] {
                 let queue = queue_at(goal);
                 let full = queue.is_some_and(|b| {
                     let had = world.buildings[b].queue.len();
                     had + self.queued.get(&b).copied().unwrap_or(0) >= most_queued
                 });
-                // An order the match would refuse isn't carried out, nor
-                // paid for.
-                let refused = match &goal.work {
-                    Work::Order(command) => world.check(self.picture.player, command).is_err(),
-                    Work::Replace { recruit, .. } => {
-                        !with_room(world, self.picture.player, recruit)
-                    }
-                    Work::Pack { building } => {
-                        let pack = Command::Pack {
-                            building: *building,
-                        };
-                        world.check(self.picture.player, &pack).is_err()
-                    }
-                    _ => false,
-                };
-                if full || refused {
+                if full || self.refused(goal) {
                     worth = 0.0;
-                } else if goal.cost > 0.0 {
-                    if saving || goal.cost > self.left + saving_for {
-                        worth = 0.0;
-                    } else if goal.cost > self.left {
-                        // Saves for it, paying for nothing below it.
-                        saving = true;
-                        worth = 0.0;
-                    }
                 }
-                if worth > 0.0 {
-                    self.left -= goal.cost;
-                    self.paid[g] = true;
-                    if let Some(b) = queue {
-                        *self.queued.entry(b).or_default() += 1;
-                    }
+            }
+            if worth > 0.0 && goal.cost > 0.0 {
+                // One settled again is counted again
+                // ([computer-players#cost-counted-twice]).
+                //
+                // [computer-players#cost-counted-twice]: ../../../../docs/spec/computer-players.toml
+                if goal.cost > left {
+                    worth = 0.0;
+                } else {
+                    left -= goal.cost;
+                }
+            }
+            if worth > 0.0 && !self.placed[g] {
+                self.placed[g] = true;
+                if let Some(b) = queue_at(goal) {
+                    *self.queued.entry(b).or_default() += 1;
                 }
             }
             self.stored[g] = worth;
             if worth <= 0.0 {
                 self.release(g);
-                self.refund(g);
+                self.unplace(g);
             }
             self.rank[g] = ranked(worth);
         }
     }
 
+    /// Whether the match would refuse what `goal` orders, so that it isn't
+    /// carried out. Being short of money only refuses one that can't save up,
+    /// which one that disbands something to make room can't
+    /// ([computer-players#disbanding-to-make-room]).
+    ///
+    /// [computer-players#disbanding-to-make-room]: ../../../../docs/spec/computer-players.toml
+    fn refused(&self, goal: &Goal) -> bool {
+        let (world, player) = (self.picture.world, self.picture.player);
+        match &goal.work {
+            Work::Order(command) => match world.check(player, command) {
+                // Money is looked at before room to land.
+                Err(Refused::Unaffordable) => {
+                    goal.cost <= 0.0
+                        || matches!(command, Command::Deliver { template, to, .. }
+                            if !world.room_to_land(player, template, *to))
+                }
+                checked => checked.is_err(),
+            },
+            Work::Replace { recruit, .. } => !with_room(world, player, recruit),
+            Work::Pack { building } => {
+                let pack = Command::Pack {
+                    building: *building,
+                };
+                world.check(player, &pack).is_err()
+            }
+            _ => false,
+        }
+    }
+
     /// Gives each goal carried out another turn at the units, highest worth
     /// first: at the free ones, then at those of each goal below it
-    /// ([computer-players#units-shared-again]). None has to be paid for
-    /// again, since what they cost was met together.
+    /// ([computer-players#units-shared-again]). Their costs needn't
+    /// be looked at again, since settling found them affordable together.
     ///
     /// [computer-players#units-shared-again]: ../../../../docs/spec/computer-players.toml
     fn share_again(&mut self) {
@@ -1231,7 +1244,7 @@ impl<'a> Board<'a> {
     fn drop_worthless(&mut self, g: usize) {
         if self.rank[g] <= 0.0 {
             self.release(g);
-            self.refund(g);
+            self.unplace(g);
         }
     }
 
@@ -1498,9 +1511,11 @@ impl<'a> Board<'a> {
     }
 
     /// The orders of the goals carried out, highest worth first
-    /// ([computer-players#orders-by-goal]).
+    /// ([computer-players#orders-by-goal]), but for those that can't be paid
+    /// for yet ([computer-players#unpaid-goal]).
     ///
     /// [computer-players#orders-by-goal]: ../../../../docs/spec/computer-players.toml
+    /// [computer-players#unpaid-goal]: ../../../../docs/spec/computer-players.toml
     fn carry_out(mut self) -> Chosen {
         let picture = self.picture;
         let order = self.carried_by(&self.stored);
@@ -1514,9 +1529,9 @@ impl<'a> Board<'a> {
         let mut works = HashMap::new();
         let mut recover = Vec::new();
         let mut told = HashMap::new();
-        // What the goals carried out so far were paid, which a gift
-        // can't give away.
-        let mut paid = 0.0;
+        let mut left = picture.world.stockpile(picture.player);
+        // Whether it's saving for a goal, so pays for none below it.
+        let mut saving = false;
         for g in order {
             let goal = &self.goals[g];
             let mut counts = true;
@@ -1526,7 +1541,6 @@ impl<'a> Board<'a> {
                 requested,
             } = goal.work
             {
-                let left = picture.world.stockpile(picture.player) - paid;
                 let gift = giving::gift(to, amount, left);
                 // team-commands#no-goal-inertia: only a request held over
                 // counts as carried out.
@@ -1575,9 +1589,27 @@ impl<'a> Board<'a> {
                 }
                 _ => None,
             };
-            paid += goal.cost;
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
+            }
+            if goal.cost > 0.0 {
+                saving |= goal.cost > left;
+                if saving {
+                    log::debug!(
+                        "{}: {:?} waits for {:.0}, with {left:.0} left",
+                        picture.player,
+                        goal.key,
+                        goal.cost
+                    );
+                    // Its units go on as they were.
+                    let had = organizations(&self.members[g])
+                        .filter_map(|(_, r)| Some((r, self.had(r)?.clone())));
+                    told.extend(had);
+                    carried.push(goal.key.clone());
+                    works.insert(goal.key.clone(), goal.work.clone());
+                    continue;
+                }
+                left -= goal.cost;
             }
             let place = self.place(g).or(explore);
             let back = self.sent_back(g, place);
@@ -1679,7 +1711,7 @@ fn as_one(orders: Vec<Command>) -> Vec<Command> {
 fn with_room(world: &crate::World, player: u32, recruit: &Command) -> bool {
     matches!(
         world.check(player, recruit),
-        Ok(()) | Err(crate::Refused::OverLimit)
+        Ok(()) | Err(Refused::OverLimit)
     )
 }
 
