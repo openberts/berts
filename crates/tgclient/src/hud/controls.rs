@@ -1,9 +1,10 @@
 //! The controls of the match's panels, for either interface to draw: the
 //! control panel's buttons, the idle buttons, the command grid, the object
-//! display, the favourites bar, the company editor, the group strip and the
-//! special operations. Each asks for what
-//! its key does, so what it does is wherever that's answered, and it's kept
-//! here as chosen, as disabled and as hidden as the match has it.
+//! display, the favourites bar, the company editor, the group strip, the
+//! special operations, the display panels' close buttons, the message log's
+//! icons and the chat bar. Most ask for what their keys do, so what they do
+//! is wherever that's answered, and they're kept here as chosen, as disabled
+//! and as hidden as the match has them.
 //!
 //! They're there whichever interface is up, though an interface needn't
 //! draw them all, or always.
@@ -20,7 +21,9 @@ use crate::idle::Idle;
 use crate::intent::Asks;
 use crate::object_display::ObjectControls;
 use crate::ui::{Chosen, layer};
-use crate::{Loaded, Local, Screen, Sim, actions, chat, clock, control_groups, keys, special_ops};
+use crate::{
+    Loaded, Local, Screen, Sim, actions, chat, clock, control_groups, keys, messages, special_ops,
+};
 
 pub struct ControlsPlugin;
 
@@ -59,6 +62,8 @@ pub(crate) enum HudControl {
     Slower,
     Faster,
     Panel(Panel),
+    /// Closes the panel, there while it's up.
+    Close(Panel),
     Idle(Idle),
     /// Selects the control group, by its place from 0.
     Group(usize),
@@ -77,6 +82,7 @@ impl HudControl {
             HudControl::Slower => clock::SPEED_DOWN.into(),
             HudControl::Faster => clock::SPEED_UP.into(),
             HudControl::Panel(panel) => panel.keys().0.into(),
+            HudControl::Close(panel) => panel.keys().1.into(),
             HudControl::Idle(idle) => idle.asks().into(),
             HudControl::Group(n) => control_groups::select_group(n),
             HudControl::Operation(n) => special_ops::action(n),
@@ -94,6 +100,7 @@ impl HudControl {
             HudControl::Slower => "control.slower".into(),
             HudControl::Faster => "control.faster".into(),
             HudControl::Panel(panel) => panel.called().into(),
+            HudControl::Close(_) => "panel.close".into(),
             HudControl::Idle(idle) => idle.called().into(),
             HudControl::Group(n) => format!("group.{}", n + 1),
             HudControl::Operation(_) => String::new(),
@@ -140,6 +147,7 @@ impl HudControl {
                 "Display Politics",
                 "Shows all sides and their relation to your side.",
             ],
+            HudControl::Close(_) => ["Close", ""],
             _ => ["", ""],
         };
         let Some(widget) = self.widget() else {
@@ -161,9 +169,16 @@ impl HudControl {
     }
 }
 
-/// What one of the panels' controls are on.
-#[derive(Component)]
-struct HudPanel;
+/// What one of the panels' controls are on, and when it's up.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum HudPanel {
+    Always,
+    /// The object display and the favourites bar take turns.
+    Object,
+    Favourites,
+    /// While the bar's open.
+    Chat,
+}
 
 /// Describes each panel's controls, as the match begins.
 fn describe(
@@ -171,11 +186,12 @@ fn describe(
     loaded: Option<Res<Loaded>>,
     operations: Option<Res<special_ops::Panel>>,
     designs: Option<Res<favourites::Looks>>,
+    chat: Res<chat::Words>,
 ) {
     let strings = loaded.map_or_else(Default::default, |l| l.game.strings());
-    let mut panel = |controls: Vec<(HudControl, String, String)>| {
+    let mut panel = |up: HudPanel, controls: Vec<(HudControl, String, String)>| {
         let root = (
-            HudPanel,
+            up,
             Node::default(),
             Pickable::IGNORE,
             GlobalZIndex(layer::HUD),
@@ -202,11 +218,24 @@ fn describe(
         HudControl::Faster,
     ];
     let panels = PANELS.map(HudControl::Panel);
-    panel(buttons.into_iter().chain(panels).map(plain).collect());
-    panel(Idle::ALL.map(HudControl::Idle).map(plain).into());
-    // Which offer their own.
-    let [menu, object, bar, editor] = std::array::from_fn(|_| panel(Vec::new()));
+    let always = HudPanel::Always;
     panel(
+        always,
+        buttons.into_iter().chain(panels).map(plain).collect(),
+    );
+    panel(always, Idle::ALL.map(HudControl::Idle).map(plain).into());
+    // Which offer their own.
+    let [menu, object, bar, editor, lines, line] = [
+        always,
+        HudPanel::Object,
+        HudPanel::Favourites,
+        always,
+        always,
+        HudPanel::Chat,
+    ]
+    .map(|up| panel(up, Vec::new()));
+    panel(
+        always,
         (0..control_groups::GROUPS)
             .map(HudControl::Group)
             .map(plain)
@@ -217,7 +246,8 @@ fn describe(
         let id = special_ops::called(op.id.as_str());
         (HudControl::Operation(op.index), id, op.name.clone())
     };
-    panel(operations.map(operation).collect());
+    panel(always, operations.map(operation).collect());
+    let closes = panel(always, PANELS.map(HudControl::Close).map(plain).into());
     commands.entity(menu).insert(actions::ActionMenu);
     commands.entity(object).insert(ObjectControls);
     crate::formations::describe(&mut commands, object);
@@ -225,6 +255,10 @@ fn describe(
     favourites::describe(&mut commands, bar, designs.map_or(0, |d| d.slots()));
     // Its window goes over the rest.
     (commands.entity(editor)).insert((EditorControls, GlobalZIndex(layer::HUD_TOP)));
+    (commands.entity(closes)).insert(GlobalZIndex(layer::DIALOG));
+    commands.entity(lines).insert(messages::LogControls);
+    (commands.entity(line)).insert(GlobalZIndex(layer::CHAT));
+    chat::describe(&mut commands, line, &chat);
 }
 
 /// How a [`HudControl`] stands.
@@ -276,35 +310,34 @@ fn keep(
         }
         let there = match which {
             HudControl::Idle(kind) => idle.get(kind),
+            HudControl::Close(panel) => displays.is_open(panel),
             _ => true,
         };
         visibility.set_if_neq(crate::ui::visible(there));
     }
 }
 
-/// Whether a panel's up, and whether it's the object display or the
-/// favourites bar, which take turns.
-type PanelUp = (
-    &'static mut Visibility,
-    Has<ObjectControls>,
-    Has<FavouriteControls>,
-);
-
 /// Hides the panels for as long as the letterbox hides the interface. The
 /// curtains hide what's drawn only while a frame is, which would leave the
-/// controls there to use in between. The favourites bar's are there
-/// only while it's up, in the object display's place.
+/// controls there to use in between. Those that come and go are there
+/// only while they're up.
 fn hide(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     shown: Option<Res<actions::Shown>>,
-    mut panels: Query<PanelUp, With<HudPanel>>,
+    chat: Res<chat::Chat>,
+    mut panels: Query<(&mut Visibility, &HudPanel)>,
 ) {
     let up = crate::curtains::interface_up(sim, fixed);
     let favourites = shown.is_some_and(|s| s.favourites.is_some());
-    for (mut visibility, object, bar) in &mut panels {
-        let there = up && !(object && favourites) && !(bar && !favourites);
-        visibility.set_if_neq(crate::ui::visible(there));
+    for (mut visibility, panel) in &mut panels {
+        let there = match panel {
+            HudPanel::Always => true,
+            HudPanel::Object => !favourites,
+            HudPanel::Favourites => favourites,
+            HudPanel::Chat => chat.is_open(),
+        };
+        visibility.set_if_neq(crate::ui::visible(up && there));
     }
 }
 
@@ -332,6 +365,7 @@ mod tests {
             })
             .init_resource::<crate::supply::Border>()
             .init_resource::<chat::Chat>()
+            .init_resource::<chat::Words>()
             .init_resource::<Displays>()
             .init_resource::<crate::idle::Shown>()
             .insert_resource(Local(Some(1)))
@@ -392,6 +426,21 @@ mod tests {
         app.insert_resource(Displays::showing(Panel::Politics));
         assert_eq!(read(&mut app, "panel.politics"), (true, false));
         assert_eq!(read(&mut app, "panel.objectives"), (false, false));
+    }
+
+    #[test]
+    fn whichever_panel_is_up_is_closed_as_its_own_key_does() {
+        let mut app = app();
+        assert!(components::read(app.world_mut(), "panel.close").is_none());
+        for (panel, asks) in [
+            (Panel::MessageLog, "MessageLogToggle"),
+            (Panel::Objectives, "ObjectivesDisplayClose"),
+        ] {
+            app.insert_resource(Displays::showing(panel));
+            app.update();
+            components::activate(app.world_mut(), "panel.close").unwrap();
+            assert_eq!(asked(&mut app), [asks]);
+        }
     }
 
     #[test]

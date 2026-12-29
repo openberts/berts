@@ -11,6 +11,8 @@ use tgrender::camera::{self, RtsCamera};
 use tgsim::{Action, Channel, Relation, World};
 
 use crate::cheats::Sent;
+use crate::components::{Control, ControlOf};
+use crate::drawn::{self, Draws};
 use crate::fields::type_into;
 use crate::keys::Bindings;
 use crate::messages::MessageLog;
@@ -23,12 +25,9 @@ const AT: Vec2 = Vec2::new(318.0, 496.0);
 const WIDTH: f32 = 461.0;
 /// What opens the bar, as the hotkey files name it.
 pub(crate) const ACTIVATE: &str = "ChatActivate";
-/// What either interface's buttons that send what's typed, and open the
-/// filter's list, are called.
-pub(crate) const SEND: &str = "chat.send";
-pub(crate) const FILTER: &str = "chat.filter";
-/// What the box that's typed in is called.
-pub(crate) const BOX: &str = "chat.box";
+/// What the control that opens the filter's list is called, and before
+/// each of the list's choices.
+const FILTER: &str = "chat.filter";
 
 /// What the bar says.
 #[derive(Resource, Clone)]
@@ -97,6 +96,41 @@ pub struct Chat {
     selected: bool,
 }
 
+/// What the bar's controls are on, there while it's open.
+#[derive(Component)]
+pub(crate) struct ChatControls;
+
+/// Which of the bar's controls one is.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Part {
+    /// Opens the list of who the bar can be for, and closes it.
+    Filter,
+    /// Gives the keyboard to the edit box.
+    Box,
+    Send,
+}
+
+/// Who the bar's for and what its filter's list offers, for either
+/// interface to draw.
+#[derive(Resource, Default, Clone, PartialEq, Debug)]
+pub(crate) struct Offered {
+    /// Who it's for, as it names them.
+    pub shown: String,
+    /// The list's choices, while it's open.
+    pub list: Option<Vec<Choice>>,
+}
+
+/// One of the filter list's choices.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Choice {
+    filter: Filter,
+    pub name: String,
+    /// What it's called, after the filter's own id.
+    key: String,
+    /// The control that chooses it.
+    pub control: Entity,
+}
+
 #[derive(Component)]
 struct Bar;
 /// The words in the edit box.
@@ -113,6 +147,7 @@ pub struct ChatPlugin;
 impl Plugin for ChatPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Chat>()
+            .init_resource::<Offered>()
             .add_systems(OnEnter(Screen::Match), |mut chat: ResMut<Chat>| {
                 // What was sent before is kept, as in a console.
                 chat.shut();
@@ -127,15 +162,19 @@ impl Plugin for ChatPlugin {
             .add_systems(
                 Update,
                 (
-                    (draw, fill_in)
-                        .chain()
-                        .run_if(resource_exists::<Orders>)
-                        .run_if(resource_changed::<Chat>)
-                        .run_if(in_state(crate::hud::modern::DRAWN)),
                     close_list,
-                    draw_filter
-                        .after(draw)
+                    tell.after(keys)
                         .after(close_list)
+                        .before(crate::hud::controls::Keep)
+                        .run_if(resource_exists::<Orders>),
+                    (
+                        (draw, fill_in)
+                            .chain()
+                            .run_if(resource_changed::<Chat>.or_else(resource_changed::<Offered>)),
+                        draw_filter,
+                    )
+                        .chain()
+                        .after(tell)
                         .run_if(resource_exists::<Orders>)
                         .run_if(in_state(crate::hud::modern::DRAWN)),
                     (give_way, hold_camera_keys)
@@ -190,13 +229,7 @@ impl Chat {
     }
 
     /// Who the bar's for, as it names them.
-    pub(crate) fn shown(
-        &self,
-        words: &Words,
-        sim: &World,
-        leaders: &Leaders,
-        log: &MessageLog,
-    ) -> String {
+    fn shown(&self, words: &Words, sim: &World, leaders: &Leaders, log: &MessageLog) -> String {
         name(self.filter.unwrap_or(Filter::All), words, sim, leaders, log)
     }
 
@@ -233,8 +266,8 @@ fn name(filter: Filter, words: &Words, sim: &World, leaders: &Leaders, log: &Mes
 }
 
 /// What the filter's list offers, each with its name and what it's
-/// [`called`](ui::called) after the filter's own id.
-pub(crate) type Listed = Vec<(Filter, String, String)>;
+/// called after the filter's own id.
+type Listed = Vec<(Filter, String, String)>;
 
 /// What [`Listed`] is read from.
 #[derive(SystemParam)]
@@ -248,7 +281,7 @@ pub(crate) struct Choices<'w> {
 }
 
 impl Choices<'_> {
-    pub(crate) fn listed(&self) -> Listed {
+    fn listed(&self) -> Listed {
         let local = speaker(&self.sim.0, &self.local);
         let named = |f| name(f, &self.words, &self.sim.0, &self.leaders, &self.log);
         (offered(&self.orders, local).into_iter())
@@ -518,6 +551,76 @@ fn hold_camera_keys(
     }
 }
 
+/// Describes the bar's controls on `root`, for either interface to draw.
+pub(crate) fn describe(commands: &mut Commands, root: Entity, words: &Words) {
+    commands.entity(root).insert(ChatControls);
+    let control = |part, id, words: &str| (Control::new(id, words), part, ControlOf(root));
+    (commands.spawn(control(Part::Filter, FILTER, ""))).observe(toggle_list);
+    (commands.spawn(control(Part::Box, "chat.box", ""))).observe(take_keyboard);
+    (commands.spawn(control(Part::Send, "chat.send", &words.send))).observe(send_pressed);
+}
+
+/// Keeps what the bar's controls say as it stands, and a control for each
+/// of the choices the filter's list offers while it's open.
+pub(crate) fn tell(
+    mut commands: Commands,
+    chat: Res<Chat>,
+    choices: Choices,
+    mut offered: ResMut<Offered>,
+    roots: Query<Entity, With<ChatControls>>,
+    mut parts: Query<(&Part, &mut Control)>,
+) {
+    let Ok(root) = roots.single() else {
+        return;
+    };
+    let shown = chat.shown(
+        &choices.words,
+        &choices.sim.0,
+        &choices.leaders,
+        &choices.log,
+    );
+    for (part, mut control) in &mut parts {
+        let words = match part {
+            Part::Filter => &shown,
+            Part::Box => &chat.input,
+            Part::Send => continue,
+        };
+        if control.words != *words {
+            control.words.clone_from(words);
+        }
+    }
+    if offered.shown != shown {
+        offered.shown = shown;
+    }
+    let now = chat.is_listing().then(|| choices.listed());
+    let was = offered.list.as_ref().map(|list| {
+        let choice = |c: &Choice| (c.filter, c.name.clone(), c.key.clone());
+        list.iter().map(choice).collect::<Listed>()
+    });
+    if now == was {
+        return;
+    }
+    for old in offered.list.take().into_iter().flatten() {
+        commands.entity(old.control).try_despawn();
+    }
+    offered.list = now.map(|listed| {
+        let choice = |(filter, name, key): (Filter, String, String)| {
+            let control = Control::new(format!("{FILTER}.{key}"), &name);
+            let control = commands
+                .spawn((control, ControlOf(root), Pick(filter)))
+                .observe(pick)
+                .id();
+            Choice {
+                filter,
+                name,
+                key,
+                control,
+            }
+        };
+        listed.into_iter().map(choice).collect()
+    });
+}
+
 /// Puts the bar up as it opens and takes it down as it closes.
 fn draw(
     mut commands: Commands,
@@ -553,45 +656,34 @@ fn draw(
         ))
         .id();
     commands.spawn((ChildOf(bar), Node::default(), FilterHolder));
-    let edit = commands
-        .spawn((
-            ChildOf(bar),
-            Button,
-            Hovered::default(),
-            ui::called(BOX),
-            Node {
-                flex_grow: 1.0,
-                align_self: AlignSelf::Stretch,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
-        .observe(take_keyboard)
-        .id();
+    let mut edit = commands.spawn((
+        ChildOf(bar),
+        Button,
+        Hovered::default(),
+        Node {
+            flex_grow: 1.0,
+            align_self: AlignSelf::Stretch,
+            align_items: AlignItems::Center,
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    ));
+    drawn::draws_the(&mut edit, Part::Box);
+    let edit = edit.id();
     commands.spawn((
         ChildOf(edit),
         ui::text("", Font::Body),
         TextBackgroundColor(Color::NONE),
         Typed,
     ));
-    commands
-        .spawn((
-            ChildOf(bar),
-            ui::button(words.send.clone(), Font::Body),
-            ui::called(SEND),
-        ))
-        .observe(send_pressed);
+    let mut send = commands.spawn((ChildOf(bar), ui::button(words.send.clone(), Font::Body)));
+    drawn::draws_the(&mut send, Part::Send);
 }
 
 /// Keeps what the bar shows as it stands: what's typed, and who it's for.
-#[allow(clippy::too_many_arguments)]
 fn fill_in(
     chat: Res<Chat>,
-    words: Res<Words>,
-    sim: Res<Sim>,
-    leaders: Res<Leaders>,
-    log: Res<MessageLog>,
+    offered: Res<Offered>,
     theme: Res<ui::Theme>,
     mut typed: Query<(&mut Text, &mut TextBackgroundColor), With<Typed>>,
     shown: Query<&Children, With<Shown>>,
@@ -611,78 +703,77 @@ fn fill_in(
         }
         back.set_if_neq(TextBackgroundColor(lit));
     }
-    let said = chat.shown(&words, &sim.0, &leaders, &log);
     for children in &shown {
         for &child in children {
             if let Ok(mut text) = texts.get_mut(child)
-                && text.0 != said
+                && text.0 != offered.shown
             {
-                text.0 = said.clone();
+                text.0.clone_from(&offered.shown);
             }
         }
     }
 }
 
-/// What the filter dropdown was last drawn showing: whether its list was
-/// open, who the bar was for and what the list offered.
-type DrawnFilter = (bool, Option<Filter>, Listed);
-
 /// Draws the bar's filter as a dropdown, its list open while it's
 /// listing, afresh whenever what it shows changes.
 fn draw_filter(
     mut commands: Commands,
-    chat: Res<Chat>,
-    choices: Choices,
+    offered: Res<Offered>,
+    parts: Query<(Entity, &Part)>,
     holders: Query<(Entity, Ref<FilterHolder>)>,
-    mut drawn: bevy::ecs::system::Local<Option<DrawnFilter>>,
 ) {
     let Ok((holder, added)) = holders.single() else {
         return;
     };
-    let now = (chat.is_listing(), chat.filter, choices.listed());
-    if !added.is_added() && drawn.as_ref() == Some(&now) {
+    if !added.is_added() && !offered.is_changed() {
         return;
     }
+    let Some((filter, _)) = parts.iter().find(|(_, part)| **part == Part::Filter) else {
+        return;
+    };
     commands.entity(holder).despawn_children();
-    let (listing, filter, listed) = now.clone();
-    let shown = (listed.iter())
-        .find(|(f, ..)| Some(*f) == filter)
-        .map_or_else(String::new, |(_, name, _)| name.clone());
     let list = ui::Dropdown {
         id: FILTER.into(),
         row: holder,
         width: Val::Auto,
-        label: shown.into(),
-        open: listing,
+        label: offered.shown.clone().into(),
+        open: offered.list.is_some(),
     };
-    let choices = (listed.into_iter()).map(|(f, name, key)| (key, (Pick(f), InList), name));
-    list.spawn(&mut commands, (Shown, InList), toggle_list, choices, pick);
-    *drawn = Some(now);
+    let choices = (offered.list.iter().flatten())
+        .map(|c| (c.key.clone(), (Draws(c.control), InList), c.name.clone()));
+    let opener = (Shown, InList, Draws(filter));
+    list.spawn(
+        &mut commands,
+        opener,
+        drawn::presses,
+        choices,
+        drawn::presses,
+    );
 }
 
 /// Opens the filter's list, or closes it if it's open, taking the keyboard
 /// from the edit box either way:
 /// [interface](../../../docs/spec/interface.toml#dropdown-one-control).
-pub(crate) fn toggle_list(_: On<Activate>, mut chat: ResMut<Chat>) {
+fn toggle_list(_: On<Activate>, mut chat: ResMut<Chat>) {
     chat.listing = !chat.listing;
     chat.away = true;
 }
 
 /// Gives the keyboard back to the edit box as it's clicked, letting go of
 /// what's highlighted in it.
-pub(crate) fn take_keyboard(_: On<Activate>, mut chat: ResMut<Chat>) {
+fn take_keyboard(_: On<Activate>, mut chat: ResMut<Chat>) {
     chat.listing = false;
     chat.away = false;
     chat.selected = false;
 }
 
-/// One of the filter list's choices.
+/// Who the control for one of the filter list's choices has the bar be for.
 #[derive(Component)]
-pub(crate) struct Pick(pub Filter);
+struct Pick(Filter);
 
 /// Sends the bar to the [`Pick`] chosen, closing the list and giving the
 /// keyboard back to the edit box.
-pub(crate) fn pick(activate: On<Activate>, picks: Query<&Pick>, mut chat: ResMut<Chat>) {
+fn pick(activate: On<Activate>, picks: Query<&Pick>, mut chat: ResMut<Chat>) {
     if let Ok(Pick(filter)) = picks.get(activate.entity) {
         chat.filter = Some(*filter);
         chat.listing = false;
@@ -710,7 +801,7 @@ pub(crate) fn close_list(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn send_pressed(
+fn send_pressed(
     _: On<Activate>,
     mut chat: ResMut<Chat>,
     mut orders: ResMut<Orders>,
@@ -778,6 +869,10 @@ mod tests {
                 Update,
                 (crate::keys::send.run_if(crate::keys_free), keys).chain(),
             );
+        let world = app.world_mut();
+        let root = world.spawn_empty().id();
+        describe(&mut world.commands(), root, &Words::default());
+        world.flush();
         app.update();
         app
     }
@@ -883,11 +978,11 @@ mod tests {
         );
     }
 
-    /// Presses what `on` observes, as either interface's bar would.
-    fn activate<M>(app: &mut App, on: impl bevy::ecs::observer::IntoEntityObserver<M>) {
-        let world = app.world_mut();
-        let entity = world.spawn_empty().observe(on).id();
-        world.trigger(Activate { entity });
+    /// Uses the bar's control called `id`, as a script or either interface's
+    /// button does.
+    fn activate(app: &mut App, id: &str) {
+        crate::components::activate(app.world_mut(), id).unwrap();
+        app.update();
     }
 
     #[test]
@@ -895,7 +990,7 @@ mod tests {
         let mut app = app();
         press(&mut app, "enter");
         press(&mut app, "a");
-        activate(&mut app, toggle_list);
+        activate(&mut app, FILTER);
         // Typing and the filter keys go nowhere.
         press(&mut app, "b");
         assert_eq!(app.world().resource::<Chat>().input, "a");
@@ -904,7 +999,7 @@ mod tests {
         let chat = app.world().resource::<Chat>();
         assert!(chat.is_open() && !chat.is_listing());
         // Enter closes the bar, list and all, sending nothing.
-        activate(&mut app, toggle_list);
+        activate(&mut app, FILTER);
         press(&mut app, "enter");
         let chat = app.world().resource::<Chat>();
         assert!(!chat.is_open() && !chat.is_listing());
@@ -918,7 +1013,7 @@ mod tests {
         press(&mut app, "enter");
         press(&mut app, "a");
         assert!(app.world().resource::<Chat>().holds_escape());
-        activate(&mut app, toggle_list);
+        activate(&mut app, FILTER);
         assert!(app.world().resource::<Chat>().holds_escape());
         // The press that closes the list is used up.
         let keys = crate::drive::press(app.world_mut(), "esc").unwrap();
@@ -933,7 +1028,7 @@ mod tests {
         assert!(chat.is_open() && !chat.holds_escape());
         assert_eq!(chat.typed(), "a");
         // A click on the box gives it the keyboard again.
-        activate(&mut app, take_keyboard);
+        activate(&mut app, "chat.box");
         press(&mut app, "b");
         let chat = app.world().resource::<Chat>();
         assert!(chat.holds_escape());
@@ -944,7 +1039,7 @@ mod tests {
     fn a_line_left_in_the_box_is_highlighted_as_the_bar_opens() {
         let mut app = app();
         let reopen = |app: &mut App| {
-            activate(app, toggle_list);
+            activate(app, FILTER);
             press(app, "enter");
             press(app, "enter");
         };
@@ -962,7 +1057,7 @@ mod tests {
         assert_eq!(chat.typed(), "b_");
         // A click lets it go, keeping it.
         reopen(&mut app);
-        activate(&mut app, take_keyboard);
+        activate(&mut app, "chat.box");
         press(&mut app, "c");
         assert_eq!(app.world().resource::<Chat>().typed(), "bc_");
         // Enter sends it as it stands.
@@ -976,25 +1071,44 @@ mod tests {
         assert_eq!(asked(&mut app), [sent]);
     }
 
+    fn controls(app: &mut App) -> Vec<(String, String)> {
+        let listed = crate::components::list(app.world_mut()).into_iter();
+        listed.map(|c| (c.id, c.words)).collect()
+    }
+
     #[test]
-    fn the_filter_list_opens_and_closes_on_its_dropdown_and_chooses_a_row() {
+    fn its_controls_say_how_the_bar_stands_and_choose_who_its_for() {
         let mut app = app();
         press(&mut app, "enter");
-        let world = app.world_mut();
-        let dropdown = world.spawn_empty().observe(toggle_list).id();
-        let row = world.spawn(Pick(Filter::Allies)).observe(pick).id();
-        world.trigger(Activate { entity: dropdown });
-        assert!(world.resource::<Chat>().is_listing());
-        world.trigger(Activate { entity: dropdown });
-        assert!(!world.resource::<Chat>().is_listing());
-        world.trigger(Activate { entity: dropdown });
-        world.trigger(Activate { entity: row });
-        let chat = world.resource::<Chat>();
+        press(&mut app, "a");
+        let said = |controls: &[(&str, &str)]| {
+            let own = |&(id, words): &(&str, &str)| (id.to_string(), words.to_string());
+            controls.iter().map(own).collect::<Vec<_>>()
+        };
+        let closed = [(FILTER, "All"), ("chat.box", "a"), ("chat.send", "Send")];
+        assert_eq!(controls(&mut app), said(&closed));
+        activate(&mut app, FILTER);
+        let choices = [("chat.filter.all", "All"), ("chat.filter.allies", "Allies")];
+        let open = [&closed[..], &choices[..]].concat();
+        assert_eq!(controls(&mut app), said(&open));
+        activate(&mut app, FILTER);
+        assert_eq!(controls(&mut app), said(&closed));
+        activate(&mut app, FILTER);
+        activate(&mut app, "chat.filter.allies");
+        let chat = app.world().resource::<Chat>();
         assert!(!chat.is_listing());
         assert_eq!(chat.filter, Some(Filter::Allies));
+        assert_eq!(app.world().resource::<Offered>().shown, "Allies");
         // The box has the keyboard again at once.
-        press(&mut app, "a");
-        assert_eq!(app.world().resource::<Chat>().input, "a");
+        press(&mut app, "b");
+        activate(&mut app, "chat.send");
+        assert!(!app.world().resource::<Chat>().is_open());
+        let sent = Action::Chat {
+            from: Some(1),
+            to: Channel::Team,
+            words: "ab".into(),
+        };
+        assert_eq!(asked(&mut app), [sent]);
     }
 
     #[test]

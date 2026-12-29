@@ -9,14 +9,11 @@ use tgdata::widgets::{Rect, Widget};
 use super::DRAWN;
 use super::laid::{self, Kit, Laid, Stage};
 use crate::displays::Panel;
-use crate::intent::Asks;
+use crate::hud::controls::{self, HudControl};
 
 /// The close button in the top corner and the "Close" button at the
-/// bottom, each with what it's [`called`](crate::ui::called).
-const CLOSES: [(&str, &str); 2] = [
-    ("ButtonClose", "panel.close.corner"),
-    ("SecondaryButtonClose", crate::displays::CLOSE),
-];
+/// bottom.
+const CLOSES: [&str; 2] = ["ButtonClose", "SecondaryButtonClose"];
 
 /// A [`Stage`] under `parent`, taken down with the original's interface.
 pub(super) fn stage(commands: &mut Commands, parent: Entity) -> Entity {
@@ -77,10 +74,10 @@ pub(super) fn close(
     panel: Panel,
     kit: &mut Kit,
 ) -> bool {
-    let Some(&(_, called)) = CLOSES.iter().find(|(name, _)| child.name == *name) else {
+    if !CLOSES.contains(&child.name.as_str()) {
         return false;
-    };
-    let asks = Asks::new(panel.keys().1);
-    laid::button(commands, window, (child, at), called, false, kit).insert(asks);
+    }
+    let mut close = laid::button(commands, window, (child, at), "", false, kit);
+    controls::draws(&mut close, HudControl::Close(panel));
     true
 }

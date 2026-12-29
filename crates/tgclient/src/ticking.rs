@@ -69,7 +69,8 @@ impl Plugin for InTouch {
                     .run_if(resource_exists::<Orders>),
                 messages::tell_leaving.run_if(resource_exists::<Orders>),
                 messages::tell_computers.run_if(resource_exists::<Orders>),
-                messages::relist,
+                // Once there's a control for each line's icon to draw.
+                messages::relist.after(messages::offer),
             )
                 .chain()
                 .in_set(Telling)

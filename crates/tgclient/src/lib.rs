@@ -1125,8 +1125,17 @@ fn plays(app: &mut App) {
                     )
                         .run_if(resource_exists::<company_editor::Portrait>),
                 ),
-                (messages::tell, messages::refuse, messages::show).chain(),
-                messages::list.after(messages::tell).after(displays::Keys),
+                (
+                    messages::tell,
+                    messages::refuse,
+                    messages::offer,
+                    messages::show,
+                )
+                    .chain(),
+                (
+                    messages::list.after(messages::offer).after(displays::Keys),
+                    transfer::follow_typing,
+                ),
                 chat::keys
                     .after(keys::send)
                     .run_if(takes_input)

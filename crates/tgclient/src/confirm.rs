@@ -100,8 +100,9 @@ fn alone(key: KeyCode) -> Chord {
 }
 
 /// What a [`Question`] asks, and what's put in its box with it, such as a
-/// field to type in. Its controls are its [`Answer`]s. Either interface draws
-/// it ([`drawn`](crate::drawn)), and it goes when answered.
+/// field to type in. Its controls are its [`Answer`]s, and any of what's put
+/// in with it, which that draws. Either interface draws it
+/// ([`drawn`](crate::drawn)), and it goes when answered.
 #[derive(Component)]
 pub(crate) struct Asking {
     pub words: String,
@@ -319,10 +320,13 @@ pub(crate) fn draw(
             ))
             .id();
         for part in described.controls(root) {
+            let Ok(answers) = answers.get(part.entity) else {
+                continue;
+            };
             let said = part.control;
             let button = (answer(said.words.clone()), ui::called(&said.id));
             let mut button = commands.spawn((button, ChildOf(row)));
-            if answers.get(part.entity).is_ok_and(|a| a.cancels) {
+            if answers.cancels {
                 button.insert(ui::Chosen(true));
             }
             drawn::draws(&mut button, part.entity);
