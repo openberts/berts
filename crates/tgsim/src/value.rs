@@ -218,6 +218,7 @@ impl World {
     pub(crate) fn stock_value(&self, base: Target) -> f32 {
         (self.stock(base))
             .map(|(berth, out)| match out {
+                Some(u) if !self.units[u].alive() => 0.0,
                 Some(u) => {
                     let share = self.health_share(Target::Unit(u)).unwrap_or(1.0);
                     self.unit_value(u) * share
@@ -231,8 +232,8 @@ impl World {
     fn full_stock_value(&self, base: Target) -> f32 {
         (self.stock(base))
             .map(|(berth, out)| match out {
-                Some(u) => self.unit_value(u),
-                None => self.template_value(&berth.template),
+                Some(u) if self.units[u].alive() => self.unit_value(u),
+                _ => self.template_value(&berth.template),
             })
             .sum()
     }
@@ -617,6 +618,10 @@ mod tests {
         w.units[u].health = w.max_health(u) / 4.0;
         w.buildings[HALL].airbase.hangar[2].outside = Some(u);
         assert_eq!(values(&w), [3.75, 6.0]);
+        // Killed out there, it's worth nothing even before its place is
+        // emptied.
+        w.units[u].died = Some(w.time);
+        assert_eq!(values(&w), [3.5, 6.0]);
         // A site has no denizens yet.
         w.buildings[HALL].constructing = true;
         assert_eq!(values(&w), [0.0, 0.0]);

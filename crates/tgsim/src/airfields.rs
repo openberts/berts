@@ -429,10 +429,11 @@ impl World {
     }
 
     /// The plane or denizen of `berth`, a place in a base's stock, by index
-    /// into [`World::units`], while it's out and alive.
+    /// into [`World::units`], while it's out: one killed out there too, till
+    /// its place is emptied.
     pub(crate) fn abroad(&self, berth: &Berth) -> Option<usize> {
         let plane = || self.sorties.get(berth.out?)?.plane;
-        (berth.outside.or_else(plane)).filter(|&u| self.units[u].alive())
+        berth.outside.or_else(plane)
     }
 
     /// Whether the organization at `r` is out of the stock of a base that's
