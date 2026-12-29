@@ -222,7 +222,7 @@ impl World {
             building.owner,
             &building.template,
             self.timed_on(recruiter),
-            &[recruiter.into()],
+            &self.weighed(recruiter),
             true,
         )
         .into_iter()

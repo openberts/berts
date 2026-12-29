@@ -147,9 +147,10 @@ impl World {
             Thing::Building(b) => self.stood_as(b),
             _ => None,
         };
+        let on = [t, stood_as.map_or(t, Thing::Organization)];
         let handed = stood_as.into_iter().flat_map(|r| self.handed_down(r));
         let held = self.held_by(t).iter().chain(handed);
-        (self.bearing_with_own(table, requires, owner, template, held, &[t]))
+        (self.bearing_with_own(table, requires, owner, template, held, &on))
             .next()
             .is_some()
     }

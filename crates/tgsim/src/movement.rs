@@ -808,7 +808,7 @@ impl World {
     /// it's of the kind that needs.
     fn handed_down_speed(&self, effects: [Option<&tgdata::CombatEffect>; 2], u: usize) -> f32 {
         (effects.into_iter().flatten())
-            .filter(|e| self.qualifies(&self.units[u].template, &e.requires))
+            .filter(|e| self.meets(crate::Target::Unit(u), &e.requires))
             .map(|e| e.speed)
             .sum()
     }
@@ -825,7 +825,7 @@ impl World {
             return 0.0;
         }
         (self.rules.combat_effects.get(&Id::from(tgdata::ENGAGED)))
-            .filter(|e| self.qualifies(&unit.template, &e.requires))
+            .filter(|e| self.meets(crate::Target::Unit(u), &e.requires))
             .map_or(0.0, |e| e.speed)
     }
 
