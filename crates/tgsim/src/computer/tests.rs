@@ -4854,21 +4854,100 @@ fn a_building_to_give_away_goes_to_a_goal_that_gains_more_by_it() {
         let mut p = planner(vec![mood()]);
         // It has the one bombarder it wants.
         p.serve(Member::Organization(0), shelling.clone());
-        let gift = Goal {
-            key: Key::GiveThing(3, Piece::Building(1)),
-            priority: give,
-            cost: 0.0,
-            work: Work::GiveThing {
-                to: 3,
-                piece: Piece::Building(1),
-                member: Some(bunker),
-            },
-        };
-        let serving = shared_out(&p, &w, vec![gift, shell_house(1.0)]);
+        let serving = shared_out(&p, &w, vec![give_bunker(give), shell_house(1.0)]);
         serving.get(&bunker).cloned()
     };
     assert_eq!(served(10.0), Some(shelling.clone()));
     assert_eq!(served(1e9), Some(Key::GiveThing(3, Piece::Building(1))));
+}
+
+/// A goal of `priority` to give the bunker of [`bunker_mortar_and_house`]
+/// away.
+fn give_bunker(priority: f32) -> Goal {
+    Goal {
+        key: Key::GiveThing(3, Piece::Building(1)),
+        priority,
+        cost: 0.0,
+        work: Work::GiveThing {
+            to: 3,
+            piece: Piece::Building(1),
+            member: Some(Member::Building(1)),
+        },
+    }
+}
+
+/// A mood it takes great strength to have shelling worth its priority.
+fn shells_weakly() -> Ego {
+    let mut ego = mood();
+    ego.goal_engine.combat.bombardement.balancing_constant = 1000.0;
+    ego
+}
+
+/// What shelling the house for 1000 comes to with the bunker and the mortar
+/// on it, and with each of them alone.
+fn shelling_worths(w: &World) -> [f32; 3] {
+    let (bunker, mortar) = (Member::Building(1), Member::Organization(0));
+    let p = planner(vec![shells_weakly()]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    [&[bunker, mortar][..], &[bunker], &[mortar]]
+        .map(|set| super::choosing::worth_with(&p, &picture, vec![shell_house(1000.0)], 0, set))
+}
+
+// computer-players#unit-specific-goals
+#[test]
+fn a_goal_whose_building_is_given_away_gets_no_other_turn() {
+    let mut w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    // Better at it than the bunker, so the goal would gain by it.
+    testing::rate(&mut w, "soldier", 100.0);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [_, bunker, _] = shelling_worths(&w);
+    let give = bunker + 1.0;
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling);
+    let serving = shared_out(&p, &w, vec![shell_house(1000.0), give_bunker(give)]);
+    let given = Key::GiveThing(3, Piece::Building(1));
+    assert_eq!(serving.get(&Member::Building(1)), Some(&given));
+    // Settled and worth nothing now, it doesn't look for the mortar.
+    assert_eq!(serving.get(&Member::Organization(0)), None);
+}
+
+// computer-players#unit-specific-goals
+#[test]
+fn a_goal_whose_building_is_given_away_keeps_its_place() {
+    let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [both, _, mortar] = shelling_worths(&w);
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling.clone());
+    p.serve(Member::Organization(0), shelling.clone());
+    // The fight comes between what the shelling was worth and what's left,
+    // and would have the mortar if that were ranked below it.
+    let mut between = fight(0, false, (both + mortar) / 2.0, &w);
+    if let Work::Force { strength, .. } = &mut between.work {
+        // It gains little by it, less than the shelling would lose.
+        (strength.target, strength.enough) = (1e4, 1e4);
+    }
+    let goals = vec![shell_house(1000.0), give_bunker(both), between];
+    let serving = shared_out(&p, &w, goals);
+    let given = Key::GiveThing(3, Piece::Building(1));
+    assert_eq!(serving.get(&Member::Building(1)), Some(&given));
+    assert_eq!(serving.get(&Member::Organization(0)), Some(&shelling));
+}
+
+// computer-players#goal-worth
+#[test]
+fn a_goal_yet_to_be_settled_is_weighed_again_when_its_building_is_given_away() {
+    let mut w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    testing::rate(&mut w, "bunker", 100.0);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [_, bunker, mortar] = shelling_worths(&w);
+    assert!(mortar < bunker);
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling.clone());
+    let serving = shared_out(&p, &w, vec![shell_house(1000.0), give_bunker(1e9)]);
+    // The mortar gains it something over nothing, though not over the bunker.
+    assert_eq!(serving.get(&Member::Organization(0)), Some(&shelling));
 }
 
 // computer-players#escort-units
