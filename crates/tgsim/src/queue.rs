@@ -213,7 +213,7 @@ impl World {
 
     /// Whether the regiment at `r` has run out of orders and would take
     /// the next on its queue: still there to order, steady and doing
-    /// nothing, not exploring, and not locked by a trigger.
+    /// nothing, and not locked by a trigger.
     fn takes_queued(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         // A unit standing alone fights with no order, so its fight, like
@@ -222,7 +222,6 @@ impl World {
         // What's queued for one no player commands came from a trigger.
         self.orderable(r)
             && organization.mind == Mind::Steady
-            && organization.task.explore.is_none()
             && !self.locked(organization.id)
             && !fighting
             && self.nothing_to_do(r)

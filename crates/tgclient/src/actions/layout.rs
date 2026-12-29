@@ -1070,6 +1070,30 @@ mod tests {
         assert!(!routs(&w, 2, &[0]));
     }
 
+    /// [movement#explore-lost-when-routing].
+    ///
+    /// [movement#explore-lost-when-routing]: ../../../../docs/spec/movement.toml
+    #[test]
+    fn explore_goes_while_a_regiment_routs_or_is_exhausted() {
+        let mut w = crate::orders::testing::fresh();
+        w.set_fog(tgdata::FogSetting::Full);
+        w.organizations[0].morale_max = 50.0;
+        w.organizations[0].morale = 50.0;
+        let i = (ORDERS.iter())
+            .position(|(id, _)| *id == CommandId::Explore)
+            .unwrap();
+        let explores = |w: &tgsim::World| offered(w, Some(1), &[0], GameHas::default(), None)[i];
+        assert!(explores(&w));
+        w.organizations[0].mind = tgsim::Mind::Exhausted;
+        assert!(!explores(&w));
+        w.organizations[0].mind = tgsim::Mind::Routing {
+            to: None,
+            until: 100.0,
+            retry: 100.0,
+        };
+        assert!(!explores(&w));
+    }
+
     #[test]
     fn what_unpacks_has_no_orders_but_the_others_selected_keep_theirs() {
         let mut w = hq(&[], false);

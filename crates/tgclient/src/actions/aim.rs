@@ -740,6 +740,10 @@ impl Giving<'_, '_> {
                 Aimed::Done
             }
             Aim::Explore => {
+                // They may have lost it since it was aimed.
+                if !given.iter().any(|&r| self.sim.explores(r)) {
+                    return Aimed::Done;
+                }
                 self.acknowledge(given);
                 self.send(given, point, aim);
                 Aimed::Done

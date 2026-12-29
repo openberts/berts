@@ -678,19 +678,18 @@ impl World {
     }
 
     /// Whether the group `id`'s order is done: every regiment at rest or
-    /// reforming, or the thing it's on gone or none taking part able to
-    /// carry it out; and where it's then put, if not at its centre.
+    /// reforming, and not to explore on after, or the thing it's on gone or
+    /// none taking part able to carry it out; and where it's then put, if
+    /// not at its centre.
     fn order_done(&self, id: u32) -> Option<Option<[f32; 2]>> {
         if self.order_gone(id) || !self.can_carry_out(id) {
             return Some(None);
         }
         let g = self.group(id);
         let done = g.organizations.iter().all(|&r| {
-            self.doing_nothing(r)
-                || matches!(
-                    self.organizations[r].mind,
-                    crate::morale::Mind::Reforming { .. }
-                )
+            let o = &self.organizations[r];
+            let reforming = matches!(o.mind, crate::morale::Mind::Reforming { .. });
+            self.doing_nothing(r) || reforming && o.task.explore.is_none()
         });
         done.then(|| g.orders.iter().find_map(|o| self.order_point(o)))
     }

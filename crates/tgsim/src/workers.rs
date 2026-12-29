@@ -45,6 +45,7 @@ impl World {
             && organization.engaged.is_empty()
             && !organization.chasing()
             && organization.task.guard.is_none()
+            && organization.task.explore.is_none()
             && organization.task.follow.is_none()
             && organization.task.build.is_none()
             && organization.task.mending.is_none()
