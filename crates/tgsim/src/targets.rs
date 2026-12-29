@@ -234,9 +234,14 @@ impl World {
             Thing::Building(b) => {
                 let building = &self.buildings[b];
                 let bearing = self.borne(table, |e| &e.requires, Target::Building(b));
-                let handed = self
-                    .regiment_of(t)
-                    .map(|r| regiment(r, &building.template, &[t], true));
+                let handed = self.regiment_of(t).map(|r| {
+                    regiment(
+                        r,
+                        &building.template,
+                        &self.weighed(Target::Building(b)),
+                        true,
+                    )
+                });
                 let on = [Thing::Building(b)];
                 (self.template_types(&building.template, &building.fighter.flags, &on))
                     .into_iter()

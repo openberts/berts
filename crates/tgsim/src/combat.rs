@@ -421,7 +421,7 @@ impl World {
     /// holds for a time and, unpacked from a regiment, the regiment's level.
     pub(crate) fn building_boost(&self, b: usize) -> CombatEffect {
         let building = &self.buildings[b];
-        let on = [crate::targets::Thing::Building(b)];
+        let on = self.weighed(Target::Building(b));
         let level = building.unpacked_from.and_then(|r| self.level_property(r));
         self.held_effect(
             building.owner,

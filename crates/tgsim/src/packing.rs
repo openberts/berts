@@ -1111,6 +1111,30 @@ mod tests {
     }
 
     #[test]
+    fn a_technology_needing_what_a_regiment_lists_reaches_its_building() {
+        let mut w = headquarters();
+        let (r, depot) = unpacked_convoy(&mut w);
+        let rapid = Id::from("rapid_deployment");
+        (w.rules.economy_effects).insert(
+            rapid.clone(),
+            tgdata::EconomyEffect {
+                recruit_cost: 0.5,
+                requires: vec![Id::from("hq")],
+                ..Default::default()
+            },
+        );
+        w.grant(1, rapid);
+        let changed = |w: &World, b: usize| w.multiplier_at(crate::Target::Building(b)) != 1.0;
+        assert!(!changed(&w, depot));
+        let template = w.organizations[r].template.clone();
+        w.rules.kinds.insert(template, kind(&["hq"]));
+        // Not one that stands as no regiment.
+        assert!(changed(&w, depot) && !changed(&w, 0));
+        w.rules.kept_from_members.insert(Id::from("hq"));
+        assert!(!changed(&w, depot));
+    }
+
+    #[test]
     fn an_unpacked_regiments_building_has_its_level() {
         let mut w = headquarters();
         let level = |n: usize, required: f32| tgdata::Level {

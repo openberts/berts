@@ -169,8 +169,8 @@ impl World {
                 self.technologies_fitting(o.owner, &templates)
             }
             Piece::Building(b) => {
-                let building = &self.buildings[b];
-                self.technologies_fitting(building.owner, &[&building.template])
+                let t = crate::Target::Building(b);
+                self.technologies_where(self.buildings[b].owner, |p| self.target_may_carry(t, p))
             }
         }
     }
@@ -178,21 +178,26 @@ impl World {
     /// The technologies the unit at `u`'s side holds that can be on it, as
     /// [`World::technologies_on`] gives them.
     pub fn unit_technologies(&self, u: usize) -> Vec<(&Id, Source)> {
-        let unit = &self.units[u];
-        let owner = self.organizations[unit.organization].owner;
-        self.technologies_fitting(owner, &[&unit.template])
+        let owner = self.organizations[self.units[u].organization].owner;
+        let t = crate::Target::Unit(u);
+        self.technologies_where(owner, |p| self.target_may_carry(t, p))
     }
 
     /// The technologies `owner`'s side holds that the kind of any of
     /// `templates` meets the needs of, the first's kind being known.
     pub(crate) fn technologies_fitting(&self, owner: u32, templates: &[&Id]) -> Vec<(&Id, Source)> {
+        self.technologies_where(owner, |p| self.templates_carry(templates, p))
+    }
+
+    /// The technologies `owner`'s side holds that `fits` takes.
+    fn technologies_where(&self, owner: u32, fits: impl Fn(&Id) -> bool) -> Vec<(&Id, Source)> {
         let playing = self.contends(owner);
         let grants = match playing {
             true => self.technologies.get(&owner).map_or(&[][..], Vec::as_slice),
             false => &[][..],
         };
         first_grants(grants)
-            .filter(|(_, g)| self.templates_carry(templates, &g.technology))
+            .filter(|(_, g)| fits(&g.technology))
             .map(|(_, g)| (&g.technology, g.source))
             .collect()
     }

@@ -115,7 +115,7 @@ impl World {
     /// add to it.
     pub fn supply_range(&self, b: usize) -> Option<f32> {
         let building = &self.buildings[b];
-        let on = [Thing::Building(b)];
+        let on = self.weighed(Target::Building(b));
         let effects = self.effects(
             building.owner,
             &building.template,
@@ -1866,15 +1866,15 @@ mod tests {
             .kinds
             .insert(Id::from("company"), kind(&["org_unit"]));
         assert_eq!(w.resupply_multiplier(1), 1.25);
-        // They add up, but the members heal by only those they hold
-        // themselves, on half their health a second.
+        // They add up, for its members' healing too, on half their health
+        // a second.
         w.give(Piece::Organization(1), Id::from("rations"), 1.0);
         assert_eq!(w.resupply_multiplier(1), 1.5);
         let a = w.organizations[1].units[0];
-        assert_eq!(w.healing_multiplier(a), 1.25);
+        assert_eq!(w.healing_multiplier(a), 1.5);
         w.units[a].health = 10.0;
         run(&mut w, 1.0);
-        assert_eq!(w.units[a].health, 72.5);
+        assert_eq!(w.units[a].health, 85.0);
         // A property goes at its holder's first look after its time's up.
         assert_eq!(w.resupply_multiplier(1), 1.5);
         run(&mut w, 1.0);
@@ -1900,7 +1900,7 @@ mod tests {
     }
 
     #[test]
-    fn technologies_only_regiments_can_hold_speed_up_replacements_but_not_healing() {
+    fn technologies_needing_what_a_regiment_lists_reach_the_members_it_hands_it_to() {
         let mut w = supplied_division();
         (w.rules.kinds).insert(Id::from("company"), kind(&["org_unit"]));
         (w.rules.supply_effects).insert(
@@ -1908,7 +1908,16 @@ mod tests {
             effect(0.0, 0.25, false, &["org_unit"]),
         );
         w.grant(1, Id::from("foraging"));
-        assert_eq!(healed_and_built(&mut w), (50.0, 62.5));
+        assert_eq!(healed_and_built(&mut w), (62.5, 62.5));
+        // The regiment's copy and its side's count once.
+        let a = w.organizations[1].units[0];
+        w.give(Piece::Organization(1), Id::from("foraging"), 30.0);
+        assert_eq!(w.healing_multiplier(a), 1.25);
+        w.organizations[1].properties.clear();
+        // One it keeps from its members doesn't reach them.
+        w.rules.kept_from_members.insert(Id::from("org_unit"));
+        assert_eq!(w.healing_multiplier(a), 1.0);
+        assert_eq!(w.resupply_multiplier(1), 1.25);
     }
 
     #[test]

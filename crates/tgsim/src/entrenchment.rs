@@ -102,7 +102,7 @@ impl World {
         let taken = properties.filter(|(_, needs)| {
             slots
                 .iter()
-                .any(|&u| self.qualifies(&self.units[u].template, needs))
+                .any(|&u| self.meets(crate::Target::Unit(u), needs))
         });
         taken.map(|(p, _)| p.clone()).collect()
     }
@@ -133,7 +133,7 @@ impl World {
                 .find(|(q, _)| q == p)
                 .map_or(&[][..], |(_, n)| n.as_slice())
         };
-        held.filter(move |p| self.qualifies(&unit.template, needs(p)))
+        held.filter(move |p| self.meets(crate::Target::Unit(u), needs(p)))
     }
 }
 

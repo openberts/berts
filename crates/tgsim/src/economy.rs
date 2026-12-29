@@ -147,7 +147,7 @@ impl World {
 
     /// What the properties on a thing of `owner`'s made from `template` do
     /// to the economy, each once: its template's own, its side's
-    /// technologies whose `requires` it or one of `with` has, and those it
+    /// technologies whose `requires` it or one of `with` meets, and those it
     /// holds for a time.
     fn economy_effects<'a>(
         &'a self,
@@ -167,7 +167,7 @@ impl World {
         .filter(|p| self.keeps_own(on, p));
         let has = |p: &Id| {
             (std::iter::once(template).chain(with.iter().copied()))
-                .any(|t| self.lists_property(t, p))
+                .any(|t| self.has_needs(self.rules.kinds.get(t), on, std::slice::from_ref(p)))
         };
         let technologies = (self.technologies_of(owner))
             .filter(|t| table.get(*t).is_some_and(|e| e.requires.iter().all(has)))
@@ -292,7 +292,7 @@ impl World {
         }
         let e = self.economy_of(&b.template);
         let held = self.timed_on(Target::Building(building));
-        let on = [Thing::Building(building)];
+        let on = self.weighed(Target::Building(building));
         let effects = self.economy_effects(b.owner, &b.template, &[], held, &on);
         let upkeep = self.affected(&b.template, &effects).upkeep;
         // Unpacking and packing aren't construction: it earns through both.
@@ -523,7 +523,7 @@ impl World {
     pub fn multiplier_at(&self, recruiter: Target) -> f32 {
         let (owner, template) = (self.owner(recruiter), self.template_of(recruiter.into()));
         let held = self.timed_on(recruiter);
-        let on = [Thing::from(recruiter)];
+        let on = self.weighed(recruiter);
         let effects = self.economy_effects(owner, template, &[], held, &on);
         self.recruit_multiplier(&effects)
     }

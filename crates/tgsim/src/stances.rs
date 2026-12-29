@@ -317,7 +317,7 @@ impl World {
         let stance = self.stance(&unit.template, unit.stance.as_ref()?)?;
         let property = stance.property.as_ref()?;
         let needs = self.rules.combat_effects.get(property).map(|e| &e.requires);
-        (needs.is_none_or(|n| self.qualifies(&unit.template, n))).then_some(property)
+        (needs.is_none_or(|n| self.meets(crate::Target::Unit(u), n))).then_some(property)
     }
 }
 

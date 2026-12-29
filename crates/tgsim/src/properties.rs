@@ -35,7 +35,8 @@ pub struct Held {
 impl World {
     /// What of `table`, by property, bears on something of `owner`'s made
     /// from `template` holding `held`: its side's technologies whose
-    /// `requires` its kind has, then the properties it holds for a time.
+    /// `requires` it meets, by its kind or what a regiment among `on` hands
+    /// down, then the properties it holds for a time.
     /// Each property bears once, however many copies of it there are.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn bearing<'a, E, H: IntoIterator<Item = &'a Held> + 'a>(
@@ -82,9 +83,7 @@ impl World {
         own: bool,
     ) -> Vec<(&'a Id, Option<&'a E>)> {
         let kind = self.rules.kinds.get(template);
-        // As `World::qualifies` has it, but with its kind looked up once.
-        let qualifies =
-            |e: &&E| (requires(e).iter()).all(|p| kind.is_some_and(|k| k.properties.contains(p)));
+        let qualifies = |e: &&E| self.has_needs(kind, things, requires(e));
         let mut ids: Vec<(&'a Id, Option<&'a E>)> = match (own, kind) {
             (true, Some(k)) => (k.properties.iter().enumerate())
                 .filter(|&(i, p)| !k.properties[..i].contains(p) && self.keeps_own(things, p))
@@ -156,15 +155,50 @@ impl World {
     }
 
     /// What a thing's properties are weighed for: a unit takes its
-    /// organization's as well as its own, and a building is named twice.
+    /// organization's as well as its own, and a building those of the
+    /// regiment it stands as. One that's in none is named twice.
     pub(crate) fn weighed(&self, t: crate::Target) -> [Thing; 2] {
-        match t {
-            crate::Target::Unit(u) => [
-                Thing::Unit(u),
-                Thing::Organization(self.units[u].organization),
-            ],
-            crate::Target::Building(b) => [Thing::Building(b); 2],
-        }
+        let regiment = match t {
+            crate::Target::Unit(u) => Some(self.units[u].organization),
+            crate::Target::Building(b) => self.stood_as(b),
+        };
+        let t = Thing::from(t);
+        [t, regiment.map_or(t, Thing::Organization)]
+    }
+
+    /// Whether something of `kind` has every property in `needs`: from its
+    /// own template, or handed down by a regiment among `on`, what it's
+    /// weighed for ([movement#requirements-met-by-the-regiment]).
+    ///
+    /// [movement#requirements-met-by-the-regiment]: ../../../docs/spec/movement.toml
+    pub(crate) fn has_needs(
+        &self,
+        kind: Option<&tgdata::Kind>,
+        on: &[Thing],
+        needs: &[Id],
+    ) -> bool {
+        (needs.iter()).all(|p| {
+            kind.is_some_and(|k| k.properties.contains(p)) || self.handed_by_template(on, p)
+        })
+    }
+
+    /// Whether a regiment among `on` hands down `p` as one its template
+    /// lists.
+    fn handed_by_template(&self, on: &[Thing], p: &Id) -> bool {
+        on.iter().any(|t| match t {
+            Thing::Organization(r) => {
+                self.lists_property(&self.organizations[*r].template, p)
+                    && !self.rules.kept_from_members.contains(p)
+                    && self.keeps_own(&[*t], p)
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether `t` meets `needs`, as [`World::has_needs`] says.
+    pub(crate) fn meets(&self, t: crate::Target, needs: &[Id]) -> bool {
+        let (_, template) = self.owner_and_template(t.into()).expect("not a prop");
+        self.has_needs(self.rules.kinds.get(template), &self.weighed(t), needs)
     }
 
     /// The properties `t` holds for a time: for a unit, or a building a
@@ -199,7 +233,7 @@ impl World {
             h.by.is_some()
                 || own(h)
                 || (table.get(&h.property))
-                    .is_none_or(|e| self.qualifies(&unit.template, requires(e)))
+                    .is_none_or(|e| self.meets(crate::Target::Unit(u), requires(e)))
         })
     }
 
@@ -313,11 +347,20 @@ impl World {
                     .map(|u| &u.template);
                 std::iter::once(&o.template).chain(members).collect()
             }
-            Thing::Unit(u) => vec![&self.units[u].template],
-            Thing::Building(b) => vec![&self.buildings[b].template],
+            Thing::Unit(u) => return self.target_may_carry(crate::Target::Unit(u), property),
+            Thing::Building(b) => {
+                return self.target_may_carry(crate::Target::Building(b), property);
+            }
             Thing::Prop(_) => return false,
         };
         self.templates_carry(&templates, property)
+    }
+
+    /// [`World::can_carry`] for a unit or building.
+    pub(crate) fn target_may_carry(&self, t: crate::Target, property: &Id) -> bool {
+        let (_, template) = self.owner_and_template(t.into()).expect("not a prop");
+        let needs = self.rules.property_requires.get(property);
+        self.rules.kinds.contains_key(template) && needs.is_none_or(|n| self.meets(t, n))
     }
 
     /// Whether `property` can be on something of `templates`: the first has
@@ -367,8 +410,14 @@ impl World {
         let things = [t];
         let lost = |side| self.lost_copies(&things, property, side);
         let needs = self.rules.property_requires.get(property);
-        let on_kind = self.rules.kinds.contains_key(template)
-            && needs.is_none_or(|n| self.qualifies(template, n));
+        let on_kind = match t {
+            Thing::Unit(u) => self.target_may_carry(crate::Target::Unit(u), property),
+            Thing::Building(b) => self.target_may_carry(crate::Target::Building(b), property),
+            _ => {
+                self.rules.kinds.contains_key(template)
+                    && needs.is_none_or(|n| self.qualifies(template, n))
+            }
+        };
         let (given, _) = self.side_copies(owner, property);
         let side = match on_kind && given > lost(Some(owner)) {
             true => Some(owner),
