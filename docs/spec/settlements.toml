@@ -224,7 +224,7 @@ It stays as set through capture, any other change of side, and an upgrade, and i
 [[topic.rule]]
 id = "militia-dispatched"
 tags = ["code", "data"]
-text = '''Militia coming out posts `militia_dispatched` ("%s militia dispatched"), at most once per `DenizenDisplayGameEventTime` seconds for each building (a `UVars.tgi` setting, 5 in both games). The event is only the notice: militia still come out as often as they're needed.'''
+text = '''Militia coming out, a lair's marauders included, tells the building's own side `militia_dispatched` ("%s militia dispatched", the building's name), at most once per `DenizenDisplayGameEventTime` seconds for each building (a `UVars.tgi` setting, 5 in both games). The event is only the notice: militia still come out as often as they're needed.'''
 
 [[topic]]
 title = "Work"
@@ -396,7 +396,45 @@ A lair has an event at most every `event_time` seconds, timed only while every o
 [[topic.rule]]
 id = "lair-children"
 tags = ["code"]
-text = '''A child lair is the `spawn_ids` thing, owned by the lair's owner and facing as the lair does, at a distance picked evenly between `spawn_distance`'s two values, once per event. Up to `LairSpawnChildRetries` (10) times it picks a random direction from the lair and looks for room for the child round the point that far off, taking the first spot found; with none, the child can't be founded. The child is founded as a site ([construction](construction.toml#under-construction)), which the lair's workers come out to build ([lair-workers](#lair-workers)). Once finished it has its denizens inside at full health, and its own event time starts at once. A lair founds at most `spawn_max` children in its life: children destroyed since still count. A child is a lair in its own right, with its own events and count.'''
+text = '''A child lair is the `spawn_ids` thing, owned by the lair's owner, at a distance picked evenly between `spawn_distance`'s two values, once per event. Up to `LairSpawnChildRetries` (10) times it picks a random direction from the lair and tries to put the child near the point that far off ([lair-child-spot](#lair-child-spot), [lair-child-room](#lair-child-room)); if every try fails, the child can't be founded. The child is founded as a site ([construction](construction.toml#under-construction)), which the lair's workers come out to build ([lair-workers](#lair-workers)). Once finished it has its denizens inside at full health, and its own event time starts at once. A lair founds at most `spawn_max` children in its life: children destroyed since still count. A child is a lair in its own right, with its own events and count.'''
+
+[[topic.rule]]
+id = "lair-child-spot"
+tags = ["code", "data"]
+text = '''
+Each try first looks for a clear spot by the 33-point search a recruited unit and a building's denizens use ([clear-spot-rings](recruiting.toml#clear-spot-rings)), not a trigger's: the point itself, then four rings of eight. For a child:
+- With r the radius of the child's blocking shape (half the diagonal of a square), the rings' radius is 2r and the step between their middles r. Every lair that's founded is a square of 4, so 5.66 and 2.83, and a child can stand up to 8.5 from the point, nearer to or further from its lair than `spawn_distance` says.
+- The rings start along the way the lair faces, which is always (0, −1): lairs are `axis_locked`, and so the child faces (0, −1) too, wherever it stands. After a try whose spot was refused ([lair-child-room](#lair-child-room)), the next tries' rings start along the way from that try's point to its refused spot instead, if it was on a ring.
+- Clear means room for the child's plain shape, with no gap round it. Units of every side are in the way, the lair's own included.
+'''
+
+[[topic.rule.example]]
+given = { point = "(100.2, 100.2)", child = "SQUARE 4, tile_locked, tiles of 2" }
+then = { first = "(100, 100)", first_ring_starts = "(100, 95), (96, 96)", second_ring_starts = "(100, 92)" }
+note = "Spots after moving to the nearest half tile, as they're tested."
+
+[[topic.rule]]
+id = "lair-child-room"
+tags = ["code", "data"]
+text = '''
+The child is put down at the first [clear spot](#lair-child-spot), which must have [room to stand](objects.toml#room-conditions) as any building put up in play must:
+- a gap is kept: its shape is grown by `BuildingPaddingMeters` (2) on every side ([building-padding](objects.toml#building-padding)), and the grown shape must be on the map, on land throughout, and clear of every blocking thing: buildings, scenery that blocks, free settlement markers. Of units, only those of sides the lair's side is `ENEMY` to count now ([enemy-units-only](objects.toml#enemy-units-only));
+- near a settlement it's held to what any lair is ([other-buildings-near-settlements](#other-buildings-near-settlements)): never inside the walls line, but the rest of a settlement's or marker's zone is allowed.
+
+If it's refused there, no other spot round that point is tried: the try is used up, and the next picks a new direction. So a point close beside something often fails though there's room a little further off. Nothing else is asked of a spot: not whether anyone sees it, nor supply, nor a way to walk there.
+'''
+
+[[topic.rule]]
+id = "lair-notices"
+tags = ["code"]
+text = '''
+Only the lair's own side is told of its [events](#lair-events), so no player hears of an independent side's:
+- founding a child: nobody is told, the lair's side included;
+- a child finished: its owner gets `building_construction_complete`, as for any building ([finishing](construction.toml#finishing));
+- marauders setting out: the lair's side gets `militia_dispatched` naming the lair, as for militia ([militia-dispatched](#militia-dispatched)).
+
+Fights with marauders, and killing a lair ([lair-reward](#lair-reward)), tell the sides in them as they always do.
+'''
 
 [[topic.rule]]
 id = "lair-workers"
