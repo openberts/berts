@@ -422,7 +422,7 @@ impl Saving<'_> {
                 // A picture is shown only where its side has explored the
                 // thing.
                 bits |= 1 << slot;
-                let name = shown_as(thing, text, &listings);
+                let name = shown_as(thing, &picture.template, text, &listings);
                 *kept = Some(remembered_view(thing, name, building.constructing, picture));
             }
             if remembered.iter().any(Option::is_some) {
@@ -1056,9 +1056,10 @@ impl Saving<'_> {
         if building.uncommanded {
             thing.head.flags |= Head::UNCOMMANDED;
         }
-        let most = building.max_health();
+        // Of its own template's, as an upgrade under way isn't recorded.
+        let most = building.own_max_health();
         let share = if most > 0.0 {
-            building.health / most
+            (building.health / most).min(1.0)
         } else {
             1.0
         };
@@ -1631,18 +1632,22 @@ fn explored_tiles(file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
     }
 }
 
-/// The name `thing` is shown by ([object-display#name-line]): the one its
-/// map gives it, else its template's.
+/// The name `thing` is shown by as one of `template`
+/// ([object-display#name-line]): the one its map gives it, else that
+/// template's.
 ///
 /// [object-display#name-line]: ../../../docs/spec/object-display.toml
-fn shown_as(thing: &Thing, text: &Text, listings: &HashMap<Id, tgdata::Listing>) -> String {
+fn shown_as(
+    thing: &Thing,
+    template: &Id,
+    text: &Text,
+    listings: &HashMap<Id, tgdata::Listing>,
+) -> String {
     let map_string = (thing.actor().and_then(Actor::trailer)).and_then(|t| t.map_string.as_deref());
     if let Some(name) = text.of(map_string.unwrap_or_default()) {
         return name;
     }
-    let template = &thing.head.template;
-    (listings.get(&Id::from(template.as_str())))
-        .map_or_else(|| template.clone(), |l| l.name.clone())
+    (listings.get(template)).map_or_else(|| template.to_string(), |l| l.name.clone())
 }
 
 /// The picture of the building `thing`, shown as `name`, records, as a side
@@ -1663,7 +1668,7 @@ fn remembered_view(
         time: picture.time,
         name,
         position: [x, y],
-        template: thing.head.template.clone(),
+        template: picture.template.to_string(),
         owner: picture.owner,
         look: 0,
         health: picture.health,
@@ -2434,13 +2439,17 @@ mod tests {
         thing.head.flags = 1 << 30 | 4;
         let picture = tgsim::Picture {
             time: 12.0,
+            template: "shack".into(),
             owner: 3,
             health: 30.0,
             max_health: 40.0,
         };
         let view = remembered_view(&thing, "Hut".into(), false, &picture);
         assert_eq!(view.position, [4.0, 6.0]);
-        assert_eq!((view.name.as_str(), view.template.as_str()), ("Hut", "hut"));
+        assert_eq!(
+            (view.name.as_str(), view.template.as_str()),
+            ("Hut", "shack")
+        );
         assert_eq!((view.owner, view.health, view.max_health), (3, 30.0, 40.0));
         assert_eq!(
             (view.running, view.flags, view.progress),

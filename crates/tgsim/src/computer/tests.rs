@@ -1839,6 +1839,7 @@ fn remembers(w: &mut World, b: usize) {
     w.set_fog(tgdata::FogSetting::Explored);
     let picture = crate::Picture {
         time: w.time,
+        template: w.buildings[b].template.clone(),
         owner: w.buildings[b].owner,
         health: w.building_max_health(b),
         max_health: w.building_max_health(b),

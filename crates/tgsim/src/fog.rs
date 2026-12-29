@@ -479,6 +479,7 @@ impl World {
                 .collect();
             let picture = Picture {
                 time: self.time,
+                template: building.template.clone(),
                 owner: building.owner,
                 health: building.health,
                 max_health: self.building_max_health(b),
@@ -486,7 +487,7 @@ impl World {
             let pictured = &mut self.buildings[b].pictured;
             for p in seeing {
                 match standing {
-                    true => pictured.insert(p, picture),
+                    true => pictured.insert(p, picture.clone()),
                     false => pictured.remove(&p),
                 };
             }
@@ -764,7 +765,7 @@ mod tests {
         );
         w.buildings[0].health /= 2.0;
         w.tick();
-        let picture = w.buildings[0].pictured[&1];
+        let picture = w.buildings[0].pictured[&1].clone();
         assert_eq!(picture.owner, 2);
         assert_eq!(picture.health, w.buildings[0].health);
         // Out of sight, it's kept as it was.
@@ -777,6 +778,7 @@ mod tests {
         );
         w.tick();
         w.buildings[0].health = 1.0;
+        w.buildings[0].template = "manor".into();
         w.tick();
         assert_eq!(w.buildings[0].pictured[&1], picture);
     }

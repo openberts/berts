@@ -163,6 +163,10 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.may_cancel_construction(player, building)
             }
+            Command::Upgrade {
+                building,
+                ref template,
+            } => self.may_upgrade(player, building, template),
             Command::AirAttack { base, on, .. } => {
                 self.may_send(player, base, tgdata::AirJob::Offensive, on)
             }
@@ -431,6 +435,10 @@ impl World {
             } => self.order_repair(organization, piece),
             Command::CancelConstruction { building } => {
                 self.cancel_construction(player, building)?
+            }
+            Command::Upgrade { building, template } => {
+                self.may_upgrade(player, building, &template)?;
+                self.order_upgrade(player, building, template);
             }
             Command::AirAttack { base, at, on } => self.order_air_attack(player, base, at, on)?,
             Command::AirRecon { base, at } => self.order_air_recon(player, base, at)?,
@@ -753,7 +761,7 @@ impl World {
         };
         // Nor while it researches or recruits.
         let working = !b.queue.is_empty();
-        if b.busy() || working || b.too_hurt_to_pack(packs) {
+        if b.busy() || b.upgrading.is_some() || working || b.too_hurt_to_pack(packs) {
             return Err(Refused::Unable);
         }
         Ok(packs.seconds)
@@ -767,7 +775,7 @@ impl World {
         template: &Id,
     ) -> Result<&tgmap::Organization, Refused> {
         let b = self.standing_for(player, building)?;
-        if b.busy() {
+        if b.busy() || b.upgrading.is_some() {
             return Err(Refused::Unable);
         }
         let listed =
@@ -791,7 +799,8 @@ impl World {
     }
 
     fn may_rally(&self, player: u32, building: usize) -> Result<(), Refused> {
-        let deploys = self.standing_for(player, building)?.deploy.is_some();
+        let b = self.standing_for(player, building)?;
+        let deploys = b.deploy.is_some() && b.upgrading.is_none();
         if !deploys && !self.recruits_companies(building) {
             return Err(Refused::Unable);
         }

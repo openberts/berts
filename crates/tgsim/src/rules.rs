@@ -266,8 +266,13 @@ pub struct Rules {
     /// What each of `operations` puts down first where it's used, by id,
     /// each standing anywhere and owned by nobody.
     pub markers: HashMap<Id, Vec<tgmap::Building>>,
-    /// What each template that can be built puts up, as its site starts.
+    /// What each template that can be built or upgraded into puts up, as
+    /// its site starts.
     pub buildable: HashMap<Id, tgmap::Building>,
+    /// What each template can be upgraded into, in the order it offers
+    /// them; what stands for each is among `buildable`, or a wall's among
+    /// `wall_buildings`.
+    pub upgrades: HashMap<Id, Vec<Id>>,
     /// The templates whose buildings face the default way when they're
     /// built, however they were aimed.
     pub axis_locked: HashSet<Id>,
@@ -551,6 +556,7 @@ impl Default for Rules {
             drops: HashMap::new(),
             markers: HashMap::new(),
             buildable: HashMap::new(),
+            upgrades: HashMap::new(),
             axis_locked: HashSet::new(),
             tile_locked: HashSet::new(),
             zones: Default::default(),

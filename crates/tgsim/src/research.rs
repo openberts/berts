@@ -475,7 +475,7 @@ impl World {
     ) -> Result<&Research, Refused> {
         let b = self.standing_for(player, building)?;
         let item = (self.research_list(building).iter()).find(|r| r.technology == *technology);
-        let Some(item) = item.filter(|_| !b.busy()) else {
+        let Some(item) = item.filter(|_| !b.busy() && b.upgrading.is_none()) else {
             return Err(Refused::Unable);
         };
         match self.researchable(player, building, item) {

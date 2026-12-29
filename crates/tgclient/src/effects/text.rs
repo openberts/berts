@@ -121,6 +121,7 @@ pub(super) fn letter(
                     &looks.strings,
                     &looks.map,
                     b,
+                    &sim.0.buildings[b].template,
                 );
                 made.text.says(&name)
             }

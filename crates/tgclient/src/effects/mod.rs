@@ -17,8 +17,9 @@ mod tint;
 mod tracers;
 
 use follow::{dim, fade, follow, lay, shed, show_by_time};
+pub(crate) use notice::Seen;
 use notice::{
-    AT_WORK, Attacked, DEAD, Now, Seen, Shot, When, absolute, by_state, changes, crossed, notice,
+    AT_WORK, Attacked, DEAD, Now, Shot, When, absolute, by_state, changes, crossed, notice,
     on_shot, recrossed,
 };
 pub(crate) use numbers::DamageNumbers;
@@ -38,7 +39,7 @@ use tgmap::Map;
 use tgrender::Playing;
 use tgrender::decals::DecalCache;
 use tgrender::lines::LineCache;
-use tgsim::states::CONSTRUCTION;
+use tgsim::states::{CONSTRUCTION, STRUCTURE_UPGRADING};
 use tgsim::{Landing, Operated, ShotAt as Aim, Target};
 
 use crate::Screen;
@@ -527,7 +528,13 @@ impl Effects {
         let mut now = now;
         let mut animations = Vec::new();
         let site = now.states.contains(&Id::from(CONSTRUCTION));
-        if site {
+        let upgrading = |states: &[Id]| states.contains(&Id::from(STRUCTURE_UPGRADING));
+        // Its full health goes up as an upgrade starts, which does it no
+        // damage.
+        if upgrading(&now.states) && !upgrading(&seen.states) {
+            seen.health = now.health;
+        }
+        if site || upgrading(&now.states) {
             if now.health != seen.health {
                 seen.worked = Some(at.time);
             }
@@ -1216,6 +1223,52 @@ mod tests {
         assert_eq!(played[2], [s("dust", false)]);
         assert_eq!(played[3], []);
         assert_eq!(played[4], [s("scaffold", true), s("teardown", false)]);
+    }
+
+    #[test]
+    fn an_upgrade_takes_its_scaffold_down_on_the_new_building() {
+        // `effects#kohan-ii-building-effects`, `effects#when-constructed`
+        let upgrading = || Id::from(STRUCTURE_UPGRADING);
+        let fort = ObjectEffects {
+            entered: vec![(upgrading(), cue("scaffold"))],
+            left: vec![(upgrading(), cue("teardown"))],
+            constructed: vec![cue("flag")],
+            health: vec![health(HealthTrigger::Below, 0.8, "fire")],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([
+            (Id::from("outpost"), fort.clone()),
+            (Id::from("fort"), fort),
+        ]));
+        let mut play = |template: &str, seen: &mut Seen, health, going_up: bool| {
+            let now = Now {
+                states: going_up.then(upgrading).into_iter().collect(),
+                health,
+                shot: None,
+                weapon: None,
+                target: None,
+                applied: &[],
+                finished: true,
+                held: Vec::new(),
+                attack: Attacked::default(),
+                defended: Shot::default(),
+            };
+            effects.witness(Target::Building(0), template, seen, now, at(0.0));
+            let queued = std::mem::take(&mut effects.queued);
+            let cues = queued.iter().map(|(_, p)| p.cue.vfx.to_string());
+            cues.collect::<Vec<_>>()
+        };
+        let mut seen = Seen {
+            health: 1.0,
+            finished: true,
+            ..Seen::default()
+        };
+        // Its full health doubling is no damage, but damage since is.
+        assert_eq!(play("outpost", &mut seen, 0.5, true), ["scaffold"]);
+        assert_eq!(play("outpost", &mut seen, 0.9, true), [""; 0]);
+        assert_eq!(play("outpost", &mut seen, 0.7, true), ["fire"]);
+        let mut seen = seen.upgraded();
+        assert_eq!(play("fort", &mut seen, 1.0, false), ["teardown", "flag"]);
     }
 
     #[test]

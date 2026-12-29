@@ -15,6 +15,10 @@ impl World {
     pub(crate) fn fall(&mut self, b: usize, by: Option<u32>) {
         let now = self.time;
         let takeable = self.takeable(b);
+        // It comes to nothing whether it's taken or destroyed, but a thing
+        // that can't be only stops working.
+        let lost = by.is_some() && takeable || self.buildings[b].fighter.destructible;
+        let upgrading = lost && self.drop_upgrade(b);
         let building = &mut self.buildings[b];
         building.health = 0.0;
         building.drop_aim();
@@ -36,7 +40,10 @@ impl World {
                 self.pay_for_lair(b, self.owner(by));
             }
             self.remove(b, State::Destroyed(now));
-            self.tell_destroyed(owner, Piece::Building(b));
+            // `buildings#upgrade-cancelled`
+            if !upgrading {
+                self.tell_destroyed(owner, Piece::Building(b));
+            }
             self.set_off_death(Target::Building(b));
             // What could have been sold pays its owner as if it had been.
             if self.sells(b) {
@@ -132,6 +139,7 @@ impl World {
             .collect();
         for i in std::iter::once(b).chain(members) {
             self.drop_queue(i);
+            self.drop_upgrade(i);
             // An HQ that changes side loses its organizations.
             if let Some(hq) = self.hq_of(i) {
                 self.detach_all(hq);

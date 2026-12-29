@@ -160,7 +160,8 @@ impl World {
         let b = self.standing_for(player, building)?;
         let besieged = b.besieged.is_some() && !self.rules.economy.sell_under_siege;
         let kept = self.not_disposable(Thing::Building(building));
-        if !self.sells(building) || b.busy() || besieged || kept {
+        let busy = b.busy() || b.upgrading.is_some();
+        if !self.sells(building) || busy || besieged || kept {
             return Err(Refused::Unable);
         }
         Ok(())
@@ -172,10 +173,23 @@ impl World {
         self.rules.sellable.contains(template)
     }
 
-    /// The money a building sells for: a share of its own template's cost,
-    /// whatever was paid for it, to the nearest whole amount.
+    /// The money a building sells for: a share of its template's cost and
+    /// those of all it's an upgrade of, to the nearest whole amount
+    /// ([buildings#building-worth]).
+    ///
+    /// [buildings#building-worth]: ../../../docs/spec/buildings.toml
     pub fn sale_value(&self, building: usize) -> f32 {
-        let cost = self.site_cost(&self.buildings[building].template);
+        let mut worth = vec![&self.buildings[building].template];
+        let mut i = 0;
+        while let Some(&of) = worth.get(i) {
+            for (from, into) in &self.rules.upgrades {
+                if into.contains(of) && !worth.contains(&from) {
+                    worth.push(from);
+                }
+            }
+            i += 1;
+        }
+        let cost: f32 = worth.iter().map(|t| self.site_cost(t)).sum();
         (cost * self.rules.economy.sell_factor).round()
     }
 
@@ -225,8 +239,10 @@ impl World {
 
     /// Takes a building off the map for good, leaving it as `state`: its
     /// ground free again, with nothing queued, aimed at or besieging it,
-    /// and no supply zone. An HQ loses its organizations.
+    /// no supply zone, and its upgrade paid back. An HQ loses its
+    /// organizations.
     pub(crate) fn remove(&mut self, building: usize, state: State) {
+        self.drop_upgrade(building);
         if let Some(hq) = self.hq_of(building) {
             self.detach_all(hq);
         }

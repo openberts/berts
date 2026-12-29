@@ -2,7 +2,7 @@
 //! `docs/spec/settlements.toml`. Its workers' part in that is among their
 //! other [work](World::keep_denizens).
 
-use tgdata::{SettlementPlan, WallPiece};
+use tgdata::{Id, SettlementPlan, WallPiece};
 use tgmap::Domain;
 
 use crate::delivery::spot;
@@ -19,7 +19,8 @@ crate::hash::digest!(Round { first, backwards });
 
 impl World {
     /// Sees to each settlement's corners, and once a second has those that
-    /// need no workers for their walls start what's missing
+    /// need no workers for their walls start what's missing and upgrade
+    /// what's below their level
     /// ([settlements#walls-without-workers]).
     ///
     /// [settlements#walls-without-workers]: ../../../docs/spec/settlements.toml
@@ -35,8 +36,9 @@ impl World {
             let tended = (self.rules.regrowths).contains_key(&self.settlements[s].template);
             if due && tended && self.walled(s, b) && self.buildings[b].besieged.is_none() {
                 for place in self.wall_round(s) {
-                    if self.wall_there(s, place).is_none() {
-                        self.start_wall(s, b, place);
+                    match self.wall_there(s, place) {
+                        Some(_) => _ = self.start_wall_upgrade(s, b, place),
+                        None => _ = self.start_wall(s, b, place),
                     }
                 }
             }
@@ -60,6 +62,45 @@ impl World {
     pub(crate) fn is_corner(&self, s: usize, place: usize) -> bool {
         (self.plan_of(s).and_then(|p| p.places.get(place)))
             .is_some_and(|p| p.piece == WallPiece::Corner)
+    }
+
+    /// The level the piece of `template` at a wall place of the settlement
+    /// at `s` is of: the highest of those that share it.
+    fn wall_level(&self, s: usize, place: usize, template: &Id) -> Option<usize> {
+        let plan = self.plan_of(s)?;
+        let kind = plan.places.get(place)?.piece as usize;
+        (plan.levels.iter()).rposition(|l| l.pieces[kind].as_ref() == Some(template))
+    }
+
+    /// What the piece at a wall place of a settlement at `level` is made of.
+    fn piece_at_level(&self, s: usize, place: usize, level: usize) -> Option<&Id> {
+        let plan = self.plan_of(s)?;
+        let kind = plan.places.get(place)?.piece as usize;
+        plan.levels.get(level)?.pieces[kind].as_ref()
+    }
+
+    /// Starts upgrading the standing piece at a wall place of the
+    /// settlement at `s`, centred on the building at `b`, if it's of a
+    /// lower level's: free, and straight to the settlement's own. Returns
+    /// whether it did ([settlements#when-walls-stand]).
+    ///
+    /// [settlements#when-walls-stand]: ../../../docs/spec/settlements.toml
+    pub(crate) fn start_wall_upgrade(&mut self, s: usize, b: usize, place: usize) -> bool {
+        let level = (self.plan_of(s)).and_then(|p| p.level_of(&self.buildings[b].template));
+        let Some((level, piece)) = level.zip(self.wall_there(s, place)) else {
+            return false;
+        };
+        let wall = &self.buildings[piece];
+        if wall.gone() || wall.going_up() {
+            return false;
+        }
+        let into = self.piece_at_level(s, place, level).cloned();
+        let below = (self.wall_level(s, place, &wall.template)).is_some_and(|l| l < level);
+        let Some(into) = into.filter(|into| below && *into != wall.template) else {
+            return false;
+        };
+        self.start_upgrade(piece, into, 0.0);
+        true
     }
 
     /// The piece at a wall place of the settlement at `s`, a site or a
@@ -138,7 +179,8 @@ impl World {
     }
 
     /// Has each corner of the settlement at `s`, centred on the building at
-    /// `b`, come or go as a piece beside it is put up or leaves the map
+    /// `b`, come, go or be upgraded as a piece beside it is put up, is
+    /// upgraded or leaves the map
     /// ([settlements#wall-corners]).
     ///
     /// [settlements#wall-corners]: ../../../docs/spec/settlements.toml
@@ -146,7 +188,7 @@ impl World {
         let count = self.settlements[s].walls.len();
         let now: Vec<Option<usize>> = (0..count).map(|p| self.wall_there(s, p)).collect();
         let ids = (now.iter())
-            .map(|p| p.map(|i| self.buildings[i].id))
+            .map(|p| p.map(|i| (self.buildings[i].id, self.buildings[i].template.clone())))
             .collect::<Vec<_>>();
         let id = self.settlements[s].id;
         let before = self.walls_seen.insert(id, ids.clone());
@@ -170,8 +212,33 @@ impl World {
                 None if !alone && self.walled(s, b) => {
                     self.put_up_wall(s, b, place);
                 }
+                Some(corner) if !alone => self.raise_corner(s, b, place, corner),
                 _ => {}
             }
+        }
+    }
+
+    /// Upgrades the piece `corner` at a corner of the settlement at `s`,
+    /// centred on the building at `b`, at once, if it's of a lower level
+    /// than the settlement and those beside it, to the lower of theirs.
+    fn raise_corner(&mut self, s: usize, b: usize, place: usize, corner: usize) {
+        let count = self.settlements[s].walls.len();
+        let level_at = |place: usize| {
+            let piece = &self.buildings[self.wall_there(s, place)?];
+            self.wall_level(s, place, &piece.template)
+        };
+        let beside = [(place + count - 1) % count, (place + 1) % count];
+        let lower = beside.into_iter().filter_map(level_at).min();
+        let own = (self.plan_of(s)).and_then(|p| p.level_of(&self.buildings[b].template));
+        let to = lower.zip(own).map(|(lower, own)| lower.min(own));
+        let piece = &self.buildings[corner];
+        if piece.gone() || piece.constructing || level_at(place) >= to {
+            return;
+        }
+        let into = to.and_then(|to| self.piece_at_level(s, place, to)).cloned();
+        if let Some(into) = into {
+            self.buildings[corner].upgrading = None;
+            self.become_upgraded(corner, &into);
         }
     }
 

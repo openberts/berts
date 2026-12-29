@@ -130,6 +130,8 @@ pub(crate) struct Detail {
     pub(crate) stockpile: bool,
     /// The thing shown alone, as the fog tells whether it's seen now.
     pub(crate) seen_as: Option<Target>,
+    /// The template of the building shown, which an upgrade changes.
+    pub(crate) building: Option<Id>,
     /// Who holds what's shown, which a trigger's hand-over changes.
     pub(crate) owners: Vec<u32>,
     /// What has the queue shown, if anything shown has one.

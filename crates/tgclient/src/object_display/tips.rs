@@ -106,10 +106,11 @@ impl Teller<'_> {
     fn building_tip(&self, b: usize) -> Vec<String> {
         let sim = self.sim;
         let building = &sim.buildings[b];
+        let template = (self.fog).map_or(&building.template, |f| f.template(sim, b));
         let remembered = self.fog.and_then(|f| f.remembered_health(b));
         let (now, full) = remembered.unwrap_or_else(|| measure(sim, Fill::Building(b)));
         let mut lines = vec![
-            self.name(&building.template),
+            self.name(template),
             self.health(now, full, building.fighter.health),
         ];
         let seen = self
@@ -130,8 +131,8 @@ impl Teller<'_> {
             lines.extend(self.given(&building.template));
             lines.extend(self.properties(building_holder(sim, b)));
         }
-        lines.extend(self.faction(&building.template, building.owner));
-        lines.extend(self.described(&building.template));
+        lines.extend(self.faction(template, building.owner));
+        lines.extend(self.described(template));
         lines
     }
 

@@ -7,7 +7,7 @@ use tgmap::{Domain, Map, Obstacle, Pathing, Role, TerrainIndex, Tile};
 
 use crate::{
     Building, Fate, Fog, Mind, Order, Organization, Outcome, Picture, Rules, Sides, State,
-    Supplying, Trailer, Treasury, TurretAim, Unit, World, normalised, wrap,
+    Supplying, Trailer, Treasury, TurretAim, Unit, World, normalised,
 };
 
 /// [`World::holdings`] from each placed object's role, owner and template.
@@ -133,6 +133,7 @@ impl World {
                 for (player, r) in saved {
                     let picture = Picture {
                         time: r.time,
+                        template: r.template.as_str().into(),
                         owner: r.owner,
                         health: r.health.min(r.max_health),
                         max_health: r.max_health,
@@ -149,6 +150,7 @@ impl World {
                 } else if standing && !building.pictured.contains_key(player) {
                     let picture = Picture {
                         time: self.time,
+                        template: building.template.clone(),
                         owner: building.owner,
                         health: building.health,
                         max_health,
@@ -686,12 +688,7 @@ impl World {
                 facing: b.facing,
                 fired_ago: vec![f32::INFINITY; b.fighter.weapons.len()],
                 aimed: vec![None; b.fighter.weapons.len()],
-                turrets: (b.fighter.turrets.iter())
-                    .map(|t| TurretAim {
-                        yaw: wrap(t.start),
-                        idle: 0.0,
-                    })
-                    .collect(),
+                turrets: TurretAim::at_rest(&b.fighter),
                 fighter: b.fighter.clone(),
                 health,
                 health_factor: 1.0,
@@ -729,6 +726,7 @@ impl World {
                 properties: Vec::new(),
                 created: self.time,
                 constructing: false,
+                upgrading: None,
                 stored: b.states.clone(),
                 walkers: crate::Walkers::saved(stored(crate::states::UNLOADING)),
                 airbase: crate::Airbase {
@@ -816,6 +814,7 @@ mod tests {
         let pictured = &w.buildings[0].pictured;
         let picture = Picture {
             time: 3.0,
+            template: "house".into(),
             owner: 3,
             health: 50.0,
             max_health: 50.0,
@@ -823,7 +822,7 @@ mod tests {
         assert_eq!(pictured.get(&1), Some(&picture));
         assert!(!pictured.contains_key(&2));
         // One's taken as it stands now.
-        let now = pictured[&3];
+        let now = &pictured[&3];
         assert_eq!((now.owner, now.health), (2, w.buildings[0].health));
     }
 

@@ -87,6 +87,7 @@ command_ids! {
     TeamRequestActor = "team_request_actor",
     TeamRequestResources = "team_request_resources",
     Unpack = "unpack",
+    Upgrade = "upgrade",
 }
 
 impl From<&str> for CommandId {

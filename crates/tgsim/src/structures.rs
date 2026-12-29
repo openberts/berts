@@ -23,11 +23,7 @@ impl World {
             return false;
         };
         let centre = &self.buildings[b];
-        let plan = self.rules.zones.plans.get(&self.settlements[s].template);
-        let level = plan.and_then(|p| Some(&p.levels[p.level_of(&centre.template)?]));
-        centre.standing()
-            && centre.besieged.is_none()
-            && level.is_some_and(|l| self.places_taken(s).len() < l.max_structures)
+        centre.standing() && centre.besieged.is_none() && self.has_places(s)
     }
 
     /// The structures the settlement at `s` has, by index into
@@ -40,6 +36,31 @@ impl World {
         (0..self.buildings.len())
             .filter(|&i| ids.contains(&self.buildings[i].id) && self.building_on_map(i))
             .collect()
+    }
+
+    /// Whether the settlement at `s` has all the structures its level lets
+    /// it, none of them still a site, so that its centre can be upgraded
+    /// ([buildings#upgrade-offered]).
+    ///
+    /// [buildings#upgrade-offered]: ../../../docs/spec/buildings.toml
+    pub(crate) fn built_up(&self, s: usize) -> bool {
+        let taken = self.places_taken(s);
+        self.most_structures(s).is_some_and(|most| {
+            taken.len() >= most && !taken.iter().any(|&i| self.buildings[i].constructing)
+        })
+    }
+
+    /// Whether the settlement at `s` has fewer structures than its level
+    /// lets it.
+    pub(crate) fn has_places(&self, s: usize) -> bool {
+        (self.most_structures(s)).is_some_and(|most| self.places_taken(s).len() < most)
+    }
+
+    /// How many structures the settlement at `s` may have at its level.
+    fn most_structures(&self, s: usize) -> Option<usize> {
+        let plan = self.rules.zones.plans.get(&self.settlements[s].template)?;
+        let centre = &self.buildings[self.centre_of(s)?];
+        Some(plan.levels[plan.level_of(&centre.template)?].max_structures)
     }
 
     /// The structures the settlement at `s` builds, in its menu's order,

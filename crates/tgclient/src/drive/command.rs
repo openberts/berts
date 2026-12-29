@@ -27,6 +27,8 @@ const PICKER: &str = "formation.picker";
 const RECRUIT: &str = "action.recruit";
 /// The button that opens a settlement's menu of structures.
 const STRUCTURES: &str = "action.build-structure";
+/// What the names of a building's Upgrade buttons start with.
+const UPGRADES: &str = "action.upgrade";
 
 /// A thing by its id, or the player's first of a template.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -97,6 +99,8 @@ pub(super) enum Order {
     },
     /// Has a building research a technology from its menu.
     Research { technology: String, building: Thing },
+    /// Has a building upgraded into another.
+    Upgrade { template: String, building: Thing },
     /// Selects organizations and presses the formation button for one of
     /// the formations they offer.
     Formation {
@@ -152,12 +156,12 @@ pub(super) struct Given {
     /// What it's for: things by id, or one of yours by template.
     pub(super) things: Vec<Thing>,
     /// What they're to do: `select`, or one of their `orders`, such as
-    /// `move`, `kill`, `unpack`, `recruit`, `research`, `build` or
-    /// `formation`.
+    /// `move`, `kill`, `unpack`, `recruit`, `research`, `build`,
+    /// `upgrade` or `formation`.
     #[serde(rename = "do")]
     pub(super) act: String,
-    /// What it takes, for `recruit`, `research`, `build` and `formation`:
-    /// the template, technology or formation.
+    /// What it takes, for `recruit`, `research`, `build`, `upgrade` and
+    /// `formation`: the template, technology or formation.
     #[serde(default)]
     pub(super) what: Option<String>,
     /// Where it goes, for what takes a place or a thing, such as `move`,
@@ -194,6 +198,10 @@ impl Given {
             },
             "research" => Order::Research {
                 technology: what()?,
+                building: one()?,
+            },
+            "upgrade" => Order::Upgrade {
+                template: what()?,
                 building: one()?,
             },
             "build" => Order::Build {
@@ -347,6 +355,12 @@ impl Player<'_> {
                 self.choose("action.research", &slug(technology))?;
                 Ok(Value::Null)
             }
+            Order::Upgrade { template, building } => {
+                self.select(std::slice::from_ref(building))?;
+                let button = format!("{UPGRADES}.{}", slug(template));
+                self.back_out(&button)?;
+                self.press(&button, Mouse::Left)
+            }
             Order::Formation { formation, things } => self.formation(formation, things),
         }
     }
@@ -465,6 +479,11 @@ impl Player<'_> {
             "recruit" => entry(RECRUIT),
             "research" => entry("action.research"),
             "build" => entry(self.build_menu()?),
+            "upgrade" => {
+                let button = format!("{UPGRADES}.{}", what()?);
+                self.back_out(&button)?;
+                Ok(button)
+            }
             "formation" => Ok(format!("formation.{}", what()?)),
             act => {
                 let button = format!("action.{}", slug(act));
@@ -1002,6 +1021,23 @@ mod tests {
             .collect();
         let menu = [STRUCTURES, "action.build-structure.quarry"];
         assert_eq!(pressed, ["action.cancel", menu[0], menu[1]]);
+    }
+
+    #[test]
+    fn a_building_is_upgraded_by_the_button_for_what_it_becomes() {
+        let mut seen = match_of(json!([{"section": "mine", "kind": "building",
+            "template": "outpost", "id": 7, "at": [10.0, 10.0], "moving": false}]));
+        seen["buttons"] = json!([{"id": "action.upgrade.human-fort"}]);
+        let fake = Fake::new(seen);
+        let order = json!({"things": [7], "do": "upgrade", "what": "human_fort"});
+        let command = Command::read(json!({"orders": [order]})).unwrap();
+        let order = command.orders[0].order().unwrap();
+        Player { game: &fake }.give(&order).unwrap();
+        let asked = fake.asked.borrow();
+        let pressed: Vec<&Value> = (asked.iter().filter(|r| r["request"] == "press"))
+            .map(|r| &r["button"])
+            .collect();
+        assert_eq!(pressed, ["action.upgrade.human-fort"]);
     }
 
     /// The right clicks asked for, by what they were on.

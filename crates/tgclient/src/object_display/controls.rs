@@ -66,7 +66,13 @@ struct Described {
 /// Each part of the display of `mode` that can be used.
 fn described(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Vec<Described> {
     let organization = |r| organization_name(sim, &looks.names, &looks.strings, &looks.map, r);
-    let building = |b| building_name(sim, &looks.names, &looks.strings, &looks.map, b);
+    let building = |b: usize| {
+        let template = detail
+            .building
+            .as_ref()
+            .unwrap_or(&sim.buildings[b].template);
+        building_name(sim, &looks.names, &looks.strings, &looks.map, b, template)
+    };
     let template = |t: &str| template_name(&looks.names, t);
     let mut out = Vec::new();
     let mut part = |part, id: String, words: String, does| {

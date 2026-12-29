@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::{MapObject, Playing};
+use tgsim::states::{CONSTRUCTION, STRUCTURE_UPGRADING};
 use tgsim::{Attack, Landing, Operated, Scripted, Target, World};
 
 use crate::sound::Spot;
@@ -15,7 +16,7 @@ use super::{Aim, Effects, Scenery, Source};
 
 /// What a view's thing was last seen doing, to notice the events of.
 #[derive(Component, Default)]
-pub(super) struct Seen {
+pub(crate) struct Seen {
     pub(super) shot: Option<(f32, usize)>,
     /// As a unit, the last of its attacks, and whether its end's been seen.
     pub(super) attack: Option<(Attack, bool)>,
@@ -35,6 +36,23 @@ pub(super) struct Seen {
     pub(super) at_work: bool,
     /// The second of the match it last looked in, as a site.
     pub(super) looked: Option<u64>,
+}
+
+impl Seen {
+    /// What was seen of a building, for the new model it's drawn with once
+    /// it's upgraded: nothing that plays on it does yet, but what the
+    /// upgrade started ends on it.
+    pub(crate) fn upgraded(self) -> Seen {
+        let ends = [CONSTRUCTION, STRUCTURE_UPGRADING, AT_WORK].map(Id::from);
+        let mut states = self.states;
+        states.retain(|s| ends.contains(s));
+        Seen {
+            states,
+            finished: false,
+            held: Vec::new(),
+            ..self
+        }
+    }
 }
 
 /// When something happened: in seconds played and game time.

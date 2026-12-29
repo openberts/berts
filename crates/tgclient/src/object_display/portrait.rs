@@ -5,7 +5,7 @@ use tgrender::MapAssets;
 use tgrender::portrait::{Sitter, Stage};
 use tgsim::World;
 
-use super::{Actor, Looks, Mode, Showing};
+use super::{Actor, Detail, Looks, Mode, Showing};
 use crate::{Drawn, Leaders, Screen, Sim};
 
 /// How much brighter a banner's plate shows in a portrait than its owner's
@@ -32,11 +32,12 @@ pub(super) const PORTRAIT_DENSITY: f32 = 2.1;
 /// its owner: a building's own, or an organization's primary slot's, which for
 /// an HQ is the building once it's unpacked. None for an organization with no
 /// such slot, and for several things.
-fn portrayed(sim: &World, looks: &Looks, mode: &Mode) -> Option<(String, u32)> {
+fn portrayed(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Option<(String, u32)> {
     match mode.actor()? {
         Actor::Building(b) => {
             let building = &sim.buildings[*b];
-            Some((building.template.to_string(), building.owner))
+            let template = detail.building.as_ref().unwrap_or(&building.template);
+            Some((template.to_string(), building.owner))
         }
         Actor::Unit(r, u) => Some((
             sim.units[*u].template.to_string(),
@@ -111,9 +112,8 @@ pub fn portray(
     mut asked: bevy::ecs::system::Local<Option<(Sitter, Alone)>>,
     suns: Query<&Transform, MatchSun>,
 ) {
-    let mode = showing.now.as_ref().map(|(mode, _)| mode);
-    let wanted = mode.and_then(|mode| {
-        let (template, owner) = portrayed(&sim.0, &looks, mode)?;
+    let wanted = showing.now.as_ref().and_then(|(mode, detail)| {
+        let (template, owner) = portrayed(&sim.0, &looks, mode, detail)?;
         // Each thing shown on its own gets a portrait afresh, where a
         // organization keeps one that's already up.
         let alone = match mode {

@@ -282,12 +282,16 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             (id, made.collect())
         })
         .collect();
-    // What anything raised lists to build, and settlements do.
+    // What anything raised lists to build, and settlements do, and what's
+    // upgraded into.
+    let upgrades = game.upgrades();
     let builds = (raisable.values())
         .flat_map(|r| &r.members)
         .filter_map(|m| m.fighter.as_ref())
         .flat_map(|f| &f.builds)
-        .chain(&raising.zone_rules().structures);
+        .chain(&raising.zone_rules().structures)
+        .chain(upgrades.values().flatten())
+        .filter(|t| !raising.zone_rules().wall_pieces.contains(t));
     let mut buildable = HashMap::new();
     for t in builds {
         if let hash_map::Entry::Vacant(entry) = buildable.entry(t.clone()) {
@@ -413,6 +417,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         drops,
         markers,
         buildable,
+        upgrades,
         axis_locked: game.axis_locked(),
         tile_locked: game.tile_locked(),
         zones: raising.zone_rules().clone(),

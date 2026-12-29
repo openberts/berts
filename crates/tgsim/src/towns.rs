@@ -121,6 +121,7 @@ impl World {
                 // Refused only for one that isn't its owner's site.
                 _ = self.cancel_construction(building.owner, i);
             } else if self.sells(i) {
+                self.drop_upgrade(i);
                 self.sell(i);
             }
         }

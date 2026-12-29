@@ -522,10 +522,15 @@ pub(crate) fn told(
             builder,
             template,
         } if ours(player) => {
-            let said = look.said(
-                "construct_error_affording|ss",
-                "Insufficient funds for %s. Requires %s.",
-            );
+            let upgrades = match builder {
+                tgsim::Piece::Building(b) => sim.upgrades_into(b, &template),
+                _ => false,
+            };
+            let key = match upgrades {
+                true => "construct_error_affording_upgrade|ss",
+                false => "construct_error_affording|ss",
+            };
+            let said = look.said(key, "Insufficient funds for %s. Requires %s.");
             let cost = sim.site_cost(&template).ceil().to_string();
             let text = fill(&said, &[&look.name(template.as_str()), &cost]);
             Told::Line("GENERIC_ERROR", text, at(builder.into()))

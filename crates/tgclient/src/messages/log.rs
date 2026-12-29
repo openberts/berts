@@ -134,7 +134,9 @@ impl Look {
     }
 
     pub(crate) fn building(&self, sim: &World, b: usize) -> String {
-        crate::object_display::building_name(sim, &self.names, &self.strings, &self.map, b)
+        let template = &sim.buildings[b].template;
+        let (names, strings) = (&self.names, &self.strings);
+        crate::object_display::building_name(sim, names, strings, &self.map, b, template)
     }
 
     /// An HQ's name: its building's, numbered as its organization is,

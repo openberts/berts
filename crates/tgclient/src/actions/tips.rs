@@ -13,10 +13,10 @@ use crate::ui::Marked;
 use crate::{Local, Selection, Sim};
 
 use super::aim::{Struck, attack_at};
-use super::layout::builds;
+use super::layout::{builds, upgrades};
 use super::looks::{Looks, Quantity, look_of};
 use super::menu::{Action, Actions, Contents, From};
-use super::press::bound;
+use super::press::{Lists, bound};
 use super::{Aim, Entry, Give, ORDERS, Page, Refusal, Shown, Slot};
 
 /// What the tooltip says: the button's name, what it does, a table of
@@ -158,6 +158,14 @@ pub(crate) fn previewed(
             unpacking.map(Previewed::Unpack)
         }
         Some(Entry::Build(i) | Entry::Structure(i)) => built(i).map(Previewed::Build),
+        // What it does now counts until the new building stands
+        // ([economy#upgrade-preview]).
+        //
+        // [economy#upgrade-preview]: ../../../../docs/spec/economy.toml
+        Some(Entry::Upgrade(i)) => {
+            let into = upgrades(sim, building).get(i);
+            into.cloned().map(Previewed::Build)
+        }
         _ => match page {
             Page::Placing(i) | Page::PlacingStructure(i) => built(i).map(Previewed::Build),
             Page::Aiming(Aim::Unpack) => unpacking.map(Previewed::Unpack),
@@ -405,6 +413,11 @@ impl Grounds<'_> {
                     notes.extend(b.notes.iter().cloned());
                 }
             }
+            Entry::Upgrade(i) => {
+                if let Some(b) = looks.upgrade(sim, building, i) {
+                    table.extend(b.economy.iter().cloned());
+                }
+            }
             Entry::Recruit(i) => {
                 let mut economy = menu[i].economy.clone();
                 // What it costs here, shown rounded up as it's charged.
@@ -438,7 +451,14 @@ impl Grounds<'_> {
             (false, Some(why), _) => Some(why),
             (false, None, _) => Some(look.disabled.clone().unwrap_or("Not yet".into())),
         };
-        let names = bound(entry, page, (menu, &builds, &looks.team), list);
+        let lists = Lists {
+            menu,
+            builds: &builds,
+            upgrades: upgrades(sim, building),
+            team: &looks.team,
+            researches: list,
+        };
+        let names = bound(entry, page, lists);
         let by_slot = super::widget(slot);
         let key = names
             .iter()

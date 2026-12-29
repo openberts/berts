@@ -109,6 +109,8 @@ const SALLY_FORTH: CommandId = CommandId::SallyForth;
 const RECALL: CommandId = CommandId::Recall;
 /// The command whose button opens a settlement's menu of structures.
 const BUILD_STRUCTURE: CommandId = CommandId::BuildStructure;
+/// The command whose buttons upgrade a building, one for each it can become.
+const UPGRADE: CommandId = CommandId::Upgrade;
 /// The command that takes away the selected flare.
 const CANCEL_FLARE: CommandId = CommandId::CancelFlare;
 /// The command that sets where what a building commissions moves on to.
@@ -390,7 +392,9 @@ pub enum Entry {
     Build(usize),
     /// Index into the structures the selected settlement builds.
     Structure(usize),
-    /// Calls off the selected building site.
+    /// Index into what the selected building can be upgraded into.
+    Upgrade(usize),
+    /// Calls off the selected building site, or the building's upgrade.
     CancelSite,
     /// Takes away the player's selected flare.
     CancelFlare,

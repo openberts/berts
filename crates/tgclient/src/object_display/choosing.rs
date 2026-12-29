@@ -12,6 +12,7 @@ use super::{
     Actor, Detail, Looks, MAX_SELECTED, MAX_SLOTS, Mode, Place, Recruiter, Showing, ShownAlone,
     Tint, owning,
 };
+use crate::fog::Fog;
 use crate::{Local, Selection, Sim, banners};
 
 /// The mode the selection calls for the display to show in.
@@ -258,6 +259,7 @@ fn detail(
     local: Option<u32>,
     mode: &Mode,
     shown: &[(Id, Tint)],
+    fog: Option<&Fog>,
 ) -> Detail {
     let (recruiter, queued) = queue_shown(sim, local, mode);
     let slots: Vec<Place> = shown_hq(sim, hqs, mode).map_or(Vec::new(), |hq| {
@@ -303,6 +305,13 @@ fn detail(
         Some(&Actor::Unit(_, u)) => Some(Target::Unit(u)),
         Some(&Actor::Flare(_)) | None => None,
     };
+    let building = match mode.actor() {
+        Some(&Actor::Building(b)) => {
+            let template = fog.map_or(&sim.buildings[b].template, |f| f.template(sim, b));
+            Some(template.clone())
+        }
+        _ => None,
+    };
     let owners = match mode.actor() {
         Some(&Actor::Building(b)) => vec![sim.buildings[b].owner],
         Some(&Actor::Unit(r, _)) => vec![sim.organizations[r].owner],
@@ -315,6 +324,7 @@ fn detail(
         members,
         stockpile,
         seen_as,
+        building,
         owners,
         recruiter,
         queued,
@@ -348,6 +358,7 @@ pub fn choose(
     sim: Res<Sim>,
     local: Res<Local>,
     looks: Res<Looks>,
+    fog: Option<Res<Fog>>,
     mut alone: ResMut<ShownAlone>,
     mut showing: ResMut<Showing>,
 ) {
@@ -379,7 +390,7 @@ pub fn choose(
             }
             _ => &[],
         };
-        let detail = detail(&sim.0, &hqs, &looks, local.0, &m, shown);
+        let detail = detail(&sim.0, &hqs, &looks, local.0, &m, shown, fog.as_deref());
         (m, detail)
     });
     // Who plays decides what owners are called.
@@ -395,6 +406,7 @@ pub fn choose(
                     && was.stockpile == now.stockpile
                     && was.members == now.members
                     && was.seen_as == now.seen_as
+                    && was.building == now.building
                     && was.owners == now.owners
                     && was.queued == now.queued
             }
