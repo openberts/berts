@@ -167,7 +167,7 @@ text = '''The match uses the side's handicap as the lobby leaves it. A map can g
 [[topic.rule]]
 id = "no-map-handicaps"
 tags = ["data"]
-text = '''No shipped map sets one: the field is empty for every player in all of AA's 80 maps and all of Kohan II's, campaign maps included. So a side starts with no handicap unless the lobby gives it one, and campaign missions have none.'''
+text = '''No shipped map sets one: the field is empty for every side of every map in both games, campaign maps included. So a side starts with no handicap unless the lobby gives it one, and campaign missions have none.'''
 
 [[topic.rule]]
 id = "no-handicap-is-medium"
@@ -275,7 +275,7 @@ So in AA a side on Easy pays a quarter more for its recruits and its things have
 | Hard | × 0.7 |
 | Impossible | × 0.4 |
 
-What isn't paid by a settlement, a centre's upgrades and what companies build, costs the same on any of them.
+What isn't paid by a settlement costs the same on any of them: upgrades, whether of a centre, a structure or a mine, and what companies build.
 '''
 
 [[topic]]
