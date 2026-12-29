@@ -76,4 +76,4 @@ title = "Windows from the menu"
 [[topic.rule]]
 id = "over-the-menu"
 tags = ["code", "game", "guess"]
-text = '''Options covers the whole screen, hiding the menu, and closing it returns to the menu. Load and Save open their dialogs over the menu, which stays up and shows dimly through the dialog's dark fill; closing them returns to the menu. Connection Status opens the connection dialog ([multiplayer](multiplayer.toml#connection-dialog-opens)) without closing the menu (the guess: that it's drawn over it).'''
+text = '''Options opens over the menu, which stays up beneath: AA's covers the whole screen, hiding it, and Kohan II's leaves [a margin](options.toml#margin-shows-behind). Closing it returns to the menu. Load and Save open their dialogs over the menu, which stays up and shows dimly through the dialog's dark fill; closing them returns to the menu. Connection Status opens the connection dialog ([multiplayer](multiplayer.toml#connection-dialog-opens)) without closing the menu (the guess: that it's drawn over it).'''

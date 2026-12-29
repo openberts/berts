@@ -250,7 +250,7 @@ text = '''Both start from `UVars.tgi`; a value the player saved, or one given on
 [[topic.rule]]
 id = "apply-on-ok"
 tags = ["code", "guess"]
-text = '''Like the sliders, the switches take effect when the dialog's Ok is pressed, all together; Cancel leaves the old values.'''
+text = '''Unlike the [volume sliders](options.toml#volume-position), which are heard as they move, the switches take effect when the dialog's Ok is pressed, all together; Cancel leaves the old values.'''
 
 [[topic.rule]]
 id = "fx-slider"
