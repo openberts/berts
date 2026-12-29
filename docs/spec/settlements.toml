@@ -570,10 +570,12 @@ id = "wall-damage-shared"
 tags = ["code", "data"]
 text = '''
 A hit on one piece of a settlement's wall hurts the pieces beside it as well:
-- The next segment or gate on each side, looking past one corner piece, takes a hit too: the settlement's `wall_neighbor_damage_factor` (1.0 in stock data) × the damage before the struck piece's resistances, which don't count, less the neighbour's own resistances. It goes no further than those two.
+- The next segment or gate on each side, looking past one corner piece, takes a hit too, of the settlement's `wall_neighbor_damage_factor` (1.0 in stock data) × the damage the struck piece takes: the finished amount, after that piece's defense and resistance and the minimum of 1 ([main-damage](combat.toml#main-damage)). The neighbour's own defense and resistance don't come off, and no minimum is applied again, so in stock data all three pieces lose the same health. It goes no further than those two.
+- Main and additive damage each spread this way, additive after the struck piece's resistance alone. The neighbours aren't tested against the effect's `targets`.
+- Damage over time from a property a piece holds spreads as well, but there each piece's own resistance applies to its share.
 - That's a hit in its own right, by the same attacker and with the same kind of damage: it brings the neighbour under siege, sets off what being hit sets off (`REVERSE_ABILITY` included), and earns the attacker the kill if the neighbour falls. The ability's other effects aren't repeated on it.
 - Sites take it and pass it on like finished pieces. A piece already destroyed does neither, and the hit doesn't look past it or past an empty place. One that falls to the hit itself still passes it on.
-- Only a direct hit spreads, whoever's it is: one from an ability with an `area` or a `volley_area` doesn't, and may hit the neighbours itself.
+- Of attacks and spells, only a direct hit spreads, whoever's it is: one from an ability with an `area` or a `volley_area` doesn't, and may hit the neighbours itself.
 - Shadow's factor is 0. Its wall is `connected_wall`, and there the first piece brought to no health takes the whole ring down with it.
 '''
 

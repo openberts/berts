@@ -1627,12 +1627,12 @@ only = ["k2"]
 checked = ["k2"]
 text = '''
 On the near part of a siege the company's route may go through the besieged settlement's walls, at a price ([route-wall-cost](movement.toml#route-wall-cost)), and the pieces it would go through are the ones it attacks:
-- They're the besieged settlement's pieces, segments, gates and corners, sites included, standing on the tiles crossed by straight lines from the leader through the rest of the route's points, in the order they're crossed.
-- A piece with an empty place right beside it on the ring, a corner's place counting, is dropped: the wall is already open there.
-- For each piece left, the next segment or gate on each side of it, looking past one corner, is added in front of all the others if it isn't among them, the one earlier round the ring ([wall-shape](settlements.toml#wall-shape)) foremost.
+- They're the besieged settlement's `targetable` pieces, sites included, standing on the tiles crossed by straight lines from the leader through the rest of the route's points, in the order they're crossed. Every stock corner is `targetable = false`, so corners never count, though the route may go through one. Nor does a destroyed piece, which stops blocking its tiles as it dies ([wrecks](objects.toml#blocking-while-dying)).
+- A piece with an empty place right beside it on the ring, a corner's place counting, is dropped: the wall is already open there. A place is empty once its piece has left the map; while a destroyed one's wreck lies there it isn't.
+- For each piece left, the next segment or gate on each side of it, looking past one corner but not past a wreck or an empty place, is added in front of all the others if it isn't among them, a destroyed one whose wreck is still there included, the one earlier round the ring ([wall-shape](settlements.toml#wall-shape)) foremost.
 - They're worked out when the near part starts, and again whenever the attack is taken up after a fight. Otherwise it's only when the route has changed and more than `SiegeMinimumListRefreshSeconds` (2) have passed since the last time.
 
-It engages the first in that order that is both within reach (the distance from the company's position to the piece's centre no more than its control zone's radius plus its own radius and the piece's) and touching its control zone. With none, it goes on along its route. So whether it breaks in or goes round by a gap is settled only by which route is cheaper, and a settlement with no walls is besieged with nothing in the way.
+It engages the first in that order that is both within reach (the distance from the company's position to the piece's centre no more than its control zone's radius plus the bounding radii of its own soft shape and the piece's) and touching its control zone. A company's own soft shape is the `Organization` template's circle, radius 1 whatever its size or members; a stock segment's or gate's is its 4 by 1.6 rectangle, bounding radius 2.15; so with a `control_range` of 14 that's 17.15. With none, it goes on along its route. So whether it breaks in or goes round by a gap is settled only by which route is cheaper, and a settlement with no walls is besieged with nothing in the way.
 '''
 
 [[topic.rule]]
@@ -1642,10 +1642,10 @@ only = ["k2"]
 checked = ["k2"]
 text = '''
 Engaging a piece of wall is an engagement like any other: the whole company stops and fights, and its units pick their own targets ([picking targets](#picking-targets)).
-- While any piece [in the way](#siege-walls-in-way) is up, a unit may pick any piece of an enemy's wall among its candidates, in the way or not. A piece ranks as any unarmed thing that can be destroyed, tier 2 ([target-tiers](#target-tiers)), so any armed enemy near is fought first.
-- Until the last of them is down, the target of the siege has no rank as the attack target: an unarmed one, such as the centre, is no more to a unit than a piece of wall is.
+- While any piece [in the way](#siege-walls-in-way) is still on the map, a wreck included, a unit may pick any piece of an enemy's wall among its candidates, in the way or not. A piece ranks as any unarmed thing that can be destroyed, tier 2 ([target-tiers](#target-tiers)), so any armed enemy near is fought first.
+- Until the last of them has left the map, the target of the siege has no rank as the attack target: an unarmed one, such as the centre, is no more to a unit than a piece of wall is.
 - The target is engaged as soon as it comes into the control zone, wall or no wall between, so units with the range fire over it.
-- Once one of the pieces in the way has fallen, no other is engaged until they're next worked out.
+- While one of the pieces in the way has been destroyed, whether or not its wreck has gone, no other is engaged until they're next worked out. So a wreck added as a neighbour keeps the company from engaging any wall until then.
 - When the fight is over the company takes the siege up again as after any interruption ([siege-end](#siege-end)) and plans its route afresh, by the wall as it now stands.
 '''
 
