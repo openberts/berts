@@ -428,6 +428,144 @@ fn it_disbands_a_weaker_company_to_make_room_for_fighting_strength() {
     );
 }
 
+/// A settlement of player 1's that recruits companies of rated pikemen,
+/// with room for two.
+fn village() -> World {
+    let mut w = crate::companies::tests::village();
+    rate(&mut w, "pikeman", 50.0);
+    halves(&mut w);
+    w
+}
+
+#[test]
+fn it_recruits_the_companies_its_settlement_lists() {
+    let w = village();
+    let recruit = crate::companies::tests::recruit("company_pikeman");
+    assert_eq!(planner(vec![mood()]).thought(&w, 1), [recruit]);
+}
+
+#[test]
+fn it_disbands_a_weaker_company_for_one_its_settlement_has_no_room_for() {
+    let mut w = village();
+    rate(&mut w, "conscript", 5.0);
+    let mut weak = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    for m in &mut weak.members {
+        m.template = Id::from("conscript");
+    }
+    let first = w.add_organization(&weak);
+    w.add_organization(&weak);
+    let recruit = crate::companies::tests::recruit("company_pikeman");
+    assert_eq!(w.check(1, &recruit), Err(crate::Refused::OverLimit));
+    // Not for one worth more than its share of the recruit.
+    let mut ego = mood();
+    ego.goal_engine.recruiting.replace_company_cv_mult = 0.05;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    let recruits = |o: &Command| matches!(o, Command::Disband { .. } | Command::Recruit { .. });
+    assert!(!orders.iter().any(recruits), "{orders:?}");
+    let mut orders = planner(vec![mood()]).thought(&w, 1);
+    orders.retain(recruits);
+    let disband = Command::Disband {
+        organization: first,
+    };
+    assert_eq!(orders, [disband, recruit]);
+    // Given in turn, the match takes both.
+    for order in orders {
+        w.apply(1, order).unwrap();
+    }
+}
+
+#[test]
+fn it_replaces_no_company_for_still_filling_up() {
+    let mut w = village();
+    let recruit = crate::companies::tests::recruit("company_pikeman");
+    for _ in 0..2 {
+        w.apply(1, recruit.clone()).unwrap();
+    }
+    // Each has only its captain, worth nothing, but will be as strong as
+    // what would replace it.
+    assert_eq!(w.current_value(0), 0.0);
+    let orders = planner(vec![mood()]).thought(&w, 1);
+    assert!(
+        !(orders.iter()).any(|o| matches!(o, Command::Disband { .. } | Command::Recruit { .. })),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn it_spares_a_company_whose_builders_are_still_to_come() {
+    let mut w = village();
+    rate(&mut w, "settler", 5.0);
+    let mut settlers = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    for m in &mut settlers.members[..2] {
+        m.template = Id::from("settler");
+        let mut settler = testing::soldier(Vec::new());
+        settler.builds = vec![Id::from("village")];
+        m.fighter = Some(settler);
+    }
+    for _ in 0..2 {
+        let r = w.add_organization(&settlers);
+        for place in 0..2 {
+            let u = w.organizations[r].units[place];
+            w.units[u].awaited = true;
+        }
+        assert!(w.buildable(r).is_empty());
+    }
+    let orders = planner(vec![mood()]).thought(&w, 1);
+    assert!(
+        !(orders.iter()).any(|o| matches!(o, Command::Disband { .. })),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn a_hero_makes_its_company_no_harder_to_replace() {
+    let mut w = village();
+    rate(&mut w, "conscript", 5.0);
+    rate(&mut w, "andyr", 5000.0);
+    w.rules.heroes = vec![tgdata::Hero {
+        id: "andyr".into(),
+        random: true,
+        group: None,
+    }];
+    let mut weak = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    for m in &mut weak.members {
+        m.template = Id::from("conscript");
+    }
+    weak.members[2].template = Id::from("andyr");
+    let led = w.add_organization(&weak);
+    w.add_organization(&weak);
+    let orders = planner(vec![mood()]).thought(&w, 1);
+    assert!(
+        orders.contains(&Command::Disband { organization: led }),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn it_recruits_where_a_settlement_has_the_most_structures() {
+    // `computer-players#recruiter-choice`
+    let mut w = village();
+    let far = testing::building_of("village", 51, 1, [60.0, 20.0]);
+    let mill = |id, y| testing::building_of("mill", id, 1, [70.0, y]);
+    w.add_buildings(&[far, mill(52, 20.0), mill(53, 30.0), mill(54, 40.0)]);
+    // One still going up counts as much.
+    w.buildings.last_mut().unwrap().constructing = true;
+    let mut second = w.settlements[0].clone();
+    (second.id, second.centre) = (61, 51);
+    second.structures = vec![52, 53, 54];
+    w.settlements.push(second);
+    // Three at 50 each outweigh a random amount up to 100.
+    for seed in 1..20 {
+        let mut p = Planner::new(Arc::new(profile(vec![mood()])), seed, 0.0);
+        let orders = p.thought(&w, 1);
+        let at = orders.iter().find_map(|o| match o {
+            Command::Recruit { settlement, .. } => Some(*settlement),
+            _ => None,
+        });
+        assert_eq!(at, Some(1), "{orders:?}");
+    }
+}
+
 /// [`base`] whose HQ recruits companies of rated engineers, who build
 /// bunkers, with room for them.
 fn engineers_offered() -> World {

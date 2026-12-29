@@ -1033,6 +1033,16 @@ pub struct Recruiting {
     #[default(150.0)]
     pub landing_location_friendly_buildings_distance_modifier: f32,
     pub specific_recruit_request: Vec<RecruitRequest>,
+    pub specific_building_bonus: Vec<BuildingBonus>,
+}
+
+/// What a structure of a settlement's adds to the settlement's draw as a
+/// place to recruit, beyond what any does.
+#[derive(Default, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct BuildingBonus {
+    pub building_ids: Option<Id>,
+    pub bonus: f32,
 }
 
 /// A mood's standing request for a kind of thing.
@@ -1378,14 +1388,15 @@ mod tests {
     fn files() -> Vec<(String, std::sync::Arc<tgi::Parsed>)> {
         // The schema, declaring which blocks are lists.
         let templates = "[template Ego]\n{\n\t[GoalEngine]\n\t{\n\t\t[list GoalPriority]\n\t\t{\n\t\t}\n\
-            \t\t[Recruiting]\n\t\t{\n\t\t\t[list SpecificRecruitRequest]\n\t\t\t{\n\t\t\t}\n\t\t}\n\
+            \t\t[Recruiting]\n\t\t{\n\t\t\t[list SpecificRecruitRequest]\n\t\t\t{\n\t\t\t}\n\t\t\t[list SpecificBuildingBonus]\n\t\t\t{\n\t\t\t}\n\t\t}\n\
             \t\t[Research]\n\t\t{\n\t\t\t[list TechPriority]\n\t\t\t{\n\t\t\t}\n\t\t}\n\t}\n}\n\
             [template Base template = Ego]\n{\n\tpriority = 2000\n\
             \t[MapAnalysis]\n\tfixed cv_influence_exponent = 2\n\tfixed border_influence_range = 250\n\
             \t[GoalEngine]\n\t{\n\
             \t\t[GoalPriority]\n\t\t{\n\t\t\tgoal_IDS = RECRUIT\n\t\t\tmultiplier = 0.4\n\t\t}\n\
             \t\t[Recruiting]\n\t\t{\n\t\t\tnum_military_goals = 2\n\
-            \t\t\t[SpecificRecruitRequest]\n\t\t\t{\n\t\t\t\tproperty_ids = oil\n\t\t\t}\n\t\t}\n\
+            \t\t\t[SpecificRecruitRequest]\n\t\t\t{\n\t\t\t\tproperty_ids = oil\n\t\t\t}\n\
+            \t\t\t[SpecificBuildingBonus]\n\t\t\tbuilding_ids = mill\n\t\t\tbonus = 25\n\t\t}\n\
             \t\t[Exploration]\n\t\t{\n\t\t\t[DeepGoals]\n\t\t\t{\n\t\t\t\tfog_search_depth = -1\n\t\t\t}\n\t\t}\n\
             \t}\n\
             \t[ReactiveAI]\n\t{\n\t\t[DefaultFormation]\n\t\t{\n\
@@ -1464,6 +1475,10 @@ mod tests {
         assert_eq!(requests[0].hq_type_not_available_bonus, 1100.0);
         assert_eq!(requests[1].base_priority, -850.0);
         assert_eq!(engine.recruiting.num_military_goals, 2);
+        let bonuses = &engine.recruiting.specific_building_bonus;
+        assert_eq!(bonuses.len(), 1);
+        assert_eq!(bonuses[0].building_ids, Some(Id::from("mill")));
+        assert_eq!(bonuses[0].bonus, 25.0);
         assert_eq!(engine.research.priority(&Id::from("tech_a")), 50.0);
         assert_eq!(engine.research.priority(&Id::from("tech_b")), 20.0);
         assert!(

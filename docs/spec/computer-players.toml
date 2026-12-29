@@ -697,12 +697,37 @@ text = '''Of the goals made, only the best `max_goals_per_think` are kept, and o
 [[topic.rule]]
 id = "disbanding-to-make-room"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
-Making room: a recruit goal that doesn't fit the limits looks for one of its side's things to disband in its place. It takes the one with the lowest combat value among those that:
-- can be disbanded at that moment;
-- have a combat value below `replace_company_cv_mult` (0.6) × the combat value of what it would recruit (all its members);
-- aren't builders, repairers or recruiters, and aren't already held for another recruit;
-- would free, once gone, at least as much of every limit as the recruit needs. With one found, the goal is kept and holds that thing (taking it off whatever goal it served). When the recruit goal is carried out, the thing is ordered to disband, if it still can, and the recruit is ordered in the same think. If the recruit goal isn't carried out, the thing is let go again like any unit of an idle goal. A goal born of a request (a builder or a specific request) makes room only when what it recruits can build a settlement centre, so never in AA, whose data has none.
+Making room: a recruit goal that doesn't fit the limits looks for one of its side's things to disband in its place. Only a goal for fighting strength does; one born of a request (a builder or a specific request) never makes room, unless it's for [settlers](#disbanding-for-settlers). Strength here is always full strength: a regiment's or company's full value ([combat](combat.toml#regiment-values)), every place its design fills counted whether or not its unit has arrived, and wounds ignored. A place that holds or is meant for a hero counts, on both sides of the comparison, as the unit the company template itself names there. It takes the one with the lowest full strength among those that:
+- can be disbanded at that moment ([buildings](buildings.toml#who-can-disband)), so none that is fighting or routing;
+- have a full strength no higher than `replace_company_cv_mult` (0.6; 0.85 in two of the three moods of Kohan II's `undead_hard_2` profile) × that of what it would recruit;
+- aren't builders, repairers or recruiters, themselves or through a member (settlers are an [exception](#disbanding-for-settlers)), and aren't already held for another recruit;
+- would free, once gone, at least as much of every limit as the recruit needs.
+
+With one found, the goal is kept and holds that thing (taking it off whatever goal it served). When the recruit goal is carried out, the thing is ordered to disband, if it still can, and the recruit is ordered in the same think. If the recruit goal isn't carried out, the thing is let go again like any unit of an idle goal.
+
+Nothing else spares a new company: neither its age nor its still filling up counts. But one that has only its captain is as strong here as when it's complete, so it isn't replaced by another like it, only by a recruit well above it.
+'''
+
+[[topic.rule.example]]
+given = { replace_company_cv_mult = 0.6, recruit_full_strength = 100, company = "newly recruited, only its captain there", company_strength_as_it_stands = 10, company_full_strength = 90 }
+then = { disbanded = false }
+
+[[topic.rule.example]]
+given = { replace_company_cv_mult = 0.6, recruit_full_strength = 100, company = "complete, unhurt", company_full_strength = 55 }
+then = { disbanded = true }
+note = "if nothing weaker qualifies"
+
+[[topic.rule]]
+id = "disbanding-for-settlers"
+tags = ["code"]
+only = ["k2"]
+checked = ["aa", "k2"]
+text = '''
+Settlers ([recruit-settlers](#recruit-settlers)) and [making room](#disbanding-to-make-room):
+- a goal born of a request makes room only when what it recruits is a settler and its side has none yet, and for only one such goal a think. It then takes the weakest thing that qualifies however strong that is: `replace_company_cv_mult` isn't applied;
+- a settler company can itself be disbanded to make room, on the same terms as a fighting one, but only once every settlement site is settled (none free or held only by a camp).
 '''
 
 [[topic.rule]]
@@ -712,8 +737,16 @@ text = '''A recruit goal's priority is the request's own priority + the winner's
 
 [[topic.rule]]
 id = "recruiter-choice"
-tags = ["code"]
-text = '''Where: among its recruiting buildings that can recruit it now, each scores `base_value` + (`building_bonus` + any `SpecificBuildingBonus`) per building in the recruiter's settlement + a random amount up to `location_fuzziness`. In AA that's in effect a random choice. The template's "purely on the basis of distance" isn't so: distance plays no part.'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+Where: among its recruiters (in Kohan II, its settlements) that can recruit it now, each scores `base_value` (100) + (`building_bonus` (50) + any `SpecificBuildingBonus`) for each of the settlement's structures + a random amount up to `location_fuzziness` (100). The best wins.
+- The structures are those built in its building slots, each from the moment its site appears until it leaves the map ([settlements](settlements.toml#max-structures)), so one still being built counts in full. The centre, walls and gates don't count.
+- `SpecificBuildingBonus` goes by the same structures and only by exact template: one upgraded from the building named doesn't match. A structure being upgraded counts as what it was until the upgrade finishes. Neither game's data gives any.
+- A settlement's `[SettlementTemplate]` adds its `recruiting_preference`, which is 0 in all of Kohan II's data.
+
+AA has no settlements, so there it's in effect a random choice. The template's "purely on the basis of distance" isn't so: distance plays no part.
+'''
 
 [[topic.rule]]
 id = "build-queue-max-items"

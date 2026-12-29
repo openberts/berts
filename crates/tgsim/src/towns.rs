@@ -19,6 +19,16 @@ impl World {
             .collect()
     }
 
+    /// The structures of the settlement at `settlement` on the map, sites
+    /// included, by index into [`World::buildings`].
+    pub(crate) fn structures_of(&self, settlement: usize) -> Vec<usize> {
+        let ids = &self.settlements[settlement].structures;
+        (self.buildings.iter().enumerate())
+            .filter(|(_, b)| !b.gone() && ids.contains(&b.id))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     /// The centre of the settlement at `settlement`, by index into
     /// [`World::buildings`], while it or its wreck is on the map.
     pub fn centre_there(&self, settlement: usize) -> Option<usize> {

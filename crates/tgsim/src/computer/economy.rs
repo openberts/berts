@@ -4,14 +4,14 @@
 use std::collections::HashMap;
 
 use tgdata::Id;
-use tgdata::sai::{Ego, RecruitRequest};
+use tgdata::sai::{Ego, RecruitRequest, Recruiting};
 use tgmap::Obstacle;
 
 use super::delivering::{self, Carried};
 use super::fighting::escort_wanted;
 use super::flares::{Asks, strongest};
 use super::liking;
-use super::picture::{Picture, combat_value};
+use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 use crate::economy::Change;
 use crate::{Command, Piece, Refused, Researchable};
@@ -108,13 +108,17 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
     let world = picture.world;
     let mut out = Vec::new();
     for b in queueing(ego, picture) {
-        let Some(list) = world.rules.recruit_lists.get(&world.buildings[b].template) else {
-            continue;
+        // A centre recruits what its settlement lists.
+        let settlement = world.settlement_of(b);
+        let list = match settlement {
+            Some(s) => world.company_list(s),
+            None => (world.rules.recruit_lists.get(&world.buildings[b].template))
+                .map_or(&[][..], Vec::as_slice),
         };
         for template in list {
             // A settlement recruits at once; other buildings commission,
             // some to have it carried somewhere.
-            let (command, carried) = match world.settlement_of(b) {
+            let (command, carried) = match settlement {
                 Some(settlement) => {
                     let recruit = Command::Recruit {
                         settlement,
@@ -132,15 +136,15 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
                     (commission, Carried::of(&world.rules, template))
                 }
             };
+            // It may save up for one, or make room for it: whether it fits
+            // the side's limits is weighed once its goals are made.
             match world.check(picture.player, &command) {
-                Ok(()) | Err(Refused::Unaffordable) => {}
+                Ok(()) | Err(Refused::Unaffordable | Refused::OverLimit) => {}
                 Err(_) => continue,
             }
             let Some(organization) = world.rules.raisable.get(template) else {
                 continue;
             };
-            // Whether it fits the side's limits is weighed once its goals
-            // are made.
             let combat_value = (organization.members.iter())
                 .map(|m| world.template_value(&m.template))
                 .sum();
@@ -263,11 +267,14 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
             let nth = picked.entry(offer.template).or_default();
             *nth += 1;
             let key = Key::Recruit(offer.template.clone(), *nth);
-            // Among those that recruit it now, any will do.
-            let at: Vec<&Offer> = (offers.iter())
+            let (_, chosen) = (offers.iter())
                 .filter(|o| o.template == offer.template)
-                .collect();
-            let chosen = *crate::pick(&at, planner.chance()).expect("it has an offer");
+                .map(|o| {
+                    let drawn = draw(recruiting, world, o.building);
+                    (drawn + planner.fuzz(recruiting.location_fuzziness), o)
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("it has an offer");
             // One with nowhere to be dropped isn't recruited this think.
             let Some((command, risk)) = delivered(planner, picture, chosen) else {
                 break;
@@ -296,6 +303,25 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
     made.sort_by(|a, b| b.goal.priority.total_cmp(&a.goal.priority));
     made.truncate(recruiting.max_goals_per_think as usize);
     within_limits(&ego, picture, made)
+}
+
+/// How much the building at `b` draws it to recruit there: more for each of
+/// its settlement's structures, sites included, if it's the centre of one
+/// ([computer-players#recruiter-choice]).
+///
+/// [computer-players#recruiter-choice]: ../../../../docs/spec/computer-players.toml
+fn draw(recruiting: &Recruiting, world: &crate::World, b: usize) -> f32 {
+    let structures = world.settlement_of(b).map(|s| world.structures_of(s));
+    let each = |template: &Id| {
+        let own = (recruiting.specific_building_bonus.iter())
+            .filter(|s| s.building_ids.as_ref() == Some(template));
+        recruiting.building_bonus + own.map(|s| s.bonus).sum::<f32>()
+    };
+    let structures = structures.into_iter().flatten();
+    recruiting.base_value
+        + structures
+            .map(|i| each(&world.buildings[i].template))
+            .sum::<f32>()
 }
 
 /// The priority of `request` for the thing `thing` recruits.
@@ -349,17 +375,18 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
             out.push(goal);
             continue;
         }
-        // Only a goal for fighting strength makes room: one born of a
-        // request would have to recruit what builds a settlement centre,
-        // which AA has none of.
+        // Only a goal for fighting strength makes room, settlers aside
+        // ([computer-players#disbanding-for-settlers]).
+        //
+        // [computer-players#disbanding-for-settlers]: ../../../../docs/spec/computer-players.toml
         if !military {
             continue;
         }
         let most = ego.goal_engine.recruiting.replace_company_cv_mult * offer.combat_value;
         let replaced = (picture.organizations.iter().copied())
             .filter(|r| !held.contains(r) && replaceable(picture, *r))
-            .map(|r| (combat_value(world, Piece::Organization(r)), r))
-            .filter(|&(value, _)| value < most)
+            .map(|r| (full_strength(world, r), r))
+            .filter(|&(value, _)| value <= most)
             .filter(|&(_, r)| {
                 let mut with = kept.clone();
                 with.extend([Change::Disband(r), recruit]);
@@ -383,16 +410,40 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
     out
 }
 
+/// How strong the organization at `r` is with every place filled and
+/// unhurt, a hero counting as the unit its template names for the place
+/// ([computer-players#disbanding-to-make-room]).
+///
+/// [computer-players#disbanding-to-make-room]: ../../../../docs/spec/computer-players.toml
+fn full_strength(world: &crate::World, r: usize) -> f32 {
+    let o = &world.organizations[r];
+    let named = || {
+        let template = world.rules.raisable.get(&o.template)?;
+        template.members.get(template.primary?)
+    };
+    (o.units.iter())
+        .map(|&u| {
+            let unit = &world.units[u];
+            match named().filter(|_| world.is_hero(&unit.template)) {
+                Some(captain) => world.template_value(&captain.template),
+                None if unit.alive() => world.unit_value(u),
+                None => world.template_value(&unit.template),
+            }
+        })
+        .sum()
+}
+
 /// Whether the organization at `r` is one it would disband to make room:
-/// it can be disbanded now, and doesn't build, mend or recruit.
+/// it can be disbanded now, and doesn't build, mend or recruit, nor will
+/// once its places are filled.
 fn replaceable(picture: &Picture, r: usize) -> bool {
     let world = picture.world;
     let o = &world.organizations[r];
     let works = o.unpacks.is_some()
         || (world.rules.recruit_lists).contains_key(&o.template)
-        || !world.buildable(r).is_empty()
-        || (world.survivors(r))
-            .any(|u| (world.units[u].fighter.as_ref()).is_some_and(|f| !f.repairs.is_empty()));
+        || (o.units.iter())
+            .filter_map(|&u| world.units[u].fighter.as_ref())
+            .any(|f| !f.builds.is_empty() || !f.repairs.is_empty());
     let disband = Command::Disband { organization: r };
     !works && world.check(picture.player, &disband).is_ok()
 }
