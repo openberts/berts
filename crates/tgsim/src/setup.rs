@@ -238,6 +238,9 @@ impl World {
             next_id: 1,
             next_commission: 0,
             badges: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            wall_rounds: BTreeMap::new(),
+            walls_seen: BTreeMap::new(),
             flying: Vec::new(),
             told: Vec::new(),
             landings: Vec::new(),
@@ -437,6 +440,7 @@ impl World {
             struck: None,
             broken_places: Vec::new(),
             left_behind: Vec::new(),
+            housed: None,
             zone_inside: Default::default(),
         });
         self.set_experience(r, organization.experience);

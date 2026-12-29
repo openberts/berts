@@ -330,9 +330,11 @@ pub struct Rules {
     /// The transport each template that's carried to where it's recruited
     /// names, flown or not, by template.
     pub transports: HashMap<Id, Id>,
-    /// What each building with a stock of aircraft keeps and sends out,
-    /// by template.
+    /// What each building with a stock of aircraft or denizens keeps and
+    /// sends out, by template.
     pub airfields: HashMap<Id, tgdata::Airfield>,
+    /// The pieces settlements' walls are built of, by template.
+    pub wall_buildings: HashMap<Id, tgmap::Building>,
     /// The templates whose things fly.
     pub flying: HashSet<Id>,
     /// How each template that flies flies, by template.
@@ -548,6 +550,7 @@ impl Default for Rules {
             sealifts: HashMap::new(),
             transports: HashMap::new(),
             airfields: HashMap::new(),
+            wall_buildings: HashMap::new(),
             flying: HashSet::new(),
             aircraft: HashMap::new(),
             denizen_siege_rate: 0.25,

@@ -19,6 +19,13 @@ impl World {
             .collect()
     }
 
+    /// Whether the building at `b` is a settlement's centre, or one of its
+    /// structures or wall pieces.
+    pub(crate) fn in_settlement(&self, b: usize) -> bool {
+        let id = self.buildings[b].id;
+        (self.settlements.iter()).any(|s| s.centre == id || s.town().any(|t| t == id))
+    }
+
     /// The structures of the settlement at `settlement` on the map, sites
     /// included, by index into [`World::buildings`].
     pub(crate) fn structures_of(&self, settlement: usize) -> Vec<usize> {
@@ -134,6 +141,9 @@ impl World {
         }
         self.settlements[s].owner = owner;
         for i in self.town_of(s) {
+            if captured {
+                self.turn_out(i);
+            }
             self.hand_over(i, owner);
         }
     }

@@ -72,8 +72,8 @@ impl World {
 
     /// Whether the unit at `u` holds property `p`: from its template, its
     /// side's technologies, its organization's level, its own as a hero,
-    /// its stance, its organization's entrenchment or what it or its
-    /// organization holds for a time.
+    /// its stance, its organization's entrenchment or template, or what it
+    /// or its organization holds for a time.
     pub(crate) fn unit_holds(&self, u: usize, p: &Id) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
@@ -87,6 +87,7 @@ impl World {
             || self.stance_property(u) == Some(p)
             || self.entrenched_on(u).any(|e| e == p)
             || self.handed_down(r).any(|h| &h.property == p)
+            || self.hands_down_own(r, p)
             || unit.properties.iter().any(|h| &h.property == p)
     }
 

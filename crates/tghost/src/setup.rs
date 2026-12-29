@@ -306,7 +306,12 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
             debug!("can't commission {t}: {e}");
         }
     }
+    let airfields = game.airfields();
+    // Those a building's denizens come out as aren't recruited.
+    let denizens =
+        (airfields.values()).flat_map(|a| a.companies.iter().map(|c| c.template.clone()));
     let blueprints = (game.company_templates().into_iter())
+        .chain(denizens)
         .filter_map(|t| Some((t.clone(), raising.blueprint(t.as_str())?)))
         .collect();
     let heroes = game.heroes();
@@ -441,7 +446,10 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         airlifts,
         sealifts: game.sealifts(),
         transports: game.transports(),
-        airfields: game.airfields(),
+        airfields,
+        wall_buildings: (raising.zone_rules().wall_pieces.iter())
+            .filter_map(|t| Some((t.clone(), raising.building(t)?)))
+            .collect(),
         flying: game.flying(),
         aircraft: game.aircraft(),
         falls: game.falls(),

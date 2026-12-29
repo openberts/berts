@@ -1231,7 +1231,8 @@ pub(crate) mod testing {
             repairs: vec![tgdata::Repair {
                 range: 1.0,
                 recharge: 1.0,
-                amount: 1.0,
+                heals: vec![(tgdata::Targets::default(), 1.0)],
+                requires: Vec::new(),
                 targets: tgdata::Targets {
                     required: vec!["constructable".into(), "friend".into()],
                     excluded: Vec::new(),

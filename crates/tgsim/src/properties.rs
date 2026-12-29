@@ -251,6 +251,14 @@ impl World {
         (self.organizations[r].properties.iter()).filter(move |h| !kept.contains(&h.property))
     }
 
+    /// Whether the organization at `r` has `p` of its own template, and
+    /// hands it down to its members.
+    pub(crate) fn hands_down_own(&self, r: usize, p: &Id) -> bool {
+        self.lists_property(&self.organizations[r].template, p)
+            && !self.rules.kept_from_members.contains(p)
+            && self.keeps_own(&[Thing::Organization(r)], p)
+    }
+
     /// What of `table` bears on `t` past its template's own properties:
     /// its side's technologies on its kind, then what it holds for a time.
     pub(crate) fn borne<'a, E>(

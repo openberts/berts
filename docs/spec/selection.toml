@@ -112,7 +112,7 @@ tags = ["code", "data"]
 text = '''
 Some things can be selected but not commanded, by their owner or anyone else:
 - a lone thing with a `[MoverComponent]`, even one whose `speed_max` is 0, that fails the test in [kinds](#kinds);
-- a thing marked as uncommanded when it's made, whatever its parts: a delivery's boat or plane ([deliveries](deliveries.toml#selecting-a-boat)), a plane an airfield or carrier sends out, a militia company its building sends out ([settlements](settlements.toml)), and a summon placed without `controllable` ([special operations](special-ops.toml#controllable)). A marked regiment is uncommanded as a whole, its members with it;
+- a thing marked as uncommanded when it's made, whatever its parts: a delivery's boat or plane ([deliveries](deliveries.toml#selecting-a-boat)), a plane an airfield or carrier sends out, a company of workers or militia its building sends out ([settlements](settlements.toml#companies-out)), and a summon placed without `controllable` ([special operations](special-ops.toml#controllable)). A marked regiment is uncommanded as a whole, its members with it;
 - a lone unit walking out of a building or off a boat ([recruiting](recruiting.toml#walk-out)), such as a new supply truck, until its walk ends. A regiment whose members are walking out is commanded as usual.
 
 What differs for them:

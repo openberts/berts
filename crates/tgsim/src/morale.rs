@@ -309,12 +309,14 @@ impl World {
 
     /// Takes `amount` of the organization at `r`'s morale for something
     /// that a [`MoraleEffect::berserk`] one shrugs off when `shrugged`, as
-    /// fighting, running and weapons are. One unpacked loses none.
+    /// fighting, running and weapons are. One unpacked loses none, nor
+    /// one that [has a home](Self::has_home).
     pub(crate) fn lose_morale(&mut self, r: usize, amount: f32, shrugged: bool) {
         let organization = &self.organizations[r];
         if amount <= 0.0
             || organization.morale_max <= 0.0
             || organization.unpacked_into.is_some()
+            || self.has_home(r)
             || shrugged && self.berserk(r)
         {
             return;
@@ -725,7 +727,7 @@ impl World {
             self.gain_morale(r, gain);
         }
         let organization = &self.organizations[r];
-        if organization.unpacked_into.is_some() || organization.routing() {
+        if organization.unpacked_into.is_some() || organization.routing() || self.has_home(r) {
             return;
         }
         let morale = organization.morale;

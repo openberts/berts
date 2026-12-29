@@ -136,7 +136,7 @@ tags = ["code", "data"]
 text = '''
 When a building is upgraded into one that also houses denizens (every outpost into its fort, and some mines into their next level), its denizens move in:
 - Each living denizen of the old building (inside with some health, or out in a company) takes a place of the same unit in the new building that is empty (inside, at no health), keeping its health. One that's out stays in its company, which now goes home to the new building.
-- One that finds no such place: if it's out, its company still goes home to the new building; if it's inside, its health is added to the new building's most wounded denizen inside that has the same work (worker or not), up to that one's full health, and the rest is lost.
+- One that finds no such place: if it's out, its company still goes home to the new building, and it's added there as one inside is; if it's inside, its health, as a share of its full health, is added to the new building's most wounded denizen inside (by share of full health) of the same kind, worker or fighter ([worker-denizens](#worker-denizens)), up to that one's full health, and the rest is lost.
 - Dead places (no health) bring nothing.
 '''
 
@@ -182,7 +182,7 @@ under = "Denizens"
 id = "worker-jobs"
 tags = ["code"]
 text = '''
-Workers (`WORKER`) come out for these jobs, the building or its settlement taking them most urgent first:
+Workers (`WORKER`) come out for these jobs, most urgent kind first:
 1. razing the building itself, when it's being razed;
 2. razing structures that aren't the settlement's but stand inside its walls' line, built or not (looked for every 10 seconds);
 3. building or upgrading a structure (the building, or one of the settlement's structures, while it's under construction or being upgraded and below full health);
@@ -191,22 +191,38 @@ Workers (`WORKER`) come out for these jobs, the building or its settlement takin
 6. repairing a damaged wall piece;
 7. building a missing wall piece;
 8. upgrading a wall piece to the settlement's level.
+
+While the building itself is being razed, none of its settlement's structures or walls is worked on. Wall jobs are looked for only while no job of kinds 1 to 5 is waiting or being worked on.
 '''
+
+[[topic.rule]]
+id = "jobs-shared"
+tags = ["code"]
+text = '''
+How the worker companies out share the jobs, each being given the most urgent there is:
+- Kinds 1 to 5: they all work on the same one, the first found of the most urgent kind. The oldest find comes first, and of several found at the same moment the one that joined the settlement first; how near it is doesn't matter. So both companies of a human village come out for a single site and raise it together, and with two sites both raise the first and then both the second.
+- Wall jobs (6 to 8): each company takes a piece of its own, the first that no other has, and keeps it for as long as it needs work. When every piece is taken, a company without one joins in on the first.
+'''
+
+[[topic.rule]]
+id = "changing-jobs"
+tags = ["code"]
+text = '''Each worker company out is given its job afresh every second. If a more urgent one has turned up it leaves the one it's on, unfinished, and goes straight to the new one; if it's the same job it carries on undisturbed. When a job ends it's given the next at once, by the same order ([jobs-shared](#jobs-shared)), without going home in between. A company that has lost a member takes no more jobs: the rest go home ([company-goes-back](#company-goes-back)).'''
 
 [[topic.rule]]
 id = "jobs-while-short"
 tags = ["code"]
-text = '''Repairs (4 to 6) and building missing walls (7) aren't taken on while the side is short: while its income doesn't cover what it's paying out (see [economy](economy.toml)). Jobs already waiting are dropped then too.'''
+text = '''While the side is short, that is while its income doesn't cover what it's paying out ([economy](economy.toml)), nothing is repaired (4 to 6) and no missing wall piece is started. Companies out on a repair drop it within a second and take what's left, or go home. Building and upgrading structures, wall pieces already started and wall upgrades carry on.'''
 
 [[topic.rule]]
 id = "wall-job-limit"
 tags = ["code"]
-text = '''The building or its settlement can't take on more wall jobs (6 to 8) at once than it has worker companies out, counting at least one.'''
+text = '''There are never more wall jobs (6 to 8) at once than the building has worker companies out, counting at least one.'''
 
 [[topic.rule]]
 id = "workers-under-siege"
 tags = ["code"]
-text = '''Under siege: workers don't come out for any of these jobs while the building is under siege (see [buildings](buildings.toml#under-siege)), and no missing wall piece is built while the centre is. Razing the building itself is the exception: its workers come out for that unless enemies are within its guard range.'''
+text = '''While the building is under siege ([buildings](buildings.toml#under-siege)) its workers don't come out for any of these jobs, and those already out drop theirs within a second and go home. Razing the building itself is the exception: they come out for that, and stay at it, unless enemies are within its guard range. No missing wall piece is started while the settlement's centre is under siege.'''
 
 [[topic]]
 title = "Coming out and going back"
@@ -215,7 +231,7 @@ under = "Denizens"
 [[topic.rule]]
 id = "one-company-per-second"
 tags = ["code"]
-text = '''A building sends out at most one company per second (it's checked once a second), and keeps sending one a second while the need lasts and it has denizens to make one.'''
+text = '''A building sends out at most one company per second (it's checked once a second), and keeps sending one a second while the need lasts and it has denizens to make one. A job is a need until it's done, however many are already working on it: a human village's 4 workers come out as two companies of 2, a second apart, even for one structure.'''
 
 [[topic.rule]]
 id = "which-company"
@@ -245,12 +261,41 @@ text = '''Where it appears: the game starts at the building's position, facing t
 [[topic.rule]]
 id = "companies-out"
 tags = ["code", "data"]
-text = '''While out they're an ordinary company: a regiment in the [outcome](outcome.toml) sense, so they keep their side alive. They pay no upkeep, produce nothing and don't count against the unit limit ([recruiting](recruiting.toml#cost-limit-and-time)).'''
+text = '''While out they're an ordinary company: a regiment in the [outcome](outcome.toml) sense, so they keep their side alive, and enemies can attack them. They pay no upkeep, produce nothing and don't count against the unit limit ([recruiting](recruiting.toml#cost-limit-and-time)). Workers and militia alike can be selected, but no player commands them, their owner included ([selection](selection.toml#uncommanded-things)).'''
+
+[[topic.rule]]
+id = "workers-attacked"
+tags = ["code", "data"]
+text = '''
+Workers can fight: a human `worker` has 120 health and a weak melee attack. Whether they do depends on what they're about:
+- Walking to a job, or razing: they behave as any company in an aggressive formation. Enemies coming near start a fight ([engagement-triggers](combat.toml#engagement-triggers)), and so does being hit from within their `operational_range` (28).
+- Building, upgrading or repairing on the spot: they ignore enemies near them, but fight back when hit from within `operational_range`.
+- Going home: they neither start a fight nor answer one, and walk on under fire.
+
+Once in a fight they see it through, whatever happens to the job and even if their building comes under siege, then reform and go on with their job or home. While they have a home they lose no morale and never rout ([home-companies-steady](morale.toml#home-companies-steady)).
+'''
 
 [[topic.rule]]
 id = "company-goes-back"
+tags = ["code", "data"]
+text = '''
+When a company has nothing left to do (no enemies to fight, no job waiting) it goes back to its building on its own:
+- It walks there together until any part of the building is within its `control_range` (14 for Kohan II's companies). From there each unit walks on to the building by itself and goes inside as it reaches it, one by one, keeping its health. The company is gone when the last is in.
+- If a job turns up before the first has gone in, it turns round and takes it; after that it doesn't.
+- If the company can't get there and gives up its move ([movement](movement.toml#moves-that-cant-be-made)), all its units go inside at once from wherever they stand. So does a single unit that can't make the last stretch.
+- Until it's inside, each can still be selected and attacked.
+'''
+
+[[topic.rule]]
+id = "home-lost"
 tags = ["code"]
-text = '''When the company has nothing left to do (no enemies to fight, no job waiting) it goes back to its building on its own, as if ordered to join it, and goes inside: its units stop being things on the map and are denizens again. If another job is waiting it takes that instead.'''
+text = '''
+What becomes of companies that are out, workers and militia alike, when they lose their building:
+- Destroyed or sold: they stay their side's and finish any fight or work they're on (their jobs from that building are gone), and as soon as they have nothing to do they vanish from the map, wreck or no wreck. Until then they keep their side alive.
+- Captured by an enemy's attack ([captured-at-no-health](buildings.toml#captured-at-no-health)): they stay with their old side, still taking no orders, but no longer belong to the building, and attack it as soon as they have nothing else to do. If by then it's their own side's or an ally's again they go inside it, but not each to a place of its own unit: each one's health, as a share of its full health, is added to the most wounded denizen inside of its kind (a worker company's count as workers, a militia company's as fighters), whatever its unit and dead ones included, up to that one's full health, and the rest is lost. If it's gone they vanish. The captor's building counts all its denizens as dead, those inside too, and grows them back ([denizens-heal](#denizens-heal)).
+- Changing side any other way (given to an ally, by a trigger): they change side with it at once, still its denizens, and are given jobs afresh.
+- Upgraded: [denizens-upgraded](#denizens-upgraded).
+'''
 
 [[topic.rule]]
 id = "militia-come-out-again"
@@ -269,12 +314,17 @@ under = "Denizens"
 [[topic.rule]]
 id = "denizens-heal"
 tags = ["code", "data"]
-text = '''Denizens inside heal two at a time, one worker and one fighter: of each kind the building picks a wounded one first, and only when none is wounded one that died (Dying outside, below). Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+text = '''Denizens inside heal two at a time, one worker and one fighter ([worker-denizens](#worker-denizens)). Of each kind it's the first wounded one, however badly, and only when none is wounded the first that died ([dying-outside](#dying-outside)), going through the inventory backwards: the last `[Inventory]` block's units come first. Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+
+[[topic.rule]]
+id = "worker-denizens"
+tags = ["code", "data"]
+text = '''A denizen counts as a worker if its unit can fill a slot of any of its building's `WORKER` organizations, and as a fighter otherwise. Every stock worker company has one slot, `locked` to its unit ([companies](companies.toml#company-layout)), so its workers are the units of that kind: a `rhaksha_nest`'s 4 `rhaksha` are workers, though they fight as militia too, and its `rhaksha_hivemaster` is its one fighter. The unit's `denizen_type` has no part in it: that only picks the icon the building shows for it.'''
 
 [[topic.rule]]
 id = "dying-outside"
-tags = ["code", "guess"]
-text = '''Dying outside: a denizen killed while out in a company is gone from the company, but its place in the inventory stays, inside and at no health. It grows back as above, so a building's dead workers are replaced one at a time, and its dead militia one at a time beside them, each taking about 10 seconds (40 under siege).'''
+tags = ["code"]
+text = '''A denizen killed while out in a company is gone from the company, but its place in the inventory stays, inside and at no health. It grows back as above, so a building's dead workers are replaced one at a time, and its dead militia one at a time beside them, each taking about 10 seconds (40 under siege).'''
 
 [[topic]]
 title = "Lairs"
@@ -351,10 +401,45 @@ id = "when-walls-stand"
 tags = ["code", "data"]
 text = '''
 - A settlement gets walls from its second level up; at the first it gets none unless `first_level_has_walls`, which no stock settlement sets. Walls it already has at the first level, as a map can store them, stay, but its workers do no wall jobs there: a damaged piece isn't repaired nor a lost one replaced.
-- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only). A piece costs nothing to raise or upgrade.
-- Workers don't raise corners. A corner appears whole as soon as the piece on either side of it is there, site or not, goes when neither is, and is upgraded once both its neighbours (or the only one there) are past its level.
+- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only; [connected-wall](#connected-wall)). A piece costs nothing to raise or upgrade. An upgrade works as a building's does ([upgrade-work](buildings.toml#upgrade-work)): the old piece stays up until it's done.
+- Workers don't raise corners: they [come and go](#wall-corners) with the pieces beside them.
 
 In the shipped maps most settlements above the first level have the whole ring standing (65 of 69), two have none and two have part of it; of the 24 at the first level, 7 have the whole ring. Some pieces are damaged and none is a site.
+'''
+
+[[topic.rule]]
+id = "wall-corners"
+tags = ["code"]
+text = '''
+A corner is looked at only when a piece beside it changes: is placed, site or not, finishes an upgrade, or leaves the map, a destroyed one once its wreck has gone. Then:
+- With its place empty and a piece on either side, it appears at once, whole, and of the settlement's level, whatever level its neighbours are.
+- With no piece on either side, it goes.
+- If it's below the settlement's level and both its neighbours (or the only one there) are past its own, it's upgraded at once to the lower of theirs, at full health.
+
+So a corner that was destroyed doesn't come back by itself while its neighbours stand unchanged: its place stays empty until one of them next changes, and until its own wreck has gone nothing happens there at all. In a settlement at the first level (without `first_level_has_walls`) corners go in the same way, but none appears.
+
+Two kinds of wall fill an empty corner place themselves, with a site: a [connected wall](#connected-wall), whenever it starts its missing pieces, and one that [heals itself](#walls-without-workers), every second.
+'''
+
+[[topic.rule]]
+id = "connected-wall"
+tags = ["code", "data"]
+text = '''
+A `connected_wall` has one health for the whole ring: whenever one piece's health changes, by work, healing or damage, every other piece, corners too, is set to the same health, up to its own full health. Shadow's are all 3000.
+- When any piece but a corner is missing, every empty place is started at once, corners included, all as sites. Work at any one piece raises them all, and they're all finished together.
+- The company that starts it works at a standing piece, not a corner, picked at random. That's the only random pick: a second company takes the next piece in the usual [order](#wall-order), and since both raise the same ring it goes up twice as fast.
+- Repairs are taken in the usual order too, each company at a piece of its own, and mend the whole ring.
+- The [wall-job limit](#wall-job-limit) counts pieces being worked at, as for any wall, not the ring as one job.
+'''
+quirk = '''A piece started later than the rest, because something stood on its place, starts with 1 health of its own. The first work done on it sets the whole ring to its health, finished pieces included; if another piece's health changes first, it takes the ring's instead. The health was evidently meant only to be shared by a ring raised together. Read in the code, not checked in the game.'''
+
+[[topic.rule]]
+id = "wall-order"
+tags = ["code"]
+text = '''
+The order wall pieces are seen to: each settlement picks a place on its ring and a way round at random when it's made, and every second goes round from there, always the same way. As it meets them it repairs damaged pieces, finishes sites, starts missing pieces and upgrades old ones, up to the [limit](#wall-job-limit); a missing piece may push out an upgrade that's waiting. A company stays with its piece until it needs no more work ([jobs-shared](#jobs-shared)), and among pieces waiting for a company repairs go first, then sites, then upgrades ([worker-jobs](#worker-jobs)).
+- A new piece's site starts with 1 health, as any does ([site-health](construction.toml#site-health)).
+- A place something stands on is passed over, and tried again every second. As for any building, a unit is in the way only if it's an enemy's or no side's ([enemy-units-only](objects.toml#enemy-units-only)).
 '''
 
 [[topic.rule]]

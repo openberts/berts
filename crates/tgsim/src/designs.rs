@@ -48,7 +48,7 @@ impl World {
             && self.has_kind(unit, kind)
     }
 
-    fn has_kind(&self, unit: &Id, kind: &Id) -> bool {
+    pub(crate) fn has_kind(&self, unit: &Id, kind: &Id) -> bool {
         (self.rules.kinds.get(unit)).is_some_and(|k| k.properties.contains(kind))
     }
 

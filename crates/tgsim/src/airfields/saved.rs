@@ -196,6 +196,8 @@ impl World {
                 waiting.insert(id, turn);
             }
         }
+        // A denizen's out on foot, in a company of its own.
+        places.retain(|&id, &mut (base, berth)| !self.take_up_denizen(id, base, berth));
         // A wave for each group, an escort sharing its attack's.
         let mut waves: HashMap<u32, u32> = HashMap::new();
         for group in groups {
@@ -423,6 +425,33 @@ impl World {
         }
     }
 
+    /// Has the denizen whose thing id is `id` be the one out from place
+    /// `berth` of `base`, and its company belong there again
+    /// ([saved-games#load-plane-stock]). Returns whether it's one: a plane's
+    /// taken up by its sortie.
+    ///
+    /// [saved-games#load-plane-stock]: ../../../../docs/spec/saved-games.toml
+    fn take_up_denizen(&mut self, id: u32, base: Target, berth: usize) -> bool {
+        let Target::Building(b) = base else {
+            return false;
+        };
+        if !self.houses_denizens(&self.buildings[b].template) {
+            return false;
+        }
+        let home = self.buildings[b].id;
+        let unit = self.units.iter().position(|u| u.id == id && u.alive());
+        let place = &mut self.buildings[b].airbase.hangar[berth];
+        place.outside = unit;
+        match unit {
+            Some(u) => {
+                let r = self.units[u].organization;
+                self.organizations[r].housed = Some(crate::Housed::out_of(home));
+            }
+            None => place.health = 0.0,
+        }
+        true
+    }
+
     /// What a save keeps of the planes the bases have out, their groups
     /// and their stocks ([saved-games#save-plane],
     /// [saved-games#save-sortie]).
@@ -468,6 +497,9 @@ impl World {
             let id = self.thing_id(base.into());
             let airbase = self.airbase(base);
             let out = |berth: &super::Berth| {
+                if let Some(u) = berth.outside {
+                    return Some(self.units[u].id);
+                }
                 let sortie = &self.sorties[berth.out?];
                 let flying = air.sorties.iter().any(|o| Some(o.plane) == sortie.plane);
                 flying.then_some(self.units[sortie.plane?].id)
@@ -1057,6 +1089,37 @@ mod tests {
             waiting: Some(s.waiting.clone()),
             sorties: Some(s.groups.iter().map(|&g| g as u32 + 1).collect()),
         }
+    }
+
+    #[test]
+    fn denizens_out_as_a_match_is_saved_belong_home_once_loaded() {
+        // `saved-games#load-plane-stock`
+        use crate::denizens::tests::{HALL, MILL, town};
+        let mut w = town();
+        w.buildings[MILL].health = 60.0;
+        run_until(&mut w, 1.5, |w| !w.organizations.is_empty());
+        let saved = w.saved_air().stocks.remove(0);
+        let away: Vec<u32> = saved.places.iter().filter_map(|p| p.0).collect();
+        let members = w.organizations[0].units.clone();
+        assert_eq!(away, [w.units[members[0]].id, w.units[members[1]].id]);
+        // As loading leaves it.
+        w.organizations[0].housed = None;
+        for place in &mut w.buildings[HALL].airbase.hangar {
+            place.outside = None;
+        }
+        w.resume_sorties(&[], &[], &[(saved.id, stock(&saved))].into());
+        let hangar = &w.buildings[HALL].airbase.hangar;
+        let outside: Vec<usize> = hangar.iter().filter_map(|p| p.outside).collect();
+        assert_eq!(outside, members);
+        assert!(w.has_home(0));
+        // They're given their job again rather than going in for want of one.
+        w.order_stop(0);
+        w.jobs.clear();
+        run(&mut w, 1.1);
+        let on = Some(Piece::Building(MILL));
+        assert_eq!(w.organizations[0].task.mending, on);
+        run_until(&mut w, 100.0, |w| w.buildings[MILL].health >= 100.0);
+        run_until(&mut w, 40.0, |w| w.destroyed(0));
     }
 
     fn on_house() -> crate::Command {

@@ -116,6 +116,9 @@ impl World {
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         let formation = &organization.formations[organization.formation];
+        if self.going_home(r) {
+            return false;
+        }
         (self.conduct(self.activity(r)).aggressive).unwrap_or(formation.aggressive)
     }
 
@@ -125,6 +128,9 @@ impl World {
     ///
     /// [combat#engagement-triggers]: ../../../docs/spec/combat.toml
     fn answers_fire(&self, r: usize) -> bool {
+        if self.going_home(r) {
+            return false;
+        }
         let doing = self.activity(r);
         // At its work it stands, though its members walk up to it. A move
         // it's yet to plan has it on its way already.

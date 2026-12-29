@@ -26,6 +26,7 @@ impl World {
                 player: by,
             });
         } else if building.fighter.destructible {
+            let ring = self.ring_of(b);
             self.note_death(Target::Building(b));
             self.score_building_fall(b);
             let building = &self.buildings[b];
@@ -39,6 +40,12 @@ impl World {
             // What could have been sold pays its owner as if it had been.
             if self.sells(b) {
                 self.pay_sale(b);
+            }
+            // Those sharing its health have none left either.
+            for o in ring {
+                if !self.buildings[o].gone() {
+                    self.fall(o, by);
+                }
             }
         } else {
             building.state = State::Disabled;
@@ -106,6 +113,7 @@ impl World {
             by: owner,
         });
         self.score_capture(b, owner);
+        self.turn_out(b);
         self.hand_over(b, owner);
         self.hand_town_over(b, owner, true);
         self.notices.push(Notice::Captured {
@@ -134,6 +142,7 @@ impl World {
             building.rally = None;
             // A relay has to connect on its new side.
             building.supply.judged = false;
+            self.go_over(i, owner);
         }
     }
 

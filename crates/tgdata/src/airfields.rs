@@ -2,18 +2,23 @@
 //! unit such as a carrier: the planes in its stock, which of them go out
 //! together for each job, the runways they take off and land on, what an
 //! air attack and air recon cost, and how far round it it defends itself.
+//! A building that houses denizens keeps them in the same way, to come out
+//! on foot as companies.
 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::{GameData, Id, defs};
 
-/// A thing with a stock of aircraft, such as an airfield or a carrier.
+/// A thing with a stock of aircraft, such as an airfield or a carrier, or
+/// of denizens, such as a settlement's centre.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Airfield {
     /// The template of the plane each place in its stock holds, a place for
     /// each plane.
     pub stock: Vec<Id>,
     pub groups: Vec<AirGroup>,
+    /// The companies its denizens come out as, in the order it lists them.
+    pub companies: Vec<DenizenCompany>,
     /// Its runway, if its data gives it one.
     pub runway: Option<Runway>,
     /// What sending out an air attack costs, by resource.
@@ -24,6 +29,14 @@ pub struct Airfield {
     pub guard_range: f32,
     /// How far from it an intruder has to go to be forgotten.
     pub guard_operational_range: f32,
+}
+
+/// A company denizens come out as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DenizenCompany {
+    pub template: Id,
+    /// Whether it comes out to work.
+    pub works: bool,
 }
 
 /// Planes that go out together.
@@ -169,6 +182,15 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
             }
         })
         .collect();
+    let companies = (denizens.organization.iter())
+        .filter_map(|o| {
+            let jobs = o.behavior.iter().flat_map(|b| b.split('+'));
+            Some(DenizenCompany {
+                template: o.organization_ids.clone()?,
+                works: (jobs.map(str::trim)).any(|j| j.eq_ignore_ascii_case("WORKER")),
+            })
+        })
+        .collect();
     let runway = denizens.runway.as_ref().map(|r| {
         let [x, y, z] = r.offset.unwrap_or([0.0; 3]);
         // Planes wait at the runway's start where it sets no hangar.
@@ -209,6 +231,7 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
     Some(Airfield {
         stock,
         groups,
+        companies,
         runway,
         attack_cost: cost(&denizens.air_attack_cost),
         recon_cost: cost(&denizens.air_recon_cost),
@@ -235,7 +258,7 @@ pub struct Aircraft {
 }
 
 impl GameData {
-    /// Every template with a stock of aircraft, by template id.
+    /// Every template with a stock of aircraft or denizens, by template id.
     pub fn airfields(&self) -> HashMap<Id, Airfield> {
         self.by_template(|t| airfield(t.denizen_component.as_ref()?))
     }
@@ -349,6 +372,21 @@ mod tests {
         ))
         .expect("an airfield");
         assert_eq!(field.runway, None);
+    }
+
+    #[test]
+    fn a_building_lists_the_companies_its_denizens_come_out_as() {
+        let centre = airfield(&denizens(
+            "[DenizenComponent]\n{\n\t[Organization]\n\torganization_ids = workers\n\tbehavior = WORKER\n\n\
+             \t[Organization]\n\torganization_ids = militia\n\tbehavior = MILITIA_OFFENSIVE + MILITIA_DEFENSIVE\n\n\
+             \t[Inventory]\n\tactor_ids = worker\n\tcount = 4\n}\n",
+        ))
+        .expect("a stock");
+        let companies: Vec<_> = (centre.companies.iter())
+            .map(|c| (c.template.as_str(), c.works))
+            .collect();
+        assert_eq!(companies, [("workers", true), ("militia", false)]);
+        assert_eq!(centre.stock, vec![Id::from("worker"); 4]);
     }
 
     #[test]
