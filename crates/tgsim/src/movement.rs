@@ -5395,6 +5395,34 @@ mod tests {
     }
 
     #[test]
+    fn a_square_building_is_the_circle_round_it_to_a_vehicles_rectangle() {
+        // As a truck beside a town block ([movement#arrival-by-outline]).
+        let mut w = lone_vehicle();
+        let mut block = building(5, 7, [20.0, 20.0]);
+        let square = Shape::Rect {
+            width: 10.0,
+            height: 10.0,
+        };
+        block.obstacle.as_mut().unwrap().shape = square;
+        (block.fighter.soft, block.fighter.soft_square) = (square, true);
+        w.add_buildings(&[block]);
+        let b = w.buildings.len() - 1;
+        w.units[0].facing = [0.0, 1.0];
+        w.units[0].fighter = Some(crate::testing::soldier(Vec::new()));
+        w.units[0].fighter_mut().soft = Shape::Rect {
+            width: 1.5,
+            height: 3.0,
+        };
+        w.units[0].course.onto = Some(crate::Target::Building(b));
+        // 1.5 to its own front, 7.071 round the block.
+        let mut there = |out: f32| {
+            w.units[0].position = [20.0, 15.0 - out];
+            w.got_to(0, [20.0, 15.0], EXACT_REACH)
+        };
+        assert!(there(3.65) && !there(3.7));
+    }
+
+    #[test]
     fn a_regiment_whose_move_fails_keeps_where_it_stands_and_drops_an_attack() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         close_in(&mut w, 0);

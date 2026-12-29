@@ -1992,7 +1992,8 @@ impl World {
             let mut outline = self.outline(t);
             outline.shape = self.any_fighter(t).map_or(Shape::Point, |f| f.soft);
             outline.soft = outline.shape;
-            (outline, false)
+            let square = self.any_fighter(t).is_some_and(|f| f.soft_square);
+            (outline, square)
         };
         gap_between(soft(s), soft(t))
     }

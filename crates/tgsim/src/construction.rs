@@ -373,6 +373,14 @@ impl World {
         let at_work = self.within_work_reach(r, piece) && in_zone;
         let was = std::mem::replace(&mut self.organizations[r].task.at_work, at_work);
         if at_work {
+            // It hands the work out again, to those whose walk to it ended
+            // short too.
+            for u in self.organizations[r].units.clone() {
+                let unit = &mut self.units[u];
+                if unit.closing.is_none() {
+                    unit.approaching = None;
+                }
+            }
             // It stops as soon as it's in reach, short of where it was
             // headed. After that its members walking up to their work
             // aren't it on its way, so they aren't called back to their
@@ -536,7 +544,16 @@ impl World {
             return false;
         };
         let s = Target::Unit(u);
+        // His walk there ended short, he stands till he's next handed the
+        // work ([movement#out-of-range-after-move]).
+        //
+        // [movement#out-of-range-after-move]: ../../../docs/spec/movement.toml
+        let unit = &self.units[u];
+        let stands = unit.closing.is_none() && unit.approaching == Some(t);
         let Some(i) = self.repair_for(u, t) else {
+            if stands {
+                return true;
+            }
             let unit = &mut self.units[u];
             unit.work_on(Some(t));
             unit.closing = Some(CONTACT);
@@ -549,6 +566,9 @@ impl World {
             .repairs[i]
             .clone();
         if self.gap(s, t).is_some_and(|gap| gap > repair.range) {
+            if stands {
+                return true;
+            }
             let unit = &mut self.units[u];
             unit.work_on(Some(t));
             unit.closing = Some(repair.range);
@@ -557,7 +577,7 @@ impl World {
         let rate = self.fire_rate(s);
         let unit = &mut self.units[u];
         unit.work_on(Some(t));
-        unit.closing = None;
+        (unit.closing, unit.approaching) = (None, None);
         // He stands to it, even if his regiment's halting would have him
         // back in his place.
         if unit.moving() {
@@ -1559,6 +1579,34 @@ pub(crate) mod tests {
         w.units[0].fired_in_fight = true;
         run_until(&mut w, 5.0, |w| !w.units[0].fired_in_fight);
         assert_eq!(w.units[0].target, Some(Target::Building(0)));
+    }
+
+    #[test]
+    fn an_engineer_whose_walk_ends_short_stands_till_his_regiment_next_looks() {
+        // `movement#out-of-range-after-move`
+        let mut w = damaged_house(20.0);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 40.0, |w| {
+            w.units[0].approaching.is_some() && w.units[0].moving()
+        });
+        // Just after a look, his walk fails.
+        while !w.on_beat(0) {
+            w.tick();
+        }
+        assert!(w.units[0].moving());
+        let at = w.units[0].position;
+        w.units[0].halt();
+        let mut stood = 0;
+        while !w.units[0].moving() {
+            w.tick();
+            stood += 1;
+            assert!(stood < 40);
+        }
+        // The best part of a second, not a step or two.
+        assert!((10..=18).contains(&stood), "{stood}");
+        assert!(crate::distance(w.units[0].position, at) < 0.3);
+        // Then he walks on and does the work.
+        run_until(&mut w, 40.0, |w| w.unit_activity(0) == "mind_repairing");
     }
 
     #[test]

@@ -63,21 +63,6 @@ fn enemy_at(sim: &tgsim::World, player: u32, focus: crate::Focus) -> Option<Abou
         .then(|| About::from(piece))
 }
 
-/// What a guard aimed at `focus` is posted beside: an organization or building
-/// that's no enemy's, and not one of the `selected` giving the guard, which
-/// guard where they are instead.
-fn guard_at(
-    sim: &tgsim::World,
-    player: u32,
-    selected: &[usize],
-    focus: crate::Focus,
-) -> Option<tgsim::Piece> {
-    let piece = focus.piece()?;
-    let own = matches!(piece, tgsim::Piece::Organization(r) if selected.contains(&r));
-    (!own && sim.sides.relation(player, sim.piece_owner(piece)) != tgsim::Relation::Enemy)
-        .then_some(piece)
-}
-
 /// Sends the air attack of each of `bases`, airfields or carriers, on
 /// what's at `focus`, or at `point` on the ground; the player's own
 /// things and allies' it refuses, telling them so.
@@ -858,15 +843,14 @@ impl Giving<'_, '_> {
         if let Some(about) = enemy_at(self.sim, self.player, focus) {
             return self.refuse(about, Some(Aim::Guard.into()));
         }
-        if let Some(piece) = guard_at(self.sim, self.player, given, focus) {
-            let guard = |r| tgsim::Command::GuardPiece {
-                organization: r,
-                piece,
-            };
-            return match self.give_all(given, guard) {
-                true => Aimed::Done,
-                false => Aimed::KeepAiming,
-            };
+        if let Some(piece) = focus.piece() {
+            let (sim, player) = (self.sim, self.player);
+            let (posted, _) = crate::commanding::guard(sim, self.orders, player, given, piece);
+            if posted.is_empty() {
+                return Aimed::KeepAiming;
+            }
+            self.acknowledge(given);
+            return Aimed::Done;
         }
         self.acknowledge(given);
         self.send(given, point, Aim::Guard);

@@ -335,6 +335,25 @@ pub(crate) fn pursue(
     })
 }
 
+/// Posts organizations beside `piece`, which may be one of them: the order
+/// is the same for all, and only that one doesn't take it
+/// (`docs/spec/movement.toml#thing-orders-unspread`). Returns those that
+/// took it and those that didn't.
+pub(crate) fn guard(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    piece: tgsim::Piece,
+) -> (Vec<usize>, Vec<usize>) {
+    give_each(sim, orders, player, organizations, |r| {
+        tgsim::Command::GuardPiece {
+            organization: r,
+            piece,
+        }
+    })
+}
+
 /// Orders each of `organizations` to attack `enemy`, those with nothing
 /// for it moving onto it instead, to follow it without attacking, as long
 /// as one of them can attack it. Returns whether one could.
@@ -548,6 +567,21 @@ mod tests {
         assert_eq!(at, point);
         let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point);
         assert_eq!((rest, at), (vec![0], point));
+    }
+
+    #[test]
+    fn a_guard_on_one_of_those_selected_posts_the_rest_beside_it() {
+        let mut sim = crate::orders::testing::fresh_of(tgsim::Rules::default(), &[1, 1]);
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        let piece = tgsim::Piece::Organization(0);
+        let given = guard(&sim, &mut orders, 1, &[0, 1], piece);
+        assert_eq!(given, (vec![1], vec![0]));
+        let command = tgsim::Command::GuardPiece {
+            organization: 1,
+            piece,
+        };
+        sim.apply(1, command).unwrap();
+        assert_eq!(sim.organizations[1].task.guard.unwrap().of, Some(piece));
     }
 
     #[test]
