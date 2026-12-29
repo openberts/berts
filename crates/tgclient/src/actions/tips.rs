@@ -15,6 +15,7 @@ use crate::{Local, Selection, Sim};
 use super::aim::{Struck, attack_at};
 use super::layout::builds;
 use super::looks::{Looks, Quantity, look_of};
+use super::menu::{Action, Actions, Contents, From};
 use super::press::bound;
 use super::{Aim, Entry, Give, ORDERS, Page, Refusal, Shown, Slot};
 
@@ -70,6 +71,7 @@ pub fn hover(
     shown: Res<Shown>,
     local: Res<Local>,
     editor: Res<Editor>,
+    actions: Actions,
     slots: Query<(&Slot, &Hovered)>,
     favourites: Query<(&FavouriteButton, &Hovered)>,
     mut refusal: ResMut<Refusal>,
@@ -102,10 +104,9 @@ pub fn hover(
                         *page,
                         &sim.0,
                         &looks,
-                        &shown,
+                        under(&slots, &actions).map(|action| action.entry),
                         selected,
                         (building, recruiter),
-                        &slots,
                     )
                 })
         }
@@ -116,16 +117,22 @@ pub fn hover(
     }
 }
 
+/// The action whose button is under the cursor.
+fn under<'a>(slots: &Query<(&Slot, &Hovered)>, actions: &'a Actions<'_, '_>) -> Option<&'a Action> {
+    (slots.iter())
+        .filter(|(_, hover)| hover.get())
+        .find_map(|(slot, _)| actions.at(slot.0))
+}
+
 /// What the button under the cursor would do to the economy, or else the
 /// order being aimed.
 pub(crate) fn previewed(
     page: Page,
     sim: &tgsim::World,
     looks: &Looks,
-    shown: &Shown,
+    hovered: Option<Entry>,
     selected: &[usize],
     (building, recruiter): (Option<usize>, Option<tgsim::Target>),
-    slots: &Query<(&Slot, &Hovered)>,
 ) -> Option<Previewed> {
     let unpacking = match selected {
         &[r] => Some(r).filter(|&r| {
@@ -135,9 +142,6 @@ pub(crate) fn previewed(
         }),
         _ => None,
     };
-    let hovered = (slots.iter())
-        .filter(|(_, hover)| hover.get())
-        .find_map(|(slot, _)| shown.entries[slot.0]);
     match hovered {
         Some(Entry::Recruit(i)) => (looks.menu(sim, recruiter).get(i)).and_then(|r| {
             Some(Previewed::Commission(
@@ -283,29 +287,18 @@ pub fn tell(
     selection: Res<Selection>,
     sim: Res<Sim>,
     looks: Res<Looks>,
-    shown: Res<Shown>,
+    (shown, actions): (Res<Shown>, Actions),
     (slots, favourites): (
         Query<(&Slot, &Hovered)>,
         Query<(&FavouriteButton, &Hovered)>,
     ),
     local: Res<Local>,
     focus: Res<crate::Focus>,
-    refusal: Res<Refusal>,
     bindings: Res<Bindings>,
-    (leaders, log): (
-        Res<crate::Leaders>,
-        Option<Res<crate::messages::MessageLog>>,
-    ),
     tooltips: Res<crate::ui::Tooltips>,
     mut telling: Telling,
     mut said: ResMut<Said>,
 ) {
-    // The ally page's buttons are named for the sides they're for.
-    let map = log.as_ref().map(|l| l.map_strings()).unwrap_or_default();
-    let ally_names: Vec<String> = (super::allies(&sim.0, local.0).into_iter())
-        .filter_map(|side| sim.0.sides.player(side))
-        .map(|p| leaders.owner(p, &sim.0.sides, &map))
-        .collect();
     let building = selection.building();
     // Others' things have only the team commands, as if nothing of the
     // player's were selected.
@@ -315,37 +308,7 @@ pub fn tell(
     };
     let tip = match shown.commanded {
         true => {
-            let theirs = selected.is_empty() && building.is_none();
-            let under = (slots.iter()).find_map(|(slot, hover)| {
-                let entry = shown.entries[slot.0].filter(|_| hover.get())?;
-                // A grid from before the selection changed may still hold
-                // the player's own entries, which need what was selected.
-                let team = matches!(
-                    entry,
-                    Entry::TeamCommands
-                        | Entry::AllAllies
-                        | Entry::Ally(_)
-                        | Entry::Team(_)
-                        | Entry::TeamCancel
-                );
-                (team || !theirs).then_some((slot.0, entry))
-            });
-            let hovered = under.map(|(slot, entry)| {
-                let tip = Grounds {
-                    page: *page,
-                    sim: &sim.0,
-                    looks: &looks,
-                    shown: &shown,
-                    selected,
-                    building,
-                    recruiter: super::recruiter(&sim.0, &selection).filter(|_| !theirs),
-                    refusal: &refusal,
-                    bindings: &bindings,
-                    ally_names: &ally_names,
-                    log: log.as_deref(),
-                };
-                tip.of(slot, entry)
-            });
+            let hovered = under(&slots, &actions).map(|action| action.tip.clone());
             let hovered = hovered.or_else(|| {
                 let slot = shown
                     .favourites
@@ -378,119 +341,30 @@ pub fn tell(
     }
 }
 
-/// Why each of the grid's buttons that can't do anything now can't, as
-/// its tooltip says.
-pub(crate) fn whys(world: &mut World) -> [Option<String>; super::SLOTS] {
-    use bevy::ecs::system::RunSystemOnce;
-    world.run_system_once(dimmed).unwrap_or_default()
-}
-
-/// [`whys`], as a system.
-#[allow(clippy::too_many_arguments)]
-fn dimmed(
-    page: Res<Page>,
-    selection: Res<Selection>,
-    sim: Res<Sim>,
-    looks: Res<Looks>,
-    shown: Res<Shown>,
-    local: Res<Local>,
-    refusal: Res<Refusal>,
-    bindings: Res<Bindings>,
-    log: Option<Res<crate::messages::MessageLog>>,
-) -> [Option<String>; super::SLOTS] {
-    if !shown.commanded {
-        return Default::default();
-    }
-    let (selected, building) = match crate::selection::commanded(&sim.0, local.0, &selection) {
-        true => (selection.organizations(), selection.building()),
-        false => (&[][..], None),
-    };
-    let theirs = selected.is_empty() && building.is_none();
-    let recruiter = super::recruiter(&sim.0, &selection).filter(|_| !theirs);
-    let on = (*page, selected, building, recruiter);
-    whys_of(
-        on,
-        &sim.0,
-        &looks,
-        &shown,
-        &refusal,
-        &bindings,
-        log.as_deref(),
-    )
-}
-
-/// Why each of `shown`'s buttons that can't do anything now can't, with the
-/// grid on a page for what's selected, and the recruiter its menus are of.
-pub(super) fn whys_of(
-    (page, selected, building, recruiter): (Page, &[usize], Option<usize>, Option<tgsim::Target>),
-    sim: &tgsim::World,
-    looks: &Looks,
-    shown: &Shown,
-    refusal: &Refusal,
-    bindings: &Bindings,
-    log: Option<&crate::messages::MessageLog>,
-) -> [Option<String>; super::SLOTS] {
-    let mut whys: [Option<String>; super::SLOTS] = Default::default();
-    let grounds = Grounds {
-        page,
-        sim,
-        looks,
-        shown,
-        selected,
-        building,
-        recruiter,
-        refusal,
-        bindings,
-        ally_names: &[],
-        log,
-    };
-    for (slot, why) in whys.iter_mut().enumerate() {
-        let dim = shown.faces[slot].as_ref().is_some_and(|f| !f.ready);
-        if let Some(entry) = shown.entries[slot].filter(|_| dim) {
-            let tip = grounds.of(slot, entry);
-            // A greyed technology's says only what it wants, as its title.
-            let wants = || {
-                let Marked { before, key, after } = tip.title.clone();
-                before + &key + &after
-            };
-            *why = Some(tip.why.clone().unwrap_or_else(wants));
-        }
-    }
-    whys
-}
-
-/// What a grid button's tooltip is worked out from.
-struct Grounds<'a> {
-    page: Page,
-    sim: &'a tgsim::World,
-    looks: &'a Looks,
-    shown: &'a Shown,
-    selected: &'a [usize],
-    building: Option<usize>,
+/// What an action's tooltip is worked out from.
+pub(super) struct Grounds<'a> {
+    pub(super) page: Page,
+    pub(super) contents: &'a Contents,
+    pub(super) selected: &'a [usize],
+    pub(super) building: Option<usize>,
     /// What the selection's recruit menus are of.
-    recruiter: Option<tgsim::Target>,
-    refusal: &'a Refusal,
-    bindings: &'a Bindings,
-    ally_names: &'a [String],
-    /// For the names of what's refused.
-    log: Option<&'a crate::messages::MessageLog>,
+    pub(super) recruiter: Option<tgsim::Target>,
+    pub(super) from: &'a From<'a>,
 }
 
 impl Grounds<'_> {
-    /// The tooltip of the button in `slot`, holding `entry`.
-    fn of(&self, slot: usize, entry: Entry) -> Tip {
+    /// The name of the action in `slot`, `entry`, and its tooltip.
+    pub(super) fn of(&self, slot: usize, entry: Entry) -> (String, Tip) {
         let Grounds {
             page,
-            sim,
-            looks,
-            shown,
             building,
             recruiter,
             ..
         } = *self;
-        let Shown {
+        let (sim, looks) = (self.from.sim, self.from.looks);
+        let Contents {
             lacks, researches, ..
-        } = shown;
+        } = self.contents;
         let menu = looks.menu(sim, recruiter);
         let topics = looks.topics(sim, building);
         let list = building.map_or(&[][..], |b| sim.research_list(b));
@@ -512,10 +386,10 @@ impl Grounds<'_> {
             &builds,
         );
         let name = match entry {
-            Entry::Ally(n) => self.ally_names.get(n).map_or("", String::as_str),
+            Entry::Ally(n) => self.from.ally_names.get(n).map_or("", String::as_str),
             _ => look.name.as_str(),
         };
-        let ready = shown.faces[slot].as_ref().is_some_and(|f| f.ready);
+        let ready = self.contents.faces[slot].as_ref().is_some_and(|f| f.ready);
         match entry {
             Entry::Research(i) => {
                 let topic = &topics[i];
@@ -551,11 +425,13 @@ impl Grounds<'_> {
             }
             _ => {}
         }
-        let refused = (self.refusal.0).filter(|(s, _)| *s == slot).map(|(_, r)| r);
+        let refused = (self.from.refusal.0)
+            .filter(|(s, _)| *s == slot)
+            .map(|(_, r)| r);
         // In the game's words where it has them, as the log says it.
         let said = match (entry, refused, recruiter) {
             (Entry::Recruit(i), Some(r), Some(at)) => {
-                super::press::recruit_refused(sim, looks, self.log, at, i, r)
+                super::press::recruit_refused(sim, looks, self.from.log, at, i, r)
             }
             _ => None,
         };
@@ -566,15 +442,19 @@ impl Grounds<'_> {
             (false, Some(why), _) => Some(why),
             (false, None, _) => Some(look.disabled.clone().unwrap_or("Not yet".into())),
         };
-        let names = bound(entry, slot, page, (menu, &builds, &looks.team), list);
-        let key = names.iter().find_map(|action| self.bindings.key(action));
+        let names = bound(entry, page, (menu, &builds, &looks.team), list);
+        let by_slot = super::widget(slot);
+        let key = names
+            .iter()
+            .chain([&by_slot])
+            .find_map(|action| self.from.bindings.key(action));
         let help = match (entry, building) {
             (Entry::Sell, Some(b)) => {
                 (look.help.as_deref()).map(|help| fill(help, &[&sim.sale_value(b).to_string()]))
             }
             _ => look.help.clone(),
         };
-        match only {
+        let tip = match only {
             Some(only) => Tip {
                 title: Marked::plain(only.as_str()),
                 ..default()
@@ -590,7 +470,8 @@ impl Grounds<'_> {
                 why,
                 ..default()
             },
-        }
+        };
+        (name.to_string(), tip)
     }
 }
 

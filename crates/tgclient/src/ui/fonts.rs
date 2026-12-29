@@ -150,6 +150,11 @@ impl Marked {
             ..default()
         }
     }
+
+    /// The name with nothing marked.
+    pub(crate) fn words(&self) -> String {
+        [&*self.before, &*self.key, &*self.after].concat()
+    }
 }
 
 /// A [`label`] of a name with its key marked.

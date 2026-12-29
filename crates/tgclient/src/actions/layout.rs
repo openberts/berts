@@ -8,11 +8,12 @@ use tgdata::{CommandId, Hot, Id};
 use tgsim::{Lacking, Researchable};
 
 use super::looks::{Looks, look_of};
+use super::menu::{Contents, Face};
 use super::press::{first_hq, sell_command};
 use super::{
-    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, DISBAND, ESCORT_OFF, ESCORT_ON, Entry, Face,
-    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, RALLY, SLOTS, Shown,
-    TEAM_CHAT, TEAM_REPORT, Target,
+    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, DISBAND, ESCORT_OFF, ESCORT_ON, Entry, Give,
+    MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, RALLY, SLOTS, TEAM_CHAT,
+    TEAM_REPORT, Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -610,7 +611,7 @@ pub(crate) fn lit(entry: Entry, page: Page) -> bool {
 /// What the grid holds for the page and the selection, whichever
 /// interface draws it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn contents(
+pub(super) fn contents(
     page: Page,
     sim: &tgsim::World,
     looks: &Looks,
@@ -618,7 +619,7 @@ pub(crate) fn contents(
     local: Option<u32>,
     behavior: Option<bool>,
     people: &[u32],
-) -> Shown {
+) -> Contents {
     let (selected, building) = (selection.organizations(), selection.building());
     let ordered = selection.ordered(sim);
     let hq = first_hq(sim, selected, building);
@@ -746,15 +747,11 @@ pub(crate) fn contents(
             },
         })
     });
-    Shown {
-        commanded: true,
+    Contents {
         entries,
         faces,
         lacks,
         researches,
-        favourites: None,
-        carries: Default::default(),
-        names: Default::default(),
     }
 }
 

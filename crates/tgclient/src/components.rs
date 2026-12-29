@@ -34,6 +34,11 @@ impl Control {
     }
 }
 
+/// Why using a control would come to nothing now, though it can still be
+/// used, to be told so.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(crate) struct Dimmed(pub String);
+
 /// The component a [`Control`] is part of.
 #[derive(Component)]
 #[relationship(relationship_target = Controls)]
@@ -90,6 +95,7 @@ pub(crate) struct Listed {
     pub words: String,
     pub chosen: bool,
     pub disabled: bool,
+    pub dimmed: Option<String>,
 }
 
 /// Why a control can't be activated.
@@ -121,6 +127,7 @@ pub(crate) fn list(world: &mut World) -> Vec<Listed> {
                 words: control.words.clone(),
                 chosen: world.get::<Chosen>(entity).is_some_and(|c| c.0),
                 disabled: world.get::<InteractionDisabled>(entity).is_some(),
+                dimmed: world.get::<Dimmed>(entity).map(|d| d.0.clone()),
             })
         })
         .collect()

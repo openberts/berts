@@ -77,6 +77,11 @@ impl Idle {
 pub struct Shown([bool; 2]);
 
 impl Shown {
+    #[cfg(test)]
+    pub(crate) fn all() -> Shown {
+        Shown([true, true])
+    }
+
     pub fn get(&self, idle: Idle) -> bool {
         self.0[idle.index()]
     }

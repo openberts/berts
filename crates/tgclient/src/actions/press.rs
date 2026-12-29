@@ -16,6 +16,7 @@ use crate::{Local, Orders, Screen, Selection, Sim};
 use super::card_buttons::{AimedFor, CARD_BUTTON, CardOrder, card_order};
 use super::layout::{allies, builds, told_refused};
 use super::looks::{Looks, Recruit, TeamCommand};
+use super::menu::{Action, Actions};
 use super::tips::fill;
 use super::{
     AIR_ATTACK, AIR_RECON, Aim, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION,
@@ -24,17 +25,16 @@ use super::{
     WIDGET,
 };
 
-/// What the game's hotkeys call what a button does, and the button
-/// itself by its slot: the [`Intent`]s that press it.
+/// What the game's hotkeys call what a button does: the [`Intent`]s that
+/// press it, besides its own by its slot.
 pub(crate) fn bound(
     entry: Entry,
-    slot: usize,
     page: Page,
     (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
     researches: &[tgdata::Research],
 ) -> Vec<String> {
     let command = |ids: CommandId| format!("ActorCommand {ids}");
-    let mut names = match entry {
+    match entry {
         Entry::Order(i) => vec![command(ORDERS[i].0.clone())],
         Entry::Cancel if matches!(page, Page::Menu(_)) => vec!["CancelRecruit".into()],
         Entry::Cancel => vec!["ActorCommandCancel".into()],
@@ -75,9 +75,23 @@ pub(crate) fn bound(
             vec![format!("TeamCommand {ids}")]
         }
         Entry::TeamCancel => vec![TEAM_CANCEL.into()],
-    };
-    names.push(widget(slot));
-    names
+    }
+}
+
+/// Whether `action` is still what the selection's menus have in its place:
+/// it was offered last frame, and the selection may have changed since.
+fn stands(
+    action: &Action,
+    (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
+    researches: &[tgdata::Research],
+) -> bool {
+    match action.entry {
+        Entry::Recruit(i) if i >= menu.len() => false,
+        entry @ (Entry::Recruit(_) | Entry::Research(_) | Entry::Build(_)) => {
+            bound(entry, Page::Orders, (menu, builds, team), researches) == action.carries
+        }
+        _ => true,
+    }
 }
 
 /// What a script calls the button holding `entry`, by what it does in the
@@ -136,6 +150,7 @@ pub(crate) fn called(
 #[derive(SystemParam)]
 pub struct Presser<'w, 's> {
     shown: Res<'w, Shown>,
+    actions: Actions<'w, 's>,
     selection: ResMut<'w, Selection>,
     looks: Res<'w, Looks>,
     local: Res<'w, Local>,
@@ -200,7 +215,8 @@ impl Presser<'_, '_> {
     /// Presses the button in `slot`: gives its order, aims it, opens or
     /// works the commission menu, or cancels.
     fn press(&mut self, slot: usize) {
-        let (Some(entry), Some(player)) = (self.shown.entries[slot], self.local.0) else {
+        let entry = self.actions.at(slot).map(|a| a.entry);
+        let (Some(entry), Some(player)) = (entry, self.local.0) else {
             return;
         };
         let sim = &self.sim.0;
@@ -681,7 +697,7 @@ impl Presser<'_, '_> {
 
     /// Whether the button in `slot` shows as pressable.
     fn ready(&self, slot: usize) -> bool {
-        self.shown.faces[slot].as_ref().is_some_and(|f| f.ready)
+        self.actions.at(slot).is_some_and(|a| a.face.ready)
     }
 
     /// Asks the player whether they're sure, unless the options have it
@@ -848,21 +864,14 @@ pub fn act(mut intents: MessageReader<Intent>, mut presser: Presser) {
         presser.press_favourite(slot);
         return;
     }
-    let building = presser.selection.building();
-    let recruiter = super::recruiter(&presser.sim.0, &presser.selection);
-    let menu = presser.looks.menu(&presser.sim.0, recruiter);
-    let list = building.map_or(&[][..], |b| presser.sim.0.research_list(b));
-    let builds = builds(&presser.sim.0, presser.selection.organizations());
-    let team = &presser.looks.team;
-    let page = *presser.page;
+    let sim = &presser.sim.0;
+    let menu = (presser.looks).menu(sim, super::recruiter(sim, &presser.selection));
+    let list = (presser.selection.building()).map_or(&[][..], |b| sim.research_list(b));
+    let builds = builds(sim, presser.selection.organizations());
+    let within = (menu, &builds[..], &presser.looks.team[..]);
     let slot = (0..SLOTS).find(|&slot| {
-        let names = presser.shown.entries[slot]
-            .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
-            .filter(|e| !matches!(e, Entry::Research(i) if *i >= list.len()))
-            .map_or(Vec::new(), |e| {
-                bound(e, slot, page, (menu, &builds, team), list)
-            });
-        names.iter().any(|name| wanted(name))
+        let action = (presser.actions.at(slot)).filter(|a| stands(a, within, list));
+        action.is_some_and(|a| a.carries.iter().any(|name| wanted(name)) || wanted(&widget(slot)))
     });
     if let Some(slot) = slot {
         presser.press(slot);
@@ -952,9 +961,8 @@ pub(super) fn sell_command(building: usize) -> tgsim::Command {
 mod tests {
     use super::*;
 
-    #[test]
-    fn buttons_are_called_by_what_they_do_in_the_data_s_words() {
-        let recruit = |id: &str, menu| Recruit {
+    fn recruit(id: &str, menu: Menu) -> Recruit {
+        Recruit {
             id: id.into(),
             menu,
             look: super::super::looks::Look {
@@ -966,7 +974,31 @@ mod tests {
             economy: Vec::new(),
             costed: false,
             organization: None,
+        }
+    }
+
+    #[test]
+    fn a_recruit_isnt_pressed_once_the_menu_has_another_in_its_place() {
+        let hq = [
+            recruit("infantry", Menu::Deploy),
+            recruit("armor", Menu::Deploy),
+        ];
+        let action = Action {
+            entry: Entry::Recruit(1),
+            ..super::super::menu::tests::action(0, "ActorDataSelectCommand armor", true)
         };
+        let stands = |menu: &[Recruit]| stands(&action, (menu, &[], &[]), &[]);
+        assert!(stands(&hq));
+        // Another building selected since, with a menu of its own.
+        assert!(!stands(&[
+            recruit("truck", Menu::Deploy),
+            recruit("engineer", Menu::Deploy)
+        ]));
+        assert!(!stands(&[]));
+    }
+
+    #[test]
+    fn buttons_are_called_by_what_they_do_in_the_data_s_words() {
         let menu = [
             recruit("usa_truck_supply", Menu::Deploy),
             recruit("regiment_usa_airborne", Menu::Location),
@@ -1026,11 +1058,8 @@ mod tests {
     fn buttons_go_by_the_names_the_hotkeys_bind() {
         let attach = ORDERS.iter().position(|(i, _)| *i == CommandId::HqAttach);
         let attach = Entry::Order(attach.unwrap());
-        let names = |entry, page| bound(entry, 4, page, (&[], &[], &[]), &[]);
-        assert_eq!(
-            names(attach, Page::Orders),
-            ["ActorCommand hq_attach", "ActionButtonsButton_4"]
-        );
+        let names = |entry, page| bound(entry, page, (&[], &[], &[]), &[]);
+        assert_eq!(names(attach, Page::Orders), ["ActorCommand hq_attach"]);
         assert_eq!(names(Entry::CommandAll, Page::Orders)[0], "CommandAll");
         assert_eq!(
             names(Entry::Rally, Page::Orders)[0],

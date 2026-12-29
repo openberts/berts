@@ -36,7 +36,7 @@ fn tell_heard(
     mut intents: MessageReader<Intent>,
     sim: Res<Sim>,
     local: Res<Local>,
-    shown: Option<Res<crate::actions::Shown>>,
+    actions: crate::actions::Actions,
     orders: Option<ResMut<Orders>>,
 ) {
     let asked: Vec<&Intent> = intents.read().collect();
@@ -44,10 +44,7 @@ fn tell_heard(
         return;
     };
     for Intent(asked) in asked {
-        let command = shown
-            .as_deref()
-            .and_then(|shown| in_grid(asked, shown))
-            .unwrap_or_else(|| runs(asked));
+        let command = in_grid(asked, &actions.carried()).unwrap_or_else(|| runs(asked));
         hear(&sim.0, &mut orders, player, command);
     }
 }
@@ -72,10 +69,13 @@ pub(crate) fn runs(asked: &str) -> &str {
 
 /// The command a grid button runs, where `asked` presses one by its
 /// widget's name: whatever its slot holds now.
-fn in_grid<'a>(asked: &str, shown: &'a crate::actions::Shown) -> Option<&'a str> {
+fn in_grid<'a>(
+    asked: &str,
+    carried: &[Option<&'a [String]>; crate::actions::SLOTS],
+) -> Option<&'a str> {
     let slot = (0..crate::actions::SLOTS)
         .find(|&s| asked.eq_ignore_ascii_case(&crate::actions::widget(s)))?;
-    shown.carries[slot].first().map(String::as_str)
+    carried[slot]?.first().map(String::as_str)
 }
 
 /// The widgets the interface asks for by name, with the command each runs.
@@ -136,13 +136,14 @@ mod tests {
 
     #[test]
     fn a_grid_button_runs_what_its_slot_holds_now() {
-        let mut shown = crate::actions::Shown::default();
-        shown.carries[10] = vec!["ActorCommand hq_attach".to_string()];
+        let attach = ["ActorCommand hq_attach".to_string()];
+        let mut carried = [None; crate::actions::SLOTS];
+        carried[10] = Some(&attach[..]);
         let pressed = crate::actions::widget(10);
-        assert_eq!(in_grid(&pressed, &shown), Some("ActorCommand hq_attach"));
+        assert_eq!(in_grid(&pressed, &carried), Some("ActorCommand hq_attach"));
         // An empty slot runs nothing, and a command is no widget.
-        assert_eq!(in_grid(&crate::actions::widget(11), &shown), None);
-        assert_eq!(in_grid("ActorCommand move", &shown), None);
+        assert_eq!(in_grid(&crate::actions::widget(11), &carried), None);
+        assert_eq!(in_grid("ActorCommand move", &carried), None);
     }
 
     #[test]

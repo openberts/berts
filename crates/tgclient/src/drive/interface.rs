@@ -6,7 +6,6 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
 use tgrender::shot::Taken;
 
-use crate::hud::controls::HudControl;
 use crate::{Orders, Screen};
 use tgsim::Action;
 
@@ -72,7 +71,6 @@ pub(crate) struct Ui {
 
 pub(crate) fn ui(world: &mut World) -> Ui {
     let (buttons, unnamed) = super::input::buttons(world);
-    let whys = crate::actions::whys(world);
     let favourites = crate::actions::favourite_whys(world);
     let why = |b: &super::input::Seen| {
         if let Some(f) = world.get::<crate::favourites::FavouriteButton>(b.entity) {
@@ -92,18 +90,13 @@ pub(crate) fn ui(world: &mut World) -> Ui {
             dimmed: why(b),
         })
         .collect();
-    let listed = crate::components::list(world);
-    let slot = |entity: Entity| match world.get::<HudControl>(entity) {
-        Some(&HudControl::Slot(n)) => Some(n),
-        _ => None,
-    };
-    let controls = listed.into_iter();
+    let controls = crate::components::list(world).into_iter();
     let controls = controls.map(|c| UiButton {
         id: c.id,
         words: Some(c.words).filter(|words| !words.is_empty()),
         chosen: c.chosen,
         disabled: c.disabled,
-        dimmed: slot(c.entity).and_then(|n| whys[n].clone()),
+        dimmed: c.dimmed,
     });
     Ui {
         buttons: controls.chain(drawn).collect(),
