@@ -9,8 +9,8 @@ mod settings;
 mod told;
 
 pub(crate) use draw::{
-    LogBox, Paged, Shade, WholeLog, cycle, list, log_node, our_window, relist, show, spawn,
-    spawn_window,
+    LogBox, LogControls, Paged, Shade, WholeLog, cycle, list, log_node, offer, our_window, relist,
+    show, spawn, spawn_window,
 };
 pub(crate) use log::{About, MessageLog, TUTORIAL, colour_markup, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
@@ -899,6 +899,43 @@ mod tests {
         assert_eq!(at(11.5).as_deref(), Some("a"));
         // A longer pause starts from the newest again.
         assert_eq!(at(20.0).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_line_with_a_place_has_a_control_while_its_icon_is_there() {
+        use crate::displays::{Displays, Panel};
+
+        let mut log = testing::log();
+        log.post(
+            "GENERIC_ERROR",
+            "placed".to_string(),
+            place([1.0, 0.0]),
+            0.0,
+        );
+        log.post("GENERIC_ERROR", "unplaced".to_string(), None, 0.0);
+        let mut app = App::new();
+        app.insert_resource(log)
+            .init_resource::<Displays>()
+            .init_resource::<Time>()
+            .add_systems(Update, offer);
+        let root = (LogControls, GlobalZIndex::default());
+        app.world_mut().spawn(root);
+        let there = |app: &mut App| {
+            app.update();
+            let listed = crate::components::list(app.world_mut()).into_iter();
+            listed.map(|c| c.id).collect::<Vec<_>>()
+        };
+        assert_eq!(there(&mut app), ["message.0.look"]);
+        // Faded, it's only in the window.
+        let mut time = app.world_mut().resource_mut::<Time>();
+        time.advance_by(std::time::Duration::from_secs(60));
+        assert!(there(&mut app).is_empty());
+        app.insert_resource(Displays::showing(Panel::MessageLog));
+        assert_eq!(there(&mut app), ["message.0.look"]);
+        // Dropped from the log, it's gone.
+        let mut log = app.world_mut().resource_mut::<MessageLog>();
+        log.lines.clear();
+        assert!(there(&mut app).is_empty());
     }
 
     #[test]

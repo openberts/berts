@@ -10,9 +10,9 @@ use tgdata::widgets::{Rect, ViewElement, Widget};
 
 use super::laid::{self, Kit, Laid};
 use super::{Drawing, windows};
-use crate::chat::{self, Chat, Choices, Filter, InList, Pick, Words};
-use crate::messages::MessageLog;
-use crate::{Leaders, Loaded, Sim};
+use crate::Loaded;
+use crate::chat::{Chat, Choice, InList, Offered, Part};
+use crate::drawn;
 
 const WIDGET: &str = "GameChatPanel";
 const FILTER: &str = "FilterDropdown";
@@ -54,13 +54,17 @@ pub(super) struct FilterList {
     /// The dropdown, on the screen, which the list opens below.
     at: Rect,
     list: Widget,
-    drawn: Option<(Entity, chat::Listed)>,
+    drawn: Option<Entity>,
 }
 
 /// The dropdown's control, which sounds only as it opens the list:
 /// [sounds](../../../../docs/spec/sounds.toml#dropdown-open-close).
 #[derive(Component)]
 pub(super) struct Opener;
+
+/// A row of the list.
+#[derive(Component)]
+pub(super) struct Row;
 
 /// A row's highlight, shown while the pointer's over the row.
 #[derive(Component)]
@@ -86,20 +90,18 @@ pub(super) fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut drawing: Dr
                 {
                     commands.entity(holder).insert(Typed);
                 }
-                commands
-                    .spawn((
-                        Laid::over(child.bounds(at), Vec2::ZERO),
-                        Node::default(),
-                        Button,
-                        Hovered::default(),
-                        crate::ui::called(chat::BOX),
-                        crate::ui::Blocks,
-                        ChildOf(bar),
-                    ))
-                    .observe(chat::take_keyboard);
+                let mut edit = commands.spawn((
+                    Laid::over(child.bounds(at), Vec2::ZERO),
+                    Node::default(),
+                    Button,
+                    Hovered::default(),
+                    crate::ui::Blocks,
+                    ChildOf(bar),
+                ));
+                drawn::draws_the(&mut edit, Part::Box);
             } else if child.name == SEND {
-                laid::button(&mut commands, bar, (child, at), chat::SEND, false, kit)
-                    .observe(chat::send_pressed);
+                let mut send = laid::button(&mut commands, bar, (child, at), "", false, kit);
+                drawn::draws_the(&mut send, Part::Send);
             }
             // Its buddy list button is left out: the list was the online
             // service's, which this project doesn't offer.
@@ -142,20 +144,18 @@ fn filter(commands: &mut Commands, bar: Entity, dropdown: &Widget, within: Rect,
             commands.entity(holder).insert(Shown);
         }
     }
-    commands
-        .spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            Button,
-            Hovered::default(),
-            crate::ui::Click::OPEN,
-            crate::ui::called(chat::FILTER),
-            crate::ui::Blocks,
-            InList,
-            Opener,
-            ChildOf(bar),
-        ))
-        .observe(chat::toggle_list);
+    let mut opener = commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        Button,
+        Hovered::default(),
+        crate::ui::Click::OPEN,
+        crate::ui::Blocks,
+        InList,
+        Opener,
+        ChildOf(bar),
+    ));
+    drawn::draws_the(&mut opener, Part::Filter);
     if let Some(list) = dropdown.child(FILTER_LIST) {
         commands.insert_resource(FilterList {
             bar,
@@ -191,27 +191,20 @@ fn list_at(dropdown: Rect, list: &Widget, rows: usize) -> (Rect, f32) {
 /// [interface](../../../../docs/spec/interface.toml#dropdown-scroll-bar).
 pub(super) fn list(
     mut commands: Commands,
-    chat: Res<Chat>,
-    choices: Choices,
+    offered: Res<Offered>,
     list: Option<ResMut<FilterList>>,
     mut drawing: Drawing,
 ) {
     let Some(mut list) = list else {
         return;
     };
-    let offered = chat.is_listing().then(|| choices.listed());
-    let same = match (&list.drawn, &offered) {
-        (Some((_, drawn)), Some(offered)) => drawn == offered,
-        (None, None) => true,
-        _ => false,
-    };
-    if same {
+    if !offered.is_changed() && !list.is_added() {
         return;
     }
-    if let Some((drawn, _)) = list.drawn.take() {
+    if let Some(drawn) = list.drawn.take() {
         commands.entity(drawn).try_despawn();
     }
-    let Some(offered) = offered else {
+    let Some(offered) = &offered.list else {
         return;
     };
     let (at, row) = list_at(list.at, &list.list, offered.len());
@@ -243,24 +236,18 @@ pub(super) fn list(
         }
         let look = widget.child(LIST_ROW);
         let margin = widget.fields.number("vertical_item_offset").unwrap_or(0.0);
-        for (i, (filter, name, key)) in offered.iter().enumerate() {
+        for (i, offer) in offered.iter().enumerate() {
             let top = at.top + margin + i as f32 * row;
             let row_at = Rect {
                 top,
                 bottom: top + row,
                 ..at
             };
-            choice(
-                &mut commands,
-                frame,
-                (row_at, look),
-                (*filter, name, key),
-                kit,
-            );
+            choice(&mut commands, frame, (row_at, look), offer, kit);
         }
         frame
     });
-    list.drawn = frame.map(|frame| (frame, offered));
+    list.drawn = frame;
 }
 
 /// One of the list's rows, `at` on the screen and drawn as `look`: who
@@ -271,28 +258,26 @@ fn choice(
     commands: &mut Commands,
     frame: Entity,
     (at, look): (Rect, Option<&Widget>),
-    (filter, name, key): (Filter, &str, &str),
+    offer: &Choice,
     kit: &mut Kit,
 ) {
     let item = look.map_or(at, |l| l.bounds(at));
     let origin = Vec2::new(at.left, at.top);
-    let row = commands
-        .spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node {
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            Button,
-            Hovered::default(),
-            crate::ui::choice_called(chat::FILTER, key),
-            crate::ui::Blocks,
-            Pick(filter),
-            InList,
-            ChildOf(frame),
-        ))
-        .observe(chat::pick)
-        .id();
+    let mut row = commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node {
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        Button,
+        Hovered::default(),
+        crate::ui::Blocks,
+        Row,
+        InList,
+        ChildOf(frame),
+    ));
+    drawn::draws(&mut row, offer.control);
+    let row = row.id();
     let lit = (look.and_then(|l| l.view.as_ref()))
         .into_iter()
         .flat_map(|v| &v.children)
@@ -312,7 +297,7 @@ fn choice(
         ));
     }
     if let Some(part) = look.and_then(Widget::label_part) {
-        words_at(commands, row, part, item, origin, name, kit);
+        words_at(commands, row, part, item, origin, &offer.name, kit);
     }
 }
 
@@ -352,7 +337,7 @@ pub(super) fn light(
     chat: Res<Chat>,
     openers: Query<(Entity, Has<crate::ui::Click>), With<Opener>>,
     mut arrows: Query<(&WhileOpen, &mut Visibility), Without<Highlight>>,
-    rows: Query<(&Hovered, &Children), With<Pick>>,
+    rows: Query<(&Hovered, &Children), With<Row>>,
     mut lit: Query<&mut Visibility, With<Highlight>>,
 ) {
     for (when, mut shown) in &mut arrows {
@@ -429,13 +414,9 @@ pub(super) fn leave(mut commands: Commands) {
 
 /// Shows the bar while the chat's open, naming who it's for and what's
 /// typed, lit while highlighted.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     chat: Res<Chat>,
-    words: Res<Words>,
-    sim: Res<Sim>,
-    leaders: Res<Leaders>,
-    log: Res<MessageLog>,
+    offered: Res<Offered>,
     mut bars: Query<(&mut Node, Ref<Bar>)>,
     shown: Query<&Children, With<Shown>>,
     typed: Query<&Children, With<Typed>>,
@@ -443,7 +424,7 @@ pub(super) fn show(
     mut backs: Query<&mut TextBackgroundColor>,
 ) {
     let added = bars.iter().any(|(_, bar)| bar.is_added());
-    if !chat.is_changed() && !added {
+    if !chat.is_changed() && !offered.is_changed() && !added {
         return;
     }
     for (mut node, _) in &mut bars {
@@ -461,10 +442,7 @@ pub(super) fn show(
             }
         }
     };
-    fill(
-        shown.iter().collect(),
-        chat.shown(&words, &sim.0, &leaders, &log),
-    );
+    fill(shown.iter().collect(), offered.shown.clone());
     fill(typed.iter().collect(), chat.typed());
     let lit = match chat.is_lit() {
         true => crate::fields::ORIGINAL_LIT,
@@ -533,10 +511,10 @@ mod tests {
     fn the_bar_shows_while_open_naming_who_its_for_and_whats_typed() {
         let mut app = App::new();
         app.insert_resource(Chat::default())
-            .insert_resource(Words::default())
-            .insert_resource(Sim(crate::orders::testing::fresh()))
-            .insert_resource(crate::messages::testing::log())
-            .init_resource::<Leaders>()
+            .insert_resource(Offered {
+                shown: "All".into(),
+                list: None,
+            })
             .add_systems(Update, show);
         let world = app.world_mut();
         let bar = world.spawn((Bar, Node::default())).id();

@@ -8,7 +8,9 @@ use bevy::ui_widgets::{Activate, Button};
 use tgrender::camera::RtsCamera;
 use tgrender::space::world;
 
+use crate::components::{Control, ControlOf};
 use crate::displays::{self, Displays, Panel, Window};
+use crate::drawn;
 use crate::hud::Hud;
 use crate::ui::{Font, Hint, font};
 use crate::{Loaded, Local, Screen, Sim};
@@ -43,8 +45,13 @@ pub(crate) type Parts<'a> = (
     Option<&'a mut ImageNode>,
 );
 
-/// The icon of the line with this serial, which looks where it happened.
+/// What the controls of the log's lines are on.
 #[derive(Component)]
+pub(crate) struct LogControls;
+
+/// The control that looks where the line with this serial happened, drawn
+/// as its icon.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct LookAt(u64);
 
 pub fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut log: ResMut<MessageLog>) {
@@ -104,6 +111,51 @@ pub fn log_node() -> Node {
         flex_direction: FlexDirection::Column,
         row_gap: px(LINE_GAP),
         ..default()
+    }
+}
+
+/// Lines listed somewhere other than the Message Log window.
+type Elsewhere = (With<WholeLog>, Without<Paged>);
+
+/// Keeps a control for each line that happened somewhere, there while its
+/// icon is: on screen, or anywhere in the log while that's all listed.
+pub(crate) fn offer(
+    mut commands: Commands,
+    time: Res<Time>,
+    log: Res<MessageLog>,
+    displays: Res<Displays>,
+    dialogs: Query<(), Elsewhere>,
+    mut roots: Query<(Entity, &mut GlobalZIndex), With<LogControls>>,
+    mut controls: Query<(Entity, &LookAt, &mut Visibility)>,
+) {
+    let Ok((root, mut layer)) = roots.single_mut() else {
+        return;
+    };
+    let dialog = !dialogs.is_empty();
+    // Over the connection dialog's cover, whose own list has them too.
+    layer.set_if_neq(GlobalZIndex(match dialog {
+        true => crate::ui::layer::PAGE + 1,
+        false => crate::ui::layer::HUD,
+    }));
+    let all = dialog || displays.is_open(Panel::MessageLog);
+    let on_screen = log.on_screen(time.elapsed_secs());
+    let there =
+        |serial| crate::ui::visible(all || on_screen.iter().any(|(l, _)| l.serial == serial));
+    let mut had = Vec::new();
+    for (entity, &LookAt(serial), mut visibility) in &mut controls {
+        if !log.lines.iter().any(|l| l.serial == serial) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        visibility.set_if_neq(there(serial));
+        had.push(serial);
+    }
+    let placed = log.lines.iter().filter(|l| l.place.is_some());
+    for line in placed.filter(|l| !had.contains(&l.serial)) {
+        let id = format!("message.{}.look", line.serial);
+        let control = Control::new(id, &log.look.to_location);
+        let look = (LookAt(line.serial), there(line.serial), ControlOf(root));
+        commands.spawn((control, look)).observe(look_at);
     }
 }
 
@@ -305,14 +357,10 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
             }
             match line.place {
                 Some(_) => {
-                    let id = crate::ui::called(format!("message.{}.look", line.serial));
-                    icon.insert((
-                        LookAt(line.serial),
-                        Button,
-                        id,
-                        Hint(look.to_location.clone()),
-                    ))
-                    .observe(look_at);
+                    icon.insert((Button, Hint(look.to_location.clone())));
+                    let button = icon.id();
+                    let icon = &mut icon.commands_mut().entity(button);
+                    drawn::draws_the(icon, LookAt(line.serial));
                 }
                 None => {
                     icon.insert(Pickable::IGNORE);
@@ -484,14 +532,14 @@ impl Viewer<'_, '_> {
     }
 }
 
-/// Looks at where the clicked icon's line happened.
-pub(crate) fn look_at(
+/// Looks at where the line of the control used happened.
+fn look_at(
     activate: On<Activate>,
-    icons: Query<&LookAt>,
+    controls: Query<&LookAt>,
     log: Res<MessageLog>,
     mut viewer: Viewer,
 ) {
-    let Ok(LookAt(serial)) = icons.get(activate.entity) else {
+    let Ok(LookAt(serial)) = controls.get(activate.entity) else {
         return;
     };
     let line = log.lines.iter().find(|l| l.serial == *serial);
