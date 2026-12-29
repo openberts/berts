@@ -1260,7 +1260,7 @@ note = "a vehicle stepping from open ground into forest: 2 + 0.71 × 5 ÷ 2"
 id = "route-wall-cost"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''A step onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on) costs more: its length ([route-step-cost](#route-step-cost)) is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger plans through the weakest stretch of wall rather than round it.'''
+text = '''A step onto a piece of the wall of the settlement the regiment is besieging (other than the piece it's on) costs more: its length ([route-step-cost](#route-step-cost)) is first multiplied by 1 + (`PathingWallCost` (20) − 1) × that piece's health as a share of its maximum. Such pieces are passable to its route, so a besieger may plan through the weakest stretch of wall rather than round it. This holds for the regiment's own route while the [siege](combat.toml#settlement-siege) is what it's doing, not while it's in a fight or a chase. Its units find their own way as ever, and every standing piece blocks them.'''
 
 [[topic.rule]]
 id = "route-point-placement"
