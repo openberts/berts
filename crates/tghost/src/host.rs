@@ -16,7 +16,7 @@ use crate::protocol::{
     Bundle, Follow, Gone, Hearers, KickVote, LONGEST_HEARD, Machine, Said, Seated, Standing,
     Status, ToClient, ToHost, Welcome, decode, encode,
 };
-use crate::{Clock, Link, Naming, Setup, majority, packet_loss, ping, typeable, unheard};
+use crate::{Clock, Link, Naming, Running, Setup, majority, packet_loss, ping, typeable, unheard};
 
 /// Makes the computer player for a side of the match set up as given, by
 /// the side's player id.
@@ -531,6 +531,28 @@ impl<L: Link> Host<L> {
         self.succeeding
     }
 
+    /// Has it run the computer players of its own machine's client once
+    /// it's taken over as host, with those it takes on, so that all the
+    /// machine runs think on one schedule (computer-players#think-gap).
+    pub fn run(&mut self, running: Running) {
+        if let Some(own) = self.clients.iter_mut().find(|c| c.trusted) {
+            own.computers = running.sides;
+        }
+        self.computers = running.players;
+        self.pacing = running.pacing;
+    }
+
+    /// Gives back the computer players it was given to [run](Host::run),
+    /// for a machine that's to follow another host instead.
+    pub fn give_back(&mut self) -> Running {
+        let own = self.clients.iter_mut().find(|c| c.trusted);
+        Running {
+            sides: own.map_or_else(Vec::new, |c| std::mem::take(&mut c.computers)),
+            players: std::mem::take(&mut self.computers),
+            pacing: std::mem::take(&mut self.pacing),
+        }
+    }
+
     /// Says it's taken over as host.
     fn succeed(&mut self) {
         self.succeeding = false;
@@ -538,6 +560,31 @@ impl<L: Link> Host<L> {
         if let Some(own) = own {
             self.tell(&ToClient::Succeeded(own));
         }
+    }
+
+    /// Having taken over as host, runs its own machine's computer players,
+    /// and in a match under way has new ones take over the sides of those
+    /// the old host ran.
+    // multiplayer#host-computer-players-leave
+    fn inherit(&mut self) {
+        if self.begun {
+            // Those already taken over here were the old host's person's.
+            let left: Vec<u32> = (tgmap::sides(&self.world.sides.players))
+                .map(|p| p.id)
+                .filter(|p| !self.seated(*p) && !self.computers.contains_key(p))
+                .filter(|&p| self.world.outcome(p) != Outcome::Lost)
+                .collect();
+            for player in left {
+                let stood = self.side_name(player, "Player");
+                let taken_over = self.take_over(player, &stood);
+                self.taking_over.push(taken_over);
+            }
+        }
+        // Its own machine's are the host's to run from here on.
+        if let Some(own) = self.clients.iter_mut().find(|c| c.trusted) {
+            own.computers.clear();
+        }
+        self.machines_changed = true;
     }
 
     /// A host of the match `setup` sets up, between the sides `sides`,
@@ -942,6 +989,7 @@ impl<L: Link> Host<L> {
     /// Lets go of the clients that have gone, telling those left of each.
     fn part(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
+        let mut succeeded = false;
         // Telling those left may find more gone.
         while self.clients.iter().any(|c| c.lost) {
             let lost: Vec<_> = self.clients.extract_if(.., |c| c.lost).collect();
@@ -982,6 +1030,7 @@ impl<L: Link> Host<L> {
                 if self.succeeding && self.old_host == Some(client) {
                     self.old_host = None;
                     self.succeed();
+                    succeeded = true;
                 }
                 let left = ToClient::Left(Gone {
                     client,
@@ -996,6 +1045,10 @@ impl<L: Link> Host<L> {
                 self.parted = true;
                 self.tell(&left);
             }
+        }
+        // Once the sides of everyone gone with the old host are seen to.
+        if succeeded {
+            self.inherit();
         }
         events
     }
@@ -1130,8 +1183,9 @@ impl<L: Link> Host<L> {
     /// One launched as a computer player is first named after its
     /// profile, the one drawn for it if none was chosen.
     fn think(&mut self) -> Vec<Action> {
-        // Computer players give no orders while a scripted scene plays.
-        if self.world.triggers.cutscene {
+        // Computer players give no orders while a scripted scene plays, nor
+        // before it's settled which this host has taken on.
+        if self.world.triggers.cutscene || self.succeeding {
             return Vec::new();
         }
         let theirs: Vec<u32> = (tgmap::sides(&self.world.sides.players))
@@ -1145,6 +1199,8 @@ impl<L: Link> Host<L> {
             if let Entry::Vacant(made) = self.computers.entry(player) {
                 made.insert(make(setup, player));
                 let name = match self.profile_names.remove(&player) {
+                    // Named already by whichever machine ran it before.
+                    _ if world.sides.computers.contains_key(&player) => None,
                     Some(name) => Some(name),
                     // Only one launched on "Random": one taking a side over
                     // has its own name.
@@ -1770,6 +1826,7 @@ impl<L: Link> Host<L> {
             // With no old host to see go, it's taken over as the match goes on.
             if self.succeeding && self.old_host.is_none() {
                 self.succeed();
+                self.inherit();
             }
         }
     }
@@ -3631,6 +3688,120 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(clients[0].world().hash(), host.world().hash());
+    }
+
+    /// A match whose host, on the first of two machines, ran the computer
+    /// players of sides 2 and 4 and has left it, taken charge of by the
+    /// second's, which ran side 3's: the new host, giving what those it
+    /// makes note and what the one it's given to run does.
+    fn inherited() -> (Host<Local>, Vec<Copy>, Thought, Thought) {
+        let mut host = Host::new(setup(), fresh());
+        marching(&mut host);
+        let names = [(2, "Kesselring AI".to_string()), (4, "Konev AI".into())];
+        host.profile_names = names.into();
+        let mut clients = vec![running(&mut host, &[1], &[]), running(&mut host, &[], &[3])];
+        host.trust(1);
+        let name = "Zhukov AI".to_string();
+        clients[1]
+            .ask(Action::NameComputer { player: 3, name })
+            .unwrap();
+        play(&mut host, &mut clients, 3);
+        host.end();
+        let mut survivor = clients.remove(1);
+        let _ = survivor.advance(usize::MAX);
+        assert!(survivor.host_lost());
+        let world = survivor.world.clone();
+        let charge = survivor.charge(setup(), 2, Some(world));
+        let received = charge.received;
+        let (ours, theirs) = pair();
+        let mut taken = Host::take_charge(charge, ours);
+        let made = marching(&mut taken);
+        // Its own profiles name every side chosen for in the lobby.
+        let names = [(2, "Kesselring AI".to_string()), (3, "Zhukov AI".into())];
+        taken.profile_names = names.into();
+        let own = Thought::default();
+        let marcher: Box<dyn ComputerPlayer> = Box::new(Marcher(own.clone()));
+        taken.run(Running {
+            sides: vec![3],
+            players: [(3, marcher)].into(),
+            pacing: Pacing::default(),
+        });
+        survivor.follow(theirs, received);
+        (taken, vec![survivor], made, own)
+    }
+
+    #[test]
+    fn the_sides_of_an_old_hosts_computer_players_are_taken_over_by_new_ones() {
+        let (mut host, mut clients, _, _) = inherited();
+        assert_eq!(host.turn(), [Event::Held(false), Event::Left(1)]);
+        play(&mut host, &mut clients, 5);
+        assert!(!host.backup());
+        // The old host's person's side first, then those it ran.
+        let taken_over = |p, name: &str| (p, name.to_string(), "Marcher AI".to_string());
+        assert_eq!(
+            takeovers(&host),
+            [
+                taken_over(1, "Bob AI"),
+                taken_over(2, "Kesselring AI AI"),
+                taken_over(4, "Konev AI AI"),
+            ]
+        );
+        // The one its own machine ran goes on under its own name.
+        let named = |p| host.world().sides.computers[&p].clone();
+        assert_eq!(named(3), "Zhukov AI");
+        assert_eq!(named(2), "Kesselring AI AI");
+        assert_eq!(clients[0].world().hash(), host.world().hash());
+    }
+
+    #[test]
+    fn a_new_host_runs_its_own_machines_computer_players_with_those_it_takes_on() {
+        let (mut host, mut clients, made, own) = inherited();
+        assert_eq!(host.turn(), [Event::Held(false), Event::Left(1)]);
+        play(&mut host, &mut clients, 5);
+        let (made, own) = (made.lock().unwrap(), own.lock().unwrap());
+        assert!(!own.is_empty() && own.iter().all(|&p| p == 3));
+        assert!(!made.is_empty() && !made.contains(&3));
+        // It's no longer the client's to run.
+        assert!(host.clients.iter().all(|c| c.computers.is_empty()));
+    }
+
+    #[test]
+    fn one_that_follows_another_host_instead_is_given_back_its_computer_players() {
+        let (mut host, _, _, _) = inherited();
+        let running = host.give_back();
+        assert_eq!(running.sides, [3]);
+        assert!(running.players.keys().eq(&[3]));
+        assert!(host.computers.is_empty());
+    }
+
+    #[test]
+    fn sides_gone_with_the_old_host_at_once_are_taken_over_once_each() {
+        let mut host = Host::new(setup(), fresh());
+        marching(&mut host);
+        let mut clients = vec![
+            running(&mut host, &[1], &[]),
+            running(&mut host, &[2], &[]),
+            running(&mut host, &[3], &[]),
+        ];
+        host.trust(1);
+        play(&mut host, &mut clients, 3);
+        host.end();
+        let mut survivor = clients.remove(1);
+        let _ = survivor.advance(usize::MAX);
+        let world = survivor.world.clone();
+        let charge = survivor.charge(setup(), 2, Some(world));
+        let (ours, _theirs) = pair();
+        let mut taken = Host::take_charge(charge, ours);
+        marching(&mut taken);
+        for seat in &mut taken.clients {
+            seat.lost = !seat.trusted;
+        }
+        taken.part();
+        let taken_over = taken.taking_over.iter().map(|a| match a {
+            Action::TakeOver { player, .. } => *player,
+            _ => 0,
+        });
+        assert_eq!(taken_over.collect::<Vec<_>>(), [1, 3, 4]);
     }
 
     #[test]

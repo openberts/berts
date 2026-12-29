@@ -4,13 +4,13 @@
 //! elsewhere, when the game has joined its match.
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use bevy::prelude::*;
 use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
-use tghost::{Client, Event, Host, Link, Local, Naming, Setup, Succession};
-use tgsim::{Action, Command, ComputerPlayer, Pacing, Record, Refused, SPEEDS, World};
+use tghost::{Client, Event, Host, Link, Local, Naming, Running, Setup, Succession};
+use tgsim::{Action, Command, Record, Refused, SPEEDS, World};
 
 /// The most ticks a joined match plays as one falls due: more than one
 /// only to catch its host up, a part at a time so the window keeps
@@ -101,17 +101,12 @@ pub(crate) struct Closed {
 }
 
 /// The computer players the game runs for a match shared between
-/// machines: those its machine added to the game, whose orders it gives
-/// as it does its person's.
+/// machines: those its machine added to the game. A host here that's
+/// taken charge of the match has them instead.
 #[derive(Default)]
 struct Computers {
-    /// Their sides, by player id.
-    sides: Vec<u32>,
+    running: Running,
     profiles: tghost::Profiles,
-    /// Each side's, once it's first thought for.
-    players: BTreeMap<u32, Box<dyn ComputerPlayer>>,
-    /// Their thinks' turns and the orders waiting to go.
-    pacing: Pacing,
 }
 
 /// Where the match's host is.
@@ -265,7 +260,10 @@ impl Orders {
             aimed: Vec::new(),
             seen: HashMap::new(),
             computers: Computers {
-                sides: computers,
+                running: Running {
+                    sides: computers,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             named: None,
@@ -397,7 +395,7 @@ impl Orders {
             } => host.warnings(),
             Hosted::Shared { host: None, .. } => Vec::new(),
         };
-        warnings.extend(self.computers.pacing.warnings());
+        warnings.extend(self.computers.running.pacing.warnings());
         warnings
     }
 
@@ -522,7 +520,7 @@ impl Orders {
     /// at all, as against just now.
     pub(crate) fn allowed(&self, action: &Action) -> bool {
         let allowed = |players| tghost::allows(players, action);
-        let computer = |player| self.computers.sides.contains(player);
+        let computer = |player| self.computers.running.sides.contains(player);
         let computer = match action {
             Action::Order { player, .. } | Action::NameComputer { player, .. } => computer(player),
             _ => false,
@@ -833,15 +831,16 @@ impl Orders {
         let held = self.status().is_some_and(|s| s.held);
         // Nor while a scripted scene plays.
         let film = world.triggers.cutscene;
-        if self.computers.sides.is_empty() || held || film || self.paused() || self.waiting() {
+        let none = self.computers.running.sides.is_empty();
+        if none || held || film || self.paused() || self.waiting() {
             return;
         }
-        let Computers {
+        let Computers { running, profiles } = &mut self.computers;
+        let Running {
             sides,
-            profiles,
             players,
             pacing,
-        } = &mut self.computers;
+        } = running;
         let now = self.client.now();
         let mut orders = Vec::new();
         for &player in sides.iter() {
@@ -970,6 +969,7 @@ impl Orders {
             let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
             taken.name_by(handover.naming.clone());
             taken.computers_from(self.computers.profiles.clone());
+            taken.run(std::mem::take(&mut self.computers.running));
             self.client.follow(Box::new(theirs), received);
             warn!("the match's host has gone, and the game has taken charge of it");
             *host = Some(Box::new(taken));
@@ -981,7 +981,9 @@ impl Orders {
         };
         let now = std::time::Instant::now();
         if succession.turn(now, &mut self.client, &mut handover.reach) {
-            *host = None;
+            if let Some(mut host) = host.take() {
+                self.computers.running = host.give_back();
+            }
             *at = succession.leader_at().map(|at| at.to_string());
             info!("the game follows the match's new host at {at:?}");
         }
@@ -1292,7 +1294,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use tgmap::{Domain, Pathing};
-    use tgsim::{Batch, Turns};
+    use tgsim::{Batch, ComputerPlayer, Turns};
 
     use super::testing::joined;
     use super::*;
@@ -1391,7 +1393,11 @@ mod tests {
         host.admit_running(ours, vec![1], vec![2], "Bob").unwrap();
         let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
         let mut orders = Orders::joined(Box::new(theirs), welcome, "host".into());
-        orders.computers.players.insert(2, Box::<Mover>::default());
+        orders
+            .computers
+            .running
+            .players
+            .insert(2, Box::<Mover>::default());
         let mut world = super::testing::fresh();
         for _ in 0..3 {
             host.turn();
@@ -1422,7 +1428,7 @@ mod tests {
         host.turn();
         orders.step(&mut world);
         // One for the side its machine runs, and none for its person's.
-        let made: Vec<_> = orders.computers.players.keys().copied().collect();
+        let made: Vec<_> = orders.computers.running.players.keys().copied().collect();
         assert_eq!(made, [2]);
     }
 
