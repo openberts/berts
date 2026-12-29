@@ -5,7 +5,6 @@
 //! select and do stays [`saves`](crate::saves)'s, which marks the parts it
 //! fills in here as in its own look.
 
-use bevy::ecs::system::SystemState;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
@@ -15,8 +14,10 @@ use super::Drawing;
 use super::laid::{self, Kit, Laid};
 use super::lettering::Letters;
 use super::windows;
+use crate::components::{Described, Part};
+use crate::drawn::{self, Drawn, Picture};
 use crate::fields::Field;
-use crate::saves::{self, Dialog, Drawn, Entry, Sources};
+use crate::saves::{self, Dialog, SaveEntry, Sources, Undrawn};
 use crate::{Data, Screen, ui};
 
 const SAVE_FILE: &str = "UI/Shared/staging_file_saved_dialog.tgi";
@@ -49,7 +50,7 @@ pub(crate) struct Look {
     load: Widget,
 }
 
-pub(super) fn read(mut commands: Commands, data: Res<Data>, dialog: Option<Res<Dialog>>) {
+pub(super) fn read(mut commands: Commands, data: Res<Data>) {
     let game = &data.0;
     let find = |file: &str, name: &str| {
         (game.menu_widgets(file).into_iter()).find(|w| w.name.as_str().eq_ignore_ascii_case(name))
@@ -57,32 +58,12 @@ pub(super) fn read(mut commands: Commands, data: Res<Data>, dialog: Option<Res<D
     // Without either in its layout, both keep our look.
     if let (Some(save), Some(load)) = (find(SAVE_FILE, SAVE), find(LOAD_FILE, LOAD)) {
         commands.insert_resource(Look { save, load });
-        commands.insert_resource(saves::DrawnElsewhere(draw));
-        if dialog.is_some() {
-            commands.queue(redraw);
-        }
     }
 }
 
-/// Gives the dialogs back to our look as the original's interface comes
-/// down.
-pub(super) fn leave(mut commands: Commands, dialog: Option<Res<Dialog>>) {
+/// Forgets the dialogs' layouts as the original's interface comes down.
+pub(super) fn leave(mut commands: Commands) {
     commands.remove_resource::<Look>();
-    commands.remove_resource::<saves::DrawnElsewhere>();
-    if dialog.is_some() {
-        commands.queue(redraw);
-    }
-}
-
-/// Draws an open dialog again in the look now up, unless the match it's
-/// over is ending, which takes it down.
-fn redraw(world: &mut World) {
-    let in_match =
-        (world.get_resource::<State<Screen>>()).is_some_and(|s| *s.get() == Screen::Match);
-    let over_match = (world.get_resource::<Dialog>()).is_some_and(|d| d.screen == Screen::Match);
-    if in_match && over_match {
-        saves::reopen(world);
-    }
 }
 
 /// The selected save's preview, filled in as the selection changes.
@@ -94,52 +75,73 @@ pub(crate) struct Preview {
     gem: Option<(Handle<Image>, UVec2)>,
 }
 
+/// A row of the list, for a save.
+#[derive(Component)]
+pub(super) struct Row;
+
 /// A row's highlight strip, drawn in the states its picture is for.
 #[derive(Component)]
 pub(super) struct Strip(ViewElement);
 
-/// Draws the dialog as `drawn` says, giving its root and its name box, or
-/// `None` where there isn't all it takes.
-fn draw(world: &mut World, drawn: &Drawn) -> Option<(Entity, Entity)> {
+/// Draws the dialog in the original's look where it's up and not drawn
+/// yet.
+pub(super) fn draw(
+    mut commands: Commands,
+    look: Res<Look>,
+    mut drawing: Drawing,
+    roots: Query<Entity, Undrawn>,
+    entries: Query<&SaveEntry>,
+    described: Described,
+    mut open: ResMut<Dialog>,
+) {
     // Over the menus, it keeps our look.
-    if drawn.screen != Screen::Match {
-        return None;
+    if roots.is_empty() || open.screen != Screen::Match {
+        return;
     }
-    world.resource_scope(|world, look: Mut<Look>| {
-        let mut state = SystemState::<(Commands, Drawing)>::new(world);
-        let (mut commands, mut drawing) = state.get_mut(world).ok()?;
-        let widget = match drawn.commit.1 {
-            "saves.save" => &look.save,
-            _ => &look.load,
-        };
-        let drawn = drawing.draw(|kit| dialog(&mut commands, widget, drawn, kit));
-        state.apply(world);
-        drawn.flatten()
-    })
+    drawing.draw(|kit| {
+        for root in &roots {
+            let widget = match described.control(root, saves::SAVE) {
+                Some(_) => &look.save,
+                None => &look.load,
+            };
+            let rows: Vec<Part> = (described.controls(root).into_iter())
+                .filter(|part| entries.contains(part.entity))
+                .collect();
+            let field = open.name_box();
+            let drawn = dialog(&mut commands, root, widget, &rows, field, &described, kit);
+            // Without a name box in its layout, it keeps our look.
+            if let Some(field) = drawn {
+                saves::named_in(&mut commands, &mut open, field);
+                commands.entity(root).insert(Drawn);
+            }
+        }
+    });
 }
 
-/// Draws `widget` as `drawn` says.
+/// Draws the dialog over `root` as `widget`, its list's rows the controls
+/// `rows`, giving its name box, or `None` where the layout has none.
 fn dialog(
     commands: &mut Commands,
+    root: Entity,
     widget: &Widget,
-    drawn: &Drawn,
+    rows: &[Part],
+    field: Field,
+    described: &Described,
     kit: &mut Kit,
-) -> Option<(Entity, Entity)> {
+) -> Option<Entity> {
     let name = widget.child(NAME)?;
-    let root = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            GlobalZIndex(ui::layer::FILE_DIALOG),
-            ui::Covers,
-            DespawnOnExit(drawn.screen),
-        ))
-        .id();
+    commands.entity(root).insert((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        // Nothing's drawn behind it.
+        ui::Surface::Clear,
+    ));
     let stage = windows::stage(commands, root);
+    commands.entity(stage).insert(Picture);
     // Its title is blank, and nothing else of its layout shows
     // ([file-dialogs#nothing-else]).
     let at = widget.bounds(Rect::SCREEN);
@@ -147,27 +149,31 @@ fn dialog(
         laid::elements(commands, stage, view, Rect::SCREEN, kit);
     }
     if let Some(panel) = widget.child(LIST_PANEL) {
-        list(commands, stage, (panel, at), drawn, kit);
+        list(commands, stage, (panel, at), rows, kit);
     }
     if let Some(panel) = widget.child(PREVIEW_PANEL) {
         preview(commands, stage, (panel, at), kit);
     }
-    let field = name_box(commands, stage, (name, at), drawn, kit);
-    if let Some(button) = widget.child(COMMIT) {
-        let (words, id) = &drawn.commit;
-        laid::saying(commands, stage, (button, at), id, false, Some(words), kit)
-            .observe(saves::pressed_commit);
+    let field = name_box(commands, stage, (name, at), field, kit);
+    if let Some(part) = described.control(root, saves::NAME) {
+        commands.entity(field).insert(drawn::Draws(part.entity));
     }
-    if let Some(button) = widget.child(DELETE) {
-        laid::button(commands, stage, (button, at), "saves.delete", false, kit)
-            .insert(saves::DeleteButton)
-            .observe(saves::ask_delete);
+    let buttons = [
+        (COMMIT, saves::LOAD),
+        (COMMIT, saves::SAVE),
+        (DELETE, saves::DELETE),
+        (CANCEL, saves::CANCEL),
+    ];
+    for (name, id) in buttons {
+        let (Some(button), Some(part)) = (widget.child(name), described.control(root, id)) else {
+            continue;
+        };
+        // Only the one that loads or saves says the dialog's own words.
+        let said = (name == COMMIT).then_some(part.control.words.as_str());
+        let mut button = laid::saying(commands, stage, (button, at), id, false, said, kit);
+        drawn::draws(&mut button, part.entity);
     }
-    if let Some(button) = widget.child(CANCEL) {
-        laid::button(commands, stage, (button, at), "saves.cancel", false, kit)
-            .observe(saves::pressed_cancel);
-    }
-    Some((root, field))
+    Some(field)
 }
 
 /// The list's frame and a row for each save, scrolling.
@@ -175,7 +181,7 @@ fn list(
     commands: &mut Commands,
     stage: Entity,
     (panel, within): (&Widget, Rect),
-    drawn: &Drawn,
+    saves: &[Part],
     kit: &mut Kit,
 ) {
     let at = panel.bounds(within);
@@ -218,27 +224,26 @@ fn list(
             },
         )
     });
-    for (i, save) in drawn.saves.iter().enumerate() {
-        let line = commands
-            .spawn((
-                Laid {
-                    width: Some(row_at.width()),
-                    height: Some(ROW),
-                    ..default()
-                },
-                Node {
-                    flex_shrink: 0.0,
-                    ..default()
-                },
-                Button,
-                Hovered::default(),
-                Entry(i),
-                saves::entry_id(save),
-                ui::Chosen(drawn.selected == Some(i)),
-                ChildOf(column),
-            ))
-            .observe(saves::click_entry)
-            .id();
+    for save in saves {
+        let mut line = commands.spawn((
+            Laid {
+                width: Some(row_at.width()),
+                height: Some(ROW),
+                ..default()
+            },
+            Node {
+                flex_shrink: 0.0,
+                ..default()
+            },
+            Button,
+            Hovered::default(),
+            Row,
+            ui::called(&save.control.id),
+            ui::Chosen(false),
+            ChildOf(column),
+        ));
+        drawn::draws(&mut line, save.entity);
+        let line = line.id();
         for (element, image, placed) in &strips {
             commands.spawn((
                 Laid::over(*placed, origin),
@@ -264,7 +269,7 @@ fn list(
                 ))
                 .id();
             commands.spawn((
-                kit.letters.text(font, &save.name, Color::WHITE),
+                kit.letters.text(font, &save.control.words, Color::WHITE),
                 TextLayout::new(Justify::Left, LineBreak::NoWrap),
                 ChildOf(holder),
             ));
@@ -306,7 +311,7 @@ fn name_box(
     commands: &mut Commands,
     stage: Entity,
     (name, within): (&Widget, Rect),
-    drawn: &Drawn,
+    field: Field,
     kit: &mut Kit,
 ) -> Entity {
     let at = name.bounds(within);
@@ -333,11 +338,11 @@ fn name_box(
             },
             Field {
                 original: true,
-                ..drawn.field.clone()
+                ..field
             },
             Button,
             Hovered::default(),
-            ui::called("saves.name"),
+            ui::called(saves::NAME),
             ChildOf(stage),
         ))
         .id();
@@ -353,7 +358,7 @@ fn name_box(
 /// Shows each row's strip for how it stands: the selected one's, or the
 /// hover one's under the pointer.
 pub(super) fn show_rows(
-    rows: Query<(&Hovered, &ui::Chosen, &Children), With<Entry>>,
+    rows: Query<(&Hovered, &ui::Chosen, &Children), With<Row>>,
     mut strips: Query<(&Strip, &mut Visibility)>,
 ) {
     for (hovered, chosen, children) in &rows {
@@ -489,7 +494,7 @@ mod tests {
             .id();
         let row = app
             .world_mut()
-            .spawn((Hovered(false), ui::Chosen(true), Entry(0)))
+            .spawn((Hovered(false), ui::Chosen(true), Row))
             .add_children(&[hover, selected])
             .id();
         app.update();

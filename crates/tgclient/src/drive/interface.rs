@@ -41,20 +41,28 @@ pub(crate) fn shot_taken(taken: On<Taken>, mut driver: ResMut<Driver>) {
     driver.shots = driver.shots.saturating_sub(1);
 }
 
-/// A button on screen that can be pressed, as `ui` lists it.
+/// A button on screen, as `ui` lists it: a component's control, or any
+/// other that's drawn.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct UiButton {
     pub(crate) id: String,
+    /// What it says, or what's typed in it, where that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) words: Option<String>,
     /// The current choice of its group, or switched on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) chosen: bool,
+    /// Whether it can't be pressed at all.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) disabled: bool,
     /// Why it can't do anything now, if it can't.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) dimmed: Option<String>,
 }
 
-/// What `ui` says: the buttons on screen, in reading order, and how many
-/// more have no id to press them by.
+/// What `ui` says: the buttons on screen, the components' first and then
+/// the rest in reading order, and how many more have no id to press them
+/// by.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct Ui {
     pub(crate) buttons: Vec<UiButton>,
@@ -75,14 +83,27 @@ pub(crate) fn ui(world: &mut World) -> Ui {
         let slot = world.get::<crate::actions::Slot>(b.entity)?;
         whys[slot.0].clone()
     };
-    let buttons = (buttons.iter())
+    let drawn: Vec<UiButton> = (buttons.iter().filter(|b| !b.draws))
         .map(|b| UiButton {
             id: b.id.clone(),
+            words: None,
             chosen: b.chosen,
+            disabled: b.disabled,
             dimmed: why(b),
         })
         .collect();
-    Ui { buttons, unnamed }
+    let controls = crate::components::list(world).into_iter();
+    let controls = controls.map(|c| UiButton {
+        id: c.id,
+        words: Some(c.words),
+        chosen: c.chosen,
+        disabled: c.disabled,
+        dimmed: None,
+    });
+    Ui {
+        buttons: controls.chain(drawn).collect(),
+        unnamed,
+    }
 }
 
 /// Puts the cursor on what a click is to land on, naming it rather than

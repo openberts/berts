@@ -1,11 +1,12 @@
 //! Working the interface without a mouse or keyboard, so the driver
 //! can reach every screen.
 //!
-//! A button goes by its [`ButtonId`]. Clicking one activates it directly,
-//! with nothing hovered; right-clicking one has it take a right click
-//! where it stands. Either only where a person could: not one under
-//! whatever [`Covers`] the screen, though one drawn over that will do, nor
-//! one that's disabled.
+//! What's described as a [component](crate::components) is worked through
+//! that. Any other button goes by its [`ButtonId`]. Clicking one activates
+//! it directly, with nothing hovered; right-clicking one has it take a
+//! right click where it stands. Either only where a person could: not one
+//! under whatever [`Covers`](crate::ui::Covers) the screen, though one
+//! drawn over that will do, nor one that's disabled.
 
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input::ButtonState;
@@ -20,8 +21,10 @@ use bevy::ui::{CalculatedClip, RelativeCursorPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::PrimaryWindow;
 
+use crate::components::{self, Unavailable, clear_of, topmost_cover};
+use crate::drawn::Draws;
 use crate::keys::Chord;
-use crate::ui::{ButtonId, Chosen, Covers, Hint};
+use crate::ui::{ButtonId, Chosen, Hint};
 
 /// Why something a person would do to the interface can't be done, as a
 /// kind to tell refusals apart by and the reason, which a reply
@@ -137,6 +140,9 @@ pub struct Seen {
     pub id: String,
     /// The current choice of its group, or switched on.
     pub chosen: bool,
+    pub disabled: bool,
+    /// Whether it's drawn for a component's control.
+    pub draws: bool,
     middle: Vec2,
     height: f32,
 }
@@ -152,12 +158,14 @@ pub fn buttons(world: &mut World) -> (Vec<Seen>, usize) {
         &'a InheritedVisibility,
         Option<&'a ButtonId>,
         Option<&'a Chosen>,
+        Has<bevy::ui::InteractionDisabled>,
+        Has<Draws>,
     );
     let mut query = world.query_filtered::<Parts, With<Button>>();
     let world = &*world;
     let mut unnamed = 0;
     let mut seen = Vec::new();
-    for (entity, node, at, shown, id, chosen) in query.iter(world) {
+    for (entity, node, at, shown, id, chosen, disabled, draws) in query.iter(world) {
         if !within_reach(world, cover, entity, node, shown) {
             continue;
         }
@@ -169,6 +177,8 @@ pub fn buttons(world: &mut World) -> (Vec<Seen>, usize) {
             entity,
             id: id.0.clone(),
             chosen: chosen.is_some_and(|c| c.0),
+            disabled,
+            draws,
             middle: at.translation,
             height: node.size.y,
         });
@@ -187,8 +197,13 @@ pub fn buttons(world: &mut World) -> (Vec<Seen>, usize) {
     (seen, unnamed)
 }
 
-/// Activates the button with this id.
+/// Activates the component's control with this id, or else the button.
 pub fn click(world: &mut World, id: &str) -> Result<(), Refused> {
+    match components::activate(world, id) {
+        Ok(()) => return Ok(()),
+        Err(Unavailable::Disabled) => return Err(Refused::Disabled { button: id.into() }),
+        Err(Unavailable::Missing) => {}
+    }
     let (button, _) = pressable(world, id)?;
     world.trigger(Activate { entity: button });
     world.flush();
@@ -255,15 +270,6 @@ fn pressable(world: &mut World, id: &str) -> Result<(Entity, Vec2), Refused> {
     Ok((button, middle))
 }
 
-/// What covers the screen topmost, if anything does, and the layer it's
-/// drawn at: only what's on it or drawn over it can be reached.
-fn topmost_cover(world: &mut World) -> Option<(Entity, i32)> {
-    let mut covers =
-        world.query_filtered::<(Entity, &GlobalZIndex, &InheritedVisibility), With<Covers>>();
-    let shown = covers.iter(world).filter(|(.., shown)| shown.get());
-    shown.map(|(e, z, _)| (e, z.0)).max_by_key(|&(_, z)| z)
-}
-
 /// Whether a person could reach `entity`: it's shown, has a size, and is
 /// on `cover` or drawn over it, if something covers the screen.
 fn within_reach(
@@ -273,27 +279,7 @@ fn within_reach(
     node: &ComputedNode,
     shown: &InheritedVisibility,
 ) -> bool {
-    let past = |(cover, z)| on(world, cover, entity) || layer(world, entity) > z;
-    shown.get() && node.size.min_element() > 0.0 && cover.is_none_or(past)
-}
-
-/// Whether `entity` is on `cover`.
-fn on(world: &World, cover: Entity, entity: Entity) -> bool {
-    lineage(world, entity).skip(1).any(|e| e == cover)
-}
-
-/// The layer `entity` is drawn at: its own, or else that of the nearest
-/// thing it's on that has one.
-fn layer(world: &World, entity: Entity) -> i32 {
-    let mut layers = lineage(world, entity).filter_map(|e| world.get::<GlobalZIndex>(e));
-    layers.next().map_or(0, |z| z.0)
-}
-
-/// `entity`, then each thing it's on, outwards.
-fn lineage(world: &World, entity: Entity) -> impl Iterator<Item = Entity> {
-    std::iter::successors(Some(entity), |&e| {
-        world.get::<ChildOf>(e).map(ChildOf::parent)
-    })
+    shown.get() && node.size.min_element() > 0.0 && clear_of(world, cover, entity)
 }
 
 /// The button with id `id`, or else the part of the interface with that
@@ -522,6 +508,7 @@ mod tests {
         world.run_system_cached(hold_on_minimap).unwrap();
         assert!(!cursor(&world, minimap).cursor_over, "let go of");
     }
+    use crate::ui::Covers;
     use crate::ui::{called, layer, scrim};
     use crate::{Screen, confirm};
 
@@ -659,6 +646,19 @@ mod tests {
         assert!(click(&mut world, "launch").is_err(), "it's covered");
         world.entity_mut(over).despawn();
         assert_eq!(ids(&mut world), ["pause.quit"]);
+    }
+
+    #[test]
+    fn a_components_control_is_clicked_whether_or_not_its_drawn() {
+        use crate::components::{Control, ControlOf};
+        let mut world = world();
+        let question = world.spawn(scrim(25)).id();
+        world
+            .spawn((Control::new("confirm.ok", "Ok"), ControlOf(question)))
+            .observe(|_: On<Activate>, mut clicked: ResMut<Clicked>| clicked.0.push("control"));
+        click(&mut world, "Confirm.ok").unwrap();
+        assert_eq!(world.resource::<Clicked>().0, ["control"]);
+        assert!(click(&mut world, "launch").is_err(), "it's covered");
     }
 
     #[test]

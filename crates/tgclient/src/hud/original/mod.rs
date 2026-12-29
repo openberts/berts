@@ -81,6 +81,7 @@ impl Plugin for OriginalHudPlugin {
                 crate::confirm::redraw,
                 crate::pause::redraw,
                 crate::drawn::redraw::<crate::connection::Shown>,
+                crate::saves::redraw,
                 connection::read,
                 file_dialog::read,
                 grey_icons,
@@ -100,6 +101,7 @@ impl Plugin for OriginalHudPlugin {
                 crate::confirm::redraw,
                 crate::pause::redraw,
                 crate::drawn::redraw::<crate::connection::Shown>,
+                crate::saves::redraw,
                 connection::leave,
                 file_dialog::leave,
                 chat::leave,
@@ -118,6 +120,10 @@ impl Plugin for OriginalHudPlugin {
                         .before(crate::confirm::Draw),
                     (game_menu::draw.run_if(resource_exists::<game_menu::Look>))
                         .before(crate::pause::Draw),
+                    (file_dialog::draw
+                        .run_if(resource_exists::<file_dialog::Look>)
+                        .run_if(resource_exists::<crate::saves::Dialog>))
+                    .before(crate::saves::Draw),
                     fit_view,
                     messages::letter,
                     lettering::scale,
