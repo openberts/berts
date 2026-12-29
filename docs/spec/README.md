@@ -1,11 +1,13 @@
 # Behaviour specs
 
 This folder is the boundary of a clean-room reimplementation. The games'
-executables are studied separately, by disassembly and decompilation, and
-the games are watched in play. What that finds is written here as what
-the game does, in our own words. The code in this repo is written from
-these specs, the data files and the running game, never from the
-executables, so none of the original program's code reaches it.
+executables are studied separately, by disassembly and decompilation,
+the games are watched in play, and what their developers published about
+them (papers, postmortems, interviews) is read. What that finds is
+written here as what the game does, in our own words. The code in this
+repo is written from these specs, the data files and the running game,
+never from the executables, so none of the original program's code
+reaches it.
 
 Specs are written only by analysis sessions (`/spec`), which work in a
 private repo and commit here nothing but this folder. Implementers only
@@ -33,7 +35,7 @@ intro = '''<Optional: what the topic is about.>'''
 
 [[topic.rule]]
 id = "<rule-id>"
-tags = ["<code|game|data|guess>", ...]
+tags = ["<code|game|data|published|guess>", ...]
 only = ["<aa|k2>", ...]            # optional, as is `checked`
 checked = ["<aa|k2>", ...]
 text = '''<Rule, Markdown.>'''
@@ -96,8 +98,13 @@ which rules the code cites.
 - Edge cases, ties, limits and timings.
 - How sure we are, tagged on each rule: `[code]` read in the engine,
   `[game]` seen in the running game, `[data]` borne out by the shipped
-  data files, `[guess]` inferred and unchecked. A rule seen more than one
+  data files, `[published]` said by the games' developers in something they
+  published, `[guess]` inferred and unchecked. A rule seen more than one
   way takes each tag (`[code, game]`).
+- What the developers published, where it helps. Leaked or decompiled
+  material doesn't count as published. Where a source disagrees with the
+  shipped game or its data, the rule says what the game does. What a source
+  says was only meant goes in the rule's `quirk`, and earns no tag.
 - What's still unsettled, as questions under Open questions, rather than
   left as "is open" in a rule alone.
 - Which game a rule or value belongs to, where the games differ: the
@@ -119,6 +126,8 @@ which rules the code cites.
   not mechanism ("pushes a state over the move state").
 - Pseudocode that follows the engine's code. A formula is fine; a
   transcribed procedure is not.
+- A published source's own words or figures, and its account of how the
+  game was built.
 - Anything about our own code: the spec is the game's behaviour, not a
   description of `tgsim`.
 

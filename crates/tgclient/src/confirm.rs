@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use crate::Screen;
+use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn, Picture};
 use crate::keys::Chord;
 use crate::ui::{self, Font, layer};
@@ -99,41 +100,20 @@ fn alone(key: KeyCode) -> Chord {
 }
 
 /// What a [`Question`] asks, and what's put in its box with it, such as a
-/// field to type in. Its [`Answers`] are what it can be answered with.
-/// Either interface draws it ([`drawn`](crate::drawn)), and it goes when
-/// answered.
+/// field to type in. Its controls are its [`Answer`]s. Either interface draws
+/// it ([`drawn`](crate::drawn)), and it goes when answered.
 #[derive(Component)]
 pub(crate) struct Asking {
     pub words: String,
     pub body: Entity,
 }
 
-/// One of a [`Question`]'s answers: its words, what it's
-/// [`called`](ui::called), and whether the accept or cancel key presses
-/// it, the cancel one being marked as the default. Pressing it is
-/// triggering [`Activate`] on it.
-#[derive(Component)]
+/// A [`Control`] that answers a [`Question`], and whether the accept or
+/// cancel key presses it, the cancel one being marked as the default.
+#[derive(Component, Default)]
 pub(crate) struct Answer {
-    pub words: String,
-    pub id: String,
     pub accepts: bool,
     pub cancels: bool,
-}
-
-/// The [`Question`] an [`Answer`] answers.
-#[derive(Component)]
-#[relationship(relationship_target = Answers)]
-pub(crate) struct AnswerTo(pub Entity);
-
-/// A [`Question`]'s answers, in the order they're offered.
-#[derive(Component)]
-#[relationship_target(relationship = AnswerTo, linked_spawn)]
-pub(crate) struct Answers(Vec<Entity>);
-
-impl Answers {
-    pub(crate) fn iter(&self) -> impl Iterator<Item = Entity> + '_ {
-        self.0.iter().copied()
-    }
 }
 
 /// Where questions are drawn, after the original's interface has drawn
@@ -271,8 +251,8 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
     Asked { root, body }
 }
 
-/// Adds an answer saying `words` to a question, called `id` for the
-/// driver: giving it runs `then`, and takes the question down.
+/// Adds an answer saying `words` to a question, called `id`: giving it runs
+/// `then`, and takes the question down.
 pub fn offer<M>(
     commands: &mut Commands,
     asked: Asked,
@@ -285,36 +265,26 @@ pub fn offer<M>(
     let dismiss = move |_: On<Activate>, mut commands: Commands| {
         commands.entity(root).try_despawn();
     };
-    let answer = Answer {
-        words,
-        id: id.to_string(),
-        accepts: false,
-        cancels: false,
-    };
     commands
-        .spawn((answer, AnswerTo(root)))
+        .spawn((Control::new(id, words), Answer::default(), ControlOf(root)))
         .observe(then)
         .observe(dismiss)
         .id()
 }
 
-/// A question not drawn yet: what it asks and is answered with, and
-/// whether it's a [`MessageBox`].
-type Undrawn = (
-    Entity,
-    &'static Asking,
-    Option<&'static Answers>,
-    Has<MessageBox>,
-);
+/// A question not drawn yet: what it asks, and whether it's a
+/// [`MessageBox`].
+type Undrawn = (Entity, &'static Asking, Has<MessageBox>);
 
 /// Draws in our look each question that's up and not drawn yet: a box
 /// with the question, what's put in with it, and a row of its answers.
 pub(crate) fn draw(
     mut commands: Commands,
     questions: Query<Undrawn, Without<Drawn>>,
+    described: Described,
     answers: Query<&Answer>,
 ) {
-    for (root, question, offered, message_box) in &questions {
+    for (root, question, message_box) in &questions {
         let dialog = commands
             .spawn((
                 ChildOf(root),
@@ -348,16 +318,14 @@ pub(crate) fn draw(
                 },
             ))
             .id();
-        for entity in offered.into_iter().flat_map(Answers::iter) {
-            let Ok(said) = answers.get(entity) else {
-                continue;
-            };
+        for part in described.controls(root) {
+            let said = part.control;
             let button = (answer(said.words.clone()), ui::called(&said.id));
             let mut button = commands.spawn((button, ChildOf(row)));
-            if said.cancels {
+            if answers.get(part.entity).is_ok_and(|a| a.cancels) {
                 button.insert(ui::Chosen(true));
             }
-            button.observe(drawn::presses(entity));
+            drawn::draws(&mut button, part.entity);
         }
         // A message box leaves the match behind it undimmed, being
         // played.
@@ -388,8 +356,8 @@ fn answer(words: String) -> impl Bundle {
     ui::shaped_button(words, Font::Large, node)
 }
 
-/// A question that's up, its answers, and whether it's a [`MessageBox`].
-type Up = (Entity, Option<&'static Answers>, Has<MessageBox>);
+/// A question that's up, and whether it's a [`MessageBox`].
+type Up = (Entity, Has<MessageBox>);
 
 /// Answers the questions that are up from the keys: the accept key
 /// presses an answer that [`accepts`], and the cancel key one that
@@ -402,6 +370,7 @@ fn answer_keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     chords: Res<Keys>,
     questions: Query<Up, With<Question>>,
+    described: Described,
     answers: Query<&Answer>,
     mut commands: Commands,
 ) {
@@ -417,9 +386,9 @@ fn answer_keys(
         return;
     }
     let mut used = (false, false);
-    for (question, offered, message_box) in &questions {
+    for (question, message_box) in &questions {
         let answer = |wanted: fn(&Answer) -> bool| {
-            (offered.into_iter().flat_map(Answers::iter))
+            (described.controls(question).iter().map(|part| part.entity))
                 .find(|&a| answers.get(a).is_ok_and(wanted))
         };
         if accept.is_some() {

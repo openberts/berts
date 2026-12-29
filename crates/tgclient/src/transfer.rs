@@ -203,7 +203,7 @@ mod tests {
         let world = app.world_mut();
         let pressed = match id {
             "transfer.ok" | "transfer.cancel" => {
-                let mut answers = world.query::<(Entity, &confirm::Answer)>();
+                let mut answers = world.query::<(Entity, &crate::components::Control)>();
                 (answers.iter(world))
                     .find(|(_, a)| a.id == id)
                     .map(|(e, _)| e)

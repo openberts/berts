@@ -148,12 +148,6 @@ pub fn closed(displays: Option<Res<Displays>>) -> bool {
 #[derive(Component)]
 pub struct PanelWindow(pub(crate) Panel);
 
-/// Whether the interface has a window for `panel`, so it's one of these
-/// panels rather than drawn some other way.
-pub fn windowed(panel: Panel) -> impl Fn(Query<&PanelWindow>) -> bool {
-    move |windows| windows.iter().any(|w| w.0 == panel)
-}
-
 /// The box a panel's window shows its contents in.
 #[derive(Component)]
 pub struct Contents(pub Panel);
@@ -259,7 +253,6 @@ pub fn spawn_window(commands: &mut Commands, window: Window) -> (Entity, Entity)
                     row.spawn((
                         ui::button("Close", Font::Hud),
                         ui::called(CLOSE),
-                        // Its own close, which leaves the politics panel up.
                         Asks::new(panel.keys().1),
                     ));
                 });
@@ -310,13 +303,6 @@ impl Toggling<'_, '_> {
         }
         displays.open = Some(panel);
         self.show();
-    }
-
-    /// Closes `panel` if it's up.
-    pub fn close_panel(&mut self, panel: Panel) {
-        if self.displays.is_open(panel) {
-            self.close();
-        }
     }
 
     /// Closes whichever panel's up, letting the match go on if opening it
@@ -559,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn politics_is_a_panel_only_where_it_has_a_window() {
+    fn a_panel_opens_only_where_it_has_a_window() {
         let mut app = app();
         let press = |app: &mut App| {
             let button = app.world_mut().spawn(Asks::new(crate::politics::BUTTON));

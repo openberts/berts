@@ -240,6 +240,7 @@ fn plans_after(p: &mut Planner, w: &mut World, turns: &mut Turns, after: f32) ->
     waits(p, w, 1, turns).contains(&1.0)
 }
 
+// computer-players#early-immediate-thinks
 #[test]
 fn early_on_a_finished_building_brings_a_plan_the_gap_after() {
     let mut w = base();
@@ -258,51 +259,139 @@ fn early_on_a_finished_building_brings_a_plan_the_gap_after() {
     assert!(plans_after(&mut p, &mut w, &mut turns, crate::TICK));
 }
 
-#[test]
-fn early_on_new_ground_seen_brings_a_plan_the_gap_after() {
+/// Puts a settlement marker of id `id` at `at`.
+fn mark(w: &mut World, id: u32, at: [f32; 2]) {
+    w.rules.zones.reserving.insert(Id::from("marker"));
+    prop(w, id, "marker", at);
+}
+
+/// Puts a marker of id `id` for some building at `at`.
+fn prop(w: &mut World, id: u32, template: &str, at: [f32; 2]) {
+    w.props.push(crate::Prop {
+        id,
+        template: template.into(),
+        owner: None,
+        position: at,
+        facing: [0.0, -1.0],
+        died: None,
+        gone: false,
+        marker: Some(tgmap::Marker {
+            obstacle: None,
+            under: None,
+        }),
+    });
+}
+
+/// Has player 1 see the ground round `at` from now on.
+fn watch(w: &mut World, at: [f32; 2]) {
+    w.fog.see(1, at, 1.0);
+}
+
+/// [`base`] under full fog, and somewhere player 1 hasn't seen.
+fn dark_base() -> (World, [f32; 2]) {
     let mut w = base();
     w.set_fog(tgdata::FogSetting::Full);
+    let side = w.pathing.size() as usize;
+    let at = (0..side * side)
+        .map(|i| [(i % side) as f32 + 0.5, (i / side) as f32 + 0.5])
+        .find(|&at| w.seen(1, at) == crate::Seen::Unexplored);
+    (w, at.unwrap())
+}
+
+/// Whether seeing `at` on `w` brings `p`'s plan forward, 5 seconds into
+/// the match.
+fn seeing_brings_a_plan(w: &mut World, at: [f32; 2]) -> bool {
+    let mut turns = Turns::default();
+    let mut p = waiting_planner();
+    assert!(plans_after(&mut p, w, &mut turns, 0.0));
+    assert!(!plans_after(&mut p, w, &mut turns, 5.0));
+    watch(w, at);
+    assert!(!plans_after(&mut p, w, &mut turns, crate::TICK));
+    plans_after(&mut p, w, &mut turns, 2.0)
+}
+
+// computer-players#early-immediate-thinks
+#[test]
+fn early_on_a_free_settlement_marker_first_seen_brings_a_plan_the_gap_after() {
+    let (mut w, at) = dark_base();
+    mark(&mut w, 900, at);
+    assert!(seeing_brings_a_plan(&mut w, at));
+}
+
+// computer-players#early-immediate-thinks
+#[test]
+fn early_on_other_things_seen_bring_no_plan() {
+    // New ground alone.
+    let (mut w, at) = dark_base();
+    assert!(!seeing_brings_a_plan(&mut w, at));
+    // A marker for something else, such as a mine.
+    let (mut w, at) = dark_base();
+    prop(&mut w, 900, "gold", at);
+    assert!(!seeing_brings_a_plan(&mut w, at));
+    // A settlement marker built on.
+    let (mut w, at) = dark_base();
+    mark(&mut w, 900, at);
+    w.props[0].marker.as_mut().unwrap().under = Some(99);
+    assert!(!seeing_brings_a_plan(&mut w, at));
+    // One on ground explored before, as in a saved game.
+    let (mut w, at) = dark_base();
+    mark(&mut w, 900, at);
+    let all = vec![true; w.explored(1).len()];
+    w.explore_as_saved(&[(1, all)].into());
+    assert!(!seeing_brings_a_plan(&mut w, at));
+}
+
+// computer-players#early-immediate-thinks
+#[test]
+fn a_settlement_marker_seen_while_switched_off_is_no_news_after() {
+    let (mut w, at) = dark_base();
+    mark(&mut w, 900, at);
     let mut turns = Turns::default();
     let mut p = waiting_planner();
     assert!(plans_after(&mut p, &mut w, &mut turns, 0.0));
+    w.triggers.computer.off_for_sides.insert(1);
+    watch(&mut w, at);
     assert!(!plans_after(&mut p, &mut w, &mut turns, 5.0));
-    let mut tiles = w.explored(1);
-    let unseen = tiles.iter().position(|&e| !e).unwrap();
-    tiles[unseen] = true;
-    w.explore_as_saved(&[(1, tiles)].into());
+    w.triggers.computer.off_for_sides.remove(&1);
     assert!(!plans_after(&mut p, &mut w, &mut turns, crate::TICK));
-    assert!(plans_after(&mut p, &mut w, &mut turns, 2.0));
+    assert!(!plans_after(&mut p, &mut w, &mut turns, 5.0));
 }
 
+// computer-players#early-immediate-thinks
 #[test]
 fn late_or_with_more_settlements_a_finished_building_waits_for_its_plan() {
+    // Whether finishing a building at `time` brings a plan forward.
     let finishing = |w: &mut World, time: f32| {
         let mut turns = Turns::default();
         let mut p = waiting_planner();
-        w.time = time;
+        w.time = time - 1.0;
         let b = (w.buildings.iter()).position(|b| b.owner == 1).unwrap();
         w.buildings[b].constructing = true;
         assert!(plans_after(&mut p, w, &mut turns, 0.0));
         w.buildings[b].constructing = false;
-        assert!(!plans_after(&mut p, w, &mut turns, crate::TICK));
+        assert!(!plans_after(&mut p, w, &mut turns, 1.0));
         plans_after(&mut p, w, &mut turns, 5.0)
     };
-    assert!(finishing(&mut base(), 0.0));
-    // At the time the profile gives, it's too late.
-    assert!(!finishing(&mut base(), 600.0));
-    let mut w = base();
-    let centre = (w.buildings.iter()).find(|b| b.owner == 1).unwrap().id;
-    for id in 0..3 {
-        w.settlements.push(tgmap::Settlement {
-            id,
-            template: Id::from("settlement"),
-            owner: 1,
-            centre,
-            structures: Vec::new(),
-            walls: Vec::new(),
-        });
-    }
-    assert!(!finishing(&mut w, 0.0));
+    // The time the profile gives is still in time.
+    assert!(finishing(&mut base(), 600.0));
+    assert!(!finishing(&mut base(), 600.0 + crate::TICK));
+    let holding = |settlements: u32| {
+        let mut w = base();
+        let centre = (w.buildings.iter()).find(|b| b.owner == 1).unwrap().id;
+        w.settlements = (0..settlements)
+            .map(|id| tgmap::Settlement {
+                id,
+                template: Id::from("settlement"),
+                owner: 1,
+                centre,
+                structures: Vec::new(),
+                walls: Vec::new(),
+            })
+            .collect();
+        w
+    };
+    assert!(finishing(&mut holding(2), 10.0));
+    assert!(!finishing(&mut holding(3), 10.0));
 }
 
 #[test]
@@ -4854,21 +4943,100 @@ fn a_building_to_give_away_goes_to_a_goal_that_gains_more_by_it() {
         let mut p = planner(vec![mood()]);
         // It has the one bombarder it wants.
         p.serve(Member::Organization(0), shelling.clone());
-        let gift = Goal {
-            key: Key::GiveThing(3, Piece::Building(1)),
-            priority: give,
-            cost: 0.0,
-            work: Work::GiveThing {
-                to: 3,
-                piece: Piece::Building(1),
-                member: Some(bunker),
-            },
-        };
-        let serving = shared_out(&p, &w, vec![gift, shell_house(1.0)]);
+        let serving = shared_out(&p, &w, vec![give_bunker(give), shell_house(1.0)]);
         serving.get(&bunker).cloned()
     };
     assert_eq!(served(10.0), Some(shelling.clone()));
     assert_eq!(served(1e9), Some(Key::GiveThing(3, Piece::Building(1))));
+}
+
+/// A goal of `priority` to give the bunker of [`bunker_mortar_and_house`]
+/// away.
+fn give_bunker(priority: f32) -> Goal {
+    Goal {
+        key: Key::GiveThing(3, Piece::Building(1)),
+        priority,
+        cost: 0.0,
+        work: Work::GiveThing {
+            to: 3,
+            piece: Piece::Building(1),
+            member: Some(Member::Building(1)),
+        },
+    }
+}
+
+/// A mood it takes great strength to have shelling worth its priority.
+fn shells_weakly() -> Ego {
+    let mut ego = mood();
+    ego.goal_engine.combat.bombardement.balancing_constant = 1000.0;
+    ego
+}
+
+/// What shelling the house for 1000 comes to with the bunker and the mortar
+/// on it, and with each of them alone.
+fn shelling_worths(w: &World) -> [f32; 3] {
+    let (bunker, mortar) = (Member::Building(1), Member::Organization(0));
+    let p = planner(vec![shells_weakly()]);
+    let mut memory = Vec::new();
+    let picture = super::picture::Picture::new(w, 1, &mut memory);
+    [&[bunker, mortar][..], &[bunker], &[mortar]]
+        .map(|set| super::choosing::worth_with(&p, &picture, vec![shell_house(1000.0)], 0, set))
+}
+
+// computer-players#unit-specific-goals
+#[test]
+fn a_goal_whose_building_is_given_away_gets_no_other_turn() {
+    let mut w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    // Better at it than the bunker, so the goal would gain by it.
+    testing::rate(&mut w, "soldier", 100.0);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [_, bunker, _] = shelling_worths(&w);
+    let give = bunker + 1.0;
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling);
+    let serving = shared_out(&p, &w, vec![shell_house(1000.0), give_bunker(give)]);
+    let given = Key::GiveThing(3, Piece::Building(1));
+    assert_eq!(serving.get(&Member::Building(1)), Some(&given));
+    // Settled and worth nothing now, it doesn't look for the mortar.
+    assert_eq!(serving.get(&Member::Organization(0)), None);
+}
+
+// computer-players#unit-specific-goals
+#[test]
+fn a_goal_whose_building_is_given_away_keeps_its_place() {
+    let w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [both, _, mortar] = shelling_worths(&w);
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling.clone());
+    p.serve(Member::Organization(0), shelling.clone());
+    // The fight comes between what the shelling was worth and what's left,
+    // and would have the mortar if that were ranked below it.
+    let mut between = fight(0, false, (both + mortar) / 2.0, &w);
+    if let Work::Force { strength, .. } = &mut between.work {
+        // It gains little by it, less than the shelling would lose.
+        (strength.target, strength.enough) = (1e4, 1e4);
+    }
+    let goals = vec![shell_house(1000.0), give_bunker(both), between];
+    let serving = shared_out(&p, &w, goals);
+    let given = Key::GiveThing(3, Piece::Building(1));
+    assert_eq!(serving.get(&Member::Building(1)), Some(&given));
+    assert_eq!(serving.get(&Member::Organization(0)), Some(&shelling));
+}
+
+// computer-players#goal-worth
+#[test]
+fn a_goal_yet_to_be_settled_is_weighed_again_when_its_building_is_given_away() {
+    let mut w = bunker_mortar_and_house(50.0, [50.0, 10.0]);
+    testing::rate(&mut w, "bunker", 100.0);
+    let shelling = Key::Bombard(Piece::Building(0));
+    let [_, bunker, mortar] = shelling_worths(&w);
+    assert!(mortar < bunker);
+    let mut p = planner(vec![shells_weakly()]);
+    p.serve(Member::Building(1), shelling.clone());
+    let serving = shared_out(&p, &w, vec![shell_house(1000.0), give_bunker(1e9)]);
+    // The mortar gains it something over nothing, though not over the bunker.
+    assert_eq!(serving.get(&Member::Organization(0)), Some(&shelling));
 }
 
 // computer-players#escort-units

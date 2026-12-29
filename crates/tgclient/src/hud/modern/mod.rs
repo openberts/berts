@@ -58,15 +58,12 @@ impl Plugin for ModernHudPlugin {
                 crate::messages::spawn_window,
                 crate::hud::original::load_cards,
                 crate::object_display::redraw,
-                politics::take_over,
             ),
         )
         .add_systems(
             OnExit(DRAWN),
             (
                 crate::hud::original::unload_cards,
-                // Switching interfaces, rather than leaving the match.
-                politics::close.run_if(in_state(crate::Screen::Match)),
                 |mut commands: Commands| {
                     commands.remove_resource::<crate::ui_scale::TopRow>();
                 },

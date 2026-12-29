@@ -200,15 +200,6 @@ impl World {
         }
     }
 
-    /// How many tiles `player` itself has explored.
-    pub fn explored_tiles(&self, player: u32) -> usize {
-        match self.fog.sides.get(&player) {
-            Some(side) => side.ever.iter().filter(|&&e| e).count(),
-            None if self.fog.setting == FogSetting::Explored => self.fog.side * self.fog.side,
-            None => 0,
-        }
-    }
-
     /// How every tile stands for `player`, row-major from the south-west
     /// corner.
     pub fn view(&self, player: u32) -> Vec<Seen> {
@@ -299,6 +290,16 @@ impl World {
         match &building.obstacle {
             Some(o) => self.best_seen(allies, o.footprint()),
             None => self.best_seen(allies, [Tile::at(building.position)]),
+        }
+    }
+
+    /// How the best-seen tile under the prop at `p` stands for the sides
+    /// `allies`, sharing sight.
+    pub(crate) fn prop_seen_with(&self, allies: &[u32], p: usize) -> Seen {
+        let prop = &self.props[p];
+        match prop.marker.as_ref().and_then(|m| m.obstacle.as_ref()) {
+            Some(o) => self.best_seen(allies, o.footprint()),
+            None => self.best_seen(allies, [Tile::at(prop.position)]),
         }
     }
 

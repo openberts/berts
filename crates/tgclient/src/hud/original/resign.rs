@@ -9,7 +9,7 @@ use tgdata::widgets::{Rect, Widget};
 use super::laid::{self, Kit};
 use super::{Drawing, windows};
 use crate::Loaded;
-use crate::confirm::{Answer, Answers};
+use crate::components::Described;
 use crate::drawn::{self, Drawn, Picture};
 use crate::pause::{RESIGN_BUTTONS, Resigning};
 use crate::ui::Surface;
@@ -45,18 +45,15 @@ pub(super) fn draw(
     mut commands: Commands,
     look: Res<Look>,
     mut drawing: Drawing,
-    dialogs: Query<(Entity, &Answers), Undrawn>,
-    answers: Query<&Answer>,
+    dialogs: Query<Entity, Undrawn>,
+    described: Described,
 ) {
     if dialogs.is_empty() {
         return;
     }
     drawing.draw(|kit| {
-        for (root, offered) in &dialogs {
-            let offered: Vec<(Entity, &Answer)> = (offered.iter())
-                .filter_map(|a| Some((a, answers.get(a).ok()?)))
-                .collect();
-            buttons(&mut commands, root, &look.0, &offered, kit);
+        for root in &dialogs {
+            buttons(&mut commands, root, &look.0, &described, kit);
             commands.entity(root).insert((Drawn, Surface::Clear));
         }
     });
@@ -68,7 +65,7 @@ fn buttons(
     commands: &mut Commands,
     root: Entity,
     widget: &Widget,
-    offered: &[(Entity, &Answer)],
+    described: &Described,
     kit: &mut Kit,
 ) {
     let stage = windows::stage(commands, root);
@@ -78,13 +75,11 @@ fn buttons(
     }
     let at = widget.bounds(Rect::SCREEN);
     for (slot, id) in SLOTS.into_iter().zip(RESIGN_BUTTONS) {
-        let (Some(slot), Some((pressed, answer))) =
-            (widget.child(slot), offered.iter().find(|(_, a)| a.id == id))
-        else {
+        let (Some(slot), Some(answer)) = (widget.child(slot), described.control(root, id)) else {
             continue;
         };
-        let said = Some(answer.words.as_str());
+        let said = Some(answer.control.words.as_str());
         let mut button = laid::saying(commands, stage, (slot, at), id, false, said, kit);
-        button.observe(drawn::presses(*pressed));
+        drawn::draws(&mut button, answer.entity);
     }
 }

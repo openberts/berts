@@ -11,7 +11,8 @@ use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
 use super::laid::{self, Kit, Laid};
 use super::{Drawing, windows};
 use crate::Loaded;
-use crate::confirm::{Answer, Answers, Asking};
+use crate::components::{Described, Part};
+use crate::confirm::Asking;
 use crate::drawn::{self, Drawn, Picture};
 use crate::ui::Surface;
 
@@ -188,24 +189,21 @@ pub(super) fn draw(
     mut commands: Commands,
     look: Res<Look>,
     mut drawing: Drawing,
-    questions: Query<(Entity, &Asking, Option<&Answers>), Without<Drawn>>,
+    questions: Query<(Entity, &Asking), Without<Drawn>>,
     bodies: Query<&Children>,
-    answers: Query<&Answer>,
+    described: Described,
 ) {
     if questions.is_empty() {
         return;
     }
     drawing.draw(|kit| {
-        for (root, question, offered) in &questions {
+        for (root, question) in &questions {
             // What has more in it than words and answers, such as a field
             // to type in, keeps our look, which draws it.
             if bodies.get(question.body).is_ok_and(|b| !b.is_empty()) {
                 continue;
             }
-            let offered: Vec<(Entity, &Answer)> = (offered.into_iter())
-                .flat_map(Answers::iter)
-                .filter_map(|a| Some((a, answers.get(a).ok()?)))
-                .collect();
+            let offered = described.controls(root);
             boxed(&mut commands, root, &question.words, &offered, &look, kit);
             // Nothing's drawn behind the box.
             commands.entity(root).insert((Drawn, Surface::Clear));
@@ -219,7 +217,7 @@ fn boxed(
     commands: &mut Commands,
     root: Entity,
     words: &str,
-    offered: &[(Entity, &Answer)],
+    offered: &[Part],
     look: &Look,
     kit: &mut Kit,
 ) {
@@ -282,17 +280,17 @@ fn boxed(
     };
     let words = (button.child(BUTTON_LABEL)).and_then(|l| Some((l, l.label_part()?)));
     let size = look.sizes.button;
-    for (&left, (answer, said)) in placed.buttons.iter().zip(offered) {
+    for (&left, answer) in placed.buttons.iter().zip(offered) {
         let button_at = within(Rect {
             left,
             top: placed.button_top,
             right: left + size.x,
             bottom: placed.button_top + size.y,
         });
-        let answer = *answer;
-        let id = laid::button(commands, stage, (button, button_at), &said.id, false, kit)
-            .observe(drawn::presses(answer))
-            .id();
+        let id = &answer.control.id;
+        let mut drawing = laid::button(commands, stage, (button, button_at), id, false, kit);
+        drawn::draws(&mut drawing, answer.entity);
+        let id = drawing.id();
         if let Some((label, part)) = words {
             let label_at = label.bounds(button_at);
             let label_at = part.bounds.place(label_at);
@@ -302,7 +300,7 @@ fn boxed(
                 id,
                 Laid::over(label_at, origin),
                 part,
-                said.words.clone(),
+                answer.control.words.clone(),
                 kit,
             );
             commands.entity(holder).insert(Pickable::IGNORE);

@@ -3,9 +3,11 @@
 
 use bevy::ecs::observer::IntoEntityObserver;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
 use crate::actions::Page;
+use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn, Picture};
 use crate::intent::Intent;
 use crate::loading::LoadingScreen;
@@ -24,14 +26,14 @@ pub struct PauseMenu {
     was_paused: bool,
 }
 
-/// What the menu is put up on, which goes when it closes. Its
-/// [`Entries`] are what it offers; either interface draws it
+/// What the menu is put up on, which goes when it closes. Its controls are
+/// what it offers, each with its [`Role`]; either interface draws it
 /// ([`drawn`](crate::drawn)).
 #[derive(Component)]
 pub(crate) struct Overlay;
 
-/// What one of the menu's entries does, in the order the menu lists them.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+/// What one of the menu's entries does.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Role {
     Options,
     Load,
@@ -58,37 +60,8 @@ impl Role {
     }
 }
 
-/// One of the menu's entries: what it does, its words, and whether it's
-/// greyed, so does nothing. Pressing it is triggering [`Activate`] on it.
-#[derive(Component, Clone, Debug)]
-pub(crate) struct Entry {
-    pub role: Role,
-    pub words: String,
-    pub greyed: bool,
-}
-
-/// The menu an [`Entry`] is in.
-#[derive(Component)]
-#[relationship(relationship_target = Entries)]
-pub(crate) struct EntryOf(pub Entity);
-
-/// The menu's entries.
-#[derive(Component)]
-#[relationship_target(relationship = EntryOf, linked_spawn)]
-pub(crate) struct Entries(Vec<Entity>);
-
-impl Entries {
-    /// The entries, in the order the menu lists them.
-    pub(crate) fn listed<'q>(&self, entries: &'q Query<&Entry>) -> Vec<(Entity, &'q Entry)> {
-        let mut listed: Vec<_> = (self.0.iter())
-            .filter_map(|&e| Some((e, entries.get(e).ok()?)))
-            .collect();
-        listed.sort_by_key(|(_, entry)| entry.role);
-        listed
-    }
-}
-
-/// Adds an entry to the menu on `overlay` that does `then` when pressed.
+/// Adds an entry to the menu on `overlay`, after those it has, that does
+/// `then` when pressed.
 pub(crate) fn offer<M>(
     commands: &mut Commands,
     overlay: Entity,
@@ -96,22 +69,14 @@ pub(crate) fn offer<M>(
     words: impl Into<String>,
     then: impl IntoEntityObserver<M>,
 ) {
-    let entry = Entry {
-        role,
-        words: words.into(),
-        greyed: false,
-    };
-    commands.spawn((entry, EntryOf(overlay))).observe(then);
+    let entry = (Control::new(role.id(), words), role, ControlOf(overlay));
+    commands.spawn(entry).observe(then);
 }
 
 /// Adds a greyed entry to the menu on `overlay`.
 pub(crate) fn grey(commands: &mut Commands, overlay: Entity, role: Role, words: impl Into<String>) {
-    let entry = Entry {
-        role,
-        words: words.into(),
-        greyed: true,
-    };
-    commands.spawn((entry, EntryOf(overlay)));
+    let entry = (Control::new(role.id(), words), role, ControlOf(overlay));
+    commands.spawn((entry, InteractionDisabled));
 }
 
 /// What the menu says that the game's data has words for.
@@ -471,16 +436,20 @@ pub(crate) type Undrawn = (With<Overlay>, Without<Drawn>);
 
 /// Draws in our look each menu that's up and not drawn yet: a column of
 /// its entries.
-fn draw(mut commands: Commands, menus: Query<(Entity, &Entries), Undrawn>, entries: Query<&Entry>) {
-    for (overlay, offered) in &menus {
+fn draw(mut commands: Commands, menus: Query<Entity, Undrawn>, described: Described) {
+    for overlay in &menus {
         let column = (commands.spawn((ChildOf(overlay), ui::dialog(), Picture))).id();
-        for (pressed, entry) in offered.listed(&entries) {
-            let words = entry.words.clone();
-            if entry.greyed {
+        for entry in described.controls(overlay) {
+            let words = entry.control.words.clone();
+            if entry.disabled {
                 commands.spawn((ui::disabled(words, Font::Large), ChildOf(column)));
             } else {
-                let button = (ui::button(words, Font::Large), ui::called(entry.role.id()));
-                (commands.spawn((button, ChildOf(column)))).observe(drawn::presses(pressed));
+                let button = (
+                    ui::button(words, Font::Large),
+                    ui::called(&entry.control.id),
+                );
+                let mut button = commands.spawn((button, ChildOf(column)));
+                drawn::draws(&mut button, entry.entity);
             }
         }
         commands.entity(overlay).insert((Drawn, ui::Surface::Scrim));

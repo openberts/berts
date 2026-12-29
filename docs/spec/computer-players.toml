@@ -65,7 +65,7 @@ text = '''A mood (`[Ego]`) holds everything else: how often to think, every goal
 
 [[topic.rule]]
 id = "initial-ego"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''The computer player starts in its profile's first mood, the `initial_ego`.'''
 
 [[topic.rule]]
@@ -138,8 +138,15 @@ Thinks of the computer players one machine runs are held apart, in game time lik
 
 [[topic.rule]]
 id = "early-immediate-thinks"
-tags = ["code", "guess"]
-text = '''Early in a match it also plans at once, out of turn, when one of its buildings is finished and when its units first see some ground, as long as it has at most `immediate_think_on_build_max_settlements` (2) settlements and the game time is under `immediate_think_on_build_max_time` (600 seconds). (The template says "fewer than"; the game allows equal.)'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+Early in a match it also plans out of turn ([think-gap](#think-gap)) when:
+- one of its buildings is finished;
+- its side first sees a settlement marker (`marker_settlement`) with nothing built on it. AA has none.
+
+It does so only while it has at most `immediate_think_on_build_max_settlements` (2) settlements and the game time is at most `immediate_think_on_build_max_time` (600 seconds); the template says "fewer than". Nothing else brings a plan forward: not a captured city, nor a builder just recruited, though the template says that does.
+'''
 
 [[topic.rule]]
 id = "strength-refresh"
@@ -1489,7 +1496,7 @@ text = '''
 Allies' strength A comes in only when a goal's worth is worked out, and only for a region's attack or defend goal (a thing's goal counts none):
 - A = over every other side allied with it, a person's as much as a computer player's, that side's mobile influence in the goal's region ([region-influence](#region-influence)), and for a defend goal its static influence there too. An ally's buildings count nothing towards an attack.
 - It's the strength picture's figure in full: `attack_/defend_allied_influence_cv_multiplier` are never used, and the strength an allied computer player has put on its own goals isn't looked at anywhere, whatever the template's comments say.
-- The strength the worth curve uses ([strength-worth-curve](#strength-worth-curve)) is C = the smaller of M and S + A, where S has the unit being tried added or taken away.
+- The strength the worth curve uses ([strength-worth-curve](#strength-worth-curve)) is C = the smaller of M and S + A, where S has the unit being tried added or taken away and is first scaled by the mix of units ([mixed-forces](#mixed-forces)), which in AA changes nothing.
 
 So A is already in the worth of a goal with no unit on it, the worth a unit's gain is measured from ([goal-worth](#goal-worth)): with allies there such a goal is worth more than nothing, and each unit of its own adds less. Where S + A reaches M, more strength adds nothing at all, and a unit gains only by what else it changes: an attack's congruency ([attack-congruency](#attack-congruency)), the travel factor, unit preferences. Units are still taken while that gain is above 0 and S is below T.
 '''
@@ -1512,6 +1519,34 @@ note = "The goal is full here (own strength has reached T) and takes no more uni
 [[topic.rule.example]]
 given = { T = 100, M = 250, cv_max_mult_over_target = 4, allies = 100, own = 200 }
 then = { C = 250, worth_multiplier = 4 }
+
+[[topic.rule]]
+id = "mixed-forces"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+When a goal's worth is worked out, its own strength S is first multiplied by a factor for how mixed its units are, before allies' strength is added. The factor is `base_multiplier` × one factor for each `[Element]` entry, by the share p of the goal's strength that has the entry's `property`:
+- p at or above `max_percent`: × `max_multiplier`;
+- below it: × 1 + (`max_multiplier` − 1) × p ÷ `max_percent`, so × 1 at none.
+
+p is the combat value, as it stands ([weighed-by-current-value](#weighed-by-current-value)), of the live members with the property ÷ that of all members, over the units on this goal alone, with the one being tried added or taken away. Builders count towards p at `penalty_to_builder_cv` on every goal, construct goals included. A member with two of the properties counts for both, and each unit's mix is taken at the start of the planning think. S itself also has nearby goals' units and, for defence, buildings ([strength-assigned](#strength-assigned)): they're multiplied but don't count towards p.
+
+An attack goal whose target is a settlement with places for walls, or a part of one, uses `[CombinedArmsWalls]`, whether or not any wall stands. Every other goal uses `[CombinedArmsGeneral]`: other attacks, defence, and construct and unpack goals in contested regions ([construct-escorts](#construct-escorts)), where it multiplies their C.
+
+AA has no entries and a base of 1. Kohan II's moods have a base of 0.8 and × 1.25 for `ranged` and for `melee`, each in full from 0.4; its walls list adds × 1.25 for `siege`, in full from 0.2. The factor only changes the goal's worth: whether it wants more units still goes by S unscaled.
+'''
+
+[[topic.rule.example]]
+given = { list = "Kohan II general", melee_share = 0.5, ranged_share = 0.5 }
+then = { factor = 1.25 }
+
+[[topic.rule.example]]
+given = { list = "Kohan II general", melee_share = 1.0, ranged_share = 0.0 }
+then = { factor = 1.0 }
+
+[[topic.rule.example]]
+given = { list = "Kohan II general", melee_share = 0.8, ranged_share = 0.2 }
+then = { factor = 1.125 }
 
 [[topic.rule]]
 id = "strength-worth-curve"
@@ -1845,6 +1880,7 @@ So a unit sent to recover on its priority and then given the enemy it was attack
 id = "targets-ignore-fog"
 tags = ["code"]
 text = '''The candidates are the enemy units and buildings within `attack_distance` (2) regions of the goal's region that are alive, can be targeted, aren't invulnerable and aren't inside something. A regiment is one candidate, not its members. The steps from region to region keep to the goal's region's own island or body of water, so for a goal on land a ship at sea isn't a candidate, however near. They aren't limited to what its side sees: an enemy counts seen or not, and units are told to attack it all the same. What a unit then does with an attack order on a thing it can't see is the attack order's business ([combat](combat.toml)).'''
+quirk = '''A 2005 paper by two of the developers says the computer player was deliberately told how strong unseen enemies are, but was never meant to attack a thing it can't see.'''
 
 [[topic.rule]]
 id = "answering-bombardment"
@@ -1908,6 +1944,7 @@ id = "recover-worth"
 tags = ["code", "data"]
 checked = ["aa", "k2"]
 text = '''A recover goal's V in the [weighing](#goal-weighing) is 0, whatever its priority. S, M and the travel factor apply as for any goal, so it's worth something only with `[ActorPreference]` values under `RECOVER`, which neither game's data has. So planning never puts a unit on its recover goal, and lets go one that reacting put there ([retreat](#retreat)): when it comes to settle that goal or, if the goal's priority is 0, before any goal is settled. The unit is then free for goals settled later. The priority still counts: it sets when the goal is settled, keeps any goal from taking the unit off it until then, however the two rank, and decides whether whatever goal the unit serves next sends it to recover ([recover-before-defence](#recover-before-defence)). That's how planning sends hurt units back.'''
+quirk = '''A 2005 paper by two of the developers says a recovering unit was meant to be kept from other work until back at full strength, as sending out half-healed units looked like a mistake. Nothing holds it: planning lets it go at every think, and unless it's marked as retreating ([retreat-mark](#retreat-mark)) it's put back to work once its health reaches `max_hp` and its morale `max_morale`.'''
 
 [[topic.rule]]
 id = "recover-place"
@@ -2540,6 +2577,11 @@ id = "thing-control-off"
 tags = ["code"]
 text = '''A thing with computer control off is let go from its goal and is neither given to a goal nor sent an order. Switched back on, it's just free, and a later think may use it.'''
 
+[[topic.rule]]
+id = "trigger-orders-replaced"
+tags = ["code"]
+text = '''A trigger's order to a thing the computer player still controls ([triggers](triggers.toml#orders-reach-any-side)) isn't protected: the thing stays on whatever goal it serves, and the computer player's next order to it replaces the trigger's. Only switching control off leaves a thing to the mission.'''
+
 [[topic]]
 title = "Kohan II"
 
@@ -2550,7 +2592,7 @@ only = ["k2"]
 checked = ["k2"]
 text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
-- its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them (`[SettlementTemplate]`), research, wall strength (`[WallStrength]`) and heroes (`[Heroes]`), none of which AA's data uses;
+- its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them (`[SettlementTemplate]`), research, wall strength (`[WallStrength]`), mixed forces ([mixed-forces](#mixed-forces)) and heroes (`[Heroes]`), none of which AA's data uses;
 - its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: until that time, while its side has fewer settlements than that, no settlement site is free and it knows of one a camp holds, the priority of an attack goal on anything but a settlement camp is × the multiplier, before flares. Its moods all set 1, so it does nothing in stock play;
 - it rates enemy things that have beaten it higher (`cv_exponent` 1); its longer `cv_duration` (600) changes nothing ([learning-age-weight](#learning-age-weight));
 - it has no air attacks (`UseAirAttacks` false) and stops once defeated (`DisableSAIWhenGameLost` true);
@@ -2611,11 +2653,6 @@ asked = 2026-12-14
 q = '''In Kohan II, whether a recovering unit's spot ([recover-spot](#recover-spot)) is also refused across a settlement's boundary the unit may not cross: AA has no such boundaries, and Kohan II's test hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-15
-
-[[open]]
-q = '''A mood's combined-arms settings scale a fighting goal's own strength by the mix of units on it before the worth curve ([allies-strength-counted](#allies-strength-counted)). AA's data lists no entries, so the scale is 1 there; how the entries work, and what Kohan II's data sets, hasn't been traced.'''
-by = "analysis"
-asked = 2026-12-16
 
 [[open]]
 q = '''What follows the load error of [filter-unknown-stat](#filter-unknown-stat): whether the game still starts, and with which of the data matched up after it, hasn't been traced.'''

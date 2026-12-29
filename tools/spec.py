@@ -294,7 +294,7 @@ def main():
     p = sub.add_parser("find")
     p.add_argument("words", nargs="*")
     p.add_argument("-s", "--spec", action="append", help="only this spec (repeatable)")
-    p.add_argument("-t", "--tag", help="only rules with this tag (code, game, data, guess)")
+    p.add_argument("-t", "--tag", help="only rules with this tag (code, game, data, published, guess)")
     p.add_argument("-g", "--game", choices=GAMES, help="only rules this game reaches")
     p.add_argument("--only", choices=GAMES, help="only rules no other game reaches")
     p.add_argument(
