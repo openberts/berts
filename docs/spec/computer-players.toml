@@ -2509,7 +2509,7 @@ only = ["aa"]
 [[topic.rule]]
 id = "things-one-by-one"
 tags = ["code"]
-text = '''Things are looked at one by one: a regiment's or settlement's members each count on their own, never the regiment as a whole. Dead things are never counted.'''
+text = '''Things are looked at one by one: a regiment's or settlement's members each count on their own, never the regiment as a whole. A plane out of an airfield's or carrier's stock isn't looked at: it counts only in its home's combat value ([stock-counted-with-home](#stock-counted-with-home)), wherever it's flying. Dead things are never counted.'''
 
 [[topic.rule]]
 id = "actor-requirements"
@@ -2562,7 +2562,7 @@ id = "score-factors"
 tags = ["code"]
 text = '''
 Each factor, with `maximum` a cap applied when it's 0 or more (a negative `maximum`, such as −1, means none), then `minimum` compared with the capped value:
-- **`[CV]`** and **`[ActorValue]`**: each thing counted adds its combat value ([combat](combat.toml#combat-value)) for `[CV]`, its worth ([Worth](#worth)) for `[ActorValue]`, × its multiplier. A thing's multiplier is that of a `[Category]` it matches (tested as for `[ActorRequirements]`, above), else the factor's own `multiplier`; a thing whose multiplier is 0 isn't counted. When a thing matches several categories, the one listed last wins. Then the cap, then the minimum, on the sum.
+- **`[CV]`** and **`[ActorValue]`**: each thing counted adds its combat value as it stands, any stock's included ([weighed-by-current-value](#weighed-by-current-value)), for `[CV]`, its worth ([Worth](#worth)) for `[ActorValue]`, × its multiplier. A thing's multiplier is that of a `[Category]` it matches (tested as for `[ActorRequirements]`, above), else the factor's own `multiplier`; a thing whose multiplier is 0 isn't counted. When a thing matches several categories, the one listed last wins. Then the cap, then the minimum, on the sum.
   - For `NEAR_ACTOR`, the things counted are those within the operation's own `area` of the spot ([what an operation reaches](special-ops.toml#what-an-operation-reaches)), measured centre to centre here, without the edge allowance, from the sides that `consider_friendly` (own and allies), `consider_enemy` and `consider_owned` select (none: nothing counted). Seen or not, every thing in reach counts. An enemy thing's worth is reckoned for its own side.
   - For `ON_ACTOR`, only the target itself counts, the `consider_*` flags aside (a category's own side test still applies); its worth is reckoned for the computer player's side.
   - For `FOG` these two factors are skipped altogether: they add nothing and their `minimum` isn't tested.

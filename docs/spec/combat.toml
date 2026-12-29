@@ -2029,11 +2029,13 @@ text = '''A template's value, for a slot with nobody in it, is the same formula 
 
 [[topic.rule]]
 id = "regiment-values"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 A regiment has two values:
 - its current value, the sum over its present members of each one's value times its health fraction (a city occupant's weight);
 - its full value, the sum of its present members' values at full health plus, for each empty slot, the value of the template that slot holds (what experience compares).
+
+Neither takes in a [stock of units](#stock-value): a member with one, or the empty slot it leaves, counts for its own weapons alone. Neither game's data has such a regiment. Axis & Allies' carriers are [lone ships](commands.toml#ships-are-lone-units), so sinking one is a single kill, worth the carrier's own full value, stock included, with no second kill for a regiment.
 '''
 
 [[topic.rule]]
