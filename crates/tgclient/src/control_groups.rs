@@ -11,7 +11,7 @@ use tgrender::camera::RtsCamera;
 use tgrender::space::world;
 use tgsim::World;
 
-use crate::intent::{Asked, Intent};
+use crate::intent::{Asked, Intent, LeftOnly};
 use crate::keys::Bindings;
 use crate::object_display::Looks;
 use crate::ui::{Hint, Marked};
@@ -337,16 +337,8 @@ pub fn open_strip(mut commands: Commands, open: Option<Res<StripOpen>>, loaded: 
 /// the group as its key does, so a double-click looks at it, and a right
 /// click saves the selection as it.
 #[derive(Component, Clone, Copy, Debug)]
-#[require(Hint = Hint(String::new()), Marked)]
+#[require(Hint = Hint(String::new()), Marked, LeftOnly)]
 pub struct GroupButton(pub usize);
-
-impl GroupButton {
-    /// What it's [`called`](crate::ui::called), the same in either
-    /// interface so a script works with both.
-    pub fn called(n: usize) -> crate::ui::ButtonId {
-        crate::ui::called(format!("group.{}", n + 1))
-    }
-}
 
 /// Opens or closes the strip as asked.
 pub fn toggle_strip(mut intents: MessageReader<Intent>, open: Option<ResMut<StripOpen>>) {
@@ -356,8 +348,8 @@ pub fn toggle_strip(mut intents: MessageReader<Intent>, open: Option<ResMut<Stri
     }
 }
 
-/// Saves or selects a group as its button's pressed: let go of by the
-/// right mouse button, it saves, and by the middle, nothing.
+/// Saves a group as its button's let go of by the right mouse button; the
+/// left uses its control, which selects it.
 pub fn press(
     activate: On<Activate>,
     buttons: Query<&GroupButton>,
@@ -367,13 +359,9 @@ pub fn press(
     let Ok(&GroupButton(n)) = buttons.get(activate.entity) else {
         return;
     };
-    if mouse.just_released(MouseButton::Middle) {
-        return;
+    if mouse.just_released(MouseButton::Right) {
+        intents.write(Intent(save_group(n)));
     }
-    match mouse.just_released(MouseButton::Right) {
-        true => intents.write(Intent(save_group(n))),
-        false => intents.write(Intent(select_group(n))),
-    };
 }
 
 /// Works out what each button on the strip shows, afresh as the sim or
@@ -560,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn a_strip_button_selects_its_group_but_saves_it_let_go_of_by_the_right() {
+    fn a_strip_button_saves_its_group_only_when_let_go_of_by_the_right() {
         let mut app = App::new();
         app.add_message::<Intent>()
             .init_resource::<ButtonInput<MouseButton>>()
@@ -574,7 +562,8 @@ mod tests {
                 .map(|i| i.0.clone())
                 .last()
         };
-        assert_eq!(pressed(&mut app).as_deref(), Some("SelectGroup group_3"));
+        // The left's is its control's to answer.
+        assert_eq!(pressed(&mut app), None);
         let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         mouse.press(MouseButton::Right);
         mouse.release(MouseButton::Right);

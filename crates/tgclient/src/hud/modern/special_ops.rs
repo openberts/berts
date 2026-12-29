@@ -8,7 +8,7 @@ use bevy::ui_widgets::Button;
 
 use super::actions::{BUTTON, GAP, PAD};
 use crate::displays::Icon;
-use crate::intent::Asks;
+use crate::hud::controls::{HudControl, draws};
 use crate::keys::Bindings;
 use crate::special_ops::{Operation, Panel, action, probe};
 use crate::ui::{
@@ -161,15 +161,13 @@ pub fn spawn(
         for (op, icon, name) in buttons {
             let index = op.index;
             let (tip, recharge_line) = pane(tray, &name, op);
-            tray.spawn((
+            let mut button = tray.spawn((
                 OperationButton {
                     index,
                     tip,
                     recharge_line,
                 },
                 Button,
-                ui::called(crate::special_ops::called(op.id.as_str())),
-                Asks::new(action(index)),
                 Click::COMMAND,
                 Hovered::default(),
                 Pickable::default(),
@@ -187,8 +185,9 @@ pub fn spawn(
                     },
                 ),
                 Edge::Clear,
-            ))
-            .with_children(|button| {
+            ));
+            draws(&mut button, HudControl::Operation(index));
+            button.with_children(|button| {
                 let size = Node {
                     width: px(ICON.x),
                     height: px(ICON.y),

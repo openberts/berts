@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod controls;
 pub mod modern;
 pub mod original;
 
@@ -42,6 +43,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            controls::ControlsPlugin,
             modern::ModernHudPlugin,
             original::OriginalHudPlugin,
             original::wrapping::plugin,
@@ -53,7 +55,7 @@ impl Plugin for HudPlugin {
                     .after(crate::object_display::choose)
                     .after(crate::formations::light)
                     .before(crate::object_display::Refresh),
-                Draw.after(crate::clock::disable_buttons)
+                Draw.after(controls::Keep)
                     .after(crate::displays::Keys)
                     .after(crate::actions::tell)
                     .after(crate::object_display::portray)

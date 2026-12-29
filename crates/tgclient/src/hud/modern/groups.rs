@@ -11,6 +11,7 @@ use bevy::ui_widgets::Button;
 use super::actions::PAD;
 use crate::Loaded;
 use crate::control_groups::{GROUPS, GroupButton, Shown, Strip, select_group};
+use crate::hud::controls::{HudControl, draws};
 use crate::keys::Bindings;
 use crate::ui::{self, Blocks, Click, Edge, Font, ImageCache, Ink, Surface, label};
 
@@ -90,49 +91,48 @@ pub fn spawn(mut commands: Commands, local: Res<crate::Local>, leaders: Res<crat
         ))
         .with_children(|strip| {
             for n in 0..GROUPS {
-                strip
-                    .spawn((
-                        GroupButton(n),
-                        GroupButton::called(n),
-                        Button,
-                        Click::COMMAND,
-                        Hovered::default(),
-                        Pickable::default(),
-                        ui::backed(
-                            Surface::Slot,
-                            Node {
-                                width: px(SLOT),
-                                height: px(SLOT_HEIGHT),
-                                // Touching, as one row of tiles, open to the
-                                // window's edge.
-                                border: UiRect {
-                                    top: px(0),
-                                    ..UiRect::all(px(BORDER))
-                                },
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                        ),
-                        Edge::Clear,
-                    ))
-                    .with_children(|slot| {
-                        slot.spawn((
-                            Picture,
-                            ImageNode::default(),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(INSET),
+                let mut slot = strip.spawn((
+                    GroupButton(n),
+                    Button,
+                    Click::COMMAND,
+                    Hovered::default(),
+                    Pickable::default(),
+                    ui::backed(
+                        Surface::Slot,
+                        Node {
+                            width: px(SLOT),
+                            height: px(SLOT_HEIGHT),
+                            // Touching, as one row of tiles, open to the
+                            // window's edge.
+                            border: UiRect {
                                 top: px(0),
-                                width: px(PICTURE),
-                                height: px(PICTURE),
-                                ..default()
+                                ..UiRect::all(px(BORDER))
                             },
-                            Visibility::Hidden,
-                            Pickable::IGNORE,
-                        ));
-                        slot.spawn((KeyLabel, label("", Font::Hud, Ink::Muted)));
-                    });
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ),
+                    Edge::Clear,
+                ));
+                draws(&mut slot, HudControl::Group(n));
+                slot.with_children(|slot| {
+                    slot.spawn((
+                        Picture,
+                        ImageNode::default(),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(INSET),
+                            top: px(0),
+                            width: px(PICTURE),
+                            height: px(PICTURE),
+                            ..default()
+                        },
+                        Visibility::Hidden,
+                        Pickable::IGNORE,
+                    ));
+                    slot.spawn((KeyLabel, label("", Font::Hud, Ink::Muted)));
+                });
             }
         });
 }

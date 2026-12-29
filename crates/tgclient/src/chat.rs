@@ -23,8 +23,6 @@ const AT: Vec2 = Vec2::new(318.0, 496.0);
 const WIDTH: f32 = 461.0;
 /// What opens the bar, as the hotkey files name it.
 pub(crate) const ACTIVATE: &str = "ChatActivate";
-/// What the button that opens the bar is called, in either interface.
-pub(crate) const BUTTON: &str = "control.chat";
 /// What either interface's buttons that send what's typed, and open the
 /// filter's list, are called.
 pub(crate) const SEND: &str = "chat.send";

@@ -7,14 +7,14 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, RelativeCursorPosition};
+use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
 use tgdata::widgets::{Rect, Widget};
 
 use super::object::Shaded;
-use super::{Drawer, Face, Press, Step, holding, on_screen, picture, reach};
+use super::{Does, Drawer, Face, Opens, Press, Step, holding, on_screen, picture, reach};
 use crate::Sim;
-use crate::intent::Asks;
+use crate::hud::controls::{HudControl, draws};
 use crate::special_ops::{ColumnOpen, Operation, Panel, action, probe};
 use crate::ui::{Blocks, Hint, Marked};
 
@@ -35,12 +35,7 @@ const RECHARGE: &str = "Recharge";
 const BAR: &str = "StatusBar";
 
 /// The toggle that opens and closes the column.
-static TOGGLE_PRESS: Press = Press::toggle(
-    TOGGLE,
-    crate::special_ops::TOGGLE_COLUMN,
-    "special_ops.toggle",
-    super::Follows::AbilityColumn,
-);
+static TOGGLE_PRESS: Press = Press::toggle(Does::Opens(Opens::AbilityColumn));
 
 /// What's drawn only while the column's open.
 #[derive(Component)]
@@ -104,8 +99,6 @@ pub struct Charged;
 /// An operation's button ready to spawn.
 pub(super) struct Built {
     index: usize,
-    /// What scripts call it.
-    id: String,
     at: Rect,
     name: Marked,
     frames: Vec<Face>,
@@ -240,7 +233,6 @@ fn one(
     });
     Built {
         index: op.index,
-        id: crate::special_ops::called(op.id.as_str()),
         at: reach(at),
         name: bindings.marked(&action(op.index), &op.name),
         frames,
@@ -263,17 +255,16 @@ impl Built {
                 index,
                 usable: true,
             },
-            Asks::new(action(index)),
             self.name,
             Hint(String::new()),
             on_screen(at),
             Button,
-            crate::ui::called(self.id),
             Hovered::default(),
             Blocks,
             RelativeCursorPosition::default(),
             WhileOpen,
         ));
+        draws(&mut spawned, HudControl::Operation(index));
         if let Some(click) = click {
             spawned.insert(click);
         }
@@ -319,26 +310,20 @@ impl Built {
     }
 }
 
-/// Disables the buttons of operations the side can't use now, which
-/// its key still asks for, and keeps each button's tooltip to what it does
-/// and how long it has left to recharge.
+/// Notes which operations the side can use now, and keeps each button's
+/// tooltip to what it does and how long it has left to recharge.
 pub fn refresh(
-    mut commands: Commands,
     panel: Option<Res<Panel>>,
     sim: Res<Sim>,
-    mut buttons: Query<(Entity, &mut Ability, &mut Hint)>,
+    mut buttons: Query<(&mut Ability, &mut Hint)>,
 ) {
     let Some(panel) = panel else {
         return;
     };
-    for (entity, mut button, mut hint) in &mut buttons {
+    for (mut button, mut hint) in &mut buttons {
         let usable = sim.0.check(panel.player, &probe(button.index)).is_ok();
         if button.usable != usable {
             button.usable = usable;
-            match usable {
-                true => _ = commands.entity(entity).remove::<InteractionDisabled>(),
-                false => _ = commands.entity(entity).insert(InteractionDisabled),
-            }
         }
         let Some(op) = panel.operations.iter().find(|o| o.index == button.index) else {
             continue;
@@ -559,7 +544,6 @@ mod tests {
             app.update();
             let world = app.world();
             let usable = world.get::<Ability>(button).unwrap().usable;
-            assert_eq!(world.get::<InteractionDisabled>(button).is_none(), usable);
             let width = world.get::<Node>(charged).unwrap().width;
             let hint = world.get::<Hint>(button).unwrap().0.clone();
             (usable, width, hint.contains("Recharging"))

@@ -7,8 +7,6 @@ use bevy::prelude::*;
 use super::{Hud, InMatch};
 
 pub mod actions;
-pub mod chat;
-pub mod clock;
 pub mod company_editor;
 pub mod displays;
 pub mod favourites;
@@ -33,13 +31,7 @@ impl Plugin for ModernHudPlugin {
         app.add_systems(
             OnEnter(DRAWN),
             (
-                (
-                    minimap::spawn,
-                    displays::spawn_buttons,
-                    clock::spawn,
-                    chat::spawn,
-                    politics::spawn,
-                ),
+                (minimap::spawn, displays::spawn_buttons, politics::spawn),
                 minimap::draw_backdrop,
             )
                 .chain(),
@@ -81,8 +73,6 @@ impl Plugin for ModernHudPlugin {
                 )
                     .chain(),
                 (
-                    clock::light_button,
-                    chat::light_button,
                     displays::light_buttons,
                     actions::show,
                     object_display::show_formations,

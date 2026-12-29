@@ -372,13 +372,14 @@ impl Bindings {
 #[derive(Component)]
 #[require(Marked)]
 pub struct Named {
-    action: &'static str,
+    action: String,
     name: String,
 }
 
 impl Named {
-    pub fn new(bindings: &Bindings, action: &'static str, name: String) -> (Named, Marked) {
-        let marked = bindings.marked(action, &name);
+    pub fn new(bindings: &Bindings, action: impl Into<String>, name: String) -> (Named, Marked) {
+        let action = action.into();
+        let marked = bindings.marked(&action, &name);
         (Named { action, name }, marked)
     }
 }
@@ -386,7 +387,7 @@ impl Named {
 /// Marks each [`Named`] button's key afresh once the hotkeys change.
 pub fn mark(bindings: Res<Bindings>, mut buttons: Query<(&Named, &mut Marked)>) {
     for (named, mut marked) in &mut buttons {
-        marked.set_if_neq(bindings.marked(named.action, &named.name));
+        marked.set_if_neq(bindings.marked(&named.action, &named.name));
     }
 }
 

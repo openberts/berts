@@ -49,11 +49,13 @@ pub(super) mod wrapping;
 use lettering::LayoutScale;
 pub(crate) use object::{Cards, fill_bars};
 
+use super::controls::{HudControl, draws};
 use super::{Hud, InMatch};
 use crate::actions::{COLUMNS, ROWS, Shown, Slot};
+use crate::displays::Panel;
 use crate::idle::Idle;
 use crate::intent::Asks;
-use crate::ui::Blocks;
+use crate::ui::{Blocks, Chosen};
 use crate::{Loaded, Local, Sim};
 
 /// While a match is played with the original's interface.
@@ -416,121 +418,104 @@ const OPTIONAL: [(&str, Flag); 2] = [
     ("ButtonPause", |f| f.pause_button),
 ];
 
-/// One of the control panel's buttons that asks for what its key does.
+/// A button whose pictures are the states it's held in.
 struct Press {
-    widget: &'static str,
-    asks: &'static str,
-    /// What it's [`called`](crate::ui::called): where ours has the same
-    /// button, what ours is, so a script works with either.
-    called: &'static str,
+    does: Does,
     click: crate::ui::Click,
-    /// What it's switched on while, for one that stays on or off.
-    follows: Option<Follows>,
-    /// What it steps through, for an idle button, shown only while
-    /// there's something to.
-    idle: Option<Idle>,
+    /// Whether it stays on while what it's for is, rather than only being
+    /// pushed.
+    stays: bool,
+}
+
+/// What a [`Press`] is for.
+#[derive(Clone, Copy)]
+enum Does {
+    /// One of the controls both interfaces share.
+    Uses(HudControl),
+    /// Opens or closes a part of this interface.
+    Opens(Opens),
+}
+
+/// A part of this interface that a button opens and closes, whose button
+/// is on while it's open.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opens {
+    GroupStrip,
+    AbilityColumn,
+}
+
+impl Opens {
+    /// What asks for it, and what its button's
+    /// [`called`](crate::ui::called).
+    const fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Opens::GroupStrip => (crate::control_groups::TOGGLE_STRIP, "groups.toggle"),
+            Opens::AbilityColumn => (crate::special_ops::TOGGLE_COLUMN, "special_ops.toggle"),
+        }
+    }
 }
 
 impl Press {
-    /// A button pushed to ask for `asks`.
-    const fn push(widget: &'static str, asks: &'static str, called: &'static str) -> Press {
+    /// A button pushed to use `control`.
+    const fn push(control: HudControl) -> Press {
         Press {
-            widget,
-            asks,
-            called,
+            does: Does::Uses(control),
             click: crate::ui::Click::PUSH,
-            follows: None,
-            idle: None,
+            stays: false,
         }
     }
 
-    /// The idle button stepping through what `idle` does.
-    const fn idle(idle: Idle) -> Press {
+    /// A button that stays on while what `does` is.
+    const fn toggle(does: Does) -> Press {
         Press {
-            idle: Some(idle),
-            ..Press::push("IdleButton", idle.asks(), idle.called())
-        }
-    }
-
-    /// The button that opens `panel`, which asks for it by its own name.
-    const fn panel(panel: crate::displays::Panel) -> Press {
-        Press::push(panel.keys().0, panel.keys().0, panel.called())
-    }
-
-    /// A button that stays on while what it `follows` is.
-    const fn toggle(
-        widget: &'static str,
-        asks: &'static str,
-        called: &'static str,
-        follows: Follows,
-    ) -> Press {
-        Press {
-            widget,
-            asks,
-            called,
+            does,
             click: crate::ui::Click::TOGGLE,
-            follows: Some(follows),
-            idle: None,
+            stays: true,
+        }
+    }
+
+    fn asks(&self) -> String {
+        match self.does {
+            Does::Uses(control) => control.asks(),
+            Does::Opens(part) => part.names().0.into(),
+        }
+    }
+
+    /// The idle button's, if it's one.
+    fn idle(&self) -> Option<Idle> {
+        match self.does {
+            Does::Uses(HudControl::Idle(idle)) => Some(idle),
+            _ => None,
+        }
+    }
+
+    /// Whether it's the control panel's `widget`.
+    fn is(&self, widget: &str) -> bool {
+        match self.does {
+            Does::Uses(control) => control.widget().is_some_and(|w| w == widget),
+            Does::Opens(_) => false,
         }
     }
 }
 
 /// The idle buttons, each in the panel its [`Idle`] names.
-static IDLE: [Press; 2] = [Press::idle(Idle::ALL[0]), Press::idle(Idle::ALL[1])];
-
-static PRESSABLE: [Press; 10] = [
-    Press::push("ButtonMenu", crate::pause::MENU, "control.menu"),
-    Press::toggle(
-        "ButtonPause",
-        crate::clock::PAUSE,
-        crate::clock::PAUSE_BUTTON,
-        Follows::Pause,
-    ),
-    Press::toggle(
-        "ButtonSupplyBorder",
-        crate::keys::SUPPLY_BORDER,
-        "control.supply-border",
-        Follows::Border,
-    ),
-    Press::toggle(
-        "ButtonChat",
-        crate::chat::ACTIVATE,
-        crate::chat::BUTTON,
-        Follows::Chat,
-    ),
-    Press::push(
-        "ButtonSpeedDown",
-        crate::clock::SPEED_DOWN,
-        "control.slower",
-    ),
-    Press::push("ButtonSpeedUp", crate::clock::SPEED_UP, "control.faster"),
-    Press::panel(crate::displays::Panel::Objectives),
-    Press::panel(crate::displays::Panel::Technologies),
-    Press::panel(crate::displays::Panel::MessageLog),
-    Press::toggle(
-        crate::politics::BUTTON,
-        crate::politics::BUTTON,
-        crate::politics::CALLED,
-        Follows::Politics,
-    ),
+static IDLE: [Press; 2] = [
+    Press::push(HudControl::Idle(Idle::ALL[0])),
+    Press::push(HudControl::Idle(Idle::ALL[1])),
 ];
 
-/// What a [`Pressable`] that stays on or off is switched on while.
-#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Follows {
-    /// The match is paused.
-    Pause,
-    /// The supply border is drawn.
-    Border,
-    /// The chat bar is open.
-    Chat,
-    /// The politics panel is open.
-    Politics,
-    /// The group strip is open.
-    GroupStrip,
-    /// The column of special operations is open.
-    AbilityColumn,
-}
+static PRESSABLE: [Press; 10] = [
+    Press::push(HudControl::Menu),
+    Press::toggle(Does::Uses(HudControl::Pause)),
+    Press::toggle(Does::Uses(HudControl::SupplyBorder)),
+    Press::toggle(Does::Uses(HudControl::Chat)),
+    Press::push(HudControl::Slower),
+    Press::push(HudControl::Faster),
+    Press::push(HudControl::Panel(Panel::Objectives)),
+    Press::push(HudControl::Panel(Panel::Technologies)),
+    Press::push(HudControl::Panel(Panel::MessageLog)),
+    Press::toggle(Does::Uses(HudControl::Panel(Panel::Politics))),
+];
 
 /// The widgets the interface repeats once for each entry a panel lists,
 /// such as a group or a command: templates, not shown themselves, and
@@ -683,7 +668,7 @@ pub fn spawn(
         }
     }
     for press in &IDLE {
-        let panel = press.idle.and_then(|idle| named(idle.widget()));
+        let panel = press.idle().and_then(|idle| named(idle.widget()));
         if let Some(panel) = panel
             && let Some(within) = drawer.own(panel, &[])
         {
@@ -1009,7 +994,7 @@ impl Drawer<'_> {
         if !widget.visible || entry || optional.is_some_and(|(_, flag)| !flag(&self.flags)) {
             return None;
         }
-        let press = (PRESSABLE.iter()).find(|p| widget.name == p.widget);
+        let press = (PRESSABLE.iter()).find(|p| p.is(widget.name.as_str()));
         if let Some(press) = press {
             self.pressable(press, widget, within);
             return None;
@@ -1046,7 +1031,7 @@ impl Drawer<'_> {
             self.widget_faces(child, &chain, &mut faces);
         }
         // An idle panel the game leaves empty has no button.
-        if faces.is_empty() && press.idle.is_some() {
+        if faces.is_empty() && press.idle().is_some() {
             return;
         }
         let (name, help) = widget.tooltip(&self.pictures.game.strings());
@@ -1164,19 +1149,19 @@ impl Built {
             height: Val::Percent(100.0),
             ..default()
         };
-        screen
-            .spawn((
-                GridButton::default(),
-                Slot(slot),
-                self.click,
-                Asks::new(crate::actions::widget(slot)),
-                on_screen(self.at),
-                Button,
-                Hovered::default(),
-                Visibility::Hidden,
-                Blocks,
-                RelativeCursorPosition::default(),
-            ))
+        let mut button = screen.spawn((
+            GridButton::default(),
+            Slot(slot),
+            self.click,
+            on_screen(self.at),
+            Button,
+            Hovered::default(),
+            Visibility::Hidden,
+            Blocks,
+            RelativeCursorPosition::default(),
+        ));
+        draws(&mut button, HudControl::Slot(slot));
+        button
             .with_children(|button| {
                 for (element, image) in self.frame {
                     button.spawn((
@@ -1242,16 +1227,15 @@ impl BuiltPressable {
         bindings: &crate::keys::Bindings,
     ) {
         let press = self.press;
+        let asks = press.asks();
         let at = self.at;
         let mut button = screen.spawn((
             Pressable::default(),
-            crate::button_flashes::Sends(crate::heard::runs(press.asks).to_string()),
-            Asks::new(press.asks),
-            crate::keys::Named::new(bindings, press.asks, self.name),
+            crate::button_flashes::Sends(crate::heard::runs(&asks).to_string()),
+            crate::keys::Named::new(bindings, asks.as_str(), self.name),
             crate::ui::Hint(self.help),
             on_screen(at),
             Button,
-            crate::ui::called(press.called),
             Hovered::default(),
             Blocks,
             RelativeCursorPosition::default(),
@@ -1259,15 +1243,18 @@ impl BuiltPressable {
         if let Some(click) = self.click {
             button.insert(click);
         }
-        if let Some(idle) = press.idle {
+        if let Some(idle) = press.idle() {
             button.insert(idle);
         }
-        if let Some(follows) = press.follows {
-            button.insert(follows);
-            // The pause button's greyed for those who may not pause.
-            if follows == Follows::Pause {
-                button.insert(crate::clock::Pauses);
+        match press.does {
+            Does::Uses(control) => draws(&mut button, control),
+            Does::Opens(part) => {
+                let (asks, called) = part.names();
+                button.insert((Asks::new(asks), crate::ui::called(called), part));
             }
+        }
+        if press.stays {
+            button.insert(Stays);
         }
         button.with_children(|button| {
             for face in self.faces {
@@ -1287,31 +1274,31 @@ impl BuiltPressable {
     }
 }
 
-/// Switches each button that stays on or off on while what it
-/// [`Follows`] is.
+/// A [`Pressable`] that stays on while the control it draws is
+/// [`Chosen`].
+#[derive(Component)]
+pub struct Stays;
+
+/// Switches each button that [`Stays`] on, or that [`Opens`] something, on
+/// while what it's for is.
 pub fn select_toggles(
-    pause: Res<crate::clock::PauseState>,
-    border: Res<crate::supply::Border>,
-    chat: Res<crate::chat::Chat>,
-    displays: Res<crate::displays::Displays>,
     strip: Option<Res<crate::control_groups::StripOpen>>,
     column: Res<crate::special_ops::ColumnOpen>,
-    mut buttons: Query<(&Follows, &mut Pressable)>,
+    mut buttons: Query<(&mut Pressable, Option<&Opens>, Option<&Chosen>), Toggles>,
 ) {
-    for (follows, mut button) in &mut buttons {
-        let on = match follows {
-            Follows::Pause => pause.paused,
-            Follows::Border => border.0,
-            Follows::Chat => chat.is_open(),
-            Follows::Politics => displays.is_open(crate::displays::Panel::Politics),
-            Follows::GroupStrip => strip.as_ref().is_some_and(|s| s.0),
-            Follows::AbilityColumn => column.0,
+    for (mut button, opens, chosen) in &mut buttons {
+        let on = match opens {
+            Some(Opens::GroupStrip) => strip.as_ref().is_some_and(|s| s.0),
+            Some(Opens::AbilityColumn) => column.0,
+            None => chosen.is_some_and(|c| c.0),
         };
         if button.selected != on {
             button.selected = on;
         }
     }
 }
+
+type Toggles = Or<(With<Stays>, With<Opens>)>;
 
 /// Shows each [`Pressable`]'s pictures for the states it's in: switched on
 /// or not, hovered, held down, and disabled where it can't be pressed,
@@ -1634,11 +1621,9 @@ impl Drawing<'_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy::ui::InteractionDisabled;
     use tgdata::widgets::Bounds;
 
     use super::*;
-    use crate::clock::{PauseState, Pauses, disable_buttons};
 
     #[test]
     fn the_interfaces_camera_sees_nothing_of_the_map() {
@@ -1751,63 +1736,25 @@ mod tests {
     }
 
     #[test]
-    fn the_pause_button_follows_the_pause_and_who_may_pause() {
+    fn only_a_button_that_stays_on_is_on_while_its_control_is_chosen() {
         let mut app = App::new();
-        app.init_resource::<PauseState>()
-            .init_resource::<crate::supply::Border>()
-            .init_resource::<crate::chat::Chat>()
-            .init_resource::<crate::displays::Displays>()
-            .init_resource::<crate::special_ops::ColumnOpen>()
-            .add_systems(Update, (disable_buttons, select_toggles));
-        let button = (Pauses, Follows::Pause, Pressable::default());
-        let button = app.world_mut().spawn(button).id();
-        let set = |app: &mut App, paused, usable| {
-            *app.world_mut().resource_mut::<PauseState>() = PauseState { paused, usable };
-            app.update();
-            let world = app.world();
-            let selected = world.get::<Pressable>(button).unwrap().selected;
-            (selected, world.get::<InteractionDisabled>(button).is_some())
-        };
-        assert_eq!(set(&mut app, true, true), (true, false));
-        assert_eq!(set(&mut app, false, false), (false, true));
-        assert_eq!(set(&mut app, true, true), (true, false));
-    }
-
-    #[test]
-    fn the_supply_border_button_is_on_while_the_border_is_drawn() {
-        let mut app = App::new();
-        app.init_resource::<PauseState>()
-            .insert_resource(crate::supply::Border(true))
-            .init_resource::<crate::chat::Chat>()
-            .init_resource::<crate::displays::Displays>()
-            .init_resource::<crate::special_ops::ColumnOpen>()
+        app.insert_resource(crate::special_ops::ColumnOpen(true))
             .add_systems(Update, select_toggles);
-        let border = (Follows::Border, Pressable::default());
-        let border = app.world_mut().spawn(border).id();
-        let chat = (Follows::Chat, Pressable::default());
-        let chat = app.world_mut().spawn(chat).id();
-        let selected = |app: &mut App| {
-            app.update();
-            let on = |e| app.world().get::<Pressable>(e).unwrap().selected;
-            (on(border), on(chat))
-        };
-        assert_eq!(selected(&mut app), (true, false));
-        app.world_mut().resource_mut::<crate::supply::Border>().0 = false;
-        assert_eq!(selected(&mut app), (false, false));
-    }
-
-    #[test]
-    fn each_control_panel_button_asks_for_what_its_key_does() {
-        let asks = |widget: &str| {
-            let press = PRESSABLE.iter().find(|p| p.widget == widget);
-            press.map(|p| p.asks)
-        };
-        // As the hotkey files name what each key gives.
-        assert_eq!(asks("ButtonMenu"), Some("ButtonMenu"));
-        assert_eq!(asks("ButtonSupplyBorder"), Some("ButtonSupplyBorder"));
-        assert_eq!(asks("ButtonChat"), Some("ChatActivate"));
-        assert_eq!(asks("ButtonSpeedUp"), Some("SpeedUp"));
-        assert_eq!(asks("ButtonSpeedDown"), Some("SpeedDown"));
+        let world = app.world_mut();
+        let stays = (Pressable::default(), Stays, Chosen(true));
+        let stays = world.spawn(stays).id();
+        let pushed = world.spawn((Pressable::default(), Chosen(true))).id();
+        let column = (Pressable::default(), Opens::AbilityColumn);
+        let column = world.spawn(column).id();
+        app.update();
+        let on = |app: &App, e| app.world().get::<Pressable>(e).unwrap().selected;
+        assert_eq!(
+            [stays, pushed, column].map(|e| on(&app, e)),
+            [true, false, true]
+        );
+        app.world_mut().entity_mut(stays).insert(Chosen(false));
+        app.update();
+        assert!(!on(&app, stays));
     }
 
     #[test]

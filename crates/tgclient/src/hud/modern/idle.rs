@@ -9,8 +9,8 @@ use tgdata::widgets::Rect;
 
 use super::minimap;
 use crate::Loaded;
+use crate::hud::controls::{HudControl, draws};
 use crate::idle::Idle;
-use crate::intent::Asks;
 use crate::ui::{Blocks, Hint};
 
 const SIZE: f32 = 42.0;
@@ -69,8 +69,6 @@ pub fn spawn(
                     crate::keys::Named::new(&bindings, idle.asks(), name),
                     Blocks,
                     Button,
-                    crate::ui::called(idle.called()),
-                    Asks::new(idle.asks()),
                     RelativeCursorPosition::default(),
                     Hint(help.unwrap_or_default()),
                     Node {
@@ -80,6 +78,7 @@ pub fn spawn(
                         ..default()
                     },
                 ));
+                draws(&mut spawned, HudControl::Idle(idle));
                 spawned.with_children(|button| {
                     for picture in pictures {
                         button.spawn((fill.clone(), ImageNode::new(picture), Pickable::IGNORE));
