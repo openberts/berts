@@ -458,7 +458,7 @@ impl Weighing<'_> {
                     };
                     self.worth(t, side)
                 }
-                false => self.world().target_value(t),
+                false => self.world().current_target_value(t),
             };
             sum += value * multiplier;
         }
@@ -476,11 +476,14 @@ fn capped(v: f32, maximum: f32, minimum: f32) -> Option<f32> {
     (v >= minimum).then_some(v)
 }
 
-/// Every thing on the map that counts: living units, and buildings
+/// Every thing on the map that counts: living units but those out of a
+/// base's stock ([computer-players#things-one-by-one]), and buildings
 /// standing.
+///
+/// [computer-players#things-one-by-one]: ../../../../docs/spec/computer-players.toml
 fn things(world: &World) -> Vec<Target> {
     let units = (0..world.units.len())
-        .filter(|&u| world.units[u].alive())
+        .filter(|&u| world.units[u].alive() && !world.out_of_stock(world.units[u].organization))
         .map(Target::Unit);
     let buildings = (0..world.buildings.len())
         .filter(|&b| world.buildings[b].standing())
@@ -503,7 +506,25 @@ fn reach(radius: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{capped, reach};
+    use super::{capped, reach, things};
+    use crate::airfields::tests::fleet;
+    use crate::{Command, Piece, Target};
+
+    #[test]
+    fn a_plane_out_of_a_carriers_stock_isnt_looked_at() {
+        // `computer-players#things-one-by-one`
+        let (mut w, carrier) = fleet();
+        let strike = Command::AirAttack {
+            base: Target::Unit(carrier),
+            at: [80.0, 50.0],
+            on: Some(Piece::Building(2)),
+        };
+        w.apply(1, strike).unwrap();
+        let plane = w.sorties[0].plane.unwrap();
+        let seen = things(&w);
+        assert!(seen.contains(&Target::Unit(carrier)));
+        assert!(!seen.contains(&Target::Unit(plane)));
+    }
 
     #[test]
     fn spots_near_a_thing_reach_a_tile_behind_unless_given_a_radius() {

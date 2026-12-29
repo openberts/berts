@@ -511,8 +511,14 @@ impl World {
     }
 
     /// What the organization of whatever last hit one of the organization
-    /// at `r`'s members earns for destroying it, if a unit did.
+    /// at `r`'s members earns for destroying it, if a unit did. A lone
+    /// unit's death is a single kill ([combat#regiment-values]).
+    ///
+    /// [combat#regiment-values]: ../../../docs/spec/combat.toml
     pub(crate) fn credit_destruction(&mut self, r: usize) {
+        if self.lone(r) {
+            return;
+        }
         let organization = &self.organizations[r];
         let by = self.killer(organization.struck, organization.owner);
         let Some(Target::Unit(k)) = by else {
@@ -532,7 +538,7 @@ impl World {
             return;
         };
         let r = self.units[k].organization;
-        let victim = self.target_value(Target::Building(b));
+        let victim = self.full_target_value(Target::Building(b));
         let (feat, gainer) = match captured {
             true => (Feat::Capture, self.full_value(r)),
             false => (Feat::Kill, self.unit_value(k)),
@@ -1029,6 +1035,38 @@ pub(crate) mod regiment_tests {
                 true => 0.5 - 0.5 / w.unit_value(0),
                 false => 0.0,
             };
+            assert!((w.organizations[0].experience - gain).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_kill_counts_the_stock_and_a_lone_unit_is_only_one() {
+        // `special-ops#kill-gains`, `combat#regiment-values`
+        for lone in [true, false] {
+            let mut w = battle(
+                &[1, 2],
+                vec![soldier(vec![rifle(12.0, 50.0)]), soldier(Vec::new())],
+                at_war(),
+            );
+            w.rules.experience_levels.insert("squad".into(), w_levels());
+            w.rules.experience_gains.engage_multiplier = 0.0;
+            for template in ["soldier", "fighter"] {
+                rate(&mut w, template, 10.0);
+            }
+            let r = w.units[1].organization;
+            if lone {
+                w.organizations[r].template = w.units[1].template.clone();
+            }
+            // One lost, which counts as whole.
+            w.units[1].airbase.hangar = vec![crate::Berth {
+                template: "fighter".into(),
+                health: 0.0,
+                out: None,
+                outside: None,
+            }];
+            run_until(&mut w, 60.0, |w| !w.units[1].alive());
+            // Twice the killer's value, then for a regiment its own.
+            let gain = if lone { 1.5 } else { 1.5 + 1.0 };
             assert!((w.organizations[0].experience - gain).abs() < 1e-4);
         }
     }

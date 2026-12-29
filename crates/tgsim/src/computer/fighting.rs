@@ -1176,7 +1176,7 @@ fn sallies(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
             continue;
         };
         let bombarders = world.bombarding(s, b);
-        let garrison = world.garrison_value(b);
+        let garrison = world.stock_value(crate::Target::Building(b));
         let all: f32 = bombarders.iter().map(|&p| combat_value(world, p)).sum();
         let regions = (bombarders.iter().map(|&p| world.middle(p)))
             .chain([world.buildings[b].position])
@@ -1562,11 +1562,13 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
 }
 
 /// What's engaging `piece`, whichever side it's on: the organizations
-/// engaged with it and the buildings firing on it.
+/// engaged with it and the buildings firing on it. One out of a base's
+/// stock is among them, though it counts with its base elsewhere
+/// (`computer-players#stock-counted-with-home`).
 pub(super) fn engaging(world: &World, piece: Piece) -> Vec<Piece> {
     let mut out = Vec::new();
     for (e, o) in world.organizations.iter().enumerate() {
-        if o.engaged.contains(&piece) && counted(world, e) {
+        if o.engaged.contains(&piece) && picture::present(world, e) {
             out.push(Piece::Organization(e));
         }
     }

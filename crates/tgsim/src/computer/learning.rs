@@ -300,7 +300,9 @@ pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
         if !picture::counted(world, r) || !picture.enemy_of(world.organizations[r].owner) {
             continue;
         }
-        let value: f32 = (world.survivors(r)).map(|u| world.unit_value(u)).sum();
+        let value: f32 = (world.survivors(r))
+            .map(|u| world.full_target_value(Target::Unit(u)))
+            .sum();
         if let Some(region) = picture.region_of(r) {
             *out.entry(region).or_default() += value;
         }
@@ -310,7 +312,7 @@ pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
             continue;
         }
         if let Some(region) = world.regions.at(building.position) {
-            *out.entry(region).or_default() += world.target_value(Target::Building(b));
+            *out.entry(region).or_default() += world.full_target_value(Target::Building(b));
         }
     }
     out

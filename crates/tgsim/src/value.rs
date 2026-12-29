@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use tgdata::{CombatAbility, CombatEffect, CombatProfile, CombatValueRules, Id};
 
-use crate::{Piece, Target, World};
+use crate::{Berth, Piece, Target, World};
 
 /// What combat values are measured against: trimmed means over every
 /// template that can be hurt, can move and has an ability.
@@ -180,10 +180,12 @@ impl World {
         self.value_of(&self.units[u].template, &boost, &holds)
     }
 
-    /// A target's own combat value.
+    /// A target's own combat value, without its stock's.
     pub fn target_value(&self, t: Target) -> f32 {
         match t {
             Target::Unit(u) => self.unit_value(u),
+            // It has no weapons yet.
+            Target::Building(b) if self.buildings[b].constructing => 0.0,
             Target::Building(b) => {
                 let building = &self.buildings[b];
                 let boost = self.building_boost(b);
@@ -197,6 +199,52 @@ impl World {
         }
     }
 
+    /// A target's combat value as it stands: its own × its share of
+    /// health, and its stock's ([combat#stock-value]).
+    ///
+    /// [combat#stock-value]: ../../../docs/spec/combat.toml
+    pub(crate) fn current_target_value(&self, t: Target) -> f32 {
+        self.target_value(t) * self.health_share(t).unwrap_or(1.0) + self.stock_value(t)
+    }
+
+    /// A target's full combat value: its own, and its stock's with every
+    /// place at full health.
+    pub(crate) fn full_target_value(&self, t: Target) -> f32 {
+        self.target_value(t) + self.full_stock_value(t)
+    }
+
+    /// The combat value of `base`'s stock as it stands, in or out, each by
+    /// its share of health.
+    pub(crate) fn stock_value(&self, base: Target) -> f32 {
+        (self.stock(base))
+            .map(|(berth, out)| match out {
+                Some(u) => {
+                    let share = self.health_share(Target::Unit(u)).unwrap_or(1.0);
+                    self.unit_value(u) * share
+                }
+                None => self.template_value(&berth.template) * berth.health,
+            })
+            .sum()
+    }
+
+    /// The combat value of `base`'s stock with every place at full health.
+    fn full_stock_value(&self, base: Target) -> f32 {
+        (self.stock(base))
+            .map(|(berth, out)| match out {
+                Some(u) => self.unit_value(u),
+                None => self.template_value(&berth.template),
+            })
+            .sum()
+    }
+
+    /// The places in `base`'s stock, each with its unit by index while
+    /// that's out; none for one going up, which has no stock yet.
+    fn stock(&self, base: Target) -> impl Iterator<Item = (&Berth, Option<usize>)> {
+        let going_up = matches!(base, Target::Building(b) if self.buildings[b].constructing);
+        let hangar = self.airbase(base).hangar.iter().filter(move |_| !going_up);
+        hangar.map(|berth| (berth, self.abroad(berth)))
+    }
+
     /// The organization at `r`'s full combat value: its present members'
     /// and, for each empty place, its template's.
     pub fn full_value(&self, r: usize) -> f32 {
@@ -205,6 +253,7 @@ impl World {
                 true => self.unit_value(u),
                 false => self.template_value(&self.units[u].template),
             })
+            .chain(self.lone_base(r).map(|t| self.full_stock_value(t)))
             .sum()
     }
 
@@ -213,15 +262,30 @@ impl World {
     pub fn current_value(&self, r: usize) -> f32 {
         (self.survivors(r))
             .map(|u| self.unit_value(u) * self.health_share(Target::Unit(u)).unwrap_or(1.0))
+            .chain(self.lone_base(r).map(|t| self.stock_value(t)))
             .sum()
     }
 
+    /// The unit that the organization at `r` is alone, while it lives: only
+    /// such a one's stock counts, never a regiment's member's
+    /// ([combat#regiment-values]).
+    ///
+    /// [combat#regiment-values]: ../../../docs/spec/combat.toml
+    fn lone_base(&self, r: usize) -> Option<Target> {
+        let u = self.survivors(r).next().filter(|_| self.lone(r))?;
+        Some(Target::Unit(u))
+    }
+
     /// A piece's combat value, as experience compares it: an
-    /// organization's full value, a building's own.
+    /// organization's full value, a building's template's with its stock's.
     pub(crate) fn piece_value(&self, p: Piece) -> f32 {
         match p {
             Piece::Organization(r) => self.full_value(r),
-            Piece::Building(b) => self.template_value(&self.buildings[b].template),
+            Piece::Building(b) if self.buildings[b].constructing => 0.0,
+            Piece::Building(b) => {
+                let own = self.template_value(&self.buildings[b].template);
+                own + self.full_stock_value(Target::Building(b))
+            }
         }
     }
 }
@@ -518,6 +582,71 @@ mod tests {
             combat_value(&sunk, &CombatEffect::default(), &all, &rules, &means),
             0.0
         );
+    }
+
+    #[test]
+    fn a_garrison_counts_in_its_buildings_value_by_its_own_health() {
+        // `combat#stock-value`
+        use crate::denizens::tests::HALL;
+        let hall = Target::Building(HALL);
+        let mut w = crate::militia::tests::garrison(0);
+        for unit in ["guard", "pike"] {
+            crate::testing::rate(&mut w, unit, 10.0);
+        }
+        let each = w.template_value(&Id::from("guard"));
+        let values = |w: &World| {
+            [w.current_target_value(hall), w.full_target_value(hall)]
+                .map(|v| (v / each * 100.0).round() / 100.0)
+        };
+        assert_eq!(values(&w), [6.0, 6.0]);
+        // Its own damage doesn't lower theirs.
+        w.buildings[HALL].health /= 2.0;
+        assert_eq!(values(&w), [6.0, 6.0]);
+        // One wounded and one dead.
+        let hangar = &mut w.buildings[HALL].airbase.hangar;
+        (hangar[0].health, hangar[1].health) = (0.5, 0.0);
+        assert_eq!(values(&w), [4.5, 6.0]);
+        // Out, by the health it has out there.
+        let r = w.add_new_organization({
+            let mut m = crate::testing::member(95, [40.0, 50.0], 0.0);
+            m.template = "pike".into();
+            m.fighter = Some(crate::testing::soldier(Vec::new()));
+            crate::testing::organization(96, "pikes", 1, m)
+        });
+        let u = w.organizations[r].units[0];
+        w.units[u].health = w.max_health(u) / 4.0;
+        w.buildings[HALL].airbase.hangar[2].outside = Some(u);
+        assert_eq!(values(&w), [3.75, 6.0]);
+        // A site has no denizens yet.
+        w.buildings[HALL].constructing = true;
+        assert_eq!(values(&w), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_carriers_planes_count_with_it_wherever_theyre_flying() {
+        // `combat#stock-value`, `computer-players#stock-counted-with-home`
+        let (mut w, carrier) = crate::airfields::tests::fleet();
+        for unit in ["bomber", "fighter"] {
+            crate::testing::rate(&mut w, unit, 10.0);
+        }
+        let r = w.units[carrier].organization;
+        let each = w.template_value(&Id::from("bomber"));
+        assert_eq!(w.current_value(r), 3.0 * each);
+        let strike = crate::Command::AirAttack {
+            base: Target::Unit(carrier),
+            at: [80.0, 50.0],
+            on: Some(Piece::Building(2)),
+        };
+        w.apply(1, strike).unwrap();
+        let plane = w.sorties[0].plane.unwrap();
+        let out = w.units[plane].organization;
+        assert!(w.out_of_stock(out) && !w.out_of_stock(r));
+        w.units[plane].health /= 2.0;
+        assert_eq!(w.current_value(r), 2.5 * each);
+        assert_eq!(w.full_value(r), 3.0 * each);
+        // Its ship gone, it's a thing of its own.
+        w.units[carrier].left = Some(crate::Left::Disbanded(w.time));
+        assert!(!w.out_of_stock(out));
     }
 
     #[test]

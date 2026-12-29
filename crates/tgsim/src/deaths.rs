@@ -54,7 +54,9 @@ impl World {
         let attackers: Vec<usize> = (0..self.units.len())
             .filter(|&u| self.units[u].alive() && self.units[u].attacking(what))
             .collect();
-        let attacking = attackers.iter().map(|&u| self.unit_value(u)).sum();
+        let attacking = (attackers.iter())
+            .map(|&u| self.full_target_value(Target::Unit(u)))
+            .sum();
         let number = self.deaths.last().map_or(self.deaths_before, |d| d.number) + 1;
         let death = Death {
             number,
@@ -62,7 +64,7 @@ impl World {
             what,
             owner,
             kind,
-            value: self.target_value(what),
+            value: self.full_target_value(what),
             attackers,
             attacking,
         };
