@@ -96,6 +96,9 @@ pub struct Fighter {
     pub mana: f32,
     /// Its soft shape: area shots reach as far as the circle round it.
     pub soft: Shape,
+    /// Whether that's a square, which gives way to a rectangle as
+    /// [`target_square`](Self::target_square) does.
+    pub soft_square: bool,
     /// The outline weapons' ranges run to and from.
     pub target: Shape,
     /// Whether that's a square, which gives way to a rectangle where
@@ -689,9 +692,19 @@ fn blocking_shape(thing: &defs::Thing) -> Shape {
 /// The soft shape, which where the template leaves it `null` takes the
 /// blocking shape's kind, but still its own radius as a circle.
 pub(crate) fn soft_shape(thing: &defs::Thing) -> Shape {
-    let kind = (thing.sized(|s| s.soft_shape.as_deref()).and_then(named))
-        .or_else(|| thing.sized(|s| s.blocking_shape.as_deref()));
-    shape(thing, kind, &SHARED_SIZES, |s| s.soft_radius, 0.5)
+    shape(
+        thing,
+        soft_kind(thing),
+        &SHARED_SIZES,
+        |s| s.soft_radius,
+        0.5,
+    )
+}
+
+/// The kind of shape the soft shape ends up as.
+fn soft_kind(thing: &defs::Thing) -> Option<&str> {
+    (thing.sized(|s| s.soft_shape.as_deref()).and_then(named))
+        .or_else(|| thing.sized(|s| s.blocking_shape.as_deref()))
 }
 
 /// The target shape, which where the template leaves it `null` is the
@@ -706,11 +719,12 @@ fn target_shape(thing: &defs::Thing) -> Shape {
 
 /// The kind of shape the target shape ends up as.
 fn target_kind(thing: &defs::Thing) -> Option<&str> {
-    let size = |f: fn(&defs::Size) -> Option<&str>| thing.sized(f);
-    (size(|s| s.target_shape.as_deref()).and_then(named))
-        .or_else(|| size(|s| s.soft_shape.as_deref()).and_then(named))
-        .or_else(|| size(|s| s.blocking_shape.as_deref()))
-        .map(str::trim)
+    (thing.sized(|s| s.target_shape.as_deref()).and_then(named)).or_else(|| soft_kind(thing))
+}
+
+/// Whether `kind` names a square.
+fn is_square(kind: Option<&str>) -> bool {
+    kind.is_some_and(|k| k.trim().eq_ignore_ascii_case("SQUARE"))
 }
 
 /// The `[Size]` fields that size a square or a rectangle.
@@ -788,8 +802,9 @@ pub(crate) fn fighter(
         targetable: thing.has(|f| f.targetable),
         notice: (thing.defender_component.as_ref()).map(|d| notice_range(thing, d)),
         soft: soft_shape(thing),
+        soft_square: is_square(soft_kind(thing)),
         target: target_shape(thing),
-        target_square: target_kind(thing).is_some_and(|k| k.eq_ignore_ascii_case("SQUARE")),
+        target_square: is_square(target_kind(thing)),
         ..Fighter::default()
     };
     for p in crate::supply::held(thing, shared) {
@@ -1120,7 +1135,7 @@ mod tests {
             "[Thing]\n{\n\tIDS = hut\n\t[Size]\n\tblocking_shape = SQUARE\n}\n",
             "Thing",
         );
-        assert_eq!(target_kind(&hut), Some("SQUARE"));
+        assert!(is_square(target_kind(&hut)) && is_square(soft_kind(&hut)));
     }
 
     #[test]

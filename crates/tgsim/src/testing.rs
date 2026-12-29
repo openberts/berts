@@ -255,6 +255,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         turrets: Vec::new(),
         mana: 0.0,
         soft: Shape::Point,
+        soft_square: false,
         target: Shape::Point,
         target_square: false,
         performer: false,

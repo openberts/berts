@@ -657,7 +657,8 @@ impl World {
         let soft = |w: usize| {
             let unit = &self.units[w];
             let shape = self.soft_shape(w).unwrap_or(Shape::Point);
-            (Obstacle::new(unit.position, unit.facing, shape), false)
+            let square = unit.fighter.as_ref().is_some_and(|f| f.soft_square);
+            (Obstacle::new(unit.position, unit.facing, shape), square)
         };
         // None where they overlap.
         let gap = crate::combat::gap_between(soft(u), soft(v));
@@ -781,6 +782,34 @@ impl World {
             except,
         ))
         .is_none()
+    }
+
+    /// Whether the unit at `u` going to `t` would have room on the point
+    /// `at` of its outline: [room to stand](Self::room_at), and no unit but
+    /// `t` standing in the way there ([movement#move-to-thing-aim]).
+    ///
+    /// [movement#move-to-thing-aim]: ../../../docs/spec/movement.toml
+    pub(crate) fn room_beside(
+        &self,
+        around: &Surroundings,
+        u: usize,
+        at: [f32; 2],
+        t: Target,
+    ) -> bool {
+        let unit = &self.units[u];
+        let units = |v: usize| (v != u && t != Target::Unit(v)).then(|| &self.units[v]);
+        let place = (at, unit.facing);
+        self.room_at(around, u, at, self.left_out(t))
+            && (around.blocker_but(
+                &self.pathing,
+                units,
+                unit,
+                place,
+                unit.planned_from().as_ref(),
+                Others::Still,
+                self.left_out(t).map(Blocker::Building),
+            ))
+            .is_none()
     }
 
     /// The way the unit at `u` measures going round something against:

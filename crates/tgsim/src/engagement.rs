@@ -516,18 +516,15 @@ impl World {
                 continue;
             }
             let there = self.position(t);
-            let (aim, left_out) = match t {
-                Target::Building(b) => (
-                    self.outline_aim(b, unit.position),
-                    self.buildings[b].obstacle.is_some().then_some(b),
-                ),
-                Target::Unit(v) => (self.unit_outline_aim(v, unit.position), None),
+            let aim = match t {
+                Target::Building(b) => self.outline_aim(b, unit.position),
+                Target::Unit(v) => self.unit_outline_aim(v, unit.position),
             };
-            // On his way, with no room on that point for something else,
+            // On his way, with something else in the way on that point,
             // the thing's own position.
             let no_room = moving && aim != there && {
                 let around = around.get_or_insert_with(|| Surroundings::new(self));
-                !self.room_at(around, u, aim, left_out)
+                !self.room_beside(around, u, aim, t)
             };
             let goal = if no_room { there } else { aim };
             // Any change is a new aim on a thing that never moves. On one
@@ -562,10 +559,17 @@ impl World {
                 continue;
             }
             // His walk over short of reach, he stands till he's next given
-            // the work, and sets off afresh from there.
+            // the work, and sets off afresh from there. On a building his
+            // regiment works on, he keeps to that by what he set off for
+            // ([movement#out-of-range-after-move]).
+            //
+            // [movement#out-of-range-after-move]: ../../../docs/spec/movement.toml
             if unit.course.path.is_empty() && unit.approaching == Some(t) {
                 let unit = &mut self.units[u];
-                (unit.closing, unit.approaching) = (None, None);
+                unit.closing = None;
+                if unit.working_on != Some(t) {
+                    unit.approaching = None;
+                }
                 unit.halt();
                 continue;
             }

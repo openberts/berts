@@ -1095,7 +1095,9 @@ pub struct Unit {
     /// While it's left its place to go after its target, the range it's
     /// going to be within of it.
     closing: Option<f32>,
-    /// What it set off for while closing in, until that walk ends.
+    /// What it set off for while closing in, until that walk ends, or for
+    /// one whose walk to its regiment's work ended short, until it's next
+    /// handed the work.
     approaching: Option<Target>,
     /// The things it's found no way to, which it leaves out when it picks
     /// a target; a save keeps none.
