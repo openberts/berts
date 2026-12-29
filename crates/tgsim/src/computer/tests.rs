@@ -2437,6 +2437,42 @@ fn it_stops_at_the_first_operation_it_cant_afford() {
 }
 
 #[test]
+fn a_change_of_mood_draws_its_operations_order_afresh() {
+    let surrendered = |min: f32, max: f32| Filter {
+        stat: Some(Id::from("SETTLEMENTS_SURRENDERED")),
+        min,
+        max,
+        statistic: Some(Statistic::Count(tgdata::Count::SettlementsSurrendered)),
+    };
+    // Both moods list both operations, but only one has any weight in each,
+    // so always comes first.
+    let mut first = filtered_by("first", surrendered(0.0, 1.0));
+    spies_on_buildings(&mut first, "spy0", 200.0);
+    spies_on_buildings(&mut first, "spy1", 0.0);
+    let mut second = filtered_by("second", surrendered(2.0, 100.0));
+    spies_on_buildings(&mut second, "spy0", 0.0);
+    spies_on_buildings(&mut second, "spy1", 200.0);
+    // It can't afford either, so nothing it finds has the order redrawn.
+    let mut w = general(40.0, &[50.0, 50.0]);
+    let mut p = planner(vec![first, second]);
+    assert!(operations(&p.thought(&w, 1)).is_empty());
+    assert_eq!(p.mood(), Some(&Id::from("first")));
+    // It can now afford one: the first in its new mood's order.
+    w.commanders.get_mut(&1).unwrap().experience = 50.0;
+    w.count(1, tgdata::Count::SettlementsSurrendered, 2.0);
+    w.time += 60.0;
+    let orders = p.thought(&w, 1);
+    assert_eq!(p.mood(), Some(&Id::from("second")));
+    assert!(
+        matches!(
+            operations(&orders)[..],
+            [Command::Operate { operation: 1, .. }]
+        ),
+        "{orders:?}"
+    );
+}
+
+#[test]
 fn it_never_uses_an_operation_its_mood_doesnt_list() {
     let w = general(100.0, &[50.0]);
     let mut ego = mood();
