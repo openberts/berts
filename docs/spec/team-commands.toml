@@ -1,7 +1,7 @@
 subject = "Team commands"
 summary = '''What the command grid's Team Commands button opens: the choice of ally, the ten team commands, the flares they place, giving and asking for money and buildings, and the chat and economy report sent to allies. When the button itself shows is in [commands](commands.toml#a-buildings-state-and-its-commands).'''
-checked = ["aa"]
-games = '''Kohan II has the same ten commands.'''
+checked = ["aa", "k2"]
+games = '''Kohan II has the same ten commands. What's said of a regiment goes for its companies, and a value or example naming a thing only AA has is AA's; Kohan II's is given beside it where it differs.'''
 
 [[topic]]
 title = "The ally page"
@@ -48,7 +48,7 @@ Choosing a side or all allies replaces the page with the team commands for them,
 | 9 | `team_report` | Report | T | all allies, any one ally |
 | 10 | `team_chat` | Chat | S | all allies, one ally a person plays |
 
-Slot 8 stays empty. The keys are the standard set's (`hotkeys_standard_aa.txt`); each works only while its button shows.
+Slot 8 stays empty. The keys are AA's standard set's (`hotkeys_standard_aa.txt`); Kohan II's differ for Explore (X), Request Building (N) and Chat (H). Each works only while its button shows.
 '''
 
 [[topic.rule]]
@@ -129,7 +129,7 @@ Clicking a thing ([thing-clicked](#thing-clicked)) that fails posts "%s is not a
 [[topic.rule]]
 id = "build-on-markers"
 tags = ["code", "data"]
-text = '''Build also takes a thing of category `MARKER` whoever owns it, but a marker can't have an owner (`Templates/template_marker.tgi` sets `ownable = false`, and the game refuses a marker that is ownable), so that is the "nobody's" case again. No AA definition is a marker, and `PLACEHOLDER` things get no exception: an unowned placeholder left on the map is nobody's and accepted, an owned one is judged by its owner like anything else ([match start](match-start.toml#placeholders)).'''
+text = '''Build also takes a thing of category `MARKER` whoever owns it, but a marker can't have an owner (`Templates/template_marker.tgi` sets `ownable = false`, and the game refuses a marker that is ownable), so that is the "nobody's" case again. No AA definition is a marker. Kohan II's are the spots its settlements and mines are built on (`marker_settlement`, `marker_gold` and so on, `Special/Markers`), so a Build flare can be put on one, and stays. In both games `PLACEHOLDER` things get no exception: an unowned placeholder left on the map is nobody's and accepted, an owned one is judged by its owner like anything else ([match start](match-start.toml#placeholders)).'''
 
 [[topic.rule]]
 id = "flare-templates"
@@ -148,6 +148,13 @@ The flare is a thing of its own, owned by the side that placed it:
 '''
 
 [[topic.rule]]
+id = "kohan-ii-explore-flare"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''Kohan II's `explore_flare` has `command = kill`, as its attack flares do, where AA's has `explore`. It looks like an Explore flare and its messages say so, but computer allies answer it as an Attack flare on that place ([computer players](computer-players.toml)): they send companies to attack round there and don't explore for it.'''
+quirk = '''The command's tooltip and the flare's name say explore; the `kill` is evidently copied from the attack flare's file.'''
+
+[[topic.rule]]
 id = "flare-duration"
 tags = ["code", "data", "guess"]
 text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally; a Build flare as below).'''
@@ -155,7 +162,7 @@ text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in eve
 [[topic.rule]]
 id = "build-flare-on-thing"
 tags = ["code"]
-text = '''A Build flare placed on a finished thing that's below full health is a repair flare, asking for that thing to be mended: it lasts until the thing is back to full health (or its time runs out, or it's no longer the placer's or an ally's). Only health counts, not morale, and only at the moment it's placed. Any other Build flare on a thing (one at full health, or a building site) is removed again straight away, unless the thing is a marker: AA has nothing such a flare could ask for (Kohan II's are for settlements and upgrades). The placing messages are still posted. A Build flare on a place lasts its time.'''
+text = '''A Build flare placed on a finished thing that's below full health is a repair flare, asking for that thing to be mended: it lasts until the thing is back to full health (or its time runs out, or it's no longer the placer's or an ally's). Only health counts, not morale, and only at the moment it's placed. Any other Build flare on a thing (one at full health, or a building site) is removed again straight away, unless the thing is a marker or, in Kohan II, there's something to build there: the thing's template has something it can be upgraded to, or it's the centre of a settlement with fewer structures than its level allows ([max-structures](settlements.toml#max-structures)). That one goes when its thing no longer fits either, or its time runs out. Nothing in AA has either. The placing messages are still posted. A Build flare on a place lasts its time.'''
 
 [[topic.rule]]
 id = "flare-outlives-sides"
@@ -175,16 +182,18 @@ text = '''Who sees it: the side that placed it and the side or sides it's for. A
 [[topic.rule]]
 id = "flare-colour"
 tags = ["code", "data"]
-text = '''A flare looks the same whoever placed it and whoever it's for: its model is drawn in its own colours (the Attack flare's rings are red, say), and none of its parts takes a side's colour, as no flare model has a `RepColor` part ([lighting](lighting.toml#repcolor-parts)). `all_ally_color` is read from the data but nothing uses it.'''
+text = '''An AA flare looks the same whoever placed it and whoever it's for: its model is drawn in its own colours (the Attack flare's rings are red, say), and none of its parts takes a side's colour, as no flare model has a `RepColor` part ([lighting](lighting.toml#repcolor-parts)). Kohan II's flare models each have such a part, so it shows the colour of the side that placed it. In both, `all_ally_color` is read from the data but nothing uses it.'''
 
 [[topic.rule]]
 id = "flare-animation"
 tags = ["data"]
+checked = ["aa"]
 text = '''Each flare model carries its own looping animation keys, and the data names no animation for it: the emblem on top (the crosshair, shield, spanner or compass) turns once about the vertical every 4 seconds, and the rings below grow and fade in and out on a 2-second loop. A flare on a place has more rings than one on a thing.'''
 
 [[topic.rule]]
 id = "flare-animation-plays"
 tags = ["guess"]
+checked = ["aa"]
 text = '''Those keys play in the game, as other models' own keys do; not checked for flares.'''
 
 [[topic.rule]]
@@ -209,12 +218,11 @@ text = '''A left click, a drag box and a control group all work on it as on anyt
 [[topic.rule]]
 id = "flare-select-silent"
 tags = ["data"]
-text = '''Selecting it is silent: no flare has a `WhenSelected` reply ([sounds](sounds.toml#unit-replies)).'''
+text = '''Selecting it is silent: no flare in either game has a `WhenSelected` reply ([sounds](sounds.toml#unit-replies)).'''
 
 [[topic.rule]]
 id = "flare-marks"
 tags = ["code", "data"]
-checked = ["aa", "k2"]
 text = '''A selected flare does show its `selected_vfx`, since it has no body and so no health bar to show instead ([selection](selection.toml#selected-mark)); under the pointer it shows its `focused_vfx`, on top of the other if it's selected too. In AA these are `flare_selection_vfx` (`selection/FlareSelection.NIF`) and `flare_focus_vfx` (`selection/FlareFocus.NIF`), both scaled with the world rather than kept a fixed size on screen (`constant_screen_size = false`). Kohan II's flares name neither, so they get the default circles, `selected_circle_vfx` and `focused_circle_vfx`.'''
 
 [[topic.rule]]
@@ -295,7 +303,7 @@ Give Resources and Request Resources open a message box with a number box: text 
 [[topic.rule]]
 id = "resource-is-money"
 tags = ["code", "data"]
-text = '''The resource is money, the stockpiled one (`resources.tgi`).'''
+text = '''The resource is the stockpiled one (`resources.tgi`): money in AA, gold in Kohan II. What this spec says of money goes for gold there.'''
 
 [[topic.rule]]
 id = "give-resources"
@@ -324,10 +332,10 @@ text = '''Give Building and Request Building arm the cursor (`move`) and take a 
 id = "give-building-tributable"
 tags = ["code", "data"]
 text = '''
-Give Building takes a thing of yours that is `tributable` (in the shipped data, only buildings, and not all of them: `Templates/template_building*.tgi`). Refusals are posted at the thing with its name:
+Give Building takes a thing of yours that is `tributable` (in the shipped data, only buildings, and not all of AA's: `Templates/template_building*.tgi`). Refusals are posted at the thing with its name:
 - "%s is not tributable" (`ui_error_tribute_not_tributable`): the thing isn't yours or isn't tributable;
 - "%s is not currently tributable" (`ui_error_tribute_not_tributable_currently`): it's under siege, under construction, upgrading or being razed, or it's the last tributable thing you have;
-- "Insufficient unit limit to tribute %s" (`ui_error_tribute_not_tributable_resource_production`): the building provides unit limit (`unit_limit_provided`) and without it you'd be using more (`unit_limit_consumed`) than your things provide, counted before the cap on unit limit; or it uses unit limit itself and with it the ally would be using more than they have. No AA building uses any, so there only your own side of it matters.
+- "Insufficient unit limit to tribute %s" (`ui_error_tribute_not_tributable_resource_production`): the building provides unit limit (`unit_limit_provided`) and without it you'd be using more (`unit_limit_consumed`) than your things provide, counted before the cap on unit limit; or it uses unit limit itself and with it the ally would be using more than they have. No building in either game uses any, so only your own side of it matters. For a Kohan II settlement what counts is what the centre, its structures and its walls provide together.
 '''
 
 [[topic.rule]]
@@ -340,6 +348,16 @@ id = "building-given"
 tags = ["code", "data"]
 text = '''When it's carried out, the building becomes the ally's, and you get `actor_given` ("%s given to %s"), the ally `actor_received` ("%s received from %s"), both posted at the building ([game events](game-events.toml#unseen-thing-dropped)). A side that has lost is given nothing: the building stays yours, but both messages are posted all the same.'''
 quirk = '''The messages say a building changed hands when it didn't. Giving money to a side that has lost posts nothing, which is evidently what was meant here too.'''
+
+[[topic.rule]]
+id = "settlement-given"
+tags = ["code"]
+only = ["k2"]
+text = '''
+In Kohan II a settlement is given and asked for whole: a click on its centre, a structure or a wall stands for the settlement, and it's the centre that's judged and named in the messages.
+
+When it's given, each of its finished structures is sold first, for the side that's giving, and one that can't be sold is taken away. So the ally gets the centre and its walls with no structures, as an enemy who captures it does ([settlements](settlements.toml#centre-captured)).
+'''
 
 [[topic.rule]]
 id = "request-building"
@@ -393,7 +411,7 @@ text = '''Taken after a request, it gives exactly the amount asked. Either way t
 [[topic.rule]]
 id = "gift-weighing"
 tags = ["code", "data"]
-text = '''The priority above then goes through the same weighing as any goal's ([computer players](computer-players.toml#goal-weighing)): the mood's `[GoalPriority]` entry for `GIVE_RESOURCES` (AA's moods have none, so × 1, + 0, minimum 0), then, if above 0, a random amount from 0 to the mood's fuzziness (200 in AA). Inertia is as [no-goal-inertia](#no-goal-inertia) says. The goal has no units, so its worth is that priority, and it's carried out when that is above 0.'''
+text = '''The priority above then goes through the same weighing as any goal's ([computer players](computer-players.toml#goal-weighing)): the mood's `[GoalPriority]` entry for `GIVE_RESOURCES` (neither game's moods have one, so × 1, + 0, minimum 0), then, if above 0, a random amount from 0 to the mood's fuzziness (200 in AA). Inertia is as [no-goal-inertia](#no-goal-inertia) says. The goal has no units, so its worth is that priority, and it's carried out when that is above 0.'''
 
 [[topic.rule]]
 id = "gift-payment"
@@ -413,7 +431,7 @@ text = '''A gift, of money or a building, is sent the moment its goal is carried
 [[topic.rule]]
 id = "gift-frequency"
 tags = ["code", "data"]
-text = '''Each side's goal gives at most once per planning think (every 30 seconds in AA, [think-schedules](computer-players.toml#think-schedules)), and can give again at the very next one: there's no wait after a gift beyond that.'''
+text = '''Each side's goal gives at most once per planning think (every 30 seconds in both games, [think-schedules](computer-players.toml#think-schedules)), and can give again at the very next one: there's no wait after a gift beyond that.'''
 
 [[topic.rule]]
 id = "gift-requests"
@@ -462,7 +480,7 @@ quirk = '''A request for something that can't be given can tie up a computer all
 [[topic.rule]]
 id = "no-goal-inertia"
 tags = ["code", "data"]
-text = '''A money gift goal never counts as carried out last think once it has had its turn, whether it gave or not: the next think draws its random amount afresh and gives it no inertia (the data's note says inertia never applies to a give goal). The exception is a request held over for lack of money ([gift-requests](#gift-requests)): then it keeps its random amount and gets the mood's inertia (250 in AA) on top. A building gift goal is weighed as any goal is, inertia included.'''
+text = '''A money gift goal never counts as carried out last think once it has had its turn, whether it gave or not: the next think draws its random amount afresh and gives it no inertia (the data's note says inertia never applies to a give goal). The exception is a request held over for lack of money ([gift-requests](#gift-requests)): then it keeps its random amount and gets the mood's inertia (250 in both games) on top. A building gift goal is weighed as any goal is, inertia included.'''
 
 [[topic]]
 title = "Chat and Report"
@@ -499,6 +517,11 @@ text = '''Only the host's machine thinks for computer players, so that's where t
 id = "removed-entries"
 tags = ["code", "data"]
 text = '''The data has four more entries commented out ("Removed Par Bug 2267": `team_attack_this`, `team_defend_this`, `team_give_this`, `team_request_this`, acting on the selection instead of a click). The game knows only the ten above: a data entry with any other `IDS` stops the data loading with an error, and the standard set's keys for two of them (U, I) do nothing.'''
+
+[[open]]
+q = '''How long are the loops of Kohan II's flare models, and do they turn and pulse as AA's do ([flare-animation](#flare-animation))?'''
+by = "analysis"
+asked = 2026-12-28
 
 [[open]]
 q = '''With one human ally the menu shows both Request Resources and Chat, which share the key S in the standard set: which one S presses.'''

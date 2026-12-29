@@ -1,5 +1,5 @@
 subject = "Settlements"
-summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, the walls round a settlement, the zone it claims, and the structures built in it; upgrades are left out. AA's data has no settlements, but the rules are the same engine's.'''
+summary = '''Kohan II's settlements: the centre building, the invisible settlement that goes with it, and the denizens that live in a building and come out as companies. Only what a match needs to start and to know who is still in it; lairs, the walls round a settlement, the zone it claims, and the structures built in it. Upgrades and razing are in [buildings](buildings.toml#upgrading). AA's data has no settlements, but the rules are the same engine's.'''
 only = ["k2"]
 checked = ["k2"]
 games = '''AA's data has no settlements or denizens.'''
@@ -62,7 +62,7 @@ text = '''The settlement itself goes only when its centre leaves the map: for on
 [[topic.rule]]
 id = "centre-captured"
 tags = ["code", "data"]
-text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre that changes side any other way, such as by a trigger, takes its structures along unsold.'''
+text = '''A Kohan II centre is `captureable`: brought to no health by an enemy's attack it changes side ([buildings](buildings.toml#captured-at-no-health)), and its settlement and walls change side with it, so the settlement then keeps the captor alive. First its sites are cancelled and its finished structures sold, for the old owner ([structures-cleared](#structures-cleared)). A centre [given to an ally](team-commands.toml#settlement-given) loses its structures too. One that changes side any other way, such as by a trigger, takes them along unsold.'''
 
 [[topic]]
 title = "Settlements stored in a map"
@@ -351,10 +351,25 @@ id = "when-walls-stand"
 tags = ["code", "data"]
 text = '''
 - A settlement gets walls from its second level up; at the first it gets none unless `first_level_has_walls`, which no stock settlement sets. Walls it already has at the first level, as a map can store them, stay, but its workers do no wall jobs there: a damaged piece isn't repaired nor a lost one replaced.
-- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only).
+- Above that, any place may be empty, a site still being built, damaged or of a lower level's piece, and its workers see to each ([worker-jobs](#worker-jobs)): they raise missing pieces singly, each as a site and as many at once as [their number allows](#wall-job-limit), or the whole ring at once with `connected_wall` (stock: Shadow only). A piece costs nothing to raise or upgrade.
 - Workers don't raise corners. A corner appears whole as soon as the piece on either side of it is there, site or not, goes when neither is, and is upgraded once both its neighbours (or the only one there) are past its level.
 
 In the shipped maps most settlements above the first level have the whole ring standing (65 of 69), two have none and two have part of it; of the 24 at the first level, 7 have the whole ring. Some pieces are damaged and none is a site.
+'''
+
+[[topic.rule]]
+id = "walls-without-workers"
+tags = ["code", "data"]
+text = '''A settlement whose own definition holds a property with a periodic heal needs no workers for its walls: in stock data the Haroun's, with `haroun_autoheal`, whose centres have none. Once a second it starts every missing piece, all round at once, and upgrades every piece below its level, and the pieces heal themselves up. Being short of a resource doesn't stop it; being under siege does, and so does its centre being razed or dying.'''
+
+[[topic.rule]]
+id = "wall-damage-shared"
+tags = ["code", "data"]
+text = '''
+A hit on one piece of a settlement's wall hurts the pieces beside it as well:
+- The next segment or gate on each side, looking past a corner piece, takes the hit's damage × the settlement's `wall_neighbor_damage_factor` (1.0 in stock data), less its own resistances. It goes no further than those two.
+- Only a direct hit spreads, whoever's it is: one from an ability with an `area` or a `volley_area` doesn't, and may hit the neighbours itself.
+- Shadow's factor is 0. Its wall is `connected_wall`, and there the first piece brought to no health takes the whole ring down with it.
 '''
 
 [[topic.rule]]
@@ -638,7 +653,7 @@ title = "Data"
 [[topic.rule]]
 id = "data-left-out"
 tags = ["data"]
-text = '''What the rules above read. Everything else in these definitions is left out here: each level's `wallset_ids`, `connected_wall`, `wall_neighbor_damage_factor`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
+text = '''What the rules above read. Everything else in these definitions is left out here: each level's `wallset_ids`, `intruder_raze_property`, `default_layout_ids` (the company editor's blank layout), and the denizen's air parts (`[DenizenGroup]`, `[Runway]`, `[AirAttackCost]`, `[AirReconCost]`) and `[DeploymentInfo]`, which is under where recruits appear in [recruiting](recruiting.toml).'''
 
 [[topic.rule]]
 id = "settlement-component"
@@ -669,8 +684,3 @@ asked = 2026-11-16
 q = '''At an upgrade, does the new building start with its inventory full ([denizen-inventory](#denizen-inventory)) or empty? Only its empty places take the old building's denizens, so a full one takes none and gets only the top-ups.'''
 by = "analysis"
 asked = 2026-12-04
-
-[[open]]
-q = '''Some property lets a settlement raise and upgrade its walls without workers, unless it's under siege or its centre is dying. Which property that is, and whether any stock one does it.'''
-by = "analysis"
-asked = 2026-12-26
