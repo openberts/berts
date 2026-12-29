@@ -566,27 +566,6 @@ pub fn sound_slots(
     }
 }
 
-/// Names the grid's buttons, of either interface, by what's in them; an
-/// empty one goes without. A HUD may take a button down the same frame.
-pub fn name_slots(
-    shown: Res<Shown>,
-    slots: Query<(Entity, &Slot, Option<&crate::ui::ButtonId>)>,
-    mut commands: Commands,
-) {
-    // Every frame, not only when the grid changes, so that a grid a HUD
-    // spawns afresh is named too.
-    for (id, slot, called) in &slots {
-        match (&shown.names[slot.0], called) {
-            (Some(name), Some(called)) if *name == called.0 => {}
-            (Some(name), _) => {
-                _ = (commands.entity(id)).try_insert(crate::ui::called(name.clone()));
-            }
-            (None, Some(_)) => _ = commands.entity(id).try_remove::<crate::ui::ButtonId>(),
-            (None, None) => {}
-        }
-    }
-}
-
 /// Fills the grid's slots for the page and the selection, for its keys
 /// and whichever interface draws it.
 #[allow(clippy::too_many_arguments)]
@@ -956,10 +935,7 @@ mod tests {
         let take_down = |slots: Query<Entity, With<Slot>>, mut commands: Commands| {
             slots.iter().for_each(|e| commands.entity(e).despawn());
         };
-        app.add_systems(
-            Update,
-            (take_down, name_slots, sound_slots).chain_ignore_deferred(),
-        );
+        app.add_systems(Update, (take_down, sound_slots).chain_ignore_deferred());
         app.update();
     }
 }

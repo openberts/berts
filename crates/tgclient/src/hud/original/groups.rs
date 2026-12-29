@@ -10,9 +10,10 @@ use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
 use tgdata::widgets::{Rect, Widget};
 
-use super::{Drawer, Press, Step, on_screen, picture, reach};
+use super::{Does, Drawer, Opens, Press, Step, on_screen, picture, reach};
 use crate::Loaded;
-use crate::control_groups::{GROUPS, GroupButton, Shown, Strip, StripOpen, TOGGLE_STRIP};
+use crate::control_groups::{GROUPS, GroupButton, Shown, Strip, StripOpen};
+use crate::hud::controls::{HudControl, draws};
 use crate::ui::{Blocks, ImageCache};
 
 /// The floater the strip is in, and its parts.
@@ -25,12 +26,7 @@ const BUTTON: &str = "GroupButton";
 const EMPTY: &str = "empty_group_texture";
 
 /// The toggle that opens and closes the strip.
-static TOGGLE_PRESS: Press = Press::toggle(
-    TOGGLE,
-    TOGGLE_STRIP,
-    "groups.toggle",
-    super::Follows::GroupStrip,
-);
+static TOGGLE_PRESS: Press = Press::toggle(Does::Opens(Opens::GroupStrip));
 
 /// What's drawn only while the strip is open.
 #[derive(Component)]
@@ -124,7 +120,6 @@ impl Built {
         for (n, at) in self.buttons.into_iter().enumerate() {
             let mut spawned = screen.spawn((
                 GroupButton(n),
-                GroupButton::called(n),
                 on_screen(at),
                 Button,
                 Hovered::default(),
@@ -132,6 +127,7 @@ impl Built {
                 RelativeCursorPosition::default(),
                 WhileOpen,
             ));
+            draws(&mut spawned, HudControl::Group(n));
             if let Some(click) = self.click {
                 spawned.insert(click);
             }

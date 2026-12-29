@@ -8,9 +8,9 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
 
-use crate::actions::{COLUMNS, Page, Quantity, ROWS, SLOTS, Said, Shown, Slot, Tip, lit, widget};
+use crate::actions::{COLUMNS, Page, Quantity, ROWS, SLOTS, Said, Shown, Slot, Tip, lit};
 use crate::displays::Icon;
-use crate::intent::Asks;
+use crate::hud::controls::{HudControl, draws};
 use crate::ui::{self, Blocks, Click, Edge, Font, Ink, Shade, Surface, label, tooltip};
 
 /// A button's side, in logical pixels; the icons are drawn 42 across.
@@ -95,10 +95,9 @@ pub fn spawn(mut commands: Commands) {
             ))
             .with_children(|grid| {
                 for s in 0..SLOTS {
-                    grid.spawn((
+                    let mut slot = grid.spawn((
                         Slot(s),
                         Button,
-                        Asks::new(widget(s)),
                         Hovered::default(),
                         Pickable::default(),
                         Click::COMMAND,
@@ -119,6 +118,7 @@ pub fn spawn(mut commands: Commands) {
                             Pickable::IGNORE,
                         )],
                     ));
+                    draws(&mut slot, HudControl::Slot(s));
                 }
             });
         });

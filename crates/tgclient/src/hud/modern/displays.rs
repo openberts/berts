@@ -1,19 +1,19 @@
-//! Our buttons on the minimap's rim that open the display panels.
+//! Our buttons on the minimap's rim: those that open the display panels,
+//! the pause button and the chat button.
 
-use bevy::ecs::query::QueryItem;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::RelativeCursorPosition;
+use bevy::ui::{InteractionDisabled, RelativeCursorPosition};
 use bevy::ui_widgets::Button;
 
 use super::minimap;
 use crate::Loaded;
 use crate::button_flashes::{Flashing, Sends};
-use crate::displays::{Displays, Icon, PANELS, Panel, icon};
-use crate::intent::Asks;
+use crate::displays::{Icon, Panel, icon};
+use crate::hud::controls::{HudControl, draws};
 use crate::keys::{Bindings, Named};
 use crate::ui::Blocks;
-use crate::ui::{self, Click, Edge, Hint, Ink, Surface, Theme};
+use crate::ui::{Chosen, Click, Edge, Hint, Ink, Surface, Theme};
 
 /// A glyph's size on its button.
 pub const GLYPH_SIZE: f32 = 22.0;
@@ -94,98 +94,65 @@ impl Rim {
     }
 }
 
-/// The button that opens a panel.
-#[derive(Component)]
-pub struct PanelButton(Panel);
-
 /// The glyph on a [`rim_button`].
 #[derive(Component)]
 pub struct Glyph;
 
-/// Spawns our interface's buttons on the minimap's rim that open the
-/// panels.
+/// Each button on the rim: what it's for, where it is, its icon and what
+/// it sounds.
+const BUTTONS: [(HudControl, Rim, &str, Click); 6] = [
+    (
+        HudControl::Panel(Panel::Objectives),
+        Quadrant::BottomLeft.first(),
+        "objectives",
+        Click::PUSH,
+    ),
+    (
+        HudControl::Panel(Panel::Technologies),
+        Quadrant::BottomRight.second(),
+        "technologies",
+        Click::PUSH,
+    ),
+    (
+        HudControl::Panel(Panel::MessageLog),
+        Quadrant::TopLeft.second(),
+        "message-log",
+        Click::PUSH,
+    ),
+    (
+        HudControl::Panel(Panel::Politics),
+        Quadrant::BottomLeft.second(),
+        "politics",
+        Click::PUSH,
+    ),
+    (
+        HudControl::Pause,
+        Quadrant::BottomRight.first(),
+        "pause",
+        Click::TOGGLE,
+    ),
+    (
+        HudControl::Chat,
+        Quadrant::TopLeft.first(),
+        "chat",
+        Click::TOGGLE,
+    ),
+];
+
+/// Spawns our interface's buttons on the minimap's rim.
 pub fn spawn_buttons(mut commands: Commands, loaded: Res<Loaded>, bindings: Res<Bindings>) {
     let strings = loaded.game.strings();
-    let said = ui::said(&strings);
-    for panel in PANELS {
-        let (rim, path, [name, name_or], [help, help_or]) = match panel {
-            Panel::Objectives => (
-                Quadrant::BottomLeft.first(),
-                icon("objectives"),
-                [
-                    "control_panel_ButtonObjectives_ToolTip",
-                    "Display Objectives",
-                ],
-                [
-                    "control_panel_ButtonObjectives_tooltip_2",
-                    "Displays a list of mission objectives.",
-                ],
-            ),
-            Panel::Technologies => (
-                Quadrant::BottomRight.second(),
-                icon("technologies"),
-                [
-                    "control_panel_ButtonTechnology_ToolTip",
-                    "Display Technologies",
-                ],
-                [
-                    "control_panel_ButtonTechnology_tooltip_2",
-                    "Displays a list of all your technologies.",
-                ],
-            ),
-            Panel::MessageLog => (
-                Quadrant::TopLeft.second(),
-                icon("message-log"),
-                [
-                    "control_panel_ButtonMessageLog_ToolTip",
-                    "Display Message Log",
-                ],
-                [
-                    "control_panel_ButtonMessageLog_tooltip_2",
-                    "Displays a log of all recent messages.",
-                ],
-            ),
-            Panel::Politics => (
-                Quadrant::BottomLeft.second(),
-                icon("politics"),
-                ["control_panel_ButtonPolitics_ToolTip", "Display Politics"],
-                [
-                    "control_panel_ButtonPolitics_tooltip_2",
-                    "Shows all sides and their relation to your side.",
-                ],
-            ),
-        };
-        spawn_button(
-            &mut commands,
-            &bindings,
-            panel,
-            rim,
-            path,
-            said(name, name_or),
-            said(help, help_or),
-        );
+    for (control, rim, glyph, click) in BUTTONS {
+        let (name, help) = control.said(&strings);
+        let asks = control.asks();
+        let mut button = commands.spawn((
+            rim_button(rim, icon(glyph), click),
+            Named::new(&bindings, asks.as_str(), name),
+            Hint(help),
+            Sends(crate::heard::runs(&asks).to_string()),
+        ));
+        draws(&mut button, control);
     }
-}
-
-/// Spawns the button at `rim` that opens `panel`, drawn with the icon at
-/// `glyph`.
-fn spawn_button(
-    commands: &mut Commands,
-    bindings: &Bindings,
-    panel: Panel,
-    rim: Rim,
-    glyph: String,
-    name: String,
-    help: String,
-) {
-    commands.spawn((
-        rim_button(rim, glyph, Click::PUSH),
-        Named::new(bindings, panel.keys().0, name),
-        (Asks::new(panel.keys().0), Hint(help)),
-        ui::called(panel.called()),
-        PanelButton(panel),
-        Sends(crate::heard::runs(panel.keys().0).to_string()),
-    ));
 }
 
 /// A round button at `rim` drawn with the icon at `glyph`, sounding
@@ -203,8 +170,7 @@ pub fn round_button(node: Node, glyph: String, size: f32, click: Click) -> impl 
         click,
         RelativeCursorPosition::default(),
         node,
-        Surface::Clear,
-        Edge::Border,
+        (Surface::Clear, Edge::Border, Chosen(false)),
         GlobalZIndex(crate::ui::layer::HUD_TOP),
         DespawnOnExit(super::DRAWN),
         children![(
@@ -220,85 +186,47 @@ pub fn round_button(node: Node, glyph: String, size: f32, click: Click) -> impl 
     )
 }
 
-/// What [`light`] reads and sets on a [`rim_button`].
-pub type RimLook = (
-    Ref<'static, Hovered>,
+/// What [`light_buttons`] reads and sets on a [`rim_button`].
+type RimLook = (
+    &'static Chosen,
+    Has<InteractionDisabled>,
+    &'static Sends,
+    &'static Hovered,
     Has<bevy::ui::Pressed>,
     &'static mut Edge,
     &'static mut Surface,
     &'static Children,
 );
 
-/// How [`light`] shows a [`rim_button`].
-pub struct Lighting {
-    /// Its edge and glyph are lit, as while what it's for is on.
-    pub lit: bool,
-    /// It can be pressed; it's greyed if not.
-    pub usable: bool,
-    /// What lights it, or the theme, may have changed, so its glyph's
-    /// recoloured.
-    pub restyle: bool,
-    /// A trigger's flash fills it now.
-    pub flashed: bool,
-}
-
-/// Lights a [`rim_button`] as `lighting` says, its edge while it's
-/// hovered and its face while it's held down.
-pub fn light(
-    (hovered, pressed, mut edge, mut surface, children): QueryItem<RimLook>,
-    Lighting {
-        lit,
-        usable,
-        restyle,
-        flashed,
-    }: Lighting,
-    theme: &Theme,
-    glyphs: &mut Query<&mut ImageNode, With<Glyph>>,
-) {
-    surface.set_if_neq(match (flashed, pressed && usable) {
-        (true, _) => Surface::Flash,
-        (false, true) => Surface::Hovered,
-        (false, false) => Surface::Clear,
-    });
-    if restyle || hovered.is_changed() {
-        edge.set_if_neq(Edge::lit(lit, hovered.get() && usable, Edge::Border));
-    }
-    if !restyle {
-        return;
-    }
-    let colour = match (lit, usable) {
-        (true, _) => theme.edge(Edge::Lit),
-        (false, true) => theme.ink(Ink::Help),
-        (false, false) => theme.ink(Ink::Muted),
-    };
-    for &child in children {
-        if let Ok(mut glyph) = glyphs.get_mut(child)
-            && glyph.color != colour
-        {
-            glyph.color = colour;
-        }
-    }
-}
-
-/// Lights a button while its panel's up.
+/// Lights each button's edge and glyph while what it's for is on, its edge
+/// while it's hovered and its face while it's held down, and greys it
+/// while it can't be pressed. A trigger's flash fills it.
 pub fn light_buttons(
-    displays: Res<Displays>,
     theme: Res<Theme>,
-    mut buttons: Query<(Ref<PanelButton>, &Sends, RimLook)>,
+    mut buttons: Query<RimLook, With<Rim>>,
     mut glyphs: Query<&mut ImageNode, With<Glyph>>,
     flashing: Flashing,
 ) {
-    let restyle = displays.is_changed() || theme.is_changed();
-    for (button, sends, look) in &mut buttons {
-        let open = displays.is_open(button.0);
-        let restyle = restyle || button.is_added();
-        let lighting = Lighting {
-            lit: open,
-            usable: true,
-            restyle,
-            flashed: flashing.sends(&sends.0),
+    for (on, disabled, sends, hovered, pressed, mut edge, mut surface, children) in &mut buttons {
+        let usable = !disabled;
+        surface.set_if_neq(match (flashing.sends(&sends.0), pressed && usable) {
+            (true, _) => Surface::Flash,
+            (false, true) => Surface::Hovered,
+            (false, false) => Surface::Clear,
+        });
+        edge.set_if_neq(Edge::lit(on.0, hovered.get() && usable, Edge::Border));
+        let colour = match (on.0, usable) {
+            (true, _) => theme.edge(Edge::Lit),
+            (false, true) => theme.ink(Ink::Help),
+            (false, false) => theme.ink(Ink::Muted),
         };
-        light(look, lighting, &theme, &mut glyphs);
+        for &child in children {
+            if let Ok(mut glyph) = glyphs.get_mut(child)
+                && glyph.color != colour
+            {
+                glyph.color = colour;
+            }
+        }
     }
 }
 
@@ -307,32 +235,61 @@ mod tests {
     use super::*;
     use crate::button_flashes::ButtonFlashes;
 
-    #[test]
-    fn a_trigger_flashes_the_message_log_button() {
+    /// A button on the rim sending `command`, and its glyph.
+    fn button(app: &mut App, command: &str) -> (Entity, Entity) {
+        let world = app.world_mut();
+        let glyph = world.spawn((Glyph, ImageNode::default())).id();
+        let button = (
+            Quadrant::TopLeft.first(),
+            Sends(command.into()),
+            Chosen(false),
+            Hovered(false),
+            Edge::Border,
+            Surface::Clear,
+        );
+        (world.spawn(button).add_child(glyph).id(), glyph)
+    }
+
+    fn app() -> App {
         let mut app = App::new();
-        app.init_resource::<Displays>()
-            .init_resource::<Theme>()
+        app.init_resource::<Theme>()
             .init_resource::<Time<Real>>()
             .insert_resource(ButtonFlashes::sending("MessageLogToggle"))
             .add_systems(Update, light_buttons);
-        let button = |app: &mut App, panel: Panel| {
-            let sends = crate::heard::runs(panel.keys().0).to_string();
-            (app.world_mut())
-                .spawn((
-                    PanelButton(panel),
-                    Sends(sends),
-                    Hovered(false),
-                    Edge::Border,
-                    Surface::Clear,
-                    Children::default(),
-                ))
-                .id()
-        };
-        let log = button(&mut app, Panel::MessageLog);
-        let objectives = button(&mut app, Panel::Objectives);
+        app
+    }
+
+    #[test]
+    fn a_trigger_flashes_the_message_log_button() {
+        let mut app = app();
+        let (log, _) = button(&mut app, "MessageLogToggle");
+        let (objectives, _) = button(&mut app, "ButtonObjectives");
         app.update();
         let fill = |app: &App, e| *app.world().get::<Surface>(e).unwrap();
         assert_eq!(fill(&app, log), Surface::Flash);
         assert_eq!(fill(&app, objectives), Surface::Clear);
+    }
+
+    #[test]
+    fn a_button_is_lit_while_its_on_and_greyed_while_it_cant_be_pressed() {
+        let mut app = app();
+        let (chat, glyph) = button(&mut app, "ChatActivate");
+        let theme = app.world().resource::<Theme>();
+        let (lit, idle, muted) = (
+            theme.edge(Edge::Lit),
+            theme.ink(Ink::Help),
+            theme.ink(Ink::Muted),
+        );
+        let look = |app: &mut App| {
+            app.update();
+            let edge = *app.world().get::<Edge>(chat).unwrap();
+            (edge, app.world().get::<ImageNode>(glyph).unwrap().color)
+        };
+        assert_eq!(look(&mut app), (Edge::Border, idle));
+        app.world_mut().entity_mut(chat).insert(Chosen(true));
+        assert_eq!(look(&mut app), (Edge::Lit, lit));
+        let off = (Chosen(false), InteractionDisabled);
+        app.world_mut().entity_mut(chat).insert(off);
+        assert_eq!(look(&mut app), (Edge::Border, muted));
     }
 }

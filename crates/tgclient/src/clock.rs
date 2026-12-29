@@ -5,7 +5,6 @@
 use std::ops::RangeInclusive;
 
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
 use tgsim::Action;
 
 use crate::Loaded;
@@ -92,14 +91,6 @@ pub(crate) fn stepped(now: f32, by: f32, speeds: &RangeInclusive<f32>) -> f32 {
     (nearest + by).clamp(*speeds.start(), *speeds.end())
 }
 
-/// What either interface's pause button is [`called`](crate::ui::called),
-/// so a script works with both.
-pub(crate) const PAUSE_BUTTON: &str = "clock.pause";
-
-/// A button, of either interface, that pauses and unpauses the match.
-#[derive(Component, Default)]
-pub struct Pauses;
-
 /// What the pause buttons show: whether the match is paused, whoever
 /// paused it, and whether the player may pause it at all.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
@@ -114,22 +105,6 @@ pub fn follow(orders: Res<Orders>, mut state: ResMut<PauseState>) {
         paused: orders.paused(),
         usable: orders.allowed(&Action::Pause(true)),
     });
-}
-
-/// Lets the pause buttons be pressed only by those who may pause, such
-/// as not anyone only watching.
-pub fn disable_buttons(
-    mut commands: Commands,
-    state: Res<PauseState>,
-    buttons: Query<(Entity, Has<InteractionDisabled>), With<Pauses>>,
-) {
-    for (id, disabled) in &buttons {
-        match (state.usable, disabled) {
-            (true, true) => _ = commands.entity(id).remove::<InteractionDisabled>(),
-            (false, false) => _ = commands.entity(id).insert(InteractionDisabled),
-            _ => {}
-        }
-    }
 }
 
 /// Runs the game's clock as the match has been told to play: held while

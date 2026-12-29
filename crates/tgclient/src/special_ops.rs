@@ -185,7 +185,12 @@ pub(crate) struct Operation {
 
 /// Takes the player's faction's operations and the words they're told of
 /// in, for either interface.
-fn setup(mut commands: Commands, loaded: Res<Loaded>, local: Res<Local>, leaders: Res<Leaders>) {
+pub(crate) fn setup(
+    mut commands: Commands,
+    loaded: Res<Loaded>,
+    local: Res<Local>,
+    leaders: Res<Leaders>,
+) {
     let Some(player) = local.0 else {
         return;
     };

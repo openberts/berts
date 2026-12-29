@@ -6,6 +6,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
 use tgrender::shot::Taken;
 
+use crate::hud::controls::HudControl;
 use crate::{Orders, Screen};
 use tgsim::Action;
 
@@ -80,8 +81,7 @@ pub(crate) fn ui(world: &mut World) -> Ui {
         if let Some(c) = world.get::<crate::company_editor::Candidate>(b.entity) {
             return (!c.offered).then(|| "Not available".to_string());
         }
-        let slot = world.get::<crate::actions::Slot>(b.entity)?;
-        whys[slot.0].clone()
+        None
     };
     let drawn: Vec<UiButton> = (buttons.iter().filter(|b| !b.draws))
         .map(|b| UiButton {
@@ -92,13 +92,18 @@ pub(crate) fn ui(world: &mut World) -> Ui {
             dimmed: why(b),
         })
         .collect();
-    let controls = crate::components::list(world).into_iter();
+    let listed = crate::components::list(world);
+    let slot = |entity: Entity| match world.get::<HudControl>(entity) {
+        Some(&HudControl::Slot(n)) => Some(n),
+        _ => None,
+    };
+    let controls = listed.into_iter();
     let controls = controls.map(|c| UiButton {
         id: c.id,
-        words: Some(c.words),
+        words: Some(c.words).filter(|words| !words.is_empty()),
         chosen: c.chosen,
         disabled: c.disabled,
-        dimmed: None,
+        dimmed: slot(c.entity).and_then(|n| whys[n].clone()),
     });
     Ui {
         buttons: controls.chain(drawn).collect(),

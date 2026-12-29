@@ -1036,11 +1036,7 @@ fn plays(app: &mut App) {
                 (marks::flash, show_focus, show_model_marks).chain(),
                 supply::show_border,
                 idle::refresh,
-                (
-                    clock::follow.run_if(resource_exists::<Orders>),
-                    clock::disable_buttons,
-                )
-                    .chain(),
+                clock::follow.run_if(resource_exists::<Orders>),
                 (
                     banners::add_banners,
                     banners::badge_banners,
@@ -1075,7 +1071,7 @@ fn plays(app: &mut App) {
                     actions::back_out,
                     company_editor::keep,
                     actions::fill_slots,
-                    (actions::name_slots, favourites::name),
+                    favourites::name,
                     button_flashes::follow,
                     actions::sound_slots,
                     actions::hover,

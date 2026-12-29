@@ -8,7 +8,8 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 
 use crate::components::{Control, Described};
-use crate::ui::Chosen;
+use crate::intent::NotLeft;
+use crate::ui::{ButtonId, Chosen};
 
 pub struct DrawnPlugin;
 
@@ -39,37 +40,65 @@ pub(crate) struct Draws(pub Entity);
 
 /// Has `button` draw `control`, and use it when pressed.
 pub(crate) fn draws(button: &mut EntityCommands, control: Entity) {
-    let presses = move |_: On<Activate>, mut commands: Commands| {
-        commands.trigger(Activate { entity: control });
-    };
     button.insert(Draws(control)).observe(presses);
+}
+
+/// Uses the control a pressed button [`Draws`].
+pub(crate) fn presses(
+    activate: On<Activate>,
+    drawn: Query<&Draws, Without<NotLeft>>,
+    mut commands: Commands,
+) {
+    if let Ok(&Draws(entity)) = drawn.get(activate.entity) {
+        commands.trigger(Activate { entity });
+    }
 }
 
 /// What's drawn for a control, and how it's drawn now.
 type Drawing = (
     Entity,
     &'static Draws,
+    Option<&'static ButtonId>,
     Option<&'static Chosen>,
     Has<InteractionDisabled>,
 );
 
-/// Keeps what's drawn for each control as chosen and as disabled as the
-/// control is.
-fn follow(
+/// How a control stands.
+type Standing = (
+    &'static Control,
+    Option<&'static Visibility>,
+    Option<&'static Chosen>,
+    Has<InteractionDisabled>,
+);
+
+/// Keeps what's drawn for each control called what the control is, if it's
+/// there, and as chosen and as disabled. An interface may take a button
+/// down the same frame.
+pub(crate) fn follow(
     mut commands: Commands,
     drawn: Query<Drawing>,
-    controls: Query<(Option<&Chosen>, Has<InteractionDisabled>), With<Control>>,
+    controls: Query<Standing, With<Control>>,
 ) {
-    for (entity, of, lit, greyed) in &drawn {
-        let Ok((chosen, disabled)) = controls.get(of.0) else {
+    for (entity, of, called, lit, greyed) in &drawn {
+        let Ok((control, visibility, chosen, disabled)) = controls.get(of.0) else {
             continue;
         };
+        let there = visibility != Some(&Visibility::Hidden);
+        match (there, called) {
+            (true, Some(called)) if called.0 == control.id => {}
+            (true, _) => {
+                let called = crate::ui::called(&control.id);
+                _ = commands.entity(entity).try_insert(called);
+            }
+            (false, Some(_)) => _ = commands.entity(entity).try_remove::<ButtonId>(),
+            (false, None) => {}
+        }
         if let Some(chosen) = chosen.filter(|&c| lit != Some(c)) {
-            commands.entity(entity).insert(Chosen(chosen.0));
+            commands.entity(entity).try_insert(Chosen(chosen.0));
         }
         match (disabled, greyed) {
-            (true, false) => _ = commands.entity(entity).insert(InteractionDisabled),
-            (false, true) => _ = commands.entity(entity).remove::<InteractionDisabled>(),
+            (true, false) => _ = commands.entity(entity).try_insert(InteractionDisabled),
+            (false, true) => _ = commands.entity(entity).try_remove::<InteractionDisabled>(),
             _ => {}
         }
     }

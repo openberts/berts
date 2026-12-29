@@ -33,7 +33,7 @@ impl Asks {
 }
 
 /// A button only the left mouse button presses.
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct LeftOnly;
 
 /// A button a mouse button other than the left went down on, whose

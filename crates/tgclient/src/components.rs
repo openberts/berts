@@ -15,12 +15,13 @@ use crate::ui::{Chosen, Covers};
 /// Something a component can be used for. Using it is triggering
 /// [`Activate`] on it, which it answers with its own observers. It's
 /// [`Chosen`] while it's on or the current choice, and can't be used while
-/// it's [`InteractionDisabled`].
+/// it's [`InteractionDisabled`]. One that's [`Visibility::Hidden`] isn't
+/// there.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct Control {
     /// What it's called, as a [`ButtonId`](crate::ui::ButtonId) is.
     pub id: String,
-    /// What it says, or what's typed in it.
+    /// What it says, or what's typed in it; empty where that isn't known.
     pub words: String,
 }
 
@@ -84,7 +85,7 @@ impl Described<'_, '_> {
 /// A control that can be reached, as it stands.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Listed {
-    entity: Entity,
+    pub entity: Entity,
     pub id: String,
     pub words: String,
     pub chosen: bool,
@@ -111,6 +112,7 @@ pub(crate) fn list(world: &mut World) -> Vec<Listed> {
         .collect();
     reached.sort_by_key(|&(layer, component, _)| (layer, component));
     (reached.iter().flat_map(|(.., controls)| controls.0.iter()))
+        .filter(|&&entity| world.get::<Visibility>(entity) != Some(&Visibility::Hidden))
         .filter_map(|&entity| {
             let control = world.get::<Control>(entity)?;
             Some(Listed {
