@@ -1536,7 +1536,22 @@ text = '''Several regiments given it together without Group Behavior each get th
 [[topic.rule]]
 id = "group-explore"
 tags = ["code"]
-text = '''With Group Behavior on ([Groups](#groups)), the group's leading regiment (the first in [group order](#group-order) that takes part and can explore) chooses where to go and every other regiment of the group heads for the same spot as soon as the leader picks it, with the group's arrival timing. When the leader has nowhere to go, they stand.'''
+text = '''
+With Group Behavior on ([Groups](#groups)), only the group's leading regiment chooses where to go: the first in [group order](#group-order) that takes part and can explore.
+- Every other regiment that can explore follows it, taking part or not. It heads for its own place round the leader's spot ([group-place-aim](#group-place-aim)), as the leader itself does, with the group's arrival timing. At its next look after the leader picks a new spot it turns to that one, wherever it has got to.
+- One that gets there before the leader picks again, or whose move fails, stands until it does. So do they all when the leader has nowhere to go.
+- The leader stays the leader until it leaves the group. Then, at the group's next timing pass, a new one is found the same way and the group gives the order again, so all of them start over from the clicked point.
+'''
+
+[[topic.rule]]
+id = "group-explore-stand-in"
+tags = ["code"]
+text = '''A regiment of the group that can't explore gets the plain Move of [group-stand-in-move](#group-stand-in-move): it goes to its own place round the clicked point and rests there. It never sets off for the leader's spots, wherever it comes in group order. The one thing the leader's choice changes is a move still under way: the group's circle ([group-place-aim](#group-place-aim)) goes to each spot the leader picks, so if the regiment has to plan again on the way ([area-stages](#area-stages), say), its place is pulled in along the line to the clicked point until it's inside the circle where that now lies, or right to the clicked point's own tile if none of that line is.'''
+
+[[topic.rule]]
+id = "group-explore-fight"
+tags = ["code"]
+text = '''While the group is in a fight, a regiment sent to guard the one engaged ([group-resends-order](#group-resends-order)) is no longer exploring, and nor is one told to stop because it won't take that guard: the new order takes the place of its Explore, so it doesn't set off for a new spot, whatever the leader does. The leader picks none itself while it's engaged or guarding. If it isn't taking part it goes on exploring, and only regiments that are also not taking part follow it. When the fight is over the group gives its Explore again to all of them, so they start over from the clicked point rather than from the spot they were heading for.'''
 
 [[topic.rule]]
 id = "explore-restart"
@@ -1555,12 +1570,12 @@ under = "Explore orders"
 [[topic.rule]]
 id = "explore-first-destination"
 tags = ["code"]
-text = '''It first heads for the clicked point, as a move would, or rather for the nearest spot within 2 of it where a member could stand. If there is none (water, a building), it skips that and chooses a destination at once.'''
+text = '''It first heads for the clicked point, as a move would, moved to where the regiment's leader could stand: the point itself if it could, else the first of the 8 spots 2 from it that passes, tried in the order and by the tests of [recover-spot](computer-players.toml#recover-spot). A spot on another stretch of land, such as an island the regiment can't walk to, never passes, nor in Kohan II does one a settlement's walls refuse ([destination-at-walls](#destination-at-walls)). If none passes (water, a building, an island), it skips the clicked point and chooses a destination at once.'''
 
 [[topic.rule]]
 id = "explore-new-destination"
 tags = ["code", "data"]
-text = '''Whenever it isn't moving, and whenever it comes within `ExploreInertiaCloseEnough` (3) of its destination, it chooses a new one. Until then it keeps going, whatever else comes into view. A move that fails ([When a move fails](#when-a-move-fails)) leaves it not moving, so it chooses again.'''
+text = '''Whenever it isn't moving, and whenever it comes within `ExploreInertiaCloseEnough` (3) of its destination, it chooses a new one. For a group's leader that distance is to the spot it picked, not to its own place round it ([group-explore](#group-explore)); if it comes to rest at its place without passing that near, it chooses then. Until then it keeps going, whatever else comes into view. A move that fails ([When a move fails](#when-a-move-fails)) leaves it not moving, so it chooses again.'''
 
 [[topic.rule]]
 id = "explore-candidates"
@@ -1569,7 +1584,7 @@ text = '''
 Choosing: it makes two sets of candidate places, and takes the best. The destination it's just had isn't one of them.
 - `ExploreNumActorLocations` (20) around the regiment: each in a random direction, at a random distance from `ExploreActorRadiusMin` (20) to `ExploreActorRadiusMax` (30).
 - `ExploreNumWaypointLocations` (20) around the explore point: each in a random direction, the game looks along that direction from the explore point for ground its side has never seen, on the same stretch of land as the regiment, and takes a spot up to `ExploreWaypointTilesIntoFog` (8) tiles further that way: the last tile before one that its side has seen or that isn't on that stretch of land. A direction that only reaches the map's edge gives nothing.
-- Off the map, or where no member could stand within 2, a candidate is dropped; one kept is moved to the spot within 2 where a member could stand.
+- Each candidate is moved to where the leader could stand just as the clicked point is ([explore-first-destination](#explore-first-destination)), and judged there. One off the map, or with no such spot, is dropped; so is one round the regiment that falls on another stretch of land, unless one of the 8 spots 2 from it is on the regiment's own.
 '''
 
 [[topic.rule]]
@@ -1611,7 +1626,7 @@ under = "Explore orders"
 [[topic.rule]]
 id = "explore-engagement"
 tags = ["code"]
-text = '''An engagement interrupts it as it does any order ([combat](combat.toml#engagement)): the move stops, the regiment fights by the usual rules for its formation's aggressiveness, then goes back to exploring, heading on for the destination it had (choosing a new one only if it now stands within `ExploreInertiaCloseEnough` of it, as on any look). Meeting an enemy doesn't end it.'''
+text = '''An engagement interrupts it as it does any order ([combat](combat.toml#engagement)): the move stops, the regiment fights by the usual rules for its formation's aggressiveness, then goes back to exploring (in a group, as [group-explore-fight](#group-explore-fight) has it), heading on for the destination it had (choosing a new one only if it now stands within `ExploreInertiaCloseEnough` of it, as on any look). Meeting an enemy doesn't end it.'''
 
 [[topic.rule]]
 id = "explore-counts-as-moving"
