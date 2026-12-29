@@ -1369,7 +1369,7 @@ A side or a thing can have computer control switched off. It only matters to a c
 - While its side is off the computer player forgets nothing, and it carries on from where it was once switched back on; a thing switched back on is simply free for it to use again ([computer players](computer-players.toml#switched-off-by-a-trigger)).
 - `sai_change_profile_for_kingdom` exists, but no shipped map uses it.
 - Each fails only when its parameter names nothing.
-- Shipped use: most campaign maps' Map Init switches off one or more computer sides, and some switch off single things (an airfield, an HQ). About half switch some of them back on later (a timer, a landing, the end of the intro, an objective reached); in the rest, the tutorials included, they stay off for good.
+- Shipped use: which of AA's missions switch sides off, and for how long, is in [campaigns](campaigns.toml#trigger-computer-control); some also switch off single things (an airfield, an HQ). Most of Kohan II's missions switch their computer sides off for the opening and closing scenes, but ten of them, and both tutorials, keep a side off throughout.
 '''
 
 [[topic.rule]]
