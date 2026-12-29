@@ -348,7 +348,15 @@ impl World {
     /// How far the unit at `u` sees on its own now, as
     /// [`World::organization_sight`] has it.
     pub(crate) fn unit_sight(&self, u: usize) -> f32 {
-        (self.sight_of(&self.units[u].template)).map_or(0.0, |s| s.range + self.boost(u).sight)
+        let Some(sight) = self.sight_of(&self.units[u].template) else {
+            return 0.0;
+        };
+        let handed = self.handed_effects(self.units[u].organization);
+        let handed: f32 = (handed.into_iter().flatten())
+            .filter(|e| self.meets(crate::Target::Unit(u), &e.requires))
+            .map(|e| e.sight)
+            .sum();
+        sight.range + self.boost(u).sight + handed
     }
 
     /// Whether the unit at `u` has left the zone of control of its
@@ -388,15 +396,13 @@ impl World {
                 continue;
             }
             let sight = self.sight_of(&organization.template);
-            if let Some(s) = sight {
-                discs.push((owner, at, s.range));
+            if sight.is_some() {
+                discs.push((owner, at, self.organization_sight(r)));
             }
             // Those that have strayed from it see for themselves.
             for u in self.survivors(r) {
-                if self.strays(r, u, at)
-                    && let Some(s) = self.sight_of(&self.units[u].template)
-                {
-                    discs.push((owner, self.units[u].position, s.range));
+                if self.strays(r, u, at) && self.sight_of(&self.units[u].template).is_some() {
+                    discs.push((owner, self.units[u].position, self.unit_sight(u)));
                 }
             }
             if let Some(s) = sight.filter(|s| s.remote > 0.0) {
@@ -413,7 +419,8 @@ impl World {
             let Some(s) = self.sight_of(&building.template) else {
                 continue;
             };
-            discs.push((building.owner, building.position, s.range));
+            let range = s.range + self.building_boost(b).sight;
+            discs.push((building.owner, building.position, range));
             if s.remote > 0.0 {
                 for p in self.building_shown_to(b) {
                     remote.push((p, building.position, s.remote));
@@ -425,7 +432,8 @@ impl World {
             let (Some(owner), Some(s)) = (prop.owner, self.sight_of(&prop.template)) else {
                 continue;
             };
-            discs.push((owner, prop.position, s.range));
+            let held = self.held_effect(owner, &prop.template, [], &[], []);
+            discs.push((owner, prop.position, s.range + held.sight));
         }
         discs.extend(self.watches.iter().map(|w| (w.player, w.at, w.range)));
         for (p, at, radius) in discs {
@@ -592,6 +600,74 @@ mod tests {
         // What doesn't see has nothing to widen.
         w.rules.sights.clear();
         assert_eq!(w.organization_sight(0), 0.0);
+    }
+
+    // fog#disc-follows-thing
+    #[test]
+    fn the_ground_seen_grows_and_shrinks_with_the_range() {
+        let wider = tgdata::CombatEffect {
+            sight: 10.0,
+            ..Default::default()
+        };
+        let house = building(9, 1, [70.0, 10.0]);
+        let mut w = with_buildings(pair(tgdata::FogSetting::Full), &[house]);
+        let sight = w.rules.sights[&Id::from("squad")];
+        w.rules
+            .sights
+            .insert(w.buildings[0].template.clone(), sight);
+        put(&mut w, 1, [10.0, 70.0]);
+        w.rules.combat_effects.insert("tech".into(), wider);
+        // 14 from the soldier, the house and the enemy: past 6, within 16.
+        let [by_soldier, by_house, by_enemy] = [[10.0, 24.0], [70.0, 24.0], [24.0, 70.0]];
+        w.tick();
+        assert_eq!(w.seen(1, by_soldier), Seen::Unexplored);
+        assert_eq!(w.seen(1, by_house), Seen::Unexplored);
+
+        w.grant(1, "tech".into());
+        w.tick();
+        assert_eq!(w.seen(1, by_soldier), Seen::Visible);
+        assert_eq!(w.seen(1, by_house), Seen::Visible);
+        assert_eq!(w.seen(2, by_enemy), Seen::Unexplored);
+
+        w.rules.combat_effects.clear();
+        w.tick();
+        assert_eq!(w.seen(1, by_soldier), Seen::Explored);
+        assert_eq!(w.seen(1, by_house), Seen::Explored);
+    }
+
+    // fog#detection-range-modifiers
+    #[test]
+    fn a_strayed_unit_sees_as_far_as_its_own_properties_have_it() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        let range = tgdata::Sight {
+            range: 6.0,
+            remote: 0.0,
+        };
+        let template = w.units[1].template.clone();
+        w.rules.sights.insert(template.clone(), range);
+        w.organizations[0].control_range = 10.0;
+        put(&mut w, 1, [60.0, 60.0]);
+        w.set_fog(tgdata::FogSetting::Full);
+        let owner = w.organizations[0].owner;
+        assert_eq!(w.seen(owner, [60.0, 72.0]), Seen::Unexplored);
+        let wider = tgdata::CombatEffect {
+            sight: 12.0,
+            ..Default::default()
+        };
+        w.rules.kinds.insert(template, kind(&["recon"]));
+        w.rules.combat_effects.insert("recon".into(), wider);
+        w.set_fog(tgdata::FogSetting::Full);
+        assert_eq!(w.seen(owner, [60.0, 72.0]), Seen::Visible);
+        // What its organization's having no formation adds reaches it too.
+        let alone = w.unit_sight(1);
+        let broken = tgdata::CombatEffect {
+            sight: 3.0,
+            ..Default::default()
+        };
+        let organization = w.organizations[0].template.clone();
+        w.rules.broken_effects.insert(organization, broken);
+        w.rout(0);
+        assert_eq!(w.unit_sight(1), alone + 3.0);
     }
 
     #[test]
