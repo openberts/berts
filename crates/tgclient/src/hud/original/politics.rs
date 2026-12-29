@@ -9,7 +9,8 @@ use tgdata::widgets::{Rect, SCREEN, Widget};
 
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
 use super::{Drawer, Step, reach};
-use crate::politics::{Politics, Rows, WIDGET};
+use crate::displays::{self, PanelWindow};
+use crate::politics::{Rows, WIDGET};
 use crate::ui::{Blocks, Hint, Marked};
 
 /// The panel, holding its rows.
@@ -97,11 +98,13 @@ pub(super) fn build(
 }
 
 impl Built {
-    pub(super) fn spawn(self, screen: &mut ChildSpawnerCommands) {
+    /// Spawns it, up already if it's `open`.
+    pub(super) fn spawn(self, screen: &mut ChildSpawnerCommands, open: bool) {
         let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
         let mut panel = screen.spawn((
             Node {
                 position_type: PositionType::Absolute,
+                display: crate::ui::display(open),
                 left: percent(self.at.left, SCREEN[0]),
                 top: percent(self.at.top, SCREEN[1]),
                 width: percent(self.at.width().max(0.0), SCREEN[0]),
@@ -109,7 +112,7 @@ impl Built {
                 ..default()
             },
             self.panel,
-            Visibility::Hidden,
+            PanelWindow(displays::Panel::Politics),
             Blocks,
             RelativeCursorPosition::default(),
         ));
@@ -144,20 +147,17 @@ fn sized(size: Vec2) -> impl Bundle {
     )
 }
 
-/// Shows the panel while it's open, its rows written afresh whenever they
-/// change.
+/// Writes the rows afresh whenever they change.
 pub fn show(
     mut commands: Commands,
-    politics: Res<Politics>,
     rows: Res<Rows>,
     letters: Option<Res<Letters>>,
-    mut panels: Query<(Entity, Ref<Panel>, &mut Visibility)>,
+    panels: Query<(Entity, Ref<Panel>)>,
 ) {
     let Some(letters) = letters else {
         return;
     };
-    for (entity, panel, mut shown) in &mut panels {
-        shown.set_if_neq(crate::ui::visible(politics.open));
+    for (entity, panel) in &panels {
         if !rows.is_changed() && !panel.is_added() {
             continue;
         }

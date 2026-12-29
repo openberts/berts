@@ -569,8 +569,10 @@ pub fn spawn(
         Option<Res<crate::special_ops::Panel>>,
         Option<Res<crate::favourites::Looks>>,
     ),
+    displays: Res<crate::displays::Displays>,
 ) {
     let game = &loaded.game;
+    let politics_open = displays.is_open(crate::displays::Panel::Politics);
     let skin = skin(game, &sim, &local);
     let widgets = game.game_widgets();
     let named = |name: &str| (widgets.iter()).find(|w| w.name == name);
@@ -774,7 +776,7 @@ pub fn spawn(
                 label.spawn(screen, &letters);
             }
             if let Some(politics) = politics {
-                politics.spawn(screen);
+                politics.spawn(screen, politics_open);
             }
             if let Some((within, over)) = minimap_at {
                 screen.spawn((placed(&within), minimap.view()));
@@ -1285,7 +1287,7 @@ pub fn select_toggles(
     pause: Res<crate::clock::PauseState>,
     border: Res<crate::supply::Border>,
     chat: Res<crate::chat::Chat>,
-    politics: Res<crate::politics::Politics>,
+    displays: Res<crate::displays::Displays>,
     strip: Option<Res<crate::control_groups::StripOpen>>,
     column: Res<crate::special_ops::ColumnOpen>,
     mut buttons: Query<(&Follows, &mut Pressable)>,
@@ -1295,7 +1297,7 @@ pub fn select_toggles(
             Follows::Pause => pause.paused,
             Follows::Border => border.0,
             Follows::Chat => chat.is_open(),
-            Follows::Politics => politics.open,
+            Follows::Politics => displays.is_open(crate::displays::Panel::Politics),
             Follows::GroupStrip => strip.as_ref().is_some_and(|s| s.0),
             Follows::AbilityColumn => column.0,
         };
@@ -1748,7 +1750,7 @@ mod tests {
         app.init_resource::<PauseState>()
             .init_resource::<crate::supply::Border>()
             .init_resource::<crate::chat::Chat>()
-            .init_resource::<crate::politics::Politics>()
+            .init_resource::<crate::displays::Displays>()
             .init_resource::<crate::special_ops::ColumnOpen>()
             .add_systems(Update, (disable_buttons, select_toggles));
         let button = (Pauses, Follows::Pause, Pressable::default());
@@ -1771,7 +1773,7 @@ mod tests {
         app.init_resource::<PauseState>()
             .insert_resource(crate::supply::Border(true))
             .init_resource::<crate::chat::Chat>()
-            .init_resource::<crate::politics::Politics>()
+            .init_resource::<crate::displays::Displays>()
             .init_resource::<crate::special_ops::ColumnOpen>()
             .add_systems(Update, select_toggles);
         let border = (Follows::Border, Pressable::default());

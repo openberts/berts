@@ -1,15 +1,12 @@
 //! The politics panel, as either interface shows it: a row for each side
 //! played in the match, in side order, with how the player here stands to
-//! it, as the politics spec has it. Where the interface gives it a window
-//! it's one of the [display panels](crate::displays); otherwise it's no
-//! window, and doesn't hold the match still or close them.
+//! it, as the politics spec has it. Opening and closing it is as for any
+//! of the [display panels](crate::displays).
 
 use bevy::prelude::*;
 use tgdata::GameData;
 use tgmap::Relation;
 
-use crate::displays::Panel;
-use crate::intent::{Asked, Intent};
 use crate::messages::MessageLog;
 use crate::{Leaders, Loaded, Local, Screen, Sim};
 
@@ -20,12 +17,6 @@ pub(crate) const BUTTON: &str = "ButtonPolitics";
 pub(crate) const WIDGET: &str = "PoliticsDisplay";
 /// What either interface's button is [`called`](crate::ui::called).
 pub(crate) const CALLED: &str = "panel.politics";
-
-/// Whether it's open.
-#[derive(Resource, Default, Debug)]
-pub struct Politics {
-    pub open: bool,
-}
 
 /// One side's row.
 #[derive(Clone, PartialEq, Debug)]
@@ -158,21 +149,14 @@ pub struct PoliticsPlugin;
 
 impl Plugin for PoliticsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Politics>()
-            .init_resource::<Rows>()
+        app.init_resource::<Rows>()
             .add_systems(OnEnter(Screen::Match), setup)
             .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
-                commands.insert_resource(Politics::default());
                 commands.insert_resource(Rows::default());
             })
             .add_systems(
                 Update,
-                (
-                    (keys.after(crate::keys::send).before(crate::displays::Keys))
-                        .run_if(not(crate::displays::windowed(Panel::Politics))),
-                    rows,
-                )
-                    .before(crate::hud::Draw)
+                rows.before(crate::hud::Draw)
                     .run_if(in_state(Screen::Match)),
             );
     }
@@ -181,17 +165,6 @@ impl Plugin for PoliticsPlugin {
 fn setup(mut commands: Commands, loaded: Res<Loaded>) {
     commands.insert_resource(Look::new(&loaded.game));
     commands.insert_resource(Words::of(&loaded.game.strings()));
-}
-
-/// Opens or closes it as asked: its button flips it, and closing whatever
-/// panel's up closes it too.
-pub fn keys(mut intents: MessageReader<Intent>, mut politics: ResMut<Politics>) {
-    let asked = Asked::read(&mut intents);
-    if asked.wants(BUTTON) {
-        politics.open = !politics.open;
-    } else if politics.open && asked.wants(crate::displays::CLOSE_ALL) {
-        politics.open = false;
-    }
 }
 
 /// Keeps the [`Rows`] to the match's sides.
@@ -316,23 +289,5 @@ mod tests {
                 .iter()
                 .all(|r| r.relation.is_none() && r.tip.is_none())
         );
-    }
-
-    #[test]
-    fn its_button_flips_it_and_closing_all_closes_it() {
-        let mut app = App::new();
-        app.init_resource::<Politics>()
-            .add_message::<Intent>()
-            .add_systems(Update, keys);
-        let ask = |app: &mut App, name: &str| {
-            app.world_mut().write_message(Intent::from(name));
-            app.update();
-            app.world().resource::<Politics>().open
-        };
-        assert!(ask(&mut app, BUTTON));
-        assert!(!ask(&mut app, crate::displays::CLOSE_ALL));
-        assert!(!ask(&mut app, crate::displays::CLOSE_ALL));
-        assert!(ask(&mut app, BUTTON));
-        assert!(!ask(&mut app, BUTTON));
     }
 }
