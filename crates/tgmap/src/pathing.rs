@@ -387,6 +387,19 @@ impl Pathing {
         p
     }
 
+    /// A copy open to every mover but on tiles closed to them all, for one
+    /// that nothing else stops.
+    pub fn all_but_closed(&self) -> Pathing {
+        let mut p = self.clone();
+        p.blockers.fill(0);
+        for bits in &mut p.tiles {
+            if *bits != 0 {
+                *bits = LAND | NAVAL;
+            }
+        }
+        p
+    }
+
     /// The length of the map's sides, in world units.
     pub fn size(&self) -> f32 {
         self.side as f32 * CELL_SIZE
