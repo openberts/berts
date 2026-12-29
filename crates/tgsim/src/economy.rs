@@ -515,20 +515,26 @@ impl World {
         let held = &organization.properties;
         let effects =
             self.economy_effects(organization.owner, &organization.template, &[], held, &on);
-        let added: f32 = effects.iter().map(|e| e.recruit_cost).sum();
-        let multiplier = self.multiplier(added);
-        listed * multiplier * share
+        listed * self.recruit_multiplier(&effects) * share
     }
 
     /// What the building or unit `recruiter` charges for what it recruits
-    /// is multiplied by: 1 and what its properties add.
+    /// is multiplied by, by its properties.
     pub fn multiplier_at(&self, recruiter: Target) -> f32 {
         let (owner, template) = (self.owner(recruiter), self.template_of(recruiter.into()));
         let held = self.timed_on(recruiter);
         let on = [Thing::from(recruiter)];
         let effects = self.economy_effects(owner, template, &[], held, &on);
-        let added: f32 = effects.iter().map(|e| e.recruit_cost).sum();
-        self.multiplier(added)
+        self.recruit_multiplier(&effects)
+    }
+
+    /// What `effects` multiply a recruit's cost by, each amount taken off
+    /// rather than added ([economy#recruit-cost]).
+    ///
+    /// [economy#recruit-cost]: ../../../docs/spec/economy.toml
+    fn recruit_multiplier(&self, effects: &[&EconomyEffect]) -> f32 {
+        let off: f32 = effects.iter().map(|e| e.recruit_cost).sum();
+        self.multiplier(-off)
     }
 
     /// A multiplier raised by `added`, kept above the rules' floor.
@@ -803,21 +809,22 @@ mod tests {
     #[test]
     fn recruiters_properties_scale_what_they_charge() {
         let mut w = economy();
-        let cheap = Id::from("handicap_easy");
-        (w.rules.economy_effects).insert(cheap.clone(), economic(&[], -0.25, false, &[]));
-        let dear = Id::from("tech_conscription");
-        (w.rules.economy_effects).insert(dear.clone(), economic(&[], 0.5, false, &["infhq"]));
+        let easy = Id::from("handicap_easy");
+        (w.rules.economy_effects).insert(easy.clone(), economic(&[], -0.25, false, &[]));
+        let conscription = Id::from("tech_conscription");
+        (w.rules.economy_effects)
+            .insert(conscription.clone(), economic(&[], 0.5, false, &["infhq"]));
         w.rules.supply_rules.multiply_floor = 0.05;
-        w.grant(1, cheap);
-        assert_eq!(w.cost(0, &truck()), 187.5);
-        // Only where the recruiter has what it needs.
-        w.grant(1, dear);
-        assert_eq!(w.cost(0, &truck()), 187.5);
-        w.rules.kinds.insert(Id::from("house"), kind(&["infhq"]));
+        w.grant(1, easy);
         assert_eq!(w.cost(0, &truck()), 312.5);
+        // Only where the recruiter has what it needs.
+        w.grant(1, conscription);
+        assert_eq!(w.cost(0, &truck()), 312.5);
+        w.rules.kinds.insert(Id::from("house"), kind(&["infhq"]));
+        assert_eq!(w.cost(0, &truck()), 187.5);
         // Never below the floor.
         let free = Id::from("free");
-        (w.rules.economy_effects).insert(free.clone(), economic(&[], -5.0, false, &[]));
+        (w.rules.economy_effects).insert(free.clone(), economic(&[], 5.0, false, &[]));
         w.grant(1, free);
         assert_eq!(w.cost(0, &truck()), 250.0 * 0.05);
         // What's paid is what's charged.

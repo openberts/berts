@@ -216,7 +216,8 @@ pub struct Economy {
 pub struct EconomyEffect {
     /// Added to the production of each thing it's on that has an economy.
     pub production: Amounts,
-    /// Added to the 1 what a recruiter charges is multiplied by.
+    /// Taken from the 1 what a recruiter charges is multiplied by, so a
+    /// positive amount is cheaper.
     pub recruit_cost: f32,
     /// Whether what it's on takes no upkeep.
     pub no_upkeep: bool,
@@ -755,14 +756,14 @@ mod tests {
                 ..EconomyEffect::default()
             })
         );
-        let cheaper = property(
+        let dearer = property(
             "[Property]\n{\n\tIDS = easy\n\
              \t[Modifier]\n\t{\n\t\ttype = MULTIPLY\n\t\tattribute = RECRUIT_COST\n\t\tamount = -0.25\n\t}\n\
              \t[Modifier]\n\t{\n\t\ttype = MULTIPLY\n\t\tattribute = health\n\t\tamount = -0.25\n\t}\n\
              \t[Modifier]\n\t{\n\t\ttype = FLAG\n\t\tmodifier_flag = NO_UPKEEP\n\t}\n}\n",
         );
-        let cheaper = effect(&cheaper).unwrap();
-        assert_eq!((cheaper.recruit_cost, cheaper.no_upkeep), (-0.25, true));
+        let dearer = effect(&dearer).unwrap();
+        assert_eq!((dearer.recruit_cost, dearer.no_upkeep), (-0.25, true));
         // What touches nothing economic isn't kept.
         let healthier = property(
             "[Property]\n{\n\tIDS = tougher\n\
