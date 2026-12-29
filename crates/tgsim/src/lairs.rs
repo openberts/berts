@@ -119,16 +119,18 @@ impl World {
         };
         let made_up = (companies.iter().filter(|c| c.offensive))
             .find_map(|c| self.make_up(b, &c.template, self.may_come_out_short(b, c)));
-        let Some((company, places)) = made_up else {
+        let Some((company, made)) = made_up else {
             return;
         };
-        if self.let_out(b, company, &places, towards).is_none() {
+        let Some(r) = self.let_out(b, company, &made, towards) else {
             return;
-        }
+        };
         self.tell_dispatched(b);
-        for place in places.into_iter().flatten() {
-            let berth = &mut self.buildings[b].airbase.hangar[place];
-            (berth.outside, berth.health) = (None, 0.0);
+        let units = &self.organizations[r].units;
+        for berth in &mut self.buildings[b].airbase.hangar {
+            if berth.outside.is_some_and(|u| units.contains(&u)) {
+                (berth.outside, berth.health) = (None, 0.0);
+            }
         }
     }
 

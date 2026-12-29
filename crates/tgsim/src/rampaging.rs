@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use tgdata::Rampage;
 
 use crate::geometry::{at_angle, distance};
-use crate::{Order, Piece, World, displacement, turn_between};
+use crate::{Order, Piece, Relation, World, displacement, turn_between};
 
 /// Seconds between a resting rampager's looks.
 const LOOK: f32 = 2.0;
@@ -183,6 +183,9 @@ impl World {
                 let Some(spot) = self.leader_stands(r, point, crate::explore::SPOT_RINGS) else {
                     continue;
                 };
+                if self.in_neutral_walls(r, spot) {
+                    continue;
+                }
                 let score = self.rampage_score(r, rampage, spot);
                 if best.is_none_or(|(_, s)| score < s) {
                     best = Some((spot, score));
@@ -193,6 +196,22 @@ impl World {
             }
         }
         None
+    }
+
+    /// Whether `point` is inside the walls line of a settlement neutral to
+    /// the organization at `r` ([rampaging#rampage-candidates]).
+    ///
+    /// [rampaging#rampage-candidates]: ../../../docs/spec/rampaging.toml
+    fn in_neutral_walls(&self, r: usize, point: [f32; 2]) -> bool {
+        let owner = self.organizations[r].owner;
+        (self.settlements.iter().enumerate()).any(|(s, settlement)| {
+            let walls = self.rules.zones.walls.get(&settlement.template);
+            let centre = self.centre_of(s).map(|c| &self.buildings[c]);
+            walls.zip(centre).is_some_and(|(walls, centre)| {
+                self.sides.relation(owner, centre.owner) == Relation::Neutral
+                    && walls.enclose(centre.position, point)
+            })
+        })
     }
 
     /// How the organization at `r` scores `point` as where to head next:
@@ -423,5 +442,26 @@ mod tests {
         );
         run_until(&mut w, 120.0, |w| !w.organizations[0].gathering);
         assert!(w.with_regiment(1));
+    }
+
+    #[test]
+    fn a_rampager_keeps_out_of_a_neutrals_walls() {
+        // `rampaging#rampage-candidates`
+        use crate::militia::tests::{enemy, garrison};
+        let mut w = garrison(0);
+        let r = enemy(&mut w, 30.0);
+        let walls = tgdata::Walls {
+            sides: 6,
+            radius: 12.0,
+        };
+        let town = w.settlements[0].template.clone();
+        w.rules.zones.walls.insert(town, walls);
+        let hall = w.buildings[crate::denizens::tests::HALL].position;
+        assert!(!w.in_neutral_walls(r, hall));
+        for p in &mut w.sides.players {
+            p.relations.fill(crate::Relation::Neutral);
+        }
+        assert!(w.in_neutral_walls(r, hall));
+        assert!(!w.in_neutral_walls(r, w.organizations[r].position));
     }
 }

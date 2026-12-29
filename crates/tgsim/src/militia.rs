@@ -585,9 +585,49 @@ pub(crate) mod tests {
             place.health = 0.0;
         }
         let members = |short| {
-            let (_, places) = w.make_up(HALL, &"guards".into(), short).unwrap();
-            places.into_iter().flatten().count()
+            let (_, made) = w.make_up(HALL, &"guards".into(), short).unwrap();
+            made.len()
         };
         assert_eq!((members(false), members(true)), (1, 2));
+    }
+
+    #[test]
+    fn those_with_no_room_in_their_places_come_out_beside_them_or_stay_in() {
+        // `settlements#company-members-placed`: the hall is 40 from the
+        // map's edge on every side.
+        let let_out = |aside: f32| {
+            let mut w = garrison(0);
+            let (mut company, made) = w.make_up(HALL, &"guards".into(), false).unwrap();
+            (company.primary, company.formations[0].offsets) =
+                (None, vec![[-aside, 0.0], [1.0, 0.0]]);
+            let r = w.let_out(HALL, company, &made, [40.0, 60.0]).unwrap();
+            (w, r)
+        };
+        let (near, r) = let_out(1.0);
+        let (edge, e) = let_out(40.5);
+        assert_eq!(
+            edge.organizations[e].position,
+            near.organizations[r].position
+        );
+        let first = &edge.units[edge.organizations[e].units[0]];
+        assert_eq!(edge.pacer_unit(e), Some(edge.organizations[e].units[0]));
+        let [x, y] = first.position;
+        assert!(edge.on_map([x, y]) && !(5.0..75.0).contains(&x), "{x} {y}");
+        let (far, f) = let_out(60.0);
+        let [lost, came] = far.organizations[f].units[..] else {
+            panic!()
+        };
+        assert!(!far.units[lost].alive() && far.units[came].alive());
+        assert_eq!(far.pacer_unit(f), Some(came));
+        let out = |p: &&crate::Berth| p.outside.is_some();
+        assert_eq!(
+            far.buildings[HALL]
+                .airbase
+                .hangar
+                .iter()
+                .filter(out)
+                .count(),
+            1
+        );
     }
 }
