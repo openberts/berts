@@ -2763,7 +2763,7 @@ impl World {
         let (exact, ways) = (unit.exact, unit.ways);
         // Going to a thing, another way there is still to that thing.
         let (onto, approaching) = (unit.course.onto, unit.approaching);
-        let there = self.got_to(u, goal, arrival_reach(exact));
+        let mut there = self.got_to(u, goal, arrival_reach(exact));
         // A stage over areas done, once it's in or beside the area, the
         // next is planned afresh. The end of a tile route cut short isn't
         // the end of a stage: planning on from there is another try.
@@ -2775,6 +2775,19 @@ impl World {
         //
         // [movement#close-exact-destination]: ../../../docs/spec/movement.toml
         let close = exact && within_strictly(self.units[u].position, goal, STRAIGHT_REACH);
+        // One with a group that's exploring may have its place moved.
+        let r = self.units[u].organization;
+        let mut goal = goal;
+        if !(there || close)
+            && ways < WAYS_TRIED
+            && self.lone(r)
+            && self.organizations[r].route_end.is_some()
+            && !self.fought_on_the_way(r, u)
+            && let Some(now) = self.place_now(r)
+        {
+            (goal, self.organizations[r].position) = (now, now);
+            there = self.got_to(u, goal, arrival_reach(exact));
+        }
         let again = (!there && ways < WAYS_TRIED)
             .then(|| match onto {
                 _ if close => Some(Route {

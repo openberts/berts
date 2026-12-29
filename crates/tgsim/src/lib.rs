@@ -745,6 +745,8 @@ pub struct Task {
     /// Where it was headed and how it was to face there when it engaged,
     /// to carry on once it's done.
     resume: Option<([f32; 2], [f32; 2])>,
+    /// Whether that was a move under way, not somewhere it already stood.
+    held_up: bool,
     /// A move it was given while standing, which it plans at its next look
     /// and until then leaves it as it was.
     pub pending: Option<Pending>,
@@ -2452,6 +2454,7 @@ digest!(Task {
     mending,
     at_work,
     resume,
+    held_up,
     pending,
     unpack_at,
     unpack_again,

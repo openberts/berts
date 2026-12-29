@@ -940,7 +940,7 @@ impl World {
 
     /// Stops an organization that's just engaged where it stands, in its combat
     /// formation facing `enemy`, to carry on where it was going afterwards.
-    fn hold(&mut self, r: usize, enemy: Piece) {
+    pub(crate) fn hold(&mut self, r: usize, enemy: Piece) {
         let here = self.standing_point(r);
         let there = self.middle(enemy);
         let organization = &mut self.organizations[r];
@@ -955,6 +955,7 @@ impl World {
                 |p| (p.to, p.facing),
             );
             organization.task.resume = Some(sent);
+            organization.task.held_up = organization.route_end.is_some();
         }
         let facing = heading(here, there);
         let facing = facing.unwrap_or(organization.facing);
@@ -987,7 +988,7 @@ impl World {
 
     /// Sends an organization that's no longer engaged on its way again, in the
     /// formation it was put in, or after the enemy it's pursuing.
-    fn disengage(&mut self, r: usize) {
+    pub(crate) fn disengage(&mut self, r: usize) {
         if let Order::Pursue(enemy) = self.organizations[r].order {
             // A guard goes back at its intruder in formation, never chasing.
             let guard = self.organizations[r].task.guard.is_some();
@@ -1004,7 +1005,12 @@ impl World {
             return;
         }
         match self.organizations[r].task.resume.take() {
-            Some((target, facing)) => self.send(r, target, facing),
+            Some((target, facing)) => {
+                let held_up = std::mem::take(&mut self.organizations[r].task.held_up);
+                let now = held_up.then(|| self.place_now(r)).flatten();
+                let target = now.unwrap_or(target);
+                self.send(r, target, facing)
+            }
             None if self.organizations[r].mind == crate::Mind::Exhausted => self.rest_exhausted(r),
             None => self.take_places(r),
         }
