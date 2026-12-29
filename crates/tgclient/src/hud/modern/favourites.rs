@@ -3,14 +3,12 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use bevy::ui_widgets::Button;
 
 use super::actions::{GAP, PAD};
 use super::object_display::SIZE;
 use crate::actions::Shown;
 use crate::company_editor;
 use crate::favourites::{self, Bar, Favourite, FavouriteButton, Looks, Picture};
-use crate::intent::{Asks, LeftOnly};
 use crate::ui::{self, Blocks, Edge, Shade, Surface};
 
 /// A button's border, and the size of the small pictures on it.
@@ -69,11 +67,8 @@ pub fn spawn(mut commands: Commands, looks: Option<Res<Looks>>) {
 /// The button for the favourite in `slot`: its icon over the small ones.
 fn button(bar: &mut ChildSpawnerCommands, looks: &Looks, slot: usize) {
     let ([_, _], [columns, _]) = looks.corner(0);
-    bar.spawn((
+    let mut button = bar.spawn((
         FavouriteButton(slot),
-        Asks::new(favourites::asks(slot)),
-        LeftOnly,
-        Button,
         Hovered::default(),
         Node {
             flex_direction: FlexDirection::Column,
@@ -85,8 +80,9 @@ fn button(bar: &mut ChildSpawnerCommands, looks: &Looks, slot: usize) {
         },
         Surface::Slot,
         Edge::Clear,
-    ))
-    .with_children(|button| {
+    ));
+    favourites::draws(&mut button, slot);
+    button.with_children(|button| {
         button.spawn((
             Picture { slot, role: None },
             Shade::Full,

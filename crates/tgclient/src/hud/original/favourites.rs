@@ -7,14 +7,12 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
-use bevy::ui_widgets::Button;
 use tgdata::widgets::{Rect, ViewElement, Widget};
 
 use super::{Drawer, Step, holding, moved, object, on_screen, placed_in, reach};
 use crate::actions::Shown;
 use crate::company_editor;
 use crate::favourites::{self, Bar, FavouriteButton, Looks, Picture};
-use crate::intent::{Asks, LeftOnly};
 use crate::ui::Blocks;
 
 /// The bar, ready to spawn: its place on the layouts' screen, and its
@@ -125,15 +123,13 @@ impl Built {
             }
             for (slot, &at) in self.buttons.iter().enumerate() {
                 let own = moved(at, -at.left, -at.top);
-                bar.spawn((
+                let mut button = bar.spawn((
                     FavouriteButton(slot),
-                    Asks::new(favourites::asks(slot)),
-                    LeftOnly,
                     placed_in(at, self.at),
-                    Button,
                     Hovered::default(),
-                ))
-                .with_children(|button| {
+                ));
+                favourites::draws(&mut button, slot);
+                button.with_children(|button| {
                     let held = Held {
                         slot,
                         by: self.pressed,
