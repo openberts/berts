@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use tgdata::Id;
 use tgsim::World;
 
+use super::Place;
 use crate::ui;
 
 /// What scripts call the buttons of things shown in a row, by `of` and
@@ -52,6 +53,33 @@ pub(crate) fn card_button_called(sim: &tgsim::World, r: usize) -> String {
 /// interface, as [`named`] tells them apart.
 pub(crate) fn queue_called(templates: &[String]) -> Vec<Option<String>> {
     named("object.queued", templates.iter().map(|t| Some(t.as_str())))
+}
+
+/// What scripts call each of an HQ's `places`, by what's in it: an
+/// organization by its id, and what's on its way, which has none yet, by
+/// its template. What's queued is in `building`'s queue.
+pub(crate) fn places_called(
+    sim: &World,
+    places: &[Place],
+    building: Option<usize>,
+) -> Vec<Option<String>> {
+    let template = |place: &Place| -> Option<&str> {
+        match (*place, building) {
+            (Place::Queued(n), Some(b)) => {
+                let queued = sim.buildings[b].queue.get(n);
+                queued.map(|c| c.template().as_str())
+            }
+            (Place::Flown(d), _) => Some(sim.deliveries[d].template.as_str()),
+            _ => None,
+        }
+    };
+    let mut names = named("object.slot", places.iter().map(template));
+    for (name, place) in names.iter_mut().zip(places) {
+        if let Place::Organization(r) = *place {
+            *name = Some(format!("object.slot.{}", sim.organizations[r].id));
+        }
+    }
+    names
 }
 
 /// An organization's name as the game gives it: the one its map gives it, else

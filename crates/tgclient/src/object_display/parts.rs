@@ -3,17 +3,16 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::ui_widgets::Button;
 use tgdata::{GameData, Id};
 use tgrender::overlay::BannerImages;
 use tgsim::{Relation, Target, World};
 
 use super::cards::{captain, lone};
-use super::names::{building_name, named, organization_name};
+use super::names::{building_name, organization_name};
 use super::portrait::PORTRAIT_LIGHT;
 use super::{
-    Actor, Detail, EMPTY_SLOT, Fill, Looks, Mode, NEUTRAL, Pick, Place, Queued, Recruiter, Says,
-    Status, cancel, centres, pick, says,
+    Actor, Detail, EMPTY_SLOT, Fill, Looks, Mode, NEUTRAL, Part, Place, Recruiter, Says, Status,
+    centres, draws, says,
 };
 use crate::marks::tint;
 use crate::ui::{self, Hint};
@@ -61,49 +60,36 @@ pub(crate) enum Holding {
         picture: Option<Handle<Image>>,
     },
     /// An organization on its way by air: its picture, and the aircraft
-    /// bringing it, by index into the sim's deliveries and as the
-    /// organization it's selected as.
-    Flown(Option<Handle<Image>>, usize, Option<usize>),
+    /// bringing it, by index into the sim's deliveries.
+    Flown(Option<Handle<Image>>, usize),
     /// Nothing, saying so.
     Empty(String),
 }
 
 impl Holding {
-    /// What the `i`th place's card does: an organization's selects it, a
-    /// commission's calls it off, and the others say what they hold.
-    pub(crate) fn hook(&self, card: &mut EntityCommands, name: Option<&String>) {
-        if let Some(name) = name {
-            card.insert(ui::called(name.clone()));
-        }
-        match self {
-            &Holding::Organization(r) => {
-                let of = says(Says::Organization(r));
-                card.insert((Button, Pick(r), of, Pickable::default()))
-                    .observe(pick);
-                centres(card, Says::Organization(r));
-            }
-            &Holding::Queued {
+    /// Has `card` be the `i`th place: it says what's there, and draws the
+    /// control for it where there's anything.
+    pub(crate) fn hook(&self, card: &mut EntityCommands, i: usize) {
+        let of = match *self {
+            Holding::Organization(r) => Says::Organization(r),
+            Holding::Queued {
                 building, place, ..
-            } => {
-                let of = Says::Queued {
-                    of: Recruiter::Building(building),
-                    place,
-                    held: true,
-                };
-                let queued = Queued(Recruiter::Building(building), place);
-                card.insert((Button, queued, says(of), Pickable::default()))
-                    .observe(cancel);
-            }
-            &Holding::Flown(_, d, plane) => {
-                card.insert((Button, says(Says::Delivery(d)), Pickable::default()));
-                if let Some(r) = plane {
-                    card.insert(Pick(r)).observe(pick);
-                }
-                centres(card, Says::Delivery(d));
-            }
-            Holding::Empty(said) => {
+            } => Says::Queued {
+                of: Recruiter::Building(building),
+                place,
+                held: true,
+            },
+            Holding::Flown(_, d) => Says::Delivery(d),
+            Holding::Empty(ref said) => {
                 card.insert((Hint(said.clone()), Pickable::default()));
+                return;
             }
+        };
+        card.insert(says(of));
+        draws(card, Part::Place(i));
+        // One that's waiting is nowhere to look at.
+        if !matches!(of, Says::Queued { .. }) {
+            centres(card, of);
         }
     }
 }
@@ -238,33 +224,6 @@ impl Shows<'_> {
             .collect()
     }
 
-    /// What scripts call each of an HQ's places, by what's in it: an
-    /// organization by its id, and what's on its way, which has none yet,
-    /// by its template.
-    pub(crate) fn place_names(
-        &self,
-        places: &[Place],
-        building: Option<usize>,
-    ) -> Vec<Option<String>> {
-        let template = |place: &Place| -> Option<&str> {
-            match (*place, building) {
-                (Place::Queued(n), Some(b)) => self.sim.buildings[b]
-                    .queue
-                    .get(n)
-                    .map(|c| c.template().as_str()),
-                (Place::Flown(d), _) => Some(self.sim.deliveries[d].template.as_str()),
-                _ => None,
-            }
-        };
-        let mut names = named("object.slot", places.iter().map(template));
-        for (name, place) in names.iter_mut().zip(places) {
-            if let Place::Organization(r) = *place {
-                *name = Some(format!("object.slot.{}", self.sim.organizations[r].id));
-            }
-        }
-        names
-    }
-
     /// What an HQ's place shows, holding `place`, of `building`'s queue.
     pub(crate) fn held(&mut self, place: Place, building: Option<usize>) -> Holding {
         match (place, building) {
@@ -282,9 +241,7 @@ impl Shows<'_> {
             (Place::Flown(d), _) => {
                 let template = self.sim.deliveries[d].template.to_string();
                 let picture = self.picture(&template);
-                let plane = self.sim.deliveries[d].plane;
-                let plane = plane.map(|u| self.sim.units[u].organization);
-                Holding::Flown(picture, d, plane)
+                Holding::Flown(picture, d)
             }
             _ => Holding::Empty(self.looks.said(EMPTY_SLOT)),
         }
@@ -339,9 +296,8 @@ pub(crate) trait Parts<'a> {
     /// The name over the owner, and where it has `properties`, its icons.
     fn title(&mut self, name: String, owner: u32, properties: bool);
     /// The portrait of `template`, over a bar filled as `fill` says, both
-    /// giving `of`'s tooltip, a click on the portrait showing `alone` on
-    /// its own.
-    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>);
+    /// giving `of`'s tooltip.
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says);
     /// `target`'s weapons, each its icon with its main damage by it.
     fn attacks(&mut self, target: Target);
     /// The shield, with `target`'s defence by it, whose `template` gives
@@ -377,11 +333,7 @@ pub(crate) trait Parts<'a> {
             Mode::Company(Actor::Organization(r)) => self.organization(*r),
             Mode::Company(Actor::Building(b)) => {
                 let b = *b;
-                // A Division HQ's building, its captain, shows on its own
-                // from its portrait.
-                let sim = self.shows().sim;
-                let captain = sim.buildings[b].unpacked_from.filter(|&r| !lone(sim, r));
-                self.structure(b, captain.map(|_| Target::Building(b)));
+                self.structure(b);
                 // An HQ unpacked from an organization shows its banner.
                 if let Some(r) = self.shows().sim.buildings[b].unpacked_from {
                     self.flag(r);
@@ -398,7 +350,7 @@ pub(crate) trait Parts<'a> {
             }
             Mode::Settlement => {}
         }
-        if matches!(mode, Mode::Company(Actor::Organization(_)) | Mode::Group(_)) {
+        if mode.chooses_formation() {
             self.formation_buttons();
         }
     }
@@ -414,7 +366,7 @@ pub(crate) trait Parts<'a> {
                 let template = flare.template.clone();
                 let name = (self.shows().looks.names.get(&template).cloned()).unwrap_or_default();
                 self.title(name, flare.owner, true);
-                self.portrait(template.as_str(), None, Says::Flare(id), None);
+                self.portrait(template.as_str(), None, Says::Flare(id));
             }
             return;
         }
@@ -426,7 +378,7 @@ pub(crate) trait Parts<'a> {
                 (Target::Unit(captain), unit, own, Status::Organization(r))
             }
             Actor::Building(b) => {
-                self.structure(b, None);
+                self.structure(b);
                 let template = sim.buildings[b].template.clone();
                 // Selected, an HQ's building is its organization's; a
                 // Division HQ's is on its own only from its portrait.
@@ -447,7 +399,7 @@ pub(crate) trait Parts<'a> {
                     .cloned()
                     .unwrap_or_default();
                 self.title(name, sim.organizations[r].owner, true);
-                self.portrait(template.as_str(), Some(Fill::Unit(u)), Says::Unit(u), None);
+                self.portrait(template.as_str(), Some(Fill::Unit(u)), Says::Unit(u));
                 (Target::Unit(u), template, None, Status::Unit(u))
             }
         };
@@ -482,12 +434,9 @@ pub(crate) trait Parts<'a> {
         let owner = shows.sim.organizations[r].owner;
         let captain = captain(shows.sim, shows.looks, r);
         let template = shows.sim.units[captain].template.clone();
-        // An organization's shows its captain on its own; a lone unit's is
-        // already the whole selection, so clicking it does nothing.
-        let alone = (!lone(shows.sim, r)).then_some(Target::Unit(captain));
         self.title(name, owner, true);
         let of = Says::Unit(captain);
-        self.portrait(template.as_str(), Some(Fill::Unit(captain)), of, alone);
+        self.portrait(template.as_str(), Some(Fill::Unit(captain)), of);
         captain
     }
 
@@ -508,9 +457,8 @@ pub(crate) trait Parts<'a> {
     }
 
     /// A building's name and owner, and its picture over its health and,
-    /// for a relay, its stockpile; a click on the picture shows `alone`
-    /// on its own.
-    fn structure(&mut self, b: usize, alone: Option<Target>) {
+    /// for a relay, its stockpile.
+    fn structure(&mut self, b: usize) {
         let shows = self.shows();
         let building = &shows.sim.buildings[b];
         let (template, owner) = (building.template.clone(), building.owner);
@@ -521,7 +469,6 @@ pub(crate) trait Parts<'a> {
             template.as_str(),
             Some(Fill::Building(b)),
             Says::Building(b),
-            alone,
         );
         if stockpile {
             self.stockpile(b);
@@ -540,24 +487,6 @@ pub(super) fn shows_stockpile(sim: &World, b: usize) -> bool {
 mod tests {
     use super::*;
     use crate::object_display::tests::unpacked_hq;
-
-    #[test]
-    fn an_hq_place_held_by_a_transport_selects_the_transport() {
-        let mut app = App::new();
-        let hook = |mut commands: Commands| {
-            for holding in [
-                Holding::Flown(None, 0, Some(3)),
-                Holding::Flown(None, 1, None),
-            ] {
-                holding.hook(&mut commands.spawn_empty(), None);
-            }
-        };
-        app.add_systems(Update, hook);
-        app.update();
-        let world = app.world_mut();
-        let picks: Vec<usize> = (world.query::<&Pick>().iter(world)).map(|p| p.0).collect();
-        assert_eq!(picks, [3]);
-    }
 
     #[test]
     fn a_relay_shows_its_stockpile_once_its_unpacked() {

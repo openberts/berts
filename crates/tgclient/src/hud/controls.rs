@@ -1,8 +1,8 @@
 //! The controls of the match's panels, for either interface to draw: the
-//! control panel's buttons, the idle buttons, the command grid, the group
-//! strip and the special operations. Each asks for what its key does, so
-//! what it does is wherever that's answered, and it's kept here as chosen,
-//! as disabled and as hidden as the match has it.
+//! control panel's buttons, the idle buttons, the command grid, the object
+//! display, the group strip and the special operations. Each asks for what
+//! its key does, so what it does is wherever that's answered, and it's kept
+//! here as chosen, as disabled and as hidden as the match has it.
 //!
 //! They're there whichever interface is up, though an interface needn't
 //! draw them all, or always.
@@ -12,9 +12,10 @@ use bevy::ui::InteractionDisabled;
 
 use crate::components::{Control, ControlOf};
 use crate::displays::{Displays, PANELS, Panel};
-use crate::drawn::{self, Draws};
+use crate::drawn;
 use crate::idle::Idle;
 use crate::intent::Asks;
+use crate::object_display::ObjectControls;
 use crate::ui::{Chosen, layer};
 use crate::{Loaded, Local, Screen, Sim, actions, chat, clock, control_groups, keys, special_ops};
 
@@ -196,8 +197,8 @@ fn describe(
     let panels = PANELS.map(HudControl::Panel);
     panel(buttons.into_iter().chain(panels).map(plain).collect());
     panel(Idle::ALL.map(HudControl::Idle).map(plain).into());
-    // Which offers its own.
-    let menu = panel(Vec::new());
+    // Which offer their own.
+    let (menu, object) = (panel(Vec::new()), panel(Vec::new()));
     panel(
         (0..control_groups::GROUPS)
             .map(HudControl::Group)
@@ -211,6 +212,8 @@ fn describe(
     };
     panel(operations.map(operation).collect());
     commands.entity(menu).insert(actions::ActionMenu);
+    commands.entity(object).insert(ObjectControls);
+    crate::formations::describe(&mut commands, object);
 }
 
 /// How a [`HudControl`] stands.
@@ -270,32 +273,26 @@ fn keep(
 
 /// Hides the panels for as long as the letterbox hides the interface. The
 /// curtains hide what's drawn only while a frame is, which would leave the
-/// controls there to use in between.
+/// controls there to use in between. The object display's are hidden too
+/// while the favourites bar is in its place.
 fn hide(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
-    mut panels: Query<&mut Visibility, With<HudPanel>>,
+    shown: Option<Res<actions::Shown>>,
+    mut panels: Query<(&mut Visibility, Has<ObjectControls>), With<HudPanel>>,
 ) {
     let up = crate::curtains::interface_up(sim, fixed);
-    for mut visibility in &mut panels {
-        visibility.set_if_neq(crate::ui::visible(up));
+    let favourites = shown.is_some_and(|s| s.favourites.is_some());
+    for (mut visibility, object) in &mut panels {
+        let there = up && !(object && favourites);
+        visibility.set_if_neq(crate::ui::visible(there));
     }
 }
 
 /// Has `button`, being spawned, draw the match's `which` control, and use
 /// it when pressed.
 pub(crate) fn draws(button: &mut EntityCommands, which: HudControl) {
-    button.queue(move |mut button: EntityWorldMut| {
-        let control = button.world_scope(|world| {
-            let mut controls = world.query::<(Entity, &HudControl)>();
-            let mut found = controls.iter(world).filter(|&(_, c)| *c == which);
-            found.next().map(|(entity, _)| entity)
-        });
-        match control {
-            Some(control) => _ = button.insert(Draws(control)).observe(drawn::presses),
-            None => warn!("the match has no {which:?} for the interface to draw"),
-        }
-    });
+    drawn::draws_the(button, which);
 }
 
 #[cfg(test)]

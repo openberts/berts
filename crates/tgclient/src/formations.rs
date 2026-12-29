@@ -1,16 +1,19 @@
 //! The formation buttons: one for each
 //! formation the player's selected organizations can be switched to,
-//! top to bottom, the one they're in lit. Each interface draws the
-//! buttons as [`FormationButton`]s; what they offer, which is lit and what
-//! a press does is worked out here, for either.
+//! top to bottom, the one they're in lit. What they offer, which is lit
+//! and what a press does is worked out here, with a control for each that
+//! either interface draws as a [`FormationButton`].
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use tgdata::Id;
 
-use crate::intent::Intent;
+use crate::components::{Control, ControlOf};
+use crate::drawn::Draws;
+use crate::intent::{Asks, Intent, LeftOnly, NotLeft};
+use crate::object_display::Showing;
 use crate::orders::Orders;
-use crate::ui::{Edge, Hint, Marked, Shade, Surface};
+use crate::ui::{Chosen, Edge, Hint, Marked, Shade, Surface};
 use crate::{Loaded, Local, Selection, Sim};
 
 /// What the hotkey files call the buttons beside one organization's
@@ -33,9 +36,60 @@ pub fn button(n: usize, several: bool) -> String {
     format!("{display}_{n}")
 }
 
+/// The control of the formation offered at this place from the top.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Formation(usize);
+
+/// Describes the controls, on `component`, hidden until there are
+/// formations to offer.
+pub(crate) fn describe(commands: &mut Commands, component: Entity) {
+    for n in 0..MOST {
+        let control = (Control::new("", ""), ControlOf(component), Formation(n));
+        let stands = (Asks::new(button(n, false)), Chosen(false));
+        commands.spawn((control, stands, Visibility::Hidden));
+    }
+}
+
+/// Keeps the controls as [`Formations`] has them, there while the display
+/// up is one with formations beside it.
+pub(crate) fn offer(
+    formations: Res<Formations>,
+    showing: Res<Showing>,
+    looks: Res<crate::object_display::Looks>,
+    mut controls: Query<(
+        &Formation,
+        &mut Control,
+        &mut Asks,
+        &mut Chosen,
+        &mut Visibility,
+    )>,
+) {
+    let mode = showing.now.as_ref().map(|(mode, _)| mode);
+    let beside = mode.is_some_and(|mode| mode.chooses_formation());
+    for (&Formation(n), mut control, mut asks, mut chosen, mut shown) in &mut controls {
+        let formation = formations.offered.get(n).filter(|_| beside);
+        shown.set_if_neq(crate::ui::visible(formation.is_some()));
+        let Some(formation) = formation else {
+            continue;
+        };
+        let id = format!("formation.{}", crate::ui::slug(formation.as_str()));
+        let look = looks.formation_looks.get(formation);
+        let words = look.map_or(formation.as_str(), |l| l.name.as_str());
+        control.set_if_neq(Control::new(id, words));
+        asks.set_if_neq(Asks::new(button(n, formations.several)));
+        chosen.set_if_neq(Chosen(formations.lit.as_ref() == Some(formation)));
+    }
+}
+
+/// Has `button`, being spawned, draw the control at the `n`th place from
+/// the top. [`on_press`] and [`on_activate`] say when it's used.
+pub(crate) fn draws(button: &mut EntityCommands, n: usize) {
+    crate::drawn::pictures(button, Formation(n));
+}
+
 /// A formation button of either interface, by its place from the top.
 #[derive(Component)]
-#[require(Hint = Hint(String::new()), Marked, Hovered)]
+#[require(Hint = Hint(String::new()), Marked, Hovered, LeftOnly)]
 pub struct FormationButton(pub usize);
 
 /// The `n`th [`FormationButton`] from the top, hidden until there's a
@@ -73,18 +127,21 @@ pub fn on_press(
     }
 }
 
-/// Asks for a formation button's formation when it's activated other than
-/// by the pointer it was pressed with, such as by the driver.
+/// The formation buttons the left mouse button may have pressed.
+type LeftPressed = (With<FormationButton>, Without<NotLeft>);
+
+/// Uses a formation button's control when it's activated other than by the
+/// pointer it was pressed with, such as by the keyboard.
 pub fn on_activate(
     activate: On<bevy::ui_widgets::Activate>,
-    buttons: Query<(&FormationButton, Has<Held>)>,
-    formations: Res<Formations>,
-    mut intents: MessageWriter<Intent>,
+    buttons: Query<(&Draws, Has<Held>), LeftPressed>,
     mut commands: Commands,
 ) {
     match buttons.get(activate.entity) {
         Ok((_, true)) => _ = commands.entity(activate.entity).remove::<Held>(),
-        Ok((place, false)) => _ = intents.write(Intent(button(place.0, formations.several))),
+        Ok((&Draws(entity), false)) => {
+            commands.trigger(bevy::ui_widgets::Activate { entity });
+        }
         Err(_) => {}
     }
 }
@@ -373,26 +430,6 @@ pub(crate) fn told(
     lines.join("\n")
 }
 
-/// Names each interface's formation buttons by the formation they offer;
-/// one offering none goes without. A HUD may take a button down the same
-/// frame.
-pub fn name(
-    formations: Res<Formations>,
-    buttons: Query<(Entity, &FormationButton, Option<&crate::ui::ButtonId>)>,
-    mut commands: Commands,
-) {
-    for (button, place, called) in &buttons {
-        let name = (formations.offered.get(place.0))
-            .map(|f| format!("formation.{}", crate::ui::slug(f.as_str())));
-        match (name, called) {
-            (Some(name), Some(called)) if name == called.0 => {}
-            (Some(name), _) => _ = commands.entity(button).try_insert(crate::ui::called(name)),
-            (None, Some(_)) => _ = commands.entity(button).try_remove::<crate::ui::ButtonId>(),
-            (None, None) => {}
-        }
-    }
-}
-
 type Parts<'a> = (
     &'a FormationButton,
     &'a Hovered,
@@ -625,6 +662,68 @@ mod tests {
             Some("column")
         );
         assert_eq!(formation(&mut app), 1);
+    }
+
+    #[test]
+    fn each_formation_offered_is_a_control_while_the_display_has_them() {
+        use crate::components;
+        use crate::object_display::{Actor, Detail, Mode};
+        use bevy::ui_widgets::Activate;
+        let show = |mode| Showing {
+            now: Some((mode, Detail::default())),
+            icons_only: false,
+        };
+        let mut app = App::new();
+        app.insert_resource(Sim(with(&["assault", "column"], &["line"])))
+            .insert_resource(Local(Some(1)))
+            .insert_resource(Selection::Organizations(vec![0]))
+            .insert_resource(show(Mode::Company(Actor::Organization(0))))
+            .init_resource::<crate::object_display::Looks>()
+            .init_resource::<Formations>()
+            .add_message::<Intent>()
+            .add_observer(crate::intent::send)
+            .add_observer(on_activate)
+            .add_systems(Update, (light, offer).chain());
+        let root = app.world_mut().spawn(Node::default()).id();
+        describe(&mut app.world_mut().commands(), root);
+        app.world_mut().flush();
+        app.update();
+        let ids = |app: &mut App| {
+            let listed = components::list(app.world_mut()).into_iter();
+            listed.map(|c| (c.id, c.chosen)).collect::<Vec<_>>()
+        };
+        let offered = [
+            ("formation.assault".to_string(), true),
+            ("formation.column".to_string(), false),
+        ];
+        assert_eq!(ids(&mut app), offered);
+        let asked = |app: &mut App| {
+            let mut asked = app.world_mut().resource_mut::<Messages<Intent>>();
+            asked.drain().map(|i| i.0).collect::<Vec<_>>()
+        };
+        components::activate(app.world_mut(), "formation.column").unwrap();
+        assert_eq!(asked(&mut app), ["CompanyFormationButtons_1"]);
+        // What's drawn uses it too, but not again as the mouse that pressed
+        // it lets go, nor for another mouse button.
+        let mut commands = app.world_mut().commands();
+        let mut button = commands.spawn(FormationButton(1));
+        draws(&mut button, 1);
+        let button = button.id();
+        app.world_mut().flush();
+        let activate = |app: &mut App| {
+            app.world_mut().trigger(Activate { entity: button });
+            app.world_mut().flush();
+            asked(app)
+        };
+        assert_eq!(activate(&mut app), ["CompanyFormationButtons_1"]);
+        app.world_mut().entity_mut(button).insert(Held);
+        assert!(activate(&mut app).is_empty());
+        app.world_mut().entity_mut(button).insert(NotLeft);
+        assert!(activate(&mut app).is_empty());
+        // One of its units on its own has none beside it.
+        app.insert_resource(show(Mode::SimpleActor(Actor::Unit(0, 0))));
+        app.update();
+        assert!(ids(&mut app).is_empty());
     }
 
     #[test]

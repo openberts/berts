@@ -32,6 +32,7 @@
 
 mod cards;
 mod choosing;
+mod controls;
 mod ledger;
 mod names;
 mod parts;
@@ -44,7 +45,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
+use bevy::ui_widgets::Activate;
 use tgdata::{Id, PropertyLook};
 use tgrender::portrait::Stage;
 use tgsim::{Pause, Target, World};
@@ -56,11 +57,9 @@ pub(crate) use cards::MakeUp;
 pub(crate) use cards::{captain, card_groups, card_places, lone, newest_first, small_bars};
 pub use choosing::choose;
 use choosing::formation_property;
+pub(crate) use controls::{ObjectControls, Part, describe, draws};
 pub(crate) use ledger::economy_line;
-pub(crate) use names::{
-    PORTRAIT_CALLED, building_name, card_button_called, numbered, organization_called,
-    organization_name, queue_called, unit_called,
-};
+pub(crate) use names::{building_name, numbered, organization_name};
 pub(crate) use parts::{Holding, Parts, Shows, ShowsFrom};
 use portrait::PORTRAIT_DENSITY;
 pub(crate) use portrait::{MatchSun, PORTRAIT, PORTRAIT_BOX, PORTRAIT_IN};
@@ -204,6 +203,12 @@ impl Mode {
             Mode::Settlement | Mode::Group(_) => None,
         }
     }
+
+    /// Whether there are formations beside it to choose between, for what
+    /// has them.
+    pub(crate) fn chooses_formation(&self) -> bool {
+        matches!(self, Mode::Company(Actor::Organization(_)) | Mode::Group(_))
+    }
 }
 
 /// What a display of one thing shows.
@@ -225,35 +230,21 @@ pub(crate) enum Actor {
 #[derive(Resource, Default)]
 pub struct ShownAlone(pub(crate) Option<(usize, Target)>);
 
-/// A part that turns the display to a unit, or a Division HQ's
+/// A control that turns the display to a unit, or a Division HQ's
 /// building, on its own, with what's selected left as it is.
 #[derive(Component, Clone, Copy)]
 pub struct ShowAlone(pub(crate) Target);
 
-/// Makes `part` the button called `id`, which shows `of` on its own, or
-/// with none, does nothing, as clicking what's already the whole
-/// selection does.
-pub(crate) fn shows_alone(part: &mut EntityCommands, of: Option<Target>, id: &str) {
-    part.insert((Button, ui::called(id), Pickable::default()));
-    if let Some(of) = of {
-        part.insert(ShowAlone(of)).observe(show_alone);
-    }
-}
-
-/// A portrait or a unit's card clicked with the left button: shows its
-/// unit or building on its own, if that's still its organization's and
-/// the organization, or the building, alone is selected.
+/// A portrait or a unit's card used: shows its unit or building on its own,
+/// if that's still its organization's and the organization, or the
+/// building, alone is selected.
 pub(crate) fn show_alone(
     activate: On<Activate>,
     parts: Query<&ShowAlone>,
-    mouse: Res<ButtonInput<MouseButton>>,
     sim: Res<Sim>,
     selection: Res<Selection>,
     mut alone: ResMut<ShownAlone>,
 ) {
-    if !left(&mouse) {
-        return;
-    }
     let Ok(&ShowAlone(of)) = parts.get(activate.entity) else {
         return;
     };
@@ -266,33 +257,18 @@ pub(crate) fn show_alone(
     }
 }
 
-/// Whether a button's activation now is the left mouse button's, or
-/// the driver's or a key's: a button activates on any mouse button, and
-/// the display's act on the left alone.
-fn left(mouse: &ButtonInput<MouseButton>) -> bool {
-    !mouse.any_just_released([MouseButton::Right, MouseButton::Middle])
-}
-
-/// A part that gives Command All for the organization at its index: the
+/// A control that gives Command All for the organization at its index: the
 /// selection becomes every organization of its HQ, or of it as one.
 #[derive(Component, Clone, Copy)]
 pub struct CommandsAll(pub(crate) usize);
 
-/// Makes `part` the button called `object.banner`, which gives Command
-/// All for the organization at `r`.
-pub(crate) fn commands_all(part: &mut EntityCommands, r: usize) {
-    let button = (Button, ui::called("object.banner"), Pickable::default());
-    part.insert((button, CommandsAll(r))).observe(command_all);
-}
-
-/// A banner of the player's own clicked with the left button: selects
+/// A banner of the player's own used: selects
 /// every organization attached to the HQ its organization is, or is
 /// attached to; one with no HQ is left as it is. Another side's isn't
 /// commanded, and would give away where its others stand.
 fn command_all(
     activate: On<Activate>,
     parts: Query<&CommandsAll>,
-    mouse: Res<ButtonInput<MouseButton>>,
     sim: Res<Sim>,
     local: Res<Local>,
     mut selection: ResMut<Selection>,
@@ -300,9 +276,6 @@ fn command_all(
     let Ok(&CommandsAll(r)) = parts.get(activate.entity) else {
         return;
     };
-    if !left(&mouse) {
-        return;
-    }
     if local.0 != Some(sim.0.organizations[r].owner) {
         return;
     }
@@ -841,17 +814,16 @@ pub(crate) fn picture_node(picture: Option<Handle<Image>>) -> ImageNode {
     ImageNode::new(picture.unwrap_or_default())
 }
 
-/// An organization's card clicked: selects it alone, in place of any
+/// An organization's card used: selects it alone, in place of any
 /// building, or takes it out of the selection if it's in it and the click
 /// is one that [adds](crate::commanding::queuing).
 pub(crate) fn pick(
     activate: On<Activate>,
     cards: Query<&Pick>,
-    mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut selection: ResMut<Selection>,
 ) {
-    let (Ok(&Pick(r)), true) = (cards.get(activate.entity), left(&mouse)) else {
+    let Ok(&Pick(r)) = cards.get(activate.entity) else {
         return;
     };
     if crate::commanding::queuing(&keys) && selection.organizations().contains(&r) {
@@ -861,18 +833,14 @@ pub(crate) fn pick(
     }
 }
 
-/// One of a building's or unit's commissions clicked: calls it off.
+/// One of a building's or unit's commissions used: calls it off.
 pub(crate) fn cancel(
     activate: On<Activate>,
     places: Query<&Queued>,
-    mouse: Res<ButtonInput<MouseButton>>,
     local: Res<Local>,
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
 ) {
-    if !left(&mouse) {
-        return;
-    }
     if let (Ok(&Queued(of, place)), Some(player)) = (places.get(activate.entity), local.0) {
         // By id, as what's at that place may change before it's carried out.
         if let Some(c) = of.queue(&sim.0).get(place) {
@@ -890,7 +858,6 @@ mod tests {
         let clicked = |selected: Selection, card: usize, key: Option<KeyCode>| {
             let mut app = App::new();
             app.insert_resource(selected)
-                .init_resource::<ButtonInput<MouseButton>>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .add_observer(pick);
             if let Some(key) = key {

@@ -2,10 +2,11 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::Activate;
 use tgdata::CommandId;
 
-use crate::intent::{Intent, LeftOnly, NotLeft};
+use crate::components::Control;
+use crate::intent::{LeftOnly, NotLeft};
+use crate::object_display::Part;
 use crate::ui::{Hint, Marked};
 use crate::{Local, Sim};
 
@@ -60,6 +61,12 @@ pub fn card_order(sim: &tgsim::World, player: Option<u32>, r: usize) -> Option<C
     }
 }
 
+/// What pressing the button under the card of the organization at `r` asks
+/// for.
+pub(crate) fn card_asks(sim: &tgsim::World, r: usize) -> String {
+    format!("{CARD_BUTTON} {}", sim.organizations[r].id)
+}
+
 /// The button under a regiment's card, of either interface, for the
 /// organization at this index.
 #[derive(Component)]
@@ -77,6 +84,28 @@ impl AimedFor {
         match self.0 {
             Some(r) => vec![r],
             None => selected.to_vec(),
+        }
+    }
+}
+
+/// Has the control under each regiment's card be there while it has an
+/// order to give, and say which.
+pub(crate) fn offer_card_orders(
+    sim: Res<Sim>,
+    local: Res<Local>,
+    looks: Res<Looks>,
+    mut controls: Query<(&Part, &mut Control, &mut Visibility)>,
+) {
+    for (part, mut control, mut shown) in &mut controls {
+        let &Part::CardOrder(r) = part else {
+            continue;
+        };
+        let order = card_order(&sim.0, local.0, r);
+        shown.set_if_neq(crate::ui::visible(order.is_some()));
+        if let Some(look) = order.and_then(|o| o.look(&looks))
+            && control.words != look.name
+        {
+            control.words.clone_from(&look.name);
         }
     }
 }
@@ -105,12 +134,11 @@ pub fn show_card_buttons(
     }
 }
 
-/// Notes whether it was the left mouse button that went down on a
-/// [`CardButton`], or another that's [`LeftOnly`].
-#[allow(clippy::type_complexity)]
+/// Notes whether it was the left mouse button that went down on a button
+/// that's [`LeftOnly`].
 pub fn hold_card_button(
     press: On<PointerPress>,
-    buttons: Query<(), Or<(With<CardButton>, With<LeftOnly>)>>,
+    buttons: Query<(), With<LeftOnly>>,
     mut commands: Commands,
 ) {
     if buttons.contains(press.entity) {
@@ -136,22 +164,6 @@ pub fn let_go_card_buttons(
     }
 }
 
-/// Asks for a [`CardButton`]'s order as it's activated, unless by a mouse
-/// button other than the left, which gives none.
-pub fn press_card_button(
-    activate: On<Activate>,
-    buttons: Query<(&CardButton, Has<NotLeft>)>,
-    // Absent outside a match, where menu buttons still trigger this.
-    sim: Option<Res<Sim>>,
-    mut intents: MessageWriter<Intent>,
-) {
-    let Some(sim) = sim else { return };
-    if let Ok((button, false)) = buttons.get(activate.entity) {
-        let id = sim.0.organizations[button.0].id;
-        intents.write(Intent(format!("{CARD_BUTTON} {id}")));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,33 +186,30 @@ mod tests {
     }
 
     #[test]
-    fn a_button_pressed_outside_a_match_is_ignored() {
-        let mut app = App::new();
-        app.add_message::<Intent>().add_observer(press_card_button);
-        let button = app.world_mut().spawn_empty().id();
-        app.world_mut().trigger(Activate { entity: button });
-        app.world_mut().flush();
-        assert!(app.world().resource::<Messages<Intent>>().is_empty());
-    }
-
-    #[test]
     fn only_a_left_press_on_a_cards_button_asks_for_its_order() {
+        use crate::intent::{Asks, Intent};
+        use bevy::ui_widgets::Activate;
         let sim = crate::orders::testing::fresh();
-        let id = sim.organizations[0].id;
+        let asks = card_asks(&sim, 0);
         let mut app = App::new();
-        app.insert_resource(Sim(sim))
-            .init_resource::<ButtonInput<MouseButton>>()
+        app.init_resource::<ButtonInput<MouseButton>>()
             .add_message::<Intent>()
-            .add_observer(press_card_button)
+            .add_observer(crate::intent::send)
             .add_systems(Update, let_go_card_buttons);
-        let button = app.world_mut().spawn(CardButton(0)).id();
+        let control = (Control::new("a", ""), Asks::new(asks.clone()));
+        app.world_mut().spawn((control, Part::CardOrder(0)));
+        let mut commands = app.world_mut().commands();
+        let mut button = commands.spawn(CardButton(0));
+        crate::object_display::draws(&mut button, Part::CardOrder(0));
+        let button = button.id();
+        app.world_mut().flush();
         let activate = |app: &mut App| {
             app.world_mut().trigger(Activate { entity: button });
             app.world_mut().flush();
             let mut asked = app.world_mut().resource_mut::<Messages<Intent>>();
             asked.drain().map(|i| i.0).collect::<Vec<_>>()
         };
-        assert_eq!(activate(&mut app), [format!("{CARD_BUTTON} {id}")]);
+        assert_eq!(activate(&mut app).as_slice(), std::slice::from_ref(&asks));
         // A right or middle press gives nothing...
         app.world_mut().entity_mut(button).insert(NotLeft);
         app.world_mut()
@@ -213,6 +222,6 @@ mod tests {
             .resource_mut::<ButtonInput<MouseButton>>()
             .release(MouseButton::Right);
         app.update();
-        assert_eq!(activate(&mut app), [format!("{CARD_BUTTON} {id}")]);
+        assert_eq!(activate(&mut app), [asks]);
     }
 }

@@ -426,14 +426,22 @@ impl Player<'_> {
                 self.shown(command)?
             }
         };
-        self.ask("hover", json!({"button": button}))?;
+        let hover = || self.ask("hover", json!({"button": button}));
+        // Only the formation chosen may be on screen until they're opened.
+        if let Err(missing) = hover() {
+            if !button.starts_with("formation.") || !self.buttons()?.iter().any(|b| b == PICKER) {
+                return Err(missing);
+            }
+            self.press(PICKER, Mouse::Left)?;
+            hover()?;
+        }
         let tip = self.look()?["tip"].take();
         self.ask("hover", json!({}))?;
         Ok(tip)
     }
 
     /// The button that gives `command` to what's selected, put on screen:
-    /// its menu opened, or the formations shown, where it's in one.
+    /// its menu opened, where it's in one.
     fn shown(&self, command: &Given) -> Result<String, Value> {
         let act = &command.act;
         let what = || {
@@ -454,24 +462,13 @@ impl Player<'_> {
             "recruit" => entry(RECRUIT),
             "research" => entry("action.research"),
             "build" => entry("action.construct"),
-            "formation" => self.formations_shown(&what()?),
+            "formation" => Ok(format!("formation.{}", what()?)),
             act => {
                 let button = format!("action.{}", slug(act));
                 self.back_out(&button)?;
                 Ok(button)
             }
         }
-    }
-
-    /// The button for `formation`, shown where the formations are kept
-    /// behind a button of their own.
-    fn formations_shown(&self, formation: &str) -> Result<String, Value> {
-        let button = format!("formation.{formation}");
-        let buttons = self.buttons()?;
-        if !buttons.contains(&button) && buttons.iter().any(|b| b == PICKER) {
-            self.press(PICKER, Mouse::Left)?;
-        }
-        Ok(button)
     }
 
     fn select(&self, things: &[Thing]) -> Result<Vec<u32>, Value> {
@@ -539,8 +536,7 @@ impl Player<'_> {
         if self.in_formation(&selected, &formation)? {
             return Err(failed(format!("they're in {formation} already")));
         }
-        let button = self.formations_shown(&formation)?;
-        self.press(&button, Mouse::Left)?;
+        self.press(&format!("formation.{formation}"), Mouse::Left)?;
         Ok(json!(selected))
     }
 

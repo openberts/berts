@@ -23,7 +23,7 @@ impl From<&str> for Intent {
 }
 
 /// A button that, pressed, asks for this.
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, PartialEq, Debug)]
 pub struct Asks(pub String);
 
 impl Asks {
