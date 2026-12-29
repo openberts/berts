@@ -732,7 +732,7 @@ impl World {
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.order = Order::Move;
-        organization.task.resume = None;
+        (organization.task.resume, organization.task.siege) = (None, None);
         if let Some(guard) = &mut organization.task.guard {
             guard.step = Step::Unsent;
         }
@@ -746,8 +746,17 @@ impl World {
     /// it's pursuing: engaging it once it's within its reach
     /// ([`Rules::pursuit_reach`](crate::Rules::pursuit_reach)), else turning
     /// after it as it gets away, and giving up where it stops short of it.
+    /// Besieging, it only walks to the settlement till it's near, and then
+    /// takes on the walls in its way ([combat#siege-approach]).
+    ///
+    /// [combat#siege-approach]: ../../../docs/spec/combat.toml
     fn pursue(&mut self, r: usize, enemy: Piece) {
         if self.destroyed(r) {
+            return;
+        }
+        let turned = self.judge_siege(r);
+        if self.siege_approach(r).is_some() {
+            self.press_on(r, enemy, turned);
             return;
         }
         let reach = self.reach_of(r);
@@ -767,7 +776,20 @@ impl World {
             self.hand_out_target(r, true);
             return;
         }
-        if !self.chase(r, enemy, false) && !self.underway(r) {
+        if !turned && let Some(b) = self.wall_to_engage(r) {
+            let wall = Piece::Building(b);
+            self.join(r, wall);
+            self.hold(r, wall);
+            self.hand_out_target(r, true);
+            return;
+        }
+        self.press_on(r, enemy, turned);
+    }
+
+    /// Keeps the organization at `r` on its way after `enemy`, set off
+    /// `afresh` or as that moves, giving up where it stops short of it.
+    fn press_on(&mut self, r: usize, enemy: Piece, afresh: bool) {
+        if !self.chase(r, enemy, afresh) && !self.underway(r) {
             self.found_no_way(r, enemy);
             self.give_up(r);
         }
@@ -778,7 +800,9 @@ impl World {
     /// [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where the organization's headed. Returns
     /// whether it was sent.
     pub(crate) fn chase(&mut self, r: usize, enemy: Piece, afresh: bool) -> bool {
-        let (here, there) = (self.centre(r), self.pursued_at(r, enemy));
+        self.judge_siege(r);
+        let there = (self.siege_approach(r)).unwrap_or_else(|| self.pursued_at(r, enemy));
+        let here = self.centre(r);
         if !afresh && !drifted(self.sent_to(r), there, here) {
             return false;
         }
@@ -801,7 +825,8 @@ impl World {
     /// is still there that one of its members has a weapon for. It never
     /// engages a city's buildings ([combat#city-not-engaged]), and what can
     /// be neither destroyed nor captured only as its attack order's target
-    /// ([combat#engageable-enemies]).
+    /// ([combat#engageable-enemies]), as it does a settlement's structures
+    /// and walls.
     ///
     /// [combat#city-not-engaged]: ../../../docs/spec/combat.toml
     /// [combat#engageable-enemies]: ../../../docs/spec/combat.toml
@@ -810,7 +835,9 @@ impl World {
             return false;
         }
         match enemy {
-            Piece::Building(b) if self.of_city(Target::Building(b)) => false,
+            Piece::Building(b) if self.of_city(Target::Building(b)) || self.left_unasked(r, b) => {
+                false
+            }
             Piece::Organization(e) => self.survivors(e).any(|u| self.fires_on(r, Target::Unit(u))),
             Piece::Building(b) => self.fires_on(r, Target::Building(b)),
         }
@@ -998,6 +1025,9 @@ impl World {
         if let Order::Pursue(enemy) = self.organizations[r].order {
             // A guard goes back at its intruder in formation, never chasing.
             let guard = self.organizations[r].task.guard.is_some();
+            if let Some(siege) = &mut self.organizations[r].task.siege {
+                siege.look_again();
+            }
             match enemy {
                 Piece::Organization(e) if !guard && self.slipped(r, e) => self.break_off(r, e),
                 _ => _ = self.chase(r, enemy, true),

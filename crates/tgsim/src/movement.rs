@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
 use tgdata::{Id, Shape};
-use tgmap::pathing::CELL_SIZE;
+use tgmap::pathing::{CELL_SIZE, DIAGONAL};
 use tgmap::{Domain, Obstacle, Pathing, Tile};
 
 use crate::astray::Errand;
@@ -1057,7 +1057,7 @@ impl World {
             _ => None,
         };
         if after.is_some() || r.order == Order::Attack {
-            r.order = Order::Move;
+            (r.order, r.task.siege) = (Order::Move, None);
         }
         if let Some(e) = after {
             r.task.resume = None;
@@ -2281,20 +2281,30 @@ impl World {
     fn way_found(&self, u: usize, to: [f32; 2], onto: Option<usize>) -> Option<path::Way> {
         let unit = &self.units[u];
         let pathing = self.pathing_for(u, onto);
-        let mut way = path::find(
-            &pathing,
-            unit.domain,
-            unit.position,
-            to,
-            self.slowing_costs(u),
-        )?;
+        let slowing = self.slowing_costs(u);
+        let walls = self.wall_costs(&self.walls_planned_through(u));
+        // Onto a piece of the wall it's besieging, a step's length counts
+        // for more the sounder that is ([movement#route-wall-cost]).
+        //
+        // [movement#route-wall-cost]: ../../../docs/spec/movement.toml
+        let walled = |from: Tile, to: Tile| match walls.get(&to) {
+            Some((b, more)) if walls.get(&from).is_none_or(|(on, _)| on != b) => {
+                let diagonal = from.x != to.x && from.y != to.y;
+                more * if diagonal { DIAGONAL } else { 1.0 }
+            }
+            _ => 0.0,
+        };
+        let mut way = path::find(&pathing, unit.domain, unit.position, to, |from, to| {
+            slowing(from, to) + walled(from, to)
+        })?;
         way.points.reverse();
         Some(way)
     }
 
     /// The ground as the unit at `u` finds its way over it: through the
-    /// gates open to it, what it stands in and the building `onto`
-    /// ([movement#things-planning-leaves-out]), or over anything but closed
+    /// gates open to it, what it stands in, the building `onto`
+    /// ([movement#things-planning-leaves-out]) and the walls its regiment
+    /// is [besieging](Self::walls_planned_through), or over anything but closed
     /// ground if it [leads its regiment out](Self::leads_out).
     ///
     /// [movement#things-planning-leaves-out]: ../../../docs/spec/movement.toml
@@ -2311,7 +2321,9 @@ impl World {
             .obstacles()
             .filter(|o| stood.as_ref().is_some_and(|s| o.blocks(s)))
             .collect();
-        for o in gates.chain(onto) {
+        let walls = self.walls_planned_through(u);
+        let walls = (walls.iter()).filter_map(|&b| self.buildings[b].obstacle.as_ref());
+        for o in gates.chain(onto).chain(walls) {
             if !through.iter().any(|&t| std::ptr::eq(t, o)) {
                 through.push(o);
             }

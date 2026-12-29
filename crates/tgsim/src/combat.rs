@@ -2098,6 +2098,16 @@ impl World {
         self.strike_as(weapon, at, t, striker, used, hits)
     }
 
+    /// Has the unit at `u` hit `t` with `weapon` once.
+    #[cfg(test)]
+    pub(crate) fn hit_with(&mut self, u: usize, weapon: &Weapon, t: Target) {
+        let striker = (Target::Unit(u), self.owner(Target::Unit(u)));
+        let mut hits = Vec::new();
+        let at = self.position(t);
+        self.strike(weapon, at, Some(t), striker, UseKind::Attack, &mut hits);
+        self.land_all(hits, &mut Vec::new());
+    }
+
     /// Has `weapon` strike as [`World::strike`] does, for `striker`.
     fn strike_as(
         &self,
@@ -2133,7 +2143,14 @@ impl World {
             (Some(from), Some(_)) => self.effect(from).extra,
             _ => Vec::new(),
         };
+        // Only a direct hit on a wall hurts what's beside it.
+        let direct = weapon.area <= 0.0 && weapon.volley_area <= 0.0;
         for &(target, scale) in &reached {
+            let beside = match target {
+                Target::Building(b) if direct => self.walls_sharing(b),
+                _ => Vec::new(),
+            };
+            let first = hits.len();
             let f = self.fighter(target).expect("targets can fight");
             let shelter = self.shelter(target);
             let ground = self.protection(target, &shelter);
@@ -2169,6 +2186,24 @@ impl World {
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
                 });
+            }
+            // What it does to the piece it lands on, whatever the others
+            // are proof against ([settlements#wall-damage-shared]).
+            //
+            // [settlements#wall-damage-shared]: ../../../docs/spec/settlements.toml
+            for (b, share) in beside {
+                let shared: Vec<Hit> = (hits[first..].iter())
+                    .filter(|h| h.target == target && h.kind.is_some())
+                    .map(|h| Hit {
+                        from,
+                        used,
+                        recharge: h.recharge,
+                        additive: h.additive,
+                        was: Some(self.buildings[b].owner),
+                        ..Hit::strike(Target::Building(b), h.amount * share, by, h.kind.clone())
+                    })
+                    .collect();
+                hits.extend(shared);
             }
         }
         reached.into_iter().map(|(t, _)| t).collect()

@@ -1451,6 +1451,23 @@ impl GameData {
         self.svar(|v| v.under_siege_recently_damaged_seconds)
     }
 
+    /// What a tile of a whole piece of wall costs a besieger's route, as a
+    /// multiple of open ground.
+    pub fn wall_cost(&self) -> Option<f32> {
+        self.svar(|v| v.pathing_wall_cost)
+    }
+
+    /// How far beyond a settlement's zone those going to besiege it only
+    /// walk towards it.
+    pub fn siege_distance(&self) -> Option<f32> {
+        self.svar(|v| v.siege_minimum_distance_for_behavior)
+    }
+
+    /// The fewest seconds between a besieger's looks for walls in its way.
+    pub fn siege_refresh_seconds(&self) -> Option<f32> {
+        self.svar(|v| v.siege_minimum_list_refresh_seconds)
+    }
+
     /// How far beyond itself a settlement marker shows the ground to a side
     /// that comes by.
     pub fn marker_reveal_padding(&self) -> Option<f32> {

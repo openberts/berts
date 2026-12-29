@@ -245,22 +245,43 @@ impl World {
 
     /// Takes from `t` a second's damage of what bears on it past its
     /// template's own properties, times resistance, whatever its defence.
+    /// The pieces beside a wall share it, each by its own resistance
+    /// ([settlements#wall-damage-shared]).
+    ///
+    /// [settlements#wall-damage-shared]: ../../../docs/spec/settlements.toml
     fn suffer(&mut self, t: Target) {
-        let Some(f) = self.fighter(t) else {
+        if self.fighter(t).is_none() {
             return;
-        };
+        }
         let table = &self.rules.combat_effects;
-        let mut periodic = self
+        let periodic: Vec<tgdata::Damage> = self
             .borne(table, |e| &e.requires, t)
-            .flat_map(|e| &e.periodic);
-        let Some(first) = periodic.next() else {
+            .flat_map(|e| e.periodic.iter().cloned())
+            .collect();
+        if periodic.is_empty() {
+            return;
+        }
+        let beside = match t {
+            Target::Building(b) => self.walls_sharing(b),
+            Target::Unit(_) => Vec::new(),
+        };
+        self.ail(t, &periodic, 1.0);
+        for (b, share) in beside {
+            self.ail(Target::Building(b), &periodic, share);
+        }
+    }
+
+    /// Takes `share` of the damage of `periodic` from `t`, times its
+    /// resistance to each.
+    fn ail(&mut self, t: Target, periodic: &[tgdata::Damage], share: f32) {
+        let Some(f) = self.fighter(t) else {
             return;
         };
         let shelter = self.shelter(t);
         let ground = self.protection(t, &shelter);
-        let hurt = |d: &tgdata::Damage| d.amount * resistance(f, &ground, &d.kind);
-        let kind = Some(first.kind.clone());
-        let amount = hurt(first) + periodic.map(hurt).sum::<f32>();
+        let hurt = |d: &tgdata::Damage| share * d.amount * resistance(f, &ground, &d.kind);
+        let kind = periodic.first().map(|d| d.kind.clone());
+        let amount = periodic.iter().map(hurt).sum::<f32>();
         if amount <= 0.0 {
             return;
         }

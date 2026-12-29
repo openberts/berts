@@ -169,6 +169,14 @@ pub struct Rules {
     pub experience_levels: HashMap<Id, tgdata::Levels>,
     /// Seconds an enemy's damage keeps what it hurt under siege.
     pub siege_seconds: f32,
+    /// What a tile of a whole piece of wall costs a besieger's route, as a
+    /// multiple of open ground.
+    pub wall_cost: f32,
+    /// How far beyond a settlement's zone those going to besiege it only
+    /// walk towards it.
+    pub siege_distance: f32,
+    /// The fewest seconds between a besieger's looks for walls in its way.
+    pub siege_refresh_seconds: f32,
     /// Seconds after an enemy's last hit on something that the enemy is
     /// still credited with killing it.
     pub kill_credit_seconds: f32,
@@ -505,6 +513,9 @@ impl Default for Rules {
             experience_gains: Default::default(),
             experience_levels: HashMap::new(),
             siege_seconds: 7.0,
+            wall_cost: 20.0,
+            siege_distance: 40.0,
+            siege_refresh_seconds: 2.0,
             kill_credit_seconds: 2.0,
             attacker_bonus: 0.5,
             trigger_flare_priority: 20000.0,

@@ -71,6 +71,7 @@ mod scripted;
 mod sealift;
 mod setup;
 mod short_route;
+mod sieges;
 mod stances;
 pub mod states;
 mod strikes;
@@ -739,6 +740,9 @@ pub struct Task {
     /// as a plain move: in the formation it was put in, only as aggressive
     /// as that is, and showing as moving.
     pub onto_enemy: bool,
+    /// The siege its pursuit is, while what it's after belongs to an
+    /// enemy's settlement.
+    pub(crate) siege: Option<sieges::Siege>,
     /// The speed a trigger's move order set it going at, below its top
     /// speed, until that move's over.
     ordered_speed: Option<f32>,
@@ -874,6 +878,13 @@ impl Organization {
         self.control_range * guarding * exhausted
     }
 
+    /// Whether it's going after an enemy other than as a plain move goes.
+    pub(crate) fn attacking(&self) -> bool {
+        matches!(self.order, Order::Pursue(_))
+            && !self.task.onto_enemy
+            && !self.task.siege.as_ref().is_some_and(sieges::Siege::far)
+    }
+
     /// Index into `formations` of the one it's in: its combat formation
     /// while engaged, attacking or bombarding, and its retreat formation
     /// while retreating.
@@ -881,7 +892,7 @@ impl Organization {
         let fighting = !self.engaged.is_empty()
             || self.task.bombard.is_some()
             || self.order == Order::Attack
-            || matches!(self.order, Order::Pursue(_)) && !self.task.onto_enemy;
+            || self.attacking();
         match fighting || self.guarding() {
             true => self.combat.unwrap_or(self.formation),
             false if self.order == Order::Run => self.retreat.unwrap_or(self.formation),
@@ -2488,6 +2499,7 @@ digest!(Organization {
 digest!(Task {
     quarry,
     onto_enemy,
+    siege,
     ordered_speed,
     follow,
     on_flare,
