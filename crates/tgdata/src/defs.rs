@@ -824,6 +824,9 @@ pub struct SettlementComponent {
     pub first_level_has_walls: Option<bool>,
     /// Whether its wall goes up, and is damaged, as one.
     pub connected_wall: Option<bool>,
+    /// The share of a hit on a piece of its wall that each piece beside
+    /// that takes too.
+    pub wall_neighbor_damage_factor: Option<f32>,
     /// The layouts a company designed there can start from, the first of
     /// them where nothing else says.
     pub default_layout_ids: Option<String>,
@@ -2096,6 +2099,14 @@ pub struct SVars {
     /// What stepping onto slower ground adds to a route's cost: see
     /// [`TerrainRules`](crate::TerrainRules).
     pub pathing_terrain_change_penalty: Option<f32>,
+    /// What a tile of a whole piece of wall costs a besieger's route, as a
+    /// multiple of open ground.
+    pub pathing_wall_cost: Option<f32>,
+    /// How far beyond a settlement's zone those going to besiege it only
+    /// walk towards it.
+    pub siege_minimum_distance_for_behavior: Option<f32>,
+    /// The fewest seconds between a besieger's looks for walls in its way.
+    pub siege_minimum_list_refresh_seconds: Option<f32>,
     /// Seconds a bombardment's hit keeps a regiment out of supply.
     pub bombard_target_timeout: Option<f32>,
     /// It's night while the sun's diffuse red, green and blue sum to less

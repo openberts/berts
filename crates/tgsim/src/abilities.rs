@@ -390,7 +390,7 @@ impl World {
             return 0;
         };
         let attacked = match (self.organizations[r].order, t) {
-            (Order::Pursue(e), t) => self.piece(t) == e,
+            (Order::Pursue(e), t) => self.piece(t) == e && !self.walls_in_way(r),
             _ => false,
         };
         let armed = !f.weapons.is_empty();
@@ -533,7 +533,7 @@ impl World {
             unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
         };
         let mut best: Option<(Target, Pick, (u8, f32, f32))> = None;
-        for t in candidates.filter(|&t| reachable(t)) {
+        for t in candidates.filter(|&t| reachable(t) && !self.passes_over_wall(r, t)) {
             let tier = self.tier(u, t);
             if tier < 2 && !current(t) {
                 continue;

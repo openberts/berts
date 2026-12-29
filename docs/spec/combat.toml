@@ -1444,6 +1444,7 @@ tags = ["code"]
 text = '''
 What can be engaged: an enemy that is alive and that at least one of the regiment's units has an ability for, in the sense Picking targets (above) gives: `targets` matching, not inside `min_range`, within a turret's arc. Unarmed things are engaged like any other. An enemy that none of its units can attack (anything `invulnerable`, [ability-default-targets](#ability-default-targets)) starts nothing, even when it comes within `control_range` of an aggressive regiment.
 - An unarmed thing with health that can be neither captured nor destroyed is engaged only when an attack order names it.
+- In Kohan II a settlement's structures other than its centre, and its walls, are engaged only when an attack order names them, or for walls when they're [in a siege's way](#siege-walls-in-way).
 - So a regiment never stands engaged with something none of its units can attack: the regiment hands it to its units (Picking targets), and those with an ability for it attack it.
 '''
 
@@ -1564,8 +1565,8 @@ text = '''An attack order on a thing that none of the regiment's units has an ab
 
 [[topic.rule]]
 id = "attack-target-top-tier"
-tags = ["code"]
-text = '''The target stays the top-tier target for every unit in the regiment, even while other engagements interrupt the attack. When those end the regiment heads for the target again.'''
+tags = ["code", "data"]
+text = '''The target keeps its rank as the attack target ([target-tiers](#target-tiers)) for every unit in the regiment, even while other engagements interrupt the attack; in AA that's the top tier. In Kohan II a siege with [walls in its way](#siege-fighting-walls) is the exception. When the interruptions end the regiment heads for the target again.'''
 
 [[topic.rule]]
 id = "attack-chase"
@@ -1585,14 +1586,79 @@ text = '''Attacking something in an enemy city is an ordinary attack: no siege e
 
 [[topic.rule]]
 id = "settlement-siege"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+An attack a company was ordered to make on a thing becomes a siege when the thing [belongs to a settlement](#besieged-settlement) of a side that's its enemy. That's judged as it takes up the attack and all the way there, so an attack on a company that walks inside an enemy's walls turns into a siege then.
+- How far off the target is doesn't matter, nor whether the settlement has walls. The target must be one the company could attack anyway ([engageable-enemies](#engageable-enemies)); nothing more is asked of the settlement than that its side is an enemy.
+- An attack on a piece of wall is never a siege: it's an ordinary attack on that piece.
+- The order may be the player's or the computer's, a move onto an enemy ([move-onto-enemy](#move-onto-enemy)), or the target a company of denizens was sent out against.
+- A company guarding something doesn't besiege, and neither does one chasing, nor one in a fight it was merely drawn into. An attack on the ground is a move, wherever the point is.
+'''
+
+[[topic.rule]]
+id = "besieged-settlement"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+The settlement a target belongs to, for a siege, is the first of these there is:
+- for its centre or another of its structures, that settlement;
+- for a company of denizens, the settlement of the building it came out of, wherever the company is;
+- for anything else, the settlement whose walls line it stands inside. The line is where the wall would run, whether or not any piece stands ([wall-shape](settlements.toml#wall-shape)). Being in the settlement's zone but outside that line isn't enough.
+'''
+
+[[topic.rule]]
+id = "siege-approach"
 tags = ["code", "data"]
 only = ["k2"]
-checked = ["aa"]
+checked = ["k2"]
 text = '''
-An attack on something that belongs to an enemy settlement (one of its buildings, or anything standing in the settlement's zone), when the regiment can attack that settlement and the target is within its `operational_range`, becomes a siege of it.
-- While the regiment is farther than `SiegeMinimumDistanceForBehavior` (40) plus the settlement zone's radius from the settlement's centre, it simply moves toward the centre.
-- Closer than that, it attacks its target as above, except that its route may pass through that settlement's walls, and it first engages any wall on its route that is within its control zone's radius plus its own size and the wall's. It looks again for walls in its way at most every `SiegeMinimumListRefreshSeconds` (2), when its route has changed. Its attack target ([Picking targets](#picking-targets), tier 6) is the first wall in its way, else the besieged target.
-- If the target leaves the settlement, or the settlement is gone or has no owner, the siege becomes an ordinary attack on the target; if the target is gone, the attack ends as above.
+While the company's position is at least `SiegeMinimumDistanceForBehavior` (40) plus the [zone's radius](settlements.toml#zone-size) (25.12 in stock data, so 65.12) from the position of the settlement's centre, it goes toward the centre, not the target, as on a plain move: in the formation the player chose, with that formation's aggressiveness, engaging what it meets as a move does. Of a settlement's things it engages only a centre or the target itself on the way, never another structure or a wall.
+
+Nearer than that it goes for the target as any attack does ([attack-thing](#attack-thing)), in the formation and with the aggressiveness of the order that sent it ([activity-on-the-way](#activity-on-the-way)): combat formation and aggressive for an attack order, still the plain move's for a move onto an enemy. It also deals with [walls in its way](#siege-walls-in-way).
+'''
+
+[[topic.rule]]
+id = "siege-walls-in-way"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+On the near part of a siege the company's route may go through the besieged settlement's walls, at a price ([route-wall-cost](movement.toml#route-wall-cost)), and the pieces it would go through are the ones it attacks:
+- They're the besieged settlement's `targetable` pieces, sites included, standing on the tiles crossed by straight lines from the leader through the rest of the route's points, in the order they're crossed. Every stock corner is `targetable = false`, so corners never count, though the route may go through one. Nor does a destroyed piece, which stops blocking its tiles as it dies ([wrecks](objects.toml#blocking-while-dying)).
+- A piece with an empty place right beside it on the ring, a corner's place counting, is dropped: the wall is already open there. A place is empty once its piece has left the map; while a destroyed one's wreck lies there it isn't.
+- For each piece left, the next segment or gate on each side of it, looking past one corner but not past a wreck or an empty place, is added in front of all the others if it isn't among them, a destroyed one whose wreck is still there included, the one earlier round the ring ([wall-shape](settlements.toml#wall-shape)) foremost.
+- They're worked out when the near part starts, and again whenever the attack is taken up after a fight. Otherwise it's only when the route has changed and more than `SiegeMinimumListRefreshSeconds` (2) have passed since the last time.
+
+It engages the first in that order that is both within reach (the distance from the company's position to the piece's centre no more than its control zone's radius plus the bounding radii of its own soft shape and the piece's) and touching its control zone. A company's own soft shape is the `Organization` template's circle, radius 1 whatever its size or members; a stock segment's or gate's is its 4 by 1.6 rectangle, bounding radius 2.15; so with a `control_range` of 14 that's 17.15. With none, it goes on along its route. So whether it breaks in or goes round by a gap is settled only by which route is cheaper, and a settlement with no walls is besieged with nothing in the way.
+'''
+
+[[topic.rule]]
+id = "siege-fighting-walls"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+Engaging a piece of wall is an engagement like any other: the whole company stops and fights, and its units pick their own targets ([picking targets](#picking-targets)).
+- While any piece [in the way](#siege-walls-in-way) is still on the map, a wreck included, a unit may pick any piece of an enemy's wall among its candidates, in the way or not. A piece ranks as any unarmed thing that can be destroyed, tier 2 ([target-tiers](#target-tiers)), so any armed enemy near is fought first.
+- Until the last of them has left the map, the target of the siege has no rank as the attack target: an unarmed one, such as the centre, is no more to a unit than a piece of wall is.
+- The target is engaged as soon as it comes into the control zone, wall or no wall between, so units with the range fire over it.
+- While one of the pieces in the way has been destroyed, whether or not its wreck has gone, no other is engaged until they're next worked out. So a wreck added as a neighbour keeps the company from engaging any wall until then.
+- When the fight is over the company takes the siege up again as after any interruption ([siege-end](#siege-end)) and plans its route afresh, by the wall as it now stands.
+'''
+
+[[topic.rule]]
+id = "siege-end"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+- Drawn into another fight, the company fights it, then goes on with the siege: at once if the place it was heading for is nearer its leader than its own position is, else after forming up.
+- When the target dies or goes, the siege ends as an attack does.
+- When the target no longer belongs to the settlement, or the settlement goes, loses its centre or passes to a side that isn't an enemy, the siege becomes an ordinary attack on the target, and ends if the target can't be attacked either.
+- When it finds no way, or arrives with the target still out of reach, it gives up and stands where it is ([attack-persistence](#attack-persistence)).
 '''
 
 [[topic.rule]]
@@ -2065,11 +2131,6 @@ asked = 2026-11-08
 q = '''An engaged target that can't be destroyed is disabled at 0 health (Death): do units go on attacking it, and does the regiment stay engaged with it while it's within `operational_range`?'''
 by = "analysis"
 asked = 2026-11-18
-
-[[open]]
-q = '''How does a siege play out?'''
-by = "analysis"
-asked = 2026-11-08
 
 [[open]]
 q = '''How often does a defending building check its targets: every frame, or on a slower beat? Each check turns a turret by one simulation step's worth, so a slower beat would turn it slower than its rate.'''

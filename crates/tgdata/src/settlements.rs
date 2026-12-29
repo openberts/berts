@@ -59,6 +59,9 @@ pub struct SettlementPlan {
     pub walled_at_first: bool,
     /// Whether its wall goes up, and is damaged, as one.
     pub connected: bool,
+    /// The share of a hit on a piece of its wall that each piece beside
+    /// that takes too.
+    pub spread: f32,
     /// What it can build besides its centres, in its menu's order.
     pub structures: Vec<SettlementStructure>,
     /// The layouts the game may place them by for the player, one of them
@@ -355,6 +358,7 @@ impl GameData {
                 places,
                 placeholders: placeholders(settlement),
                 connected: settlement.connected_wall == Some(true),
+                spread: settlement.wall_neighbor_damage_factor.unwrap_or(1.0),
                 walled_at_first: settlement.first_level_has_walls == Some(true),
                 structures,
                 layouts: (settlement.structure_layouts.iter())

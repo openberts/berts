@@ -157,11 +157,7 @@ impl World {
             Mind::Exhausted => "mind_resting",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",
-            _ if matches!(organization.order, Order::Pursue(_))
-                && !organization.task.onto_enemy =>
-            {
-                "mind_attacking"
-            }
+            _ if organization.attacking() => "mind_attacking",
             _ if organization.guarding() => "mind_guarding",
             _ if organization.task.bombard.is_some() || organization.task.bombarding => {
                 "mind_bombard"
