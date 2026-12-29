@@ -118,17 +118,17 @@ kind = "fix"
 plays-out = "same"
 rules = ["politics#politics-button-toggle"]
 text = '''In both interfaces the button is lit exactly while the politics panel is open. The original's flips with each press whatever closed the panel, so closing it with Backspace leaves the button lit.'''
-see = ["crates/tgclient/src/politics.rs"]
+see = ["crates/tgclient/src/displays.rs"]
 
 [[group.divergence]]
 id = "politics-window"
 title = "Politics window"
 kind = "control"
 plays-out = "same"
-rules = ["interface#politics-options-pause", "interface#keys-while-window-open"]
-text = '''Politics opens in a window like the objectives', which holds the match still and takes another's place, rather than a panel left open beside the others.'''
-why = '''To keep it off the screen while playing.'''
-see = ["crates/tgclient/src/hud/modern/politics.rs"]
+rules = ["politics#no-pause", "interface#politics-options-pause", "interface#keys-while-window-open"]
+text = '''In both interfaces politics opens as the objectives do, which holds a single-player match still, keeps orders from the map, takes another window's place and is closed by Esc, rather than as a panel left open beside the others.'''
+why = '''To keep it off the screen while playing, and have it work the same way in either interface.'''
+see = ["crates/tgclient/src/displays.rs"]
 
 [[group.divergence]]
 id = "save-times"

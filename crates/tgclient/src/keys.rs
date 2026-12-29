@@ -396,7 +396,6 @@ pub fn send(
     keys: Res<ButtonInput<KeyCode>>,
     bindings: Res<Bindings>,
     displays: Res<crate::displays::Displays>,
-    politics: Option<Res<crate::politics::Politics>>,
     grid: Option<Res<crate::actions::Shown>>,
     editor: Option<Res<crate::company_editor::Editor>>,
     mut intents: MessageWriter<Intent>,
@@ -405,9 +404,6 @@ pub fn send(
         return;
     }
     let window = displays.window();
-    let beside = politics
-        .is_some_and(|p| p.open)
-        .then_some(crate::politics::WIDGET);
     // The keys that recruit a favourite are the bar's own while it's up,
     // though the match has other uses for them.
     let bar = window.is_none() && grid.is_some_and(|g| g.favourites.is_some());
@@ -426,7 +422,6 @@ pub fn send(
                 return favourite(action, scope);
             }
             scope.heard(window, |w| displays.passes(w))
-                || beside.is_some_and(|place| scope.given_in(place))
         })
         .map(|(action, _)| Intent::from(action))
         .collect();

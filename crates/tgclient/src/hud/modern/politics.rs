@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
 use crate::Loaded;
-use crate::displays::{self, Window};
+use crate::displays::{self, Displays, Window};
 use crate::politics::{Look, Rows};
 use crate::ui::{self, Font, Gem, Hint, Ink, Marked, label};
 
@@ -23,11 +23,12 @@ pub struct Panel {
 const MARKER: f32 = 16.0;
 const NAME: f32 = 180.0;
 
-/// Spawns the panel's window, hidden, in the middle of the screen, its
-/// markers as the font draws them.
+/// Spawns the panel's window in the middle of the screen, its markers as
+/// the font draws them.
 pub fn spawn(
     mut commands: Commands,
     loaded: Res<Loaded>,
+    displays: Res<Displays>,
     mut cache: ResMut<ui::ImageCache>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -41,6 +42,7 @@ pub fn spawn(
     let mut markers =
         (Look::new(game).glyphs.into_iter()).map(|g| g.as_deref().and_then(&mut marker));
     let markers = std::array::from_fn(|_| markers.next().flatten());
+    let open = ui::display(displays.is_open(displays::Panel::Politics));
     let (window, contents) = displays::spawn_window(
         &mut commands,
         Window {
@@ -52,22 +54,12 @@ pub fn spawn(
         },
     );
     commands.entity(contents).insert(Panel { markers });
-    // Gone with our interface, so the original's draws politics its own way.
-    commands.entity(window).insert(DespawnOnExit(super::DRAWN));
-}
-
-/// Closes the original's panel as our interface takes over, since ours
-/// can't.
-pub fn take_over(mut politics: ResMut<crate::politics::Politics>) {
-    if politics.open {
-        politics.open = false;
-    }
-}
-
-/// Closes the panel as our interface goes, letting the match go on if
-/// opening it held it.
-pub fn close(mut toggling: displays::Toggling) {
-    toggling.close_panel(displays::Panel::Politics);
+    commands
+        .entity(window)
+        .insert(DespawnOnExit(super::DRAWN))
+        // Up already where it was open in the interface before.
+        .entry::<Node>()
+        .and_modify(move |mut node| node.display = open);
 }
 
 /// Writes the rows afresh whenever they change.
