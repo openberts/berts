@@ -483,7 +483,7 @@ text = '''A unit serves one goal at a time. Which goals a thing can serve depend
 [[topic.rule]]
 id = "goal-worth"
 tags = ["code"]
-text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again when the goal itself is settled (below), with the units it ends up with. Until every goal has been settled ([units-shared-again](#units-shared-again)), nothing else changes it but losing a unit to a goal about that one thing ([unit-specific-goals](#unit-specific-goals)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss are the sums over the goals it's linked to, itself included, that have a priority above 0 ([linked-goals](#linked-goals)), each against that goal's own stored worth. Each of those worths is reckoned with that goal's own strength S as it stands plus the unit's, for a gain, or less it, for a loss, whether or not S has the unit in it ([linked-strength-changes](#linked-strength-changes)). So a thing's goal looks at the region goals around it in its gains and losses, and they never look at it in theirs.'''
+text = '''Each goal keeps a stored worth. It's set at the start of the think, with the units the goal held then, and set again each time the goal itself is settled (below), with the units it ends up with. Until every goal has been settled ([units-shared-again](#units-shared-again)), nothing else changes it but losing a unit to a goal about that one thing ([unit-specific-goals](#unit-specific-goals)). A unit's gain to a goal is the goal's worth with the units it holds at that moment plus this one, less the stored worth; its loss to a goal holding it is the stored worth less the worth with the units that goal holds at that moment minus this one. So for a goal not yet settled this think, both are measured against its start-of-think worth, however many units it has already gained or lost since. For a fighting goal the gain and loss are the sums over the goals it's linked to, itself included, that have a priority above 0 ([linked-goals](#linked-goals)), each against that goal's own stored worth. Each of those worths is reckoned with that goal's own strength S as it stands plus the unit's, for a gain, or less it, for a loss, whether or not S has the unit in it ([linked-strength-changes](#linked-strength-changes)). So a thing's goal looks at the region goals around it in its gains and losses, and they never look at it in theirs.'''
 
 [[topic.rule]]
 id = "linked-unit-counted-again"
@@ -494,13 +494,13 @@ quirk = '''A unit moving between two regions' linked goals leaves the strength o
 [[topic.rule]]
 id = "unit-specific-goals"
 tags = ["code"]
-text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). The goal that loses it then has its worth set again at once, without moving in the order, and lets its units go if that's 0 or less. An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
+text = '''A pack goal, a recover goal and a goal to give a building away each concern one particular thing and take only that. Their gain from it is their whole worth with it, nothing taken off ([goal-weighing](#goal-weighing)). When that's above 0 they take it if it's free, or from another goal if its loss there is less than this goal's priority (not its worth). The goal that loses it then has its worth set again at once, without moving in the order. If that's 0 or less it lets its other units go and isn't carried out, unless a turn it still has to come ([another-turn](#another-turn)) changes that. An unpack goal isn't one of these: it fills up as any other goal ([goal-filling](#goal-filling)), though worth 0 without its truck.'''
 
 [[topic.rule]]
 id = "goal-filling"
 tags = ["code"]
 text = '''
-Every other goal, in its turn, fills up in three steps, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))). It can still gain units it no longer wants once every goal is settled ([units-shared-again](#units-shared-again)):
+Every other goal, in its turn, fills up in three steps, starting from the units it holds and going by the order of goals as it then stands, stopping as soon as it wants no more (a fighting goal once its own strength S reaches the strength wanted, T, allies' strength not counting ([strength-assigned](#strength-assigned)); it doesn't go on towards the "enough" M; an air attack, bombard, repair or explore goal once it has one unit; a construct or unpack goal once it has its builder or truck and, where the enemy has influence, the combat value of its units reaches the strength wanted ([construct-escorts](#construct-escorts))). It can still gain units it no longer wants once every goal is settled ([units-shared-again](#units-shared-again)):
 1. free units, in no particular order, taking any with a gain above 0 (there's no minimum gain, and the first that gains anything is taken, not the best);
 2. units of goals ranked below it, from the lowest up, taking any with a gain above 0 whatever they were worth there, but never a unit on its recover goal while that has a priority above 0 ([recover-worth](#recover-worth));
 3. units of goals ranked above it, from the nearest up, taking a unit only when its gain is more than its loss there; at the first unit of a goal that isn't, it moves on to the next goal up. A unit whose way to an attack is blocked ([How much strength it sends](#how-much-strength-it-sends)) isn't taken.
@@ -509,12 +509,45 @@ Every other goal, in its turn, fills up in three steps, stopping as soon as it w
 [[topic.rule]]
 id = "settled-goal-reordering"
 tags = ["code"]
-text = '''As each goal is settled, its place in the order moves to suit its new worth; one that drops is met again later in the same think.'''
+checked = ["aa", "k2"]
+text = '''
+Goals start in order of priority ([goal-order](#goal-order)), but a goal settled with a worth above 0 moves by stored worth ([goal-worth](#goal-worth)), its own being the one just set:
+- up past each goal just above it that's worth less. Those have all had their turn, and being passed changes nothing for them: they keep their units and get no other turn for it;
+- if it didn't move up, down past each goal just below it that's worth more. Those all have a turn still to come, and one that hasn't had its first goes by its worth at the start of the think, not its priority.
+
+It stops at the first goal it can't pass, even if one further on could be passed, and equal worths never pass each other. A goal that moves down gets another turn ([another-turn](#another-turn)); one that doesn't has had its last, even if it's worth less than before.
+'''
+
+[[topic.rule.example]]
+given = { settled_worth = 500, stored_worths_below_it = [800, 300, 900] }
+then = { order = [800, 500, 300, 900], another_turn = true }
+note = "It stops at 300, so its next turn comes before the goal worth 900 has had one."
+
+[[topic.rule.example]]
+given = { settled_worth = 500, stored_worths_below_it = [500, 900] }
+then = { order = [500, 500, 900], another_turn = false }
+note = "The goal settled stays first."
+
+[[topic.rule]]
+id = "another-turn"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+A goal that moved down has its next turn when its new place in the order comes. Until then it keeps its units, but as a goal ranked below those having their turns it can lose them to any that gains by them ([goal-filling](#goal-filling)). Losing them that way neither moves it nor changes its stored worth.
+
+The new turn is like the first: it fills up from what it has left, with gains and losses measured from the worth its last turn stored, its cost is looked at again ([cost-counted-twice](#cost-counted-twice)), and its worth is set and its place moves as before. If it moves down again it gets yet another turn, with no limit on how many. In practice they run out, since each turn after the second takes its worth having fallen again.
+'''
+
+[[topic.rule]]
+id = "unit-lost-after-last-turn"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''A goal that has had its last turn can still lose units to goals settled later, which rank below it and so must gain more than it loses ([goal-filling](#goal-filling)). It doesn't move or get another turn for that, and stays carried out with the worth it had stored, even if what it has left would be worth 0 or less, as a repair goal's is without its builder. That holds until units are shared again, when its worth is set afresh only if its units change ([worth-while-sharing](#worth-while-sharing)). A unit lost to a goal about that one thing is different ([unit-specific-goals](#unit-specific-goals)).'''
 
 [[topic.rule]]
 id = "carried-out-goals"
 tags = ["code"]
-text = '''A goal whose worth comes out above 0 is carried out this think: what it costs is set against the money left ([goal-payment](#goal-payment)), and it gives its orders if that can be paid when its turn to give them comes ([unpaid-goal](#unpaid-goal)). The rest go back to waiting. Units aren't needed for this: a goal settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). Some kinds are the exception, being worth 0 without the unit they need: a repair or construct goal with no builder ([builder-factor](#builder-factor)), an unpack goal without its truck, and an explore goal with no explorer ([explore-worth](#explore-worth)), which even with one can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
+text = '''A goal whose worth comes out above 0 is carried out this think: what it costs is set against the money left ([goal-payment](#goal-payment)), and it gives its orders if that can be paid when its turn to give them comes ([unpaid-goal](#unpaid-goal)). A goal that comes out at 0 or less, on its first turn or a later one, whether for want of units or of money, lets its units go at once: they're free for goals whose turn is still to come. It keeps its place in the order, gets no other turn and waits for the next think. A goal doesn't need units to be carried out: one settled with none on it is carried out all the same if its worth is above 0, with nobody to order, and so has the inertia next think ([goal-weighing](#goal-weighing)). Some kinds are the exception, being worth 0 without the unit they need: a repair or construct goal with no builder ([builder-factor](#builder-factor)), an unpack goal without its truck, and an explore goal with no explorer ([explore-worth](#explore-worth)), which even with one can still find no region ([explore-no-region](#explore-no-region)). A fighting goal with no units has a worth above 0 whenever its priority is ([strength-worth-curve](#strength-worth-curve)), so an attack or defend goal with a priority above 0 is carried out even when no unit joins it.'''
 
 [[topic.rule]]
 id = "orders-by-goal"
@@ -610,7 +643,7 @@ text = '''A goal's cost is looked at when it's settled, against the stockpile le
 id = "cost-counted-twice"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''A goal that drops in the order and is settled again in the same think ([settled-goal-reordering](#settled-goal-reordering)) has its cost looked at again, against the stockpile less the costs of every carried-out goal settled so far, its own from the time before included. If it's still affordable its cost is taken off once more, and the goals settled after it have that much less to count on. If not, it's worth 0 and isn't carried out, and what was taken off for it isn't put back. Sharing units and giving orders each start again from the whole stockpile and count each goal's cost once.'''
+text = '''A goal that drops in the order and is settled again in the same think ([another-turn](#another-turn)) has its cost looked at again, against the stockpile less the costs of every carried-out goal settled so far, its own from the time before included. If it's still affordable its cost is taken off once more, and the goals settled after it have that much less to count on. If not, it's worth 0 and isn't carried out, and what was taken off for it isn't put back. That's all a goal's cost does to others while goals are settled: none is saved for until orders are given ([saving-for-goal](#saving-for-goal)), and then only if it's carried out in the end. Sharing units and giving orders each start again from the whole stockpile and count each goal's cost once.'''
 quirk = '''The cost taken off the first time was evidently meant to be put back before the goal was settled again. As it is, a goal the side can afford once can be turned down for want of twice its cost.'''
 
 [[topic.rule.example]]
