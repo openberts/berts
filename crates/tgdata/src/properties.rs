@@ -90,7 +90,12 @@ pub(crate) fn line(strings: &crate::Strings, paces: &[Pace], m: &defs::Modifier)
     }
     if is(&m.kind, "MULTIPLY") {
         let format = said(format!("modifier_desc_multiply_{attribute}|f"))?;
-        return Some(fill(format, &[&signed(amount * 100.0)]));
+        // Costs' amounts are taken off, and shown as the change they make.
+        let sign = match attribute.as_str() {
+            "recruit_cost" | "structure_cost" => -100.0,
+            _ => 100.0,
+        };
+        return Some(fill(format, &[&signed(amount * sign)]));
     }
     if is(&m.kind, "RESIST_DAMAGE") {
         let way = match amount < 0.0 {
@@ -304,6 +309,10 @@ mod tests {
                 "%+g%% to Control Range",
             ),
             (
+                "modifier_desc_multiply_recruit_cost|f",
+                "%+g%% to Recruit Cost",
+            ),
+            (
                 "modifier_desc_resist_damage_negative|cf",
                 "%lc%+g%% vulnerability",
             ),
@@ -333,6 +342,10 @@ mod tests {
         );
         let wider = modifier("MULTIPLY", Some("control_range"), 0.25);
         assert_eq!(says(wider), said("+25% to Control Range"));
+        // A cost's amount is what's taken off it.
+        let cost = |amount| modifier("MULTIPLY", Some("RECRUIT_COST"), amount);
+        assert_eq!(says(cost(0.2)), said("-20% to Recruit Cost"));
+        assert_eq!(says(cost(-0.25)), said("+25% to Recruit Cost"));
         let resist = |amount| modifier("RESIST_DAMAGE", None, amount);
         assert_eq!(says(resist(-0.2)), said("+20% vulnerability"));
         assert_eq!(says(resist(0.2)), said("+20% resistance"));

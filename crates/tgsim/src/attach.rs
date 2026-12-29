@@ -272,6 +272,16 @@ mod tests {
         w.rules.economies.insert(Id::from("company"), economy);
         w.rules.supply_rules.attach_cost = 0.5;
         assert_eq!(w.attach_cost(1), 50.0);
+        // By its own modifiers, as recruiting is by the recruiter's.
+        let cheap = Id::from("cheap");
+        let effect = tgdata::EconomyEffect {
+            recruit_cost: 0.2,
+            ..Default::default()
+        };
+        w.rules.economy_effects.insert(cheap.clone(), effect);
+        w.give(crate::Piece::Organization(1), cheap, 5.0);
+        assert_eq!(w.attach_cost(1), 40.0);
+        w.organizations[1].properties.clear();
         w.set_stockpile(1, 60.0);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         assert_eq!(w.stockpile(1), 10.0);
