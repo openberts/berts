@@ -69,6 +69,14 @@ impl World {
             Some(hero) => Cow::Owned(self.led_by_hero(player, &organization, hero)?),
             None => organization,
         };
+        // A template can name a hero of its own, who has to be the side's
+        // too ([recruiting#hero-allowance]).
+        //
+        // [recruiting#hero-allowance]: ../../../docs/spec/recruiting.toml
+        let mut units = organization.members.iter().map(|m| &m.template);
+        if units.any(|u| self.is_hero(u) && !self.hero_available(player, u)) {
+            return Err(Refused::Unable);
+        }
         if !self.lacks(player, centre, &organization).is_empty() {
             return Err(Refused::Lacking);
         }
@@ -135,8 +143,6 @@ impl World {
         let mut led = organization.clone();
         let captain = led.members.get_mut(place).ok_or(Refused::Unable)?;
         let mut member = self.lone_member(hero).ok_or(Refused::Unable)?;
-        let health = self.heroes(player).iter().find(|h| h.hero == *hero);
-        member.health = health.map_or(1.0, |h| h.health);
         (member.id, member.position, member.facing) =
             (captain.id, captain.position, captain.facing);
         *captain = member;
@@ -161,6 +167,12 @@ impl World {
         let paid = self.cost(centre, &organization);
         self.spend(player, paid);
         organization.owner = player;
+        for m in &mut organization.members {
+            // Its hero is as hurt as the pool has them.
+            if let Some(h) = self.heroes(player).iter().find(|h| h.hero == m.template) {
+                m.health = h.health;
+            }
+        }
         let Some(r) = self.come_out(centre, organization) else {
             self.refund(player, paid);
             self.notices.push(Notice::NotCreated {
@@ -169,11 +181,10 @@ impl World {
             });
             return Ok(());
         };
-        if let Some(hero) = hero {
-            let organization = &self.organizations[r];
-            let captain = organization.leader_unit();
-            if let Some(pooled) = self.pooled_mut(player, hero) {
-                pooled.unit = captain;
+        for u in self.organizations[r].units.clone() {
+            let unit = self.units[u].template.clone();
+            if let Some(pooled) = self.pooled_mut(player, &unit) {
+                pooled.unit = Some(u);
             }
         }
         // It arrives as any building's recruit does.

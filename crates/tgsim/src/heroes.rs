@@ -526,6 +526,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_template_naming_a_hero_of_its_own_is_recruited_only_while_its_available() {
+        // `recruiting#hero-allowance`
+        let mut w = led();
+        let company = (w.rules.raisable.get_mut(&Id::from("company_pikeman"))).unwrap();
+        company.members[2].template = Id::from("andyr");
+        let recruit = crate::companies::tests::recruit("company_pikeman");
+        w.lose_hero(1, &Id::from("andyr"));
+        assert_eq!(w.apply(1, recruit.clone()), Err(Refused::Unable));
+        w.gain_hero(1, &Id::from("andyr"));
+        w.pooled_mut(1, &Id::from("andyr")).unwrap().health = 0.5;
+        w.apply(1, recruit.clone()).unwrap();
+        assert_eq!(
+            w.hero_health(w.organizations[0].leader_unit().unwrap()),
+            0.5
+        );
+        assert_eq!(w.led_by(0).unwrap().hero.as_str(), "andyr");
+        assert_eq!(w.check(1, &recruit), Err(Refused::Unable));
+    }
+
+    #[test]
     fn a_hero_gains_what_its_company_does_up_to_its_ceiling_reaching_its_own_levels() {
         let mut w = led();
         let levels = |of: &str, at: &[f32]| tgdata::Levels {

@@ -963,10 +963,10 @@ impl<'a> Board<'a> {
                 // An order the match would refuse isn't carried out, nor
                 // paid for.
                 let refused = match &goal.work {
-                    Work::Order(command)
-                    | Work::Replace {
-                        recruit: command, ..
-                    } => world.check(self.picture.player, command).is_err(),
+                    Work::Order(command) => world.check(self.picture.player, command).is_err(),
+                    Work::Replace { recruit, .. } => {
+                        !with_room(world, self.picture.player, recruit)
+                    }
                     Work::Pack { building } => {
                         let pack = Command::Pack {
                             building: *building,
@@ -1384,10 +1384,20 @@ impl<'a> Board<'a> {
                 organization,
                 recruit,
             } => {
-                given.push(Command::Disband {
+                let disband = Command::Disband {
                     organization: *organization,
-                });
-                given.push(recruit.clone());
+                };
+                // The recruit may only fit once the other's gone.
+                let room = world.check(picture.player, &disband).is_ok();
+                if room {
+                    given.push(disband);
+                }
+                if world.check(picture.player, recruit).is_ok()
+                    || (room && with_room(world, picture.player, recruit))
+                {
+                    given.push(recruit.clone());
+                }
+                return (as_one(given), None);
             }
             Work::Force { .. } | Work::Bombard { .. } | Work::Repair { .. } => {
                 for (_, r) in organizations(&self.members[g]) {
@@ -1637,6 +1647,15 @@ fn as_one(orders: Vec<Command>) -> Vec<Command> {
         orders,
         selection: None,
     }]
+}
+
+/// Whether the match would take `recruit` from `player` once there's room
+/// for it under the side's limits.
+fn with_room(world: &crate::World, player: u32, recruit: &Command) -> bool {
+    matches!(
+        world.check(player, recruit),
+        Ok(()) | Err(crate::Refused::OverLimit)
+    )
 }
 
 /// The building a goal queues something at.

@@ -52,7 +52,7 @@ impl World {
         (self.rules.kinds.get(unit)).is_some_and(|k| k.properties.contains(kind))
     }
 
-    fn is_hero(&self, unit: &Id) -> bool {
+    pub(crate) fn is_hero(&self, unit: &Id) -> bool {
         self.rules.heroes.iter().any(|h| h.id == *unit)
     }
 
