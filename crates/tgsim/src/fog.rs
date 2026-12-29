@@ -114,6 +114,14 @@ impl Fog {
         }
     }
 
+    /// Has `player` have explored the tiles within `radius` of `at`, without
+    /// seeing them.
+    pub(crate) fn explore(&mut self, player: u32, at: [f32; 2], radius: f32) {
+        let seen = self.side_mut(player).now.clone();
+        self.stamp(player, at, radius, false);
+        self.side_mut(player).now = seen;
+    }
+
     /// Has `player` see the tiles within `radius` of `at`, as a test sets
     /// up what a side has explored.
     #[cfg(test)]
@@ -384,6 +392,8 @@ impl World {
             fog.remote.fill(false);
         }
         let mut discs: Vec<(u32, [f32; 2], f32)> = Vec::new();
+        // What sees, by its id, its side and where it is.
+        let mut seers: Vec<(u32, u32, [f32; 2])> = Vec::new();
         let mut remote: Vec<(u32, [f32; 2], f32)> = Vec::new();
         for r in 0..self.organizations.len() {
             if self.destroyed(r) {
@@ -398,11 +408,14 @@ impl World {
             let sight = self.sight_of(&organization.template);
             if sight.is_some() {
                 discs.push((owner, at, self.organization_sight(r)));
+                seers.push((organization.id, owner, at));
             }
             // Those that have strayed from it see for themselves.
             for u in self.survivors(r) {
                 if self.strays(r, u, at) && self.sight_of(&self.units[u].template).is_some() {
-                    discs.push((owner, self.units[u].position, self.unit_sight(u)));
+                    let unit = &self.units[u];
+                    discs.push((owner, unit.position, self.unit_sight(u)));
+                    seers.push((unit.id, owner, unit.position));
                 }
             }
             if let Some(s) = sight.filter(|s| s.remote > 0.0) {
@@ -421,6 +434,7 @@ impl World {
             };
             let range = s.range + self.building_boost(b).sight;
             discs.push((building.owner, building.position, range));
+            seers.push((building.id, building.owner, building.position));
             if s.remote > 0.0 {
                 for p in self.building_shown_to(b) {
                     remote.push((p, building.position, s.remote));
@@ -434,7 +448,9 @@ impl World {
             };
             let held = self.held_effect(owner, &prop.template, [], &[], []);
             discs.push((owner, prop.position, s.range + held.sight));
+            seers.push((prop.id, owner, prop.position));
         }
+        self.show_markers(&seers);
         discs.extend(self.watches.iter().map(|w| (w.player, w.at, w.range)));
         for (p, at, radius) in discs {
             self.fog.stamp(p, at, radius, false);

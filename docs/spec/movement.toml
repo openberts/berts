@@ -1346,6 +1346,17 @@ tags = ["code", "data"]
 text = '''The map is divided into areas, each a block of tiles of one kind: tiles land things may stand on, water, or ground closed to everything. Areas of the same kind join where they share a tile edge; areas of different kinds never join. Things on the map, buildings included, play no part. Every tile on the map is in exactly one area. The areas are worked out when a map is prepared and kept with it. They are the computer players' regions ([computer players](computer-players.toml#regions)), centres included, one cutting used by both ([how the map is cut](computer-players.toml#rectangle-cutting)): open land in squares of about the largest width W tiles a side, smaller or out of line only at a coast, a mountain edge or the map's own edge.'''
 
 [[topic.rule]]
+id = "standing-on-closed-ground"
+tags = ["code"]
+text = '''
+A unit stands in the area of the tile its centre is over, even when that tile is closed to it; no open tile nearby is used instead. So a land unit on closed ground counts as on that stretch of closed ground (the map's edge ring is one), and none of the spots it could be sent to passes: open ground is another stretch, and on its own stretch it has no room.
+- Every move it or its regiment (if it's the leader) is given fails at once ([no-spot-found](#no-spot-found)), a worker's to its job included, and every candidate is dropped where a place is picked for it: [exploring](#explore-first-destination), [recovering](computer-players.toml#recover-spot), [rampaging](rampaging.toml#rampage-candidates).
+- Its own steps are refused too ([already-overlapping-ignored](#already-overlapping-ignored)), so it never walks off by itself. Two things still move it: a member away from its regiment is brought back by [stray-teleport](#stray-teleport), and a Kohan II company with a home and nothing left to do goes inside from where it stands, its move home having failed ([company-goes-back](settlements.toml#company-goes-back)). A rampaging company has no home, so it would stay there.
+
+Such units hardly ever arise: a regiment's members are made only where they have room ([replacement-appears](supply.toml#replacement-appears)), Kohan II's [companies coming out of a building](settlements.toml#company-members-placed) included, and a unit stored on closed ground is dropped as the map loads ([objects](objects.toml#room-conditions)).
+'''
+
+[[topic.rule]]
 id = "no-area-chain"
 tags = ["code", "data"]
 text = '''

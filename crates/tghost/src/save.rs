@@ -13,7 +13,7 @@ use std::time::SystemTime;
 use tgck::map::{
     Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, DamageTail,
     Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
-    FlightPiece, FlightStates, Fly, Head, IdManager, Layout, MapFile, Mind, MindBase,
+    FlightPiece, FlightStates, Fly, Head, IdManager, Lair, Layout, MapFile, Mind, MindBase,
     Organization as Record, OrganizationMind, Placement, Position, Projectile, Property,
     Settlement, State, Thing, Trailer, TrailerLists, Transport, Updatable, Updatables, Update,
 };
@@ -129,6 +129,9 @@ impl Saving<'_> {
         }
         let air = self.world.saved_air();
         airfields::put_air(self.world, &air, &mut file.things, &mut file.sorties);
+        for thing in &mut file.things {
+            put_lair(self.world, thing);
+        }
         schedule_minds(&mut file.updatables, &mut file.things);
         fly_planes(&mut file.updatables, &mut file.things);
         self.shells(&mut file, shells);
@@ -1777,6 +1780,27 @@ fn mark(actor: &mut Actor, state: u64, on: bool) {
         true => actor.states |= state,
         false => actor.states &= !state,
     }
+}
+
+/// Writes what the lair `thing` has been up to, if it is one that has
+/// events.
+fn put_lair(world: &World, thing: &mut Thing) {
+    let id = thing.head.id;
+    let lairs = &world.rules().lairs;
+    let is_lair = (world.buildings.iter()).any(|b| b.id == id && lairs.contains_key(&b.template));
+    let Some(actor) = thing.actor_mut().filter(|_| is_lair) else {
+        return;
+    };
+    let den = world.den(id);
+    let lair = Lair {
+        updatable: actor.lair().map_or(idle(), |l| l.updatable),
+        children: den.children,
+        unguarded: den.unguarded.into(),
+        next_event: den.due.unwrap_or(-1.0),
+        ..Lair::empty(0)
+    };
+    remove_components(actor, &["Lair"]);
+    add_component(actor, Component::Lair(lair));
 }
 
 /// Adds `component` to `actor`'s record, in record order, as one its

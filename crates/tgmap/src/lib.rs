@@ -41,11 +41,11 @@ pub use props::{Marker, Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use settlements::Settlement;
-pub use tgck::map::Relation;
 pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
 pub use tgck::map::{Denizen, Sortie as SortieRecord};
 pub use tgck::map::{FlightPath, FlightPiece};
+pub use tgck::map::{Lair, Relation};
 pub use underway::{Deploy, Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
@@ -180,6 +180,8 @@ pub struct Map {
     /// For a saved game, what each building or unit that houses planes
     /// keeps for them, by its thing id.
     pub stocks: HashMap<u32, Denizen>,
+    /// What each lair has been up to, by its thing id.
+    pub lairs: HashMap<u32, Lair>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -500,6 +502,9 @@ impl Map {
             .flat_map(|t| std::iter::once(t).chain(t.members()))
             .filter_map(|t| Some((t.head.id, t.actor()?.denizen()?.clone())))
             .collect();
+        let lairs: HashMap<u32, Lair> = (things.iter())
+            .filter_map(|t| Some((t.head.id, t.actor()?.lair()?.clone())))
+            .collect();
         let used = or_warn(
             map.used_required_objects().map(Option::unwrap_or_default),
             "used markers",
@@ -559,6 +564,7 @@ impl Map {
             made.afloat = afloat;
             made.sorties = sorties;
             made.stocks = stocks;
+            made.lairs = lairs;
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
             made.explored_things = saved_explored_things(&made.things, &slots);
@@ -874,6 +880,7 @@ impl Map {
             afloat: Vec::new(),
             sorties: Vec::new(),
             stocks: HashMap::new(),
+            lairs: HashMap::new(),
             generals: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),

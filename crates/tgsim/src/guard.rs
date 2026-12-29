@@ -137,7 +137,13 @@ impl World {
                     if after.is_some() {
                         self.call_off(r);
                     }
-                    self.go_to_post(r);
+                    // Militia have no post: they go home
+                    // ([settlements#militia-fight]).
+                    let home = self.home_of(r).map(Piece::Building);
+                    match home.is_some() && home == guard.of {
+                        true => self.organizations[r].task.guard = None,
+                        false => self.go_to_post(r),
+                    }
                 }
             }
         }
@@ -284,6 +290,13 @@ impl World {
         let of = guard.of?;
         let fair = |e: Piece| self.piece_stands(e);
         let base = self.defending_base(of);
+        if let Piece::Building(b) = of
+            && base.is_some()
+            && self.home_of(r) != Some(b)
+            && !self.lets_out_defenders(b)
+        {
+            return None;
+        }
         let mut found: Vec<Piece> = match base {
             Some(base) => self.airbase(base).intruders.clone(),
             None => (engaging.iter())
@@ -311,11 +324,12 @@ impl World {
         found.into_iter().min_by(|&a, &b| far(a).total_cmp(&far(b)))
     }
 
-    /// What of `piece` sends out its own defenders, as an airfield or a
-    /// carrier does.
+    /// What of `piece` sends out its own defenders, as an airfield, a
+    /// carrier or a building with militia does.
     fn defending_base(&self, piece: Piece) -> Option<Target> {
         let defends = |base: Target| {
             (self.airfield(base)).is_some_and(|a| a.group(AirJob::Defensive).is_some())
+                || matches!(base, Target::Building(b) if self.has_militia(b))
         };
         self.targets_of(piece).find(|&t| defends(t))
     }

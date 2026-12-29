@@ -213,6 +213,8 @@ pub struct Rules {
     /// The properties what's recruited takes a copy of from what recruits
     /// it, each with what a thing needs for it to be on it.
     pub passed_to_recruits: HashMap<Id, Vec<Id>>,
+    /// The same, for the companies that come out of a building.
+    pub passed_to_denizens: HashMap<Id, Vec<Id>>,
     /// The properties that keep what holds them from being sold, packed or
     /// disbanded, each with what a thing needs for it to bear on it.
     pub not_disposable: HashMap<Id, Vec<Id>>,
@@ -333,8 +335,17 @@ pub struct Rules {
     /// What each building with a stock of aircraft or denizens keeps and
     /// sends out, by template.
     pub airfields: HashMap<Id, tgdata::Airfield>,
+    /// What each lair does, by template.
+    pub lairs: HashMap<Id, tgdata::Lair>,
     /// The pieces settlements' walls are built of, by template.
     pub wall_buildings: HashMap<Id, tgmap::Building>,
+    /// What stands for each template a lair founds, the same way.
+    pub lair_buildings: HashMap<Id, tgmap::Building>,
+    /// How many ways a lair tries to found another before it gives up.
+    pub lair_tries: u32,
+    /// How far beyond itself a settlement marker shows the ground to a side
+    /// that comes by.
+    pub marker_reveal_padding: f32,
     /// The templates whose things fly.
     pub flying: HashSet<Id>,
     /// How each template that flies flies, by template.
@@ -342,6 +353,9 @@ pub struct Rules {
     /// What a building's aircraft are rebuilt and repaired at while it's
     /// under siege, as a share of the usual.
     pub denizen_siege_rate: f32,
+    /// Seconds before a side is told again of the same building's militia
+    /// coming out.
+    pub dispatched_seconds: f32,
     /// How many times as fast a scripted scene plays while it's skipped.
     pub film_speed: f32,
     /// The slowest and fastest a trigger can set the game speed to, times
@@ -505,6 +519,7 @@ impl Default for Rules {
             property_requires: HashMap::new(),
             kept_from_members: HashSet::new(),
             passed_to_recruits: HashMap::new(),
+            passed_to_denizens: HashMap::new(),
             not_disposable: HashMap::new(),
             properties: HashMap::new(),
             suns: HashMap::new(),
@@ -550,10 +565,15 @@ impl Default for Rules {
             sealifts: HashMap::new(),
             transports: HashMap::new(),
             airfields: HashMap::new(),
+            lairs: HashMap::new(),
             wall_buildings: HashMap::new(),
+            lair_buildings: HashMap::new(),
+            lair_tries: 10,
+            marker_reveal_padding: 4.0,
             flying: HashSet::new(),
             aircraft: HashMap::new(),
             denizen_siege_rate: 0.25,
+            dispatched_seconds: 5.0,
             film_speed: 16.0,
             game_speeds: [0.25, 4.0],
             falls: HashMap::new(),

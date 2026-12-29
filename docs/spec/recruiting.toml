@@ -558,11 +558,12 @@ under = "Where a recruit appears"
 [[topic.rule]]
 id = "clear-spot-rings"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
 From the start point the game looks for a clear spot, the start point first, then 32 more in four rings of eight:
 - The rings' radius is the recruiter's radius plus the recruited unit's.
 - The first ring is around the start point; the others are around points a step of `RecruitSearchRadiusSmall` from it (an SVar no shipped SVars file sets, so 0.5 in both games), along the recruiter's facing and then turned 120° and 240° clockwise from it (seen from above).
-- Each ring's points start along the facing and go round clockwise in 45° steps. A point is clear when the unit's shape there overlaps no blocking thing.
+- Each ring's points start along the facing and go round clockwise in 45° steps. A point is clear when the unit's plain blocking shape there is on the map, on tiles passable for it, and overlaps no blocking thing, units of any side included ([room-conditions](objects.toml#room-conditions)). A `tile_locked` thing is tested, and stands, at the nearest half tile to the point.
 - Facing at a ring point is away from the start point.
 '''
 
@@ -573,10 +574,10 @@ text = '''But the game uses the result backwards: when it finds a clear spot it 
 
 [[topic.rule]]
 id = "denizen-rings"
-tags = []
+tags = ["code"]
 only = ["k2"]
 checked = ["k2"]
-text = '''The same rings are used, the right way round, for denizens coming out of a building ([settlements](settlements.toml#coming-out-and-going-back)).'''
+text = '''The same rings are used, the right way round, for denizens coming out of a building ([settlements](settlements.toml#where-company-appears)) and for a lair's child ([settlements](settlements.toml#lair-child-spot)).'''
 
 [[topic]]
 title = "A regiment or company"

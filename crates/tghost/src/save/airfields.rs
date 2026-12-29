@@ -114,7 +114,7 @@ fn put_stock(stock: &tgsim::SavedStock, actor: &mut Actor) {
     };
     let mut denizen = actor.denizen().cloned().unwrap_or(fresh);
     denizen.version = denizen.version.max(DENIZEN_VERSION);
-    denizen.sallied = Some(denizen.sallied.unwrap_or(false));
+    denizen.sallied = Some(stock.sallies);
     denizen.escort = Some(stock.escort);
     denizen.inventory = Some(inventory);
     denizen.last_takeoff = Some(stock.last_takeoff.unwrap_or(0.0));

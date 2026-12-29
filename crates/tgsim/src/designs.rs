@@ -102,7 +102,7 @@ impl World {
     /// The properties `unit` would be made with if `player` recruited it
     /// at the building at `building`, from there and from their side.
     pub fn unit_gains(&self, player: u32, building: usize, unit: &Id) -> Vec<Id> {
-        let mut gains = self.passes_down(building);
+        let mut gains = self.passes_down(building, &self.rules.passed_to_recruits);
         gains.retain(|p| self.templates_carry(&[unit], p));
         for (technology, _) in self.technologies_fitting(player, &[unit]) {
             if !gains.contains(technology) {

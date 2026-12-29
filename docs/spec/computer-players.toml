@@ -2006,7 +2006,21 @@ Health, morale and chance don't come into it. It's taken off whatever goal it se
 [[topic.rule]]
 id = "bombarded-garrisons"
 tags = ["code"]
-text = '''A bombarded building with a garrison sallies forth when its garrison is strong enough against the enemy around it, and recalls it when not; once nothing bombards it, a garrison out on a sally is recalled.'''
+only = ["k2"]
+checked = ["k2"]
+text = '''
+A computer player uses the [militia switch](settlements.toml#militia-switch-effect) only to answer bombardment, looking at each of its settlements at every reacting think ([think-schedules](#think-schedules), 2 seconds). A settlement counts as one thing: it's bombarded ([answering-bombardment](#answering-bombardment)) when its centre, any of its structures or wall pieces, or any of its denizens that are out is.
+- Not bombarded: the switch is turned off if it's on. So it's never turned on without bombardment, whatever else threatens the settlement.
+- Bombarded: it's on while the garrison's strength is more than each of the three below, and turned off at the first think when it isn't.
+
+The garrison's strength is the combat value of all the centre's denizens, workers included: one inside counts its own value × its share of health, one that's out its value as it stands ([weighed-by-current-value](#weighed-by-current-value)). It's compared, with no margin, with:
+- the enemy influence, mobile and static ([friendly-enemy-influence](#friendly-enemy-influence)), in the region the settlement's centre is in;
+- the combat values of all the bombarders added up, each as a whole company if it's in one;
+- the enemy influence in the region each bombarder is in, one bombarder at a time.
+
+No distance is looked at: a bombarder counts however far off it is. Forts, outposts and lairs aren't offered the switch ([commands](commands.toml#militia-switch)), so nothing comes of this for them.
+'''
+quirk = '''The game goes through the bombarders by their distance from the garrison but only leaves out one standing on the very same spot. It evidently meant some range there.'''
 
 [[topic.rule]]
 id = "formations"

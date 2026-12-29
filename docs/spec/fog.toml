@@ -168,9 +168,9 @@ text = '''A side's sight comes only from its things: when they die, what they sa
 
 [[topic.rule]]
 id = "settlement-markers-explored"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 only = ["k2"]
-text = '''A settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; on nothing in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it: explored, not seen. That this needs fog to be in play, and happens only while the side doesn't know the marker yet, is a guess.'''
+text = '''A settlement marker that needs room for its settlement's zone (`needs_space_for_settlement_zone`, set on `marker_settlement` and the settlement placeholders; on nothing in AA) explores the ground within its own radius + `MarkerRevealPadding` (4) for a side as soon as one of that side's things that sees comes within two tiles beyond the largest settlement zone of it, or steps onto another tile there: explored, not seen. It happens whether or not the match has fog, but only once the match has begun, and only while neither the side nor an ally has explored the marker.'''
 
 [[topic]]
 title = "What shows under each state"

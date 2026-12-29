@@ -64,6 +64,7 @@ pub enum Component {
     Aircraft(Aircraft),
     Transport(Box<Transport>),
     Denizen(Denizen),
+    Lair(Lair),
     Wall(Wall),
     Settlement(Box<Settlement>),
     Mind(Box<Mind>),
@@ -203,6 +204,7 @@ decoded! {
     AIRCRAFT => Aircraft,
     TRANSPORT => Transport,
     DENIZEN => Denizen,
+    LAIR => Lair,
     WALL => Wall,
     SETTLEMENT => Settlement,
 }
@@ -245,6 +247,7 @@ decode_plain! {
     Projectile: |p| Some(p.updatable);
     Aircraft: |a| Some(a.updatable);
     Denizen: |d| Some(d.updatable);
+    Lair: |l| Some(l.updatable);
     Wall: |w| w.updatable;
 }
 
@@ -402,6 +405,21 @@ record! {
         /// in turn, and the ids of its sorties under way.
         waiting: Vec<u32> where v >= 3,
         sorties: Vec<u32> where v >= 3,
+    }
+}
+
+record! {
+    /// The Lair component, the `lair` of `rmp.ksy`.
+    Lair(v) {
+        updatable: Updatable,
+        @version("lair", 0..=0),
+        /// The thing ids of the lairs it has founded.
+        children: Vec<u32>,
+        /// Non-zero has it leave them to themselves and only raid.
+        unguarded: u32,
+        /// The game time of its next event; -1 while it isn't waiting for
+        /// one.
+        next_event: f32,
     }
 }
 
@@ -955,12 +973,6 @@ fn skip_component(cur: &mut Cursor, bit: u32) -> Result<()> {
             cur.expect("research version", 0)?;
             skip_strings(cur)
         }
-        LAIR => {
-            Updatable::parse(cur)?;
-            cur.expect("lair version", 0)?;
-            cur.u32s()?;
-            cur.bytes(8).map(drop)
-        }
         _ => Err(Error::Corrupt(format!(
             "{} component isn't decoded",
             COMPONENTS[bit as usize]
@@ -1339,6 +1351,14 @@ impl Actor {
     pub fn denizen(&self) -> Option<&Denizen> {
         self.component(|c| match c {
             Component::Denizen(d) => Some(d),
+            _ => None,
+        })
+    }
+
+    /// What it has been up to, if it's a lair.
+    pub fn lair(&self) -> Option<&Lair> {
+        self.component(|c| match c {
+            Component::Lair(l) => Some(l),
             _ => None,
         })
     }

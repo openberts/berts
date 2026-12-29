@@ -727,6 +727,27 @@ pub(crate) fn told(
             let with = vec![look.building(sim, building).into()];
             Told::Event("actor_captured", with, at(About::Building(building)))
         }
+        Notice::Besieged { player, building } if ours(player) => {
+            let with = vec![look.building(sim, building).into()];
+            Told::Event("building_under_siege", with, at(About::Building(building)))
+        }
+        Notice::MilitiaDispatched { player, building } if ours(player) => {
+            let with = vec![look.building(sim, building).into()];
+            Told::Event("militia_dispatched", with, at(About::Building(building)))
+        }
+        Notice::LairReward {
+            player,
+            building,
+            amount,
+        } if ours(player) => {
+            let amount = format!("{amount:.0}");
+            let with = vec![
+                look.economy.money(),
+                amount.into(),
+                look.building(sim, building).into(),
+            ];
+            Told::Event("lair_reward", with, at(About::Building(building)))
+        }
         Notice::Given { player, to, amount } if ours(player) || ours(to) => {
             let (event, other) = match ours(player) {
                 true => ("resources_given", to),

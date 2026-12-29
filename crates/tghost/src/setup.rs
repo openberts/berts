@@ -379,6 +379,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         property_requires: game.property_requirements(),
         kept_from_members: game.kept_from_members(),
         passed_to_recruits: game.passed_to_recruits(),
+        passed_to_denizens: game.passed_to_denizens(),
         not_disposable: game.not_disposable(),
         properties: game.properties(),
         suns: (game.sun_presets().into_iter())
@@ -447,6 +448,13 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         sealifts: game.sealifts(),
         transports: game.transports(),
         airfields,
+        lair_buildings: (game.lairs().into_values().filter_map(|l| l.spawns))
+            .filter_map(|t| {
+                let stands = raising.building(&t)?;
+                Some((t, stands))
+            })
+            .collect(),
+        lairs: game.lairs(),
         wall_buildings: (raising.zone_rules().wall_pieces.iter())
             .filter_map(|t| Some((t.clone(), raising.building(t)?)))
             .collect(),
@@ -467,7 +475,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         ..tgsim::Rules::default()
     };
     given!(rules, game:
-        tick, denizen_siege_rate, film_speed, gravity, catchup_speed, reattach_seconds, teleport_seconds, unreachable_seconds,
+        tick, denizen_siege_rate, dispatched_seconds, lair_tries, marker_reveal_padding, film_speed, gravity, catchup_speed, reattach_seconds, teleport_seconds, unreachable_seconds,
         banner_catchup_floor, group_zone_range_min, group_speed_minimum, group_supply_zone_buffer,
         move_fail_seconds, leg_reach,
         recruit_search_step, siege_seconds, kill_credit_seconds, attacker_bonus,

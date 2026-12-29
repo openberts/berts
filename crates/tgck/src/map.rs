@@ -30,7 +30,7 @@ mod triggers;
 
 pub use actor::{
     Actor, Body, COMPONENTS, City, Component, Construction, Denizen, DenizenItem, Experience, Hq,
-    HqAttachment, Mover, MoverFall, Projectile, Properties, Property, STATES, State, Supply,
+    HqAttachment, Lair, Mover, MoverFall, Projectile, Properties, Property, STATES, State, Supply,
     Trailer, TrailerLists, Updatable, Upgrade,
 };
 pub use ai::{AiBlock, AiBlockLink, AiBlockSide, AiData, AiMap, AiRegion, ShoreMesh, ShoreTile};

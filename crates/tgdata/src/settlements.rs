@@ -114,6 +114,17 @@ pub struct Walls {
 }
 
 impl Walls {
+    /// Whether `point` is inside those of a settlement at `centre`.
+    pub fn enclose(&self, centre: [f32; 2], point: [f32; 2]) -> bool {
+        let step = 2.0 * PI / self.sides as f32;
+        let out = self.radius * libm::cosf(step / 2.0);
+        (0..self.sides).all(|k| {
+            let way = 1.5 * PI + step * k as f32;
+            let [x, y] = [point[0] - centre[0], point[1] - centre[1]];
+            x * libm::cosf(way) + y * libm::sinf(way) < out
+        })
+    }
+
     /// Those of `sides` sides `diameter` across, enlarged so that whole
     /// segments fill each side between its corner pieces, at least a gate's
     /// length of them, with how many that is ([settlements#wall-shape]).
