@@ -136,7 +136,7 @@ tags = ["code", "data"]
 text = '''
 When a building is upgraded into one that also houses denizens (every outpost into its fort, and some mines into their next level), its denizens move in:
 - Each living denizen of the old building (inside with some health, or out in a company) takes a place of the same unit in the new building that is empty (inside, at no health), keeping its health. One that's out stays in its company, which now goes home to the new building.
-- One that finds no such place: if it's out, its company still goes home to the new building; if it's inside, its health is added to the new building's most wounded denizen inside that has the same work (worker or not), up to that one's full health, and the rest is lost.
+- One that finds no such place: if it's out, its company still goes home to the new building; if it's inside, its health, as a share of its full health, is added to the new building's most wounded denizen inside (by share of full health) of the same kind, worker or fighter ([worker-denizens](#worker-denizens)), up to that one's full health, and the rest is lost.
 - Dead places (no health) bring nothing.
 '''
 
@@ -314,7 +314,12 @@ under = "Denizens"
 [[topic.rule]]
 id = "denizens-heal"
 tags = ["code", "data"]
-text = '''Denizens inside heal two at a time, one worker and one fighter: of each kind the building picks a wounded one first, and only when none is wounded one that died (Dying outside, below). Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+text = '''Denizens inside heal two at a time, one worker and one fighter ([worker-denizens](#worker-denizens)). Of each kind it's the first wounded one, however badly, and only when none is wounded the first that died ([dying-outside](#dying-outside)), going through the inventory backwards: the last `[Inventory]` block's units come first. Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+
+[[topic.rule]]
+id = "worker-denizens"
+tags = ["code", "data"]
+text = '''A denizen counts as a worker if its unit can fill a slot of any of its building's `WORKER` organizations, and as a fighter otherwise. Every stock worker company has one slot, `locked` to its unit ([companies](companies.toml#company-layout)), so its workers are the units of that kind: a `rhaksha_nest`'s 4 `rhaksha` are workers, though they fight as militia too, and its `rhaksha_hivemaster` is its one fighter. The unit's `denizen_type` has no part in it: that only picks the icon the building shows for it.'''
 
 [[topic.rule]]
 id = "dying-outside"
