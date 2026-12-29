@@ -11,10 +11,12 @@ use bevy::ui_widgets::Activate;
 use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
+use crate::components::{Control, ControlOf, Described};
+use crate::drawn::{self, Drawn};
 use crate::hud::original::laid;
 use crate::orders::Orders;
 use crate::score::Kind;
-use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
+use crate::ui::{Font, Ink, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
 
 mod original;
@@ -28,7 +30,7 @@ impl Plugin for LeavingPlugin {
         let laid_out = || in_state(Screen::Debriefing).or_else(in_state(Screen::Score));
         app.add_systems(OnExit(Screen::Match), put_away)
             .add_systems(Update, note_people.run_if(resource_added::<Sim>))
-            .add_systems(OnEnter(Screen::Debriefing), spawn)
+            .add_systems(OnEnter(Screen::Debriefing), (describe, spawn).chain())
             .add_systems(OnExit(Screen::Debriefing), original::leave)
             .add_systems(OnExit(Screen::Score), original::leave)
             .add_systems(
@@ -316,9 +318,67 @@ fn listed(objectives: &[Objective], primary: bool) -> impl Iterator<Item = &Obje
     objectives.iter().filter(move |o| o.primary == primary)
 }
 
+/// What the debriefing's controls are on.
+#[derive(Component)]
+struct DebriefingControls;
+
+/// Which of the debriefing's controls one is.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// There only when there's a mission to go on to.
+    Next,
+    Replay,
+    Score,
+    Exit,
+}
+
+/// Describes the debriefing's controls, for either interface to draw.
+fn describe(mut commands: Commands, debrief: Res<Debrief>, data: Res<crate::Data>) {
+    let Some(debriefed) = &debrief.campaign else {
+        return;
+    };
+    offer(&mut commands, debriefed, &data.0.strings());
+}
+
+fn offer(commands: &mut Commands, debriefed: &Debriefed, strings: &tgdata::Strings) {
+    let said = crate::ui::said(strings);
+    let up = (DebriefingControls, DespawnOnExit(Screen::Debriefing));
+    let root = commands.spawn(up).id();
+    let control = |part, id: &str, words: String| (Control::new(id, words), part, ControlOf(root));
+    let Playing { campaign, mission } = debriefed.playing;
+    if debriefed.next {
+        let words = said("debriefing_Client_View_text_4", "Next Mission");
+        (commands.spawn(control(Part::Next, "debriefing.next", words))).observe(play(
+            campaign,
+            mission + 1,
+            false,
+        ));
+    }
+    let words = said("debriefing_Client_View_text_3", "Replay Mission");
+    (commands.spawn(control(Part::Replay, "debriefing.replay", words)))
+        .observe(play(campaign, mission, true));
+    let words = said("debriefing_Client_View_text_2", "Score");
+    (commands.spawn(control(Part::Score, "debriefing.score", words)))
+        .observe(crate::menu::go(Screen::Score));
+    let words = said("debriefing_Client_View_text_5", "Exit");
+    (commands.spawn(control(Part::Exit, "debriefing.exit", words)))
+        .observe(crate::menu::go(Screen::Campaign));
+}
+
+/// Plays a mission of a campaign, as a `replay` if it's the one just left.
+fn play(campaign: usize, mission: usize, replay: bool) -> impl Fn(On<Activate>, Commands) {
+    move |_, mut commands| {
+        commands.queue(move |world: &mut World| {
+            crate::campaigns::play(world, campaign, mission, replay)
+        });
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn(
     mut commands: Commands,
+    controls: Single<Entity, With<DebriefingControls>>,
+    described: Described,
     debrief: Res<Debrief>,
     data: Res<crate::Data>,
     outcome: Res<crate::outcome::Words>,
@@ -331,6 +391,8 @@ fn spawn(
     let Some(debriefed) = &debrief.campaign else {
         return;
     };
+    let controls = *controls;
+    commands.entity(controls).insert(Drawn);
     if *hud == crate::hud::Hud::Original {
         let (images, faces) = (&mut *images, &mut *faces);
         original::spawn(
@@ -465,45 +527,11 @@ fn spawn(
             },
         ))
         .id();
-    let Playing { campaign, mission } = debriefed.playing;
-    if debriefed.next {
-        commands.spawn_button(
-            right,
-            said("debriefing_Client_View_text_4", "Next Mission"),
-            Font::Large,
-            "debriefing.next",
-            move |_: On<Activate>, mut commands: Commands| {
-                commands.queue(move |world: &mut World| {
-                    crate::campaigns::play(world, campaign, mission + 1, false)
-                });
-            },
-        );
+    for part in described.controls(controls) {
+        let button = crate::ui::button(part.control.words.clone(), Font::Large);
+        let mut button = commands.spawn((button, ChildOf(right)));
+        drawn::draws(&mut button, part.entity);
     }
-    commands.spawn_button(
-        right,
-        said("debriefing_Client_View_text_3", "Replay Mission"),
-        Font::Large,
-        "debriefing.replay",
-        move |_: On<Activate>, mut commands: Commands| {
-            commands.queue(move |world: &mut World| {
-                crate::campaigns::play(world, campaign, mission, true)
-            });
-        },
-    );
-    commands.spawn_button(
-        right,
-        said("debriefing_Client_View_text_2", "Score"),
-        Font::Large,
-        "debriefing.score",
-        crate::menu::go(Screen::Score),
-    );
-    commands.spawn_button(
-        right,
-        said("debriefing_Client_View_text_5", "Exit"),
-        Font::Large,
-        "debriefing.exit",
-        crate::menu::go(Screen::Campaign),
-    );
 }
 
 #[cfg(test)]
@@ -532,6 +560,31 @@ mod tests {
             |primary| -> Vec<_> { listed(&all, primary).map(|o| o.text.as_str()).collect() };
         assert_eq!(texts(true), ["Take the bridge", "Hold the town"]);
         assert_eq!(texts(false), ["Save the tanks"]);
+    }
+
+    #[test]
+    fn the_next_mission_is_offered_only_when_there_is_one_to_go_on_to() {
+        let offered = |next| {
+            let debriefed = Debriefed {
+                playing: Playing {
+                    campaign: 0,
+                    mission: 1,
+                },
+                name: String::new(),
+                said: String::new(),
+                next,
+            };
+            let mut world = World::new();
+            let strings = tgdata::Strings::default();
+            offer(&mut world.commands(), &debriefed, &strings);
+            world.flush();
+            let listed = crate::components::list(&mut world).into_iter();
+            listed.map(|c| c.id).collect::<Vec<_>>()
+        };
+        let rest = ["debriefing.replay", "debriefing.score", "debriefing.exit"];
+        assert_eq!(offered(false), rest);
+        assert_eq!(offered(true)[0], "debriefing.next");
+        assert_eq!(offered(true)[1..], rest);
     }
 
     #[derive(Component)]

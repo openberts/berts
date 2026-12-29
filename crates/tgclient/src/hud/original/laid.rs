@@ -194,13 +194,12 @@ fn elements_in(
 }
 
 /// A toggle button over `at` in the stage or what else holds it, drawn as
-/// it is while `on` or off, [`called`](crate::ui::called) `id`. Gives it
-/// and where its words go in it, for a [`label`].
+/// it is while `on` or off. Gives it and where its words go in it, for a
+/// [`label`].
 pub(crate) fn toggle<'w>(
     commands: &mut Commands,
     parent: Entity,
     (widget, at): (&'w Widget, Rect),
-    id: impl Into<String>,
     on: bool,
     kit: &mut Kit,
 ) -> (Entity, Option<(Rect, &'w ViewElement)>) {
@@ -210,7 +209,6 @@ pub(crate) fn toggle<'w>(
             Node::default(),
             Button,
             Hovered::default(),
-            crate::ui::called(id),
             crate::ui::Blocks,
             RelativeCursorPosition::default(),
             ChildOf(parent),

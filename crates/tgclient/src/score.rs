@@ -13,11 +13,13 @@ use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs, Statistic};
 use tgsim::{Favored, Recorded};
 
 use crate::campaigns::Playing;
+use crate::components::{Control, ControlOf};
+use crate::drawn;
 use crate::hud::Hud;
 use crate::lan::Staged;
 use crate::loading::{Again, Places};
 use crate::messages::MessageLog;
-use crate::ui::{Chosen, Font, Gem, Ink, SpawnButton, Surface, label, panel};
+use crate::ui::{Chosen, Font, Gem, Ink, Surface, label, panel};
 use crate::{Leaders, Screen, Sim};
 
 mod graph;
@@ -30,12 +32,13 @@ impl Plugin for ScorePlugin {
         app.add_systems(OnEnter(Screen::Lobby), |mut commands: Commands| {
             commands.remove_resource::<Again>()
         })
-        .add_systems(OnEnter(Screen::Score), spawn)
+        .add_systems(OnEnter(Screen::Score), (describe, stand, spawn).chain())
         // Ahead of everything else in the frame, so that nothing asks for
         // changes to what this takes down.
         .add_systems(
             First,
-            spawn
+            (stand, spawn)
+                .chain()
                 .run_if(in_state(Screen::Score))
                 .run_if(resource_exists_and_changed::<Viewing>),
         );
@@ -240,7 +243,7 @@ fn way_out(kind: Kind, from_lobby: bool, staged: bool) -> Screen {
     }
 }
 
-/// Has a button leave the screen.
+/// Leaves the screen.
 fn leave(
     _: On<Activate>,
     results: Res<Results>,
@@ -298,24 +301,95 @@ fn show_side(side: u32) -> impl Fn(On<Activate>, ResMut<Viewing>) {
     }
 }
 
-/// What each of the screen's toggles is [`called`](crate::ui::called).
-fn tab_id(tab: &ScoreTab) -> String {
-    format!("score.tab.{}", crate::ui::slug(&tab.name))
+/// Which of the screen's controls one is.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// A tab, by its place.
+    Tab(usize),
+    /// A tab's column, by the tab's place and its own, there while the
+    /// tab's looked at.
+    Column(usize, usize),
+    /// Shows a side's line on the graph.
+    Side(u32),
+    Replay,
+    Out,
 }
 
-fn column_id(column: &ScoreColumn) -> String {
-    format!("score.column.{}", crate::ui::slug(column.ids.as_str()))
+/// Whether the screen leads back to a debriefing.
+fn leads_back(results: &Results, viewing: &Viewing) -> bool {
+    way_out(results.kind, viewing.from_lobby, false) == Screen::Debriefing
 }
 
-fn side_id(side: &Side) -> String {
-    format!("score.side.{}", side.id)
+/// Describes the screen's controls, for either interface to draw.
+fn describe(
+    mut commands: Commands,
+    results: Option<Res<Results>>,
+    viewing: Res<Viewing>,
+    again: Option<Res<Again>>,
+    data: Res<crate::Data>,
+) {
+    if let Some(results) = results {
+        let (widgets, strings) = (data.0.menu_widgets(original::FILE), data.0.strings());
+        let words = original::ways_said(&widgets, leads_back(&results, &viewing), &strings);
+        offer(&mut commands, &results, &viewing, again.is_some(), words);
+    }
 }
 
-const REPLAY: &str = "score.replay";
+/// The screen's controls, with Replay if there's something to play `again`,
+/// it and the way out saying `words`.
+fn offer(
+    commands: &mut Commands,
+    results: &Results,
+    viewing: &Viewing,
+    again: bool,
+    [again_said, out_said]: [String; 2],
+) {
+    let root = commands.spawn(DespawnOnExit(Screen::Score)).id();
+    let control = |part, id: String, words: &str| {
+        let control = Control::new(id, words);
+        (control, part, Visibility::default(), ControlOf(root))
+    };
+    for (i, tab) in results.tabs.iter().enumerate() {
+        let id = format!("score.tab.{}", crate::ui::slug(&tab.name));
+        let tab = (control(Part::Tab(i), id, &tab.name), Chosen(false));
+        commands.spawn(tab).observe(show_tab(i));
+    }
+    for (t, tab) in results.tabs.iter().enumerate() {
+        for (i, column) in tab.columns.iter().enumerate() {
+            let id = format!("score.column.{}", crate::ui::slug(column.ids.as_str()));
+            let column = control(Part::Column(t, i), id, &column.name);
+            (commands.spawn((column, Chosen(false)))).observe(show_column(i));
+        }
+    }
+    for side in &results.sides {
+        let id = format!("score.side.{}", side.id);
+        let shown = control(Part::Side(side.id), id, &side.name);
+        (commands.spawn((shown, Chosen(false)))).observe(show_side(side.id));
+    }
+    if again && results.kind != Kind::Multiplayer {
+        let id = "score.replay".to_string();
+        (commands.spawn(control(Part::Replay, id, &again_said))).observe(replay);
+    }
+    let id = match leads_back(results, viewing) {
+        true => "score.back",
+        false => "score.exit",
+    };
+    (commands.spawn(control(Part::Out, id.to_string(), &out_said))).observe(leave);
+}
 
-/// What the way out is [`called`](crate::ui::called).
-fn exit_id(back: bool) -> &'static str {
-    if back { "score.back" } else { "score.exit" }
+/// Keeps the screen's controls as chosen, and as there, as what's looked at
+/// has them.
+fn stand(viewing: Res<Viewing>, mut parts: Query<(&Part, &mut Chosen, &mut Visibility)>) {
+    for (part, mut chosen, mut visibility) in &mut parts {
+        let (on, there) = match *part {
+            Part::Tab(tab) => (tab == viewing.tab, true),
+            Part::Column(tab, column) => (column == viewing.column, tab == viewing.tab),
+            Part::Side(side) => (!viewing.hidden.contains(&side), true),
+            Part::Replay | Part::Out => continue,
+        };
+        chosen.set_if_neq(Chosen(on));
+        visibility.set_if_neq(crate::ui::visible(there));
+    }
 }
 
 /// Everything on the screen, to draw it afresh.
@@ -329,8 +403,10 @@ struct Page<'a> {
     /// The columns of the tab it's on.
     columns: &'a [ScoreColumn],
     chart: graph::Chart,
-    /// Whether the match can be played again from here.
-    replay: bool,
+    /// What the control that plays the match again says, if it can be.
+    replay: Option<&'a str>,
+    /// What the way out says.
+    out: &'a str,
     /// Whether it leads back to a debriefing.
     back: bool,
 }
@@ -341,7 +417,7 @@ fn spawn(
     mut commands: Commands,
     results: Option<Res<Results>>,
     viewing: Res<Viewing>,
-    again: Option<Res<Again>>,
+    parts: Query<(&Part, &Control)>,
     (data, hud, gem): (Res<crate::Data>, Res<Hud>, Res<Gem>),
     drawn: Query<Entity, With<Shown>>,
     mut images: ResMut<Assets<Image>>,
@@ -358,6 +434,11 @@ fn spawn(
         let of = |s: &Side| s.values(&c.ids).collect::<Vec<_>>();
         results.sides.iter().map(of).collect::<Vec<_>>()
     });
+    let words = |which| {
+        let mut parts = parts.iter();
+        let found = parts.find(|(part, _)| **part == which);
+        found.map(|(_, control)| control.words.as_str())
+    };
     let records = results.sides.iter().map(|s| s.recorded.len());
     let page = Page {
         results: &results,
@@ -368,8 +449,9 @@ fn spawn(
             records.max().unwrap_or(0),
             original::most_marks(&widgets),
         ),
-        replay: again.is_some() && results.kind != Kind::Multiplayer,
-        back: way_out(results.kind, viewing.from_lobby, false) == Screen::Debriefing,
+        replay: words(Part::Replay),
+        out: words(Part::Out).unwrap_or_default(),
+        back: leads_back(&results, &viewing),
     };
     match *hud {
         Hud::Original => original::spawn(
@@ -381,7 +463,7 @@ fn spawn(
             &mut faces,
             formats.0,
         ),
-        Hud::Modern => modern(&mut commands, &page, &data.0.strings(), &gem),
+        Hud::Modern => modern(&mut commands, &page, &gem),
     }
 }
 
@@ -394,9 +476,10 @@ const TICK: f32 = 8.0;
 const NAME_WIDTH: f32 = 230.0;
 const COLUMN_WIDTH: f32 = 150.0;
 
-/// Draws the screen in this project's own interface.
-fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: &Gem) {
-    let said = crate::ui::said(strings);
+/// Draws the screen in this project's own interface, its toggles as chosen
+/// as they're to be from the start, since it's drawn afresh with each
+/// change.
+fn modern(commands: &mut Commands, page: &Page, gem: &Gem) {
     commands.spawn((Camera2d, Shown, DespawnOnExit(Screen::Score)));
     let root = commands
         .spawn((
@@ -437,14 +520,10 @@ fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: 
     };
     let tabs = row(commands, root);
     for (i, tab) in page.results.tabs.iter().enumerate() {
-        commands
-            .spawn((
-                crate::ui::toggle(tab.name.clone(), Font::Body),
-                crate::ui::called(tab_id(tab)),
-                ChildOf(tabs),
-            ))
-            .insert(Chosen(i == page.viewing.tab))
-            .observe(show_tab(i));
+        let toggle = crate::ui::toggle(tab.name.clone(), Font::Body);
+        let mut toggle = commands.spawn((toggle, ChildOf(tabs)));
+        toggle.insert(Chosen(i == page.viewing.tab));
+        drawn::draws_the(&mut toggle, Part::Tab(i));
     }
     let table = boxed(commands);
     let cell = |width: f32| Node {
@@ -457,14 +536,10 @@ fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: 
     commands.spawn((cell(NAME_WIDTH), ChildOf(headings)));
     for (i, column) in page.columns.iter().enumerate() {
         let held = commands.spawn((cell(COLUMN_WIDTH), ChildOf(headings))).id();
-        commands
-            .spawn((
-                crate::ui::toggle(column.name.clone(), Font::Body),
-                crate::ui::called(column_id(column)),
-                ChildOf(held),
-            ))
-            .insert(Chosen(i == page.viewing.column))
-            .observe(show_column(i));
+        let toggle = crate::ui::toggle(column.name.clone(), Font::Body);
+        let mut toggle = commands.spawn((toggle, ChildOf(held)));
+        toggle.insert(Chosen(i == page.viewing.column));
+        drawn::draws_the(&mut toggle, Part::Column(page.viewing.tab, i));
     }
     for side in &page.results.sides {
         let line = row(commands, table);
@@ -479,14 +554,10 @@ fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: 
                 ChildOf(line),
             ))
             .id();
-        commands
-            .spawn((
-                crate::ui::checkbox(Node::default(), "", Font::Body),
-                crate::ui::called(side_id(side)),
-                ChildOf(name),
-            ))
-            .insert(Chosen(!page.viewing.hidden.contains(&side.id)))
-            .observe(show_side(side.id));
+        let checkbox = crate::ui::checkbox(Node::default(), "", Font::Body);
+        let mut checkbox = commands.spawn((checkbox, ChildOf(name)));
+        checkbox.insert(Chosen(!page.viewing.hidden.contains(&side.id)));
+        drawn::draws_the(&mut checkbox, Part::Side(side.id));
         let mark = Node {
             width: px(crate::ui::GEM),
             height: px(crate::ui::GEM),
@@ -573,15 +644,12 @@ fn modern(commands: &mut Commands, page: &Page, strings: &tgdata::Strings, gem: 
         mark(commands, node, said);
     }
     let buttons = row(commands, root);
-    if page.replay {
-        let words = said("scoring_Client_View_text_4", "Replay");
-        commands.spawn_button(buttons, words, Font::Large, REPLAY, replay);
+    let replay = page.replay.map(|words| (Part::Replay, words));
+    for (which, words) in replay.into_iter().chain([(Part::Out, page.out)]) {
+        let button = crate::ui::button(words, Font::Large);
+        let mut button = commands.spawn((button, ChildOf(buttons)));
+        drawn::draws_the(&mut button, which);
     }
-    let words = match page.back {
-        true => said("scoring_Client_View_text_5", "Back"),
-        false => said("scoring_Client_View_text_3", "Exit"),
-    };
-    commands.spawn_button(buttons, words, Font::Large, exit_id(page.back), leave);
 }
 
 impl Page<'_> {
@@ -619,6 +687,88 @@ mod tests {
         assert_eq!(out(Kind::Multiplayer, true), Screen::Lobby);
         assert_eq!(out(Kind::Multiplayer, false), Screen::Lan);
         assert_eq!(way_out(Kind::Mission, true, false), Screen::Lobby);
+    }
+
+    #[test]
+    fn its_controls_say_what_is_looked_at_and_change_it() {
+        use crate::components::{activate, list};
+
+        let column = |ids: &str| ScoreColumn {
+            ids: ids.into(),
+            name: ids.to_uppercase(),
+            shown: ShownAs::Whole,
+        };
+        let tab = |name: &str, columns: &[&str]| ScoreTab {
+            name: name.into(),
+            columns: columns.iter().map(|ids| column(ids)).collect(),
+        };
+        let results = Results {
+            tabs: vec![tab("Units", &["kills", "losses"]), tab("Money", &["oil"])],
+            sides: vec![Side {
+                id: 7,
+                name: "Us".into(),
+                rgb: [0.0; 3],
+                odd: true,
+                recorded: Vec::new(),
+                favorites: Vec::new(),
+                none: "None".into(),
+            }],
+            kind: Kind::Single,
+        };
+        let mut app = App::new();
+        app.init_resource::<Viewing>().add_systems(Update, stand);
+        let world = app.world_mut();
+        let (viewing, words) = (Viewing::default(), ["Replay", "Exit"].map(String::from));
+        offer(&mut world.commands(), &results, &viewing, true, words);
+        world.flush();
+        // Each that's there, with a mark before those chosen.
+        let there = |app: &mut App| {
+            app.update();
+            let marked = |c: crate::components::Listed| match c.chosen {
+                true => format!("*{}", c.words),
+                false => c.words,
+            };
+            let listed = list(app.world_mut()).into_iter();
+            listed.map(marked).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            there(&mut app),
+            [
+                "*Units", "Money", "*KILLS", "LOSSES", "*Us", "Replay", "Exit"
+            ]
+        );
+        activate(app.world_mut(), "score.column.losses").unwrap();
+        activate(app.world_mut(), "score.side.7").unwrap();
+        assert_eq!(
+            there(&mut app),
+            [
+                "*Units", "Money", "KILLS", "*LOSSES", "Us", "Replay", "Exit"
+            ]
+        );
+        activate(app.world_mut(), "score.tab.money").unwrap();
+        assert_eq!(
+            there(&mut app),
+            ["Units", "*Money", "*OIL", "Us", "Replay", "Exit"]
+        );
+    }
+
+    #[test]
+    fn a_match_with_others_isnt_replayed_and_a_mission_leads_back() {
+        let offered = |kind| {
+            let results = Results {
+                tabs: Vec::new(),
+                sides: Vec::new(),
+                kind,
+            };
+            let mut world = World::new();
+            let (viewing, words) = (Viewing::default(), ["Replay", "Exit"].map(String::from));
+            offer(&mut world.commands(), &results, &viewing, true, words);
+            world.flush();
+            let listed = crate::components::list(&mut world).into_iter();
+            listed.map(|c| c.id).collect::<Vec<_>>()
+        };
+        assert_eq!(offered(Kind::Multiplayer), ["score.exit"]);
+        assert_eq!(offered(Kind::Mission), ["score.replay", "score.back"]);
     }
 
     #[test]
