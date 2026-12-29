@@ -74,7 +74,7 @@ impl From<tgdata::Volumes> for Volumes {
 }
 
 /// One of the [`Volumes`] the options set.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Channel {
     Main,
     Fx,

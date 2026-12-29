@@ -819,18 +819,6 @@ impl GameData {
         }
     }
 
-    /// What the options dialog calls the player's LAN nickname: the label
-    /// its LAN panel shows over the box it's typed in.
-    pub fn nickname_label(&self) -> Option<String> {
-        // Not in the load lists.
-        let files = self.parse_named(["UI/Shared/options_dialog.tgi"]);
-        let strings = self.strings();
-        let panel = (files.iter())
-            .find_map(|(_, f)| descendant(&f.root, &|b| b.kind() == Some("LANOptionsPanel")))?;
-        let text = labelled(panel)?;
-        localized(&strings, Some(text))
-    }
-
     /// The options dialog's switches for which game events the player is
     /// told of, in its order: each one's name in the dialog, such as
     /// `ToggleEventFilterProduction`, and what it says. Those the dialog
@@ -1168,41 +1156,6 @@ mod tests {
         let other = CommandId::from("Summon");
         assert_eq!(other, CommandId::Other(Id::from("summon")));
         assert_eq!(other.as_str(), "Summon");
-    }
-
-    #[test]
-    fn the_nickname_is_labelled_by_the_lan_panel_s_first_text() {
-        let parsed = tgi::parse(
-            r##"
-[OptionsDialog]
-{
-    [GamePlayPage]
-    {
-        [Child]
-        {
-            text = "#other"
-        }
-        [LANOptionsPanel Inherit=OptionsRightColumnPanel]
-        {
-            [View]
-            {
-                [Child Template=SharedMediumLeftLabelVE]
-                {
-                    text = "#nickname"
-                }
-            }
-            [NetworkLanNicknameEditbox]
-            {
-                text = "#box"
-            }
-        }
-    }
-}
-"##,
-        );
-        let panel = descendant(&parsed.root, &|b| b.kind() == Some("LANOptionsPanel")).unwrap();
-        assert_eq!(labelled(panel), Some("#nickname"));
-        assert!(descendant(&parsed.root, &|b| b.kind() == Some("Elsewhere")).is_none());
     }
 
     #[test]

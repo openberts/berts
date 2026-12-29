@@ -5,6 +5,7 @@
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
+use bevy::ui_widgets::Button;
 use tgdata::widgets::Rect;
 
 use super::{Column, MenuPage, Part};
@@ -14,6 +15,7 @@ use crate::drawn::{self, Drawn};
 use crate::hud::original::Pictures;
 use crate::hud::original::laid::{self, Drawer, Kit, Laid, Stage};
 use crate::hud::original::lettering::Letters;
+use crate::ui::ButtonId;
 use crate::video::Looping;
 use crate::{Data, Look, Screen};
 
@@ -92,7 +94,60 @@ pub(super) fn stage(
             ChildOf(window),
         ))
         .id();
-    if let Some(background) = &background.0 {
+    let strings = game.strings();
+    let mut kit = Kit {
+        pictures: &mut Pictures::new(game, None, &mut images, formats.0).without_logos(),
+        letters: &mut Letters::default(),
+        faces: &mut faces,
+        strings: &strings,
+    };
+    let background = background.0.as_ref();
+    backing(&mut commands, stage, background, look.version, &mut kit);
+}
+
+/// The main menu as it shows behind something that goes over it on `stage`:
+/// all of it there, and none of it to be used.
+pub(crate) fn behind(
+    commands: &mut Commands,
+    stage: Entity,
+    background: Option<&Handle<Image>>,
+    version: &str,
+    kit: &mut Kit,
+) {
+    backing(commands, stage, background, version, kit);
+    let (file, name) = laid_out(MenuPage::Top);
+    let widgets = kit.game().menu_widgets(file);
+    let Some(panel) = widgets.iter().find(|w| w.name == name) else {
+        return;
+    };
+    if let Some(view) = &panel.view {
+        laid::elements(commands, stage, view, Rect::SCREEN, kit);
+    }
+    let within = panel.bounds(Rect::SCREEN);
+    for part in [Part::NewGame, Part::Multiplayer, Part::Options, Part::Exit] {
+        if let Some(widget) = panel.child(button(part, MenuPage::Top)) {
+            laid::button(commands, stage, (widget, within), "", false, kit)
+                .remove::<(Button, ButtonId)>();
+        }
+    }
+    // Keeps the pointer off it all.
+    commands.spawn((
+        Laid::over(Rect::SCREEN, Vec2::ZERO),
+        Node::default(),
+        crate::ui::Blocks,
+        ChildOf(stage),
+    ));
+}
+
+/// What stays whichever column is up.
+fn backing(
+    commands: &mut Commands,
+    stage: Entity,
+    background: Option<&Handle<Image>>,
+    version: &str,
+    kit: &mut Kit,
+) {
+    if let Some(background) = background {
         commands.spawn((
             Laid::over(Rect::SCREEN, Vec2::ZERO),
             Node::default(),
@@ -101,8 +156,8 @@ pub(super) fn stage(
             ChildOf(stage),
         ));
     }
-    if let Some(globe) = game.screen_widget(background::FILE, GLOBE) {
-        let videos = Looping::new(globe.videos.clone(), 0, &mut images);
+    if let Some(globe) = kit.game().screen_widget(background::FILE, GLOBE) {
+        let videos = Looping::new(globe.videos.clone(), 0, kit.pictures.images());
         commands.spawn((
             Laid::over(globe.bounds(Rect::SCREEN), Vec2::ZERO),
             Node::default(),
@@ -112,26 +167,19 @@ pub(super) fn stage(
             ChildOf(stage),
         ));
     }
-    let strings = game.strings();
-    let mut kit = Kit {
-        pictures: &mut Pictures::new(game, None, &mut images, formats.0).without_logos(),
-        letters: &mut Letters::default(),
-        faces: &mut faces,
-        strings: &strings,
-    };
-    if let Some(logo) = game.screen_widget(background::FILE, LOGO) {
+    if let Some(logo) = kit.game().screen_widget(background::FILE, LOGO) {
         let at = logo.bounds(Rect::SCREEN);
         for part in &logo.parts {
-            laid::elements(&mut commands, stage, part, at, &mut kit);
+            laid::elements(commands, stage, part, at, kit);
         }
     }
-    let widgets = game.menu_widgets(MAIN);
-    let version = widgets.iter().find(|w| w.name == VERSION);
-    if let Some((version, part)) = version.and_then(|v| Some((v, v.label_part()?))) {
-        let at = part.bounds.place(version.bounds(Rect::SCREEN));
-        let words = format!("Version {}", look.version);
+    let widgets = kit.game().menu_widgets(MAIN);
+    let label = widgets.iter().find(|w| w.name == VERSION);
+    if let Some((label, part)) = label.and_then(|v| Some((v, v.label_part()?))) {
+        let at = part.bounds.place(label.bounds(Rect::SCREEN));
+        let words = format!("Version {version}");
         let at = Laid::over(at, Vec2::ZERO);
-        laid::label(&mut commands, stage, at, part, words, &mut kit);
+        laid::label(commands, stage, at, part, words, kit);
     }
 }
 

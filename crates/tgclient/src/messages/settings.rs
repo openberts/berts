@@ -20,6 +20,8 @@ pub const FADE_MS: RangeInclusive<f32> = 1.0..=20000.0;
 /// A switch the options offer for which game events the player is told of.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notification {
+    /// The options dialog's name for its switch.
+    pub name: String,
     /// What the options call it.
     pub label: String,
     /// The setting it switches.
@@ -46,12 +48,14 @@ impl Notification {
                 let label = label.unwrap_or_else(|| name.clone());
                 match name.strip_suffix("AudioOnly") {
                     Some(of) => Notification {
+                        name: name.clone(),
                         label,
                         setting: format!("{}Messages", setting(of)),
                         inverted: true,
                         under: names.iter().position(|n| n == of),
                     },
                     None => Notification {
+                        name: name.clone(),
                         label,
                         setting: setting(&name),
                         inverted: false,

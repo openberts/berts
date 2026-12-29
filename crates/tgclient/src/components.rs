@@ -52,6 +52,19 @@ impl Dimmed {
     }
 }
 
+/// What a control that slides is at. It's moved by triggering a
+/// [`ValueChange`](bevy::ui_widgets::ValueChange) on it with the share it's
+/// moved to, which it may round to its nearest step.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(crate) struct Level {
+    /// How far along it is, from 0 to 1.
+    pub share: f32,
+    /// What it says it's at.
+    pub words: String,
+    /// What its ends are called.
+    pub ends: [String; 2],
+}
+
 /// The component a [`Control`] is part of.
 #[derive(Component)]
 #[relationship(relationship_target = Controls)]

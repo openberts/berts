@@ -43,6 +43,7 @@ mod shortage;
 mod technologies;
 mod times;
 mod tips;
+pub(crate) mod widgets;
 mod windows;
 pub(super) mod wrapping;
 
@@ -174,7 +175,6 @@ impl Plugin for OriginalHudPlugin {
                     (
                         chat::show,
                         chat::list.run_if(resource_exists::<crate::Orders>),
-                        chat::light,
                     )
                         .after(crate::chat::tell),
                     file_dialog::show_rows,
@@ -185,6 +185,8 @@ impl Plugin for OriginalHudPlugin {
                         laid::push,
                         (laid::whole_rows, laid::show_bars).chain(),
                         laid::let_go,
+                        widgets::slide,
+                        widgets::light.after(chat::show),
                     ),
                 )
                     .in_set(super::Draw),
@@ -931,6 +933,11 @@ impl<'a> Pictures<'a> {
         Pictures { logos, ..self }
     }
 
+    /// Where they're kept.
+    pub(crate) fn images(&mut self) -> &mut Assets<Image> {
+        self.images
+    }
+
     fn get(&mut self, path: &str) -> Option<Handle<Image>> {
         if let Some(known) = self.known.get(path) {
             return known.clone();
@@ -1608,10 +1615,11 @@ pub(crate) fn grey(icon: &Image) -> Option<Image> {
 }
 
 /// What drawing from the layouts takes, for the windows and dialogs drawn
-/// in the original's look.
+/// in the original's look, in a match or over the menus.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Drawing<'w> {
     loaded: Option<Res<'w, Loaded>>,
+    data: Option<Res<'w, crate::Data>>,
     sim: Option<Res<'w, Sim>>,
     local: Option<Res<'w, Local>>,
     images: Option<ResMut<'w, Assets<Image>>>,
@@ -1623,7 +1631,11 @@ pub(crate) struct Drawing<'w> {
 impl Drawing<'_> {
     /// Runs `then` with what to draw with, where there's all it takes.
     pub(crate) fn draw<R>(&mut self, then: impl FnOnce(&mut laid::Kit) -> R) -> Option<R> {
-        let game = &self.loaded.as_ref()?.game;
+        let game = match (&self.loaded, &self.data) {
+            (Some(loaded), _) => &loaded.game,
+            (None, Some(data)) => &data.0,
+            _ => return None,
+        };
         let skin = match (&self.sim, &self.local) {
             (Some(sim), Some(local)) => skin(game, sim, local),
             _ => None,
@@ -1631,10 +1643,12 @@ impl Drawing<'_> {
         let formats = self.formats.as_ref().map(|f| f.0).unwrap_or_default();
         let strings = game.strings();
         let images = self.images.as_mut()?;
-        let mut pictures = Pictures::new(game, skin.as_ref(), images, formats);
+        let mut pictures = Pictures::new(game, skin.as_ref(), images, formats).without_logos();
+        // A match has read its own ahead.
+        let mut letters = lettering::Letters::default();
         let mut kit = laid::Kit {
             pictures: &mut pictures,
-            letters: self.letters.as_mut()?,
+            letters: self.letters.as_deref_mut().unwrap_or(&mut letters),
             faces: self.faces.as_mut()?,
             strings: &strings,
         };

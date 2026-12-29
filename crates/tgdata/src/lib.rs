@@ -37,6 +37,7 @@ mod metagame;
 mod morale;
 mod nations;
 mod objectives;
+pub mod options_dialog;
 mod organizations;
 mod outcome;
 mod properties;
@@ -109,6 +110,7 @@ pub use morale::{
 };
 pub use nations::{BannerDecal, Banners, Faction, FactionOperation, Handicap, Nation, Sai};
 pub use objectives::{ObjectiveLook, ObjectiveLooks};
+pub use options_dialog::{OptionsDialog, OptionsPage};
 pub use organizations::{Formation, Layout, OrganizationComponent, Ranges};
 pub use properties::PropertyLook;
 pub use rampaging::Rampage;

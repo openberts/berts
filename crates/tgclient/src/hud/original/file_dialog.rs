@@ -13,6 +13,7 @@ use tgdata::widgets::{Rect, ViewElement, Widget};
 use super::Drawing;
 use super::laid::{self, Kit, Laid};
 use super::lettering::Letters;
+use super::widgets;
 use super::windows;
 use crate::components::{Described, Part};
 use crate::drawn::{self, Drawn, Picture};
@@ -154,10 +155,12 @@ fn dialog(
     if let Some(panel) = widget.child(PREVIEW_PANEL) {
         preview(commands, stage, (panel, at), kit);
     }
-    let field = name_box(commands, stage, (name, at), field, kit);
+    let mut field = widgets::edit_box(commands, stage, (name, at), field, kit);
+    field.insert(crate::ui::called(saves::NAME));
     if let Some(part) = described.control(root, saves::NAME) {
-        commands.entity(field).insert(drawn::Draws(part.entity));
+        field.insert(drawn::Draws(part.entity));
     }
+    let field = field.id();
     let buttons = [
         (COMMIT, saves::LOAD),
         (COMMIT, saves::SAVE),
@@ -301,58 +304,6 @@ fn preview(
         colour: Color::srgb_from_array(part.colour),
         gem,
     });
-}
-
-/// The name box: its frame, and what's typed in it, in the size of the
-/// list's rows, with an upright caret ([file-dialogs#name-box]).
-///
-/// [file-dialogs#name-box]: ../../../../../docs/spec/file-dialogs.toml
-fn name_box(
-    commands: &mut Commands,
-    stage: Entity,
-    (name, within): (&Widget, Rect),
-    field: Field,
-    kit: &mut Kit,
-) -> Entity {
-    let at = name.bounds(within);
-    if let Some(view) = &name.view {
-        laid::elements(commands, stage, view, within, kit);
-    }
-    let words = name.child("Label").and_then(Widget::label_part);
-    let words_at = words.map_or(at, |w| w.bounds.place(at));
-    let font = words.map(|w| kit.font(w)).unwrap_or_default();
-    let colour = words.map_or(Color::WHITE, |w| Color::srgb_from_array(w.colour));
-    let field = commands
-        .spawn((
-            Laid::over(
-                Rect {
-                    bottom: at.bottom,
-                    ..words_at
-                },
-                Vec2::ZERO,
-            ),
-            Node {
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            Field {
-                original: true,
-                ..field
-            },
-            Button,
-            Hovered::default(),
-            ui::called(saves::NAME),
-            ChildOf(stage),
-        ))
-        .id();
-    commands.spawn((
-        kit.letters.text(&font, "", colour),
-        TextBackgroundColor(Color::NONE),
-        TextLayout::new(Justify::Left, LineBreak::NoWrap),
-        ChildOf(field),
-    ));
-    field
 }
 
 /// Shows each row's strip for how it stands: the selected one's, or the

@@ -55,7 +55,8 @@ struct Scene;
 fn behind(screen: Screen, hud: Hud) -> bool {
     match screen {
         Screen::Campaign => true,
-        Screen::MainMenu => hud == Hud::Original,
+        // The options go over the main menu.
+        Screen::MainMenu | Screen::Options => hud == Hud::Original,
         _ => false,
     }
 }
@@ -168,6 +169,7 @@ mod tests {
         assert!(behind(Screen::MainMenu, Hud::Original));
         assert!(!behind(Screen::MainMenu, Hud::Modern));
         assert!(behind(Screen::Campaign, Hud::Modern));
-        assert!(!behind(Screen::Options, Hud::Original));
+        assert!(behind(Screen::Options, Hud::Original));
+        assert!(!behind(Screen::Options, Hud::Modern));
     }
 }
