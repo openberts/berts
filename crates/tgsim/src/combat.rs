@@ -1680,12 +1680,17 @@ impl World {
     pub(crate) fn regrow(&mut self) {
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
-            // A centre going up has a healing of its own, by its stance.
+            let heals = !building.gone() && building.besieged.is_none();
+            // A centre going up has a healing of its own, by its stance
+            // ([construction#construct-and-repair]).
+            //
+            // [construction#construct-and-repair]: ../../../docs/spec/construction.toml
             let centre = self.rules.zones.centres.contains_key(&building.template);
-            let heals = !building.gone()
-                && !(building.constructing && centre)
-                && building.besieged.is_none();
-            let rate = self.rules.regrowths.get(&building.template);
+            let rates = match building.constructing && centre {
+                true => &self.rules.site_regrowths,
+                false => &self.rules.regrowths,
+            };
+            let rate = rates.get(&building.template);
             let Some(&rate) = rate.filter(|_| heals) else {
                 continue;
             };

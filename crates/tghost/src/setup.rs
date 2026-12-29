@@ -429,6 +429,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         },
         decays: game.decays(),
         regrowths: game.regrowths(),
+        site_regrowths: game.site_regrowths(),
         logistics: game.logistics(),
         nations: banners.of_template,
         badges: (banners.badges.into_iter())
