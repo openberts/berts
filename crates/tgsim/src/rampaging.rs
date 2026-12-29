@@ -15,10 +15,6 @@ const LOOK: f32 = 2.0;
 /// Seconds after giving up a leg that it decides again.
 const AFTER_GIVING_UP: f32 = 1.0;
 
-/// How near a candidate point the leader must be able to stand for it to
-/// be kept, moved to the nearest such spot.
-const STANDING: f32 = 2.0;
-
 /// How near the end of a leg its leader has to have got to have arrived,
 /// rather than given up.
 const ARRIVED: f32 = 3.0;
@@ -158,7 +154,8 @@ impl World {
     }
 
     /// Where the organization at `r` heads next: the best scored of a set
-    /// of candidates around it, or failing any, of a set anywhere.
+    /// of candidates around it, or failing any, of a set anywhere, each
+    /// moved to [where its leader could stand](Self::leader_stands).
     fn rampage_point(&mut self, r: usize, rampage: &Rampage) -> Option<[f32; 2]> {
         let at = self.organizations[r].position;
         let size = self.pathing.size();
@@ -181,7 +178,7 @@ impl World {
                 if !self.on_the_map(point) {
                     continue;
                 }
-                let Some(spot) = self.standing_spot(r, point, STANDING) else {
+                let Some(spot) = self.leader_stands(r, point, crate::explore::SPOT_RINGS) else {
                     continue;
                 };
                 let score = self.rampage_score(r, rampage, spot);
@@ -327,6 +324,34 @@ mod tests {
         run(&mut w, 60.0);
         assert!(w.organizations[0].task.rampage.is_some());
         assert!(distance(start, w.units[0].position) > 1.0);
+    }
+
+    /// [rampaging#rampage-candidates].
+    ///
+    /// [rampaging#rampage-candidates]: ../../../docs/spec/rampaging.toml
+    #[test]
+    fn a_herd_heads_only_where_its_leader_fits_on_its_own_land() {
+        let anywhere = Rampage {
+            points_to_try: 20,
+            distance: [0.5, 60.0],
+            ..herd_rampage()
+        };
+        let mut w = herd(anywhere);
+        let radius = 1.5;
+        for u in &mut w.units {
+            u.shape = Some(tgdata::Shape::Circle { radius });
+        }
+        // Its own land ends at 50 across, with more beyond a strait.
+        for ty in 0..40 {
+            for tx in 25..30 {
+                w.pathing.set(tgmap::Tile::new(tx, ty), Domain::Naval);
+            }
+        }
+        assert!(w.units[0].position[0] < 50.0 - radius);
+        for _ in 0..100 {
+            let [x, y] = w.rampage_point(0, &anywhere).unwrap();
+            assert!(x <= 50.0 - radius + 0.01, "{x},{y}");
+        }
     }
 
     #[test]
