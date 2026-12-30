@@ -137,7 +137,9 @@ pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, Specia
 pub use stances::Stance;
 pub use strikes::{Affliction, Lookout, Strike, StrikeHit};
 pub use strings::{PingLook, Strings};
-pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules, Theft};
+pub use supply::{
+    Enchantment, Kind, Operation, Summon, Summoning, SupplyEffect, SupplyRules, Theft,
+};
 pub use terrain::{
     AreaRules, DepthColor, TerrainEffect, TerrainKind, TerrainRules, TextureAnimation, Variation,
 };

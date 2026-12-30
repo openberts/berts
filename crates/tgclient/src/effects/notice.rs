@@ -385,6 +385,18 @@ fn happened(
     if let Some(l) = landings.last() {
         effects.landed = Some(l.time);
     }
+    // None of those there before the first look have only just come.
+    let seen = effects.summoned.replace(sim.time).unwrap_or(sim.time);
+    for s in sim.summoned.iter().filter(|s| s.at >= seen) {
+        let Some(by) = s.by else {
+            continue;
+        };
+        let weapons = sim.any_fighter(by).map_or(&[][..], |f| &f.weapons);
+        if let Some(w) = weapons.iter().find(|w| w.id.as_ref() == Some(&s.operation)) {
+            let when = When { time: s.at, ..at };
+            effects.conjure(by, w, &sim.brought_by(s), when);
+        }
+    }
     let operated = newly_operated(sim, effects.operated);
     for o in &operated {
         effects.operate(o, at.at);

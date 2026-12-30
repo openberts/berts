@@ -283,6 +283,21 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         drops.insert(s.template.clone(), building);
         true
     });
+    for f in game.fighters().values() {
+        let abilities = f.weapons.iter().chain(&f.on_death);
+        for template in abilities
+            .flat_map(|w| &w.summons)
+            .map(|s| &s.summon.template)
+        {
+            if raisable.contains_key(template) || drops.contains_key(template) {
+                continue;
+            }
+            match raising.building(template) {
+                Some(building) => _ = drops.insert(template.clone(), building),
+                None => debug!("no ability can summon {template}"),
+            }
+        }
+    }
     let markers = (game.operation_markers().into_iter())
         .filter(|(id, _)| operations.contains_key(id))
         .map(|(id, templates)| {
@@ -391,6 +406,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         enchantment_types: game.enchantment_types(),
         property_requires: game.property_requirements(),
         kept_from_members: game.kept_from_members(),
+        bound_to_fights: game.bound_to_fights(),
         passed_to_recruits: game.passed_to_recruits(),
         passed_to_denizens: game.passed_to_denizens(),
         not_disposable: game.not_disposable(),

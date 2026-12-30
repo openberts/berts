@@ -221,6 +221,8 @@ pub struct Rules {
     pub property_requires: HashMap<Id, Vec<Id>>,
     /// The properties a regiment holding them keeps from its members.
     pub kept_from_members: HashSet<Id>,
+    /// The properties whose holders die once their fight's over.
+    pub bound_to_fights: HashSet<Id>,
     /// The properties what's recruited takes a copy of from what recruits
     /// it, each with what a thing needs for it to be on it.
     pub passed_to_recruits: HashMap<Id, Vec<Id>>,
@@ -543,6 +545,7 @@ impl Default for Rules {
             enchantment_types: HashMap::new(),
             property_requires: HashMap::new(),
             kept_from_members: HashSet::new(),
+            bound_to_fights: HashSet::new(),
             passed_to_recruits: HashMap::new(),
             passed_to_denizens: HashMap::new(),
             not_disposable: HashMap::new(),

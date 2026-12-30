@@ -4,13 +4,19 @@
 use std::path::Path;
 
 use tgdata::{Does, GameData, Id, Weapon};
+use tghost::Setup;
 
 fn game() -> Option<GameData> {
     let Some(install) = std::env::var_os("K2_INSTALL") else {
         eprintln!("skipped: set K2_INSTALL");
         return None;
     };
-    Some(GameData::open(Path::new(&install)).unwrap())
+    let mut game = GameData::open(Path::new(&install)).unwrap();
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    for depot in ["k2", "common"] {
+        game.add_depot(&data.join(depot)).unwrap();
+    }
+    Some(game)
 }
 
 #[test]
@@ -47,4 +53,40 @@ fn casters_have_the_shared_spells_they_name() {
         );
     }
     assert!(healed > 0);
+}
+
+#[test]
+fn everything_a_spell_summons_can_be_put_on_the_map() {
+    let Some(game) = game() else { return };
+    let map = game.find_map("(1v1)Battleground").unwrap();
+    let setup = Setup {
+        map,
+        ..Setup::default()
+    };
+    let started = tghost::start(&game, &setup, |_| {}, || {}).unwrap();
+    let rules = started.world.rules();
+    let mut templates = Vec::new();
+    for f in game.fighters().values() {
+        for w in f.weapons.iter().chain(&f.on_death) {
+            for s in &w.summons {
+                let t = &s.summon.template;
+                let ready = rules.raisable.contains_key(t) || rules.drops.contains_key(t);
+                assert!(ready, "{t}");
+                assert!(s.summon.one_at_a_time && !s.summon.controllable, "{t}");
+                templates.push((t.to_string(), s.summon.property.clone()));
+            }
+        }
+    }
+    let summoned = Some(Id::from("summoned"));
+    assert!(templates.contains(&("company_skeleton_summoned".into(), summoned)));
+    // Abaddon's rift is a building, and stays.
+    assert!(templates.contains(&("lair_dark_rift".into(), None)));
+    assert_eq!(rules.bound_to_fights, [Id::from("summoned")].into());
+    // Two companies at once, for a lich of any but the lowest levels, and
+    // one as a bone golem dies.
+    let fighters = game.fighters();
+    let twice = |w: &Weapon| w.summons.len() == 2;
+    assert!(fighters[&Id::from("lich")].weapons.iter().any(twice));
+    let golem = fighters[&Id::from("bone_golem")].on_death.as_ref().unwrap();
+    assert!(golem.summons[0].on_user);
 }

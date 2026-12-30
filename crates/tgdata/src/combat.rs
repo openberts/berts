@@ -172,6 +172,8 @@ pub struct Weapon {
     pub targets: Targets,
     /// What each use does, in the order its ability lists its effects.
     pub hits: Vec<WeaponHit>,
+    /// What each use summons, in that order.
+    pub summons: Vec<crate::Summoning>,
     /// Its area is round its user where it stands as it fires, whatever
     /// it's aimed at.
     pub centred_on_user: bool,
@@ -962,6 +964,7 @@ fn weapon(
         target_location: d.has(|f| f.target_location),
         targets: Targets::of_ability(d.targets.as_deref()),
         hits,
+        summons: crate::supply::summons(d),
         centred_on_user: d.has(|f| f.center_on_source),
         animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
         idle_animation: (a.idle_animation.clone()).filter(|ids| named(ids).is_some()),
@@ -982,6 +985,7 @@ fn weapon(
             shot: vfx_cues(&d.when_do),
             per_target: vfx_cues(&d.when_do_per_target),
             per_target_sounds: cues(&d.when_do_per_target),
+            per_summoned: vfx_cues(&d.when_do_per_summoned),
             end: vfx_cues(&d.when_end),
             start_animations: animation_cues(&d.when_start),
             shot_animations: animation_cues(&d.when_do),
@@ -1038,8 +1042,8 @@ fn choice(a: &defs::Ability, animations: &[defs::Animation]) -> Choice {
     }
 }
 
-/// What an ability's effects do as a weapon fires it, those that damage,
-/// take morale or give a property, in the order it lists them.
+/// What an ability's effects do to what a weapon using it hits, in the
+/// order it lists them.
 fn weapon_hits(effects: &[defs::Effect]) -> Vec<WeaponHit> {
     let hit = |e: &defs::Effect| {
         let does = if let Some(p) = &e.enchantment_property {

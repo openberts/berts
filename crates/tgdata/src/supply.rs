@@ -136,6 +136,22 @@ pub struct Summon {
     ///
     /// [special-ops#controllable]: ../../../docs/spec/special-ops.toml
     pub controllable: bool,
+    /// The property what it brings holds for good
+    /// ([combat#summon-property]).
+    ///
+    /// [combat#summon-property]: ../../../docs/spec/combat.toml
+    pub property: Option<Id>,
+}
+
+/// A summon that's one effect of a unit's or building's ability.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summoning {
+    /// What the ability must be used on for it.
+    pub targets: Targets,
+    /// It goes off whatever the ability's used on, as one that asks for
+    /// its user does.
+    pub on_user: bool,
+    pub summon: Summon,
 }
 
 /// How long an operation lifts the fog from its user's minimap, for one
@@ -215,6 +231,26 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
         .effect
         .iter()
         .find(|e| is(&e.kind, "SUMMON") && !e.hide_from_tooltip)?;
+    summon_of(a, e)
+}
+
+/// What each summoning effect of `a` brings, in order.
+pub(crate) fn summons(a: &defs::AbilityDefinition) -> Vec<Summoning> {
+    (a.effect.iter())
+        .filter(|e| is(&e.kind, "SUMMON"))
+        .filter_map(|e| {
+            let targets = Targets::of(e.targets.as_deref());
+            Some(Summoning {
+                on_user: targets.requires("self"),
+                targets,
+                summon: summon_of(a, e)?,
+            })
+        })
+        .collect()
+}
+
+/// What the summoning effect `e` of `a` brings.
+fn summon_of(a: &defs::AbilityDefinition, e: &defs::Effect) -> Option<Summon> {
     let unique = a
         .has(|f| f.summon_unique)
         .then(|| e.unique_target_flags.clone());
@@ -224,6 +260,10 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
         one_at_a_time: !a.has(|f| f.summon_multiple),
         unique: unique.flatten(),
         controllable: e.controllable,
+        property: e
+            .property_ids
+            .clone()
+            .filter(|p| crate::named(p.as_str()).is_some()),
     })
 }
 
@@ -360,6 +400,18 @@ impl GameData {
     pub fn kept_from_members(&self) -> HashSet<Id> {
         let kept = self.property_effects(|p| (!p.pass_down_members).then_some(()));
         kept.into_keys().collect()
+    }
+
+    /// The properties whose holders die once their fight's over
+    /// ([combat#summoned-ends-with-fight]).
+    ///
+    /// [combat#summoned-ends-with-fight]: ../../../docs/spec/combat.toml
+    pub fn bound_to_fights(&self) -> HashSet<Id> {
+        let bound = self.property_effects(|p| {
+            let flag = |m: &defs::Modifier| is(&m.modifier_flag, "SUMMONED");
+            (p.modifier.iter()).any(flag).then_some(())
+        });
+        bound.into_keys().collect()
     }
 
     /// The properties what's recruited takes a copy of from what recruits
@@ -605,6 +657,7 @@ mod tests {
             one_at_a_time,
             unique: unique.map(Id::from),
             controllable: false,
+            property: None,
         };
         assert_eq!(
             super::summon(&reorganization),

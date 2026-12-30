@@ -167,14 +167,20 @@ impl World {
     /// `t`, if it can be used on it at all.
     pub(crate) fn rate(&self, u: usize, w: usize, range: f32, t: Target) -> Option<Rating> {
         let weapon = self.units[u].fighter.as_ref()?.weapons.get(w)?;
-        if self.fighter(t).is_none() || !self.bears_on(u, weapon, t) {
+        if self.fighter(t).is_none()
+            || !self.bears_on(u, weapon, t)
+            || self.immune_to(Target::Unit(u), weapon, t)
+        {
             return None;
         }
         if self.gap(Target::Unit(u), t).is_some_and(|g| g > range) {
             return self.can_close(u).then_some(Rating::MoveIntoRange);
         }
         Some(match self.ready(u, w) {
-            true if self.nothing_to_give(weapon, t) || self.mate_enchanting(u, weapon, t) => {
+            true if self.nothing_to_give(weapon, t)
+                || self.mate_enchanting(u, weapon, t)
+                || self.summons_stand(u, weapon) =>
+            {
                 Rating::Wait
             }
             true => Rating::UseNow,
@@ -1333,6 +1339,36 @@ mod tests {
                 w.organizations[r].engaged
             );
         }
+    }
+
+    #[test]
+    fn an_area_heal_passes_over_the_unhurt_and_gives_what_its_users_add() {
+        let mut w = pair_against_two();
+        let r = w.units[0].organization;
+        (w.organizations[r].morale_max, w.organizations[r].morale) = (20.0, 10.0);
+        let revive = Weapon {
+            area: 10.0,
+            ..heal()
+        };
+        w.units[1].health = 20.0;
+        // `combat#area-passes-over`: only the wounded one brings morale.
+        w.hit_with(0, &revive, Target::Unit(1));
+        assert_eq!(w.units[1].health, 70.0);
+        assert_eq!(w.organizations[r].morale, 12.0);
+        // `combat#heal-amount`
+        let more = tgdata::CombatEffect {
+            heal: 5.0,
+            ..Default::default()
+        };
+        w.rules.combat_effects.insert("salve".into(), more);
+        w.units[0].properties.push(crate::Held {
+            property: "salve".into(),
+            until: f32::INFINITY,
+            by: None,
+        });
+        w.units[1].health = 20.0;
+        w.hit_with(0, &revive, Target::Unit(1));
+        assert_eq!(w.units[1].health, 75.0);
     }
 
     #[test]

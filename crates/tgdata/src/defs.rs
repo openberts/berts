@@ -1227,10 +1227,11 @@ pub struct AbilityDefinition {
     /// The projectile template a shot fires.
     pub projectile_ids: Option<Id>,
     /// Run as a use starts, each time it's used, once for each target a use
-    /// lands on, and as a use ends.
+    /// lands on, once for each unit it summons, and as a use ends.
     pub when_start: Vec<Fxc>,
     pub when_do: Vec<Fxc>,
     pub when_do_per_target: Vec<Fxc>,
+    pub when_do_per_summoned: Vec<Fxc>,
     pub when_end: Vec<Fxc>,
 }
 
@@ -1254,6 +1255,8 @@ pub struct Effect {
     pub resources_amount: Option<Resources>,
     /// The template of what it puts on the map.
     pub object_ids: Option<Id>,
+    /// The property what it puts on the map holds for good.
+    pub property_ids: Option<Id>,
     /// `HEAL` or `REPAIR`, for a heal.
     pub heal_type: Option<String>,
     /// What it lands on, past the ability's own `targets`.

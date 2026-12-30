@@ -126,7 +126,7 @@ impl World {
     }
 
     /// The settlement the organization at `r` is besieging from near by.
-    fn besieging(&self, r: usize) -> Option<(&Siege, usize)> {
+    pub(crate) fn besieging(&self, r: usize) -> Option<(&Siege, usize)> {
         let siege = (self.organizations[r].task.siege.as_ref()).filter(|s| s.near)?;
         let s = (self.settlements.iter()).position(|s| s.id == siege.settlement)?;
         Some((siege, s))

@@ -210,7 +210,7 @@ impl World {
     /// ([settlements#lair-child-room]).
     ///
     /// [settlements#lair-child-room]: ../../../docs/spec/settlements.toml
-    fn room_for_lair(
+    pub(crate) fn room_for_lair(
         &self,
         owner: u32,
         child: &tgmap::Building,
