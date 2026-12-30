@@ -63,6 +63,19 @@ pub(crate) struct Debrief {
     campaign: Option<Debriefed>,
 }
 
+#[cfg(test)]
+impl Debrief {
+    /// One of a match `won` or not, with nothing more to say.
+    pub(crate) fn came_out(won: bool) -> Debrief {
+        Debrief {
+            won,
+            objectives: Vec::new(),
+            icons: [None, None],
+            campaign: None,
+        }
+    }
+}
+
 /// What the debriefing of a campaign mission adds.
 #[derive(Clone, Debug)]
 struct Debriefed {

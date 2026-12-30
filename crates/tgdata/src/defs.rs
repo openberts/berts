@@ -2514,6 +2514,9 @@ pub struct AVars {
 pub struct Interface {
     /// The music it asks for when shown; none leaves what's playing.
     pub interface_music: Option<Id>,
+    /// What a mission's debriefing asks for, won or not.
+    pub victory_music: Option<Id>,
+    pub defeat_music: Option<Id>,
 }
 
 /// One of the resources sides earn and spend.
