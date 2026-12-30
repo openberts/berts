@@ -1,5 +1,5 @@
 subject = "Options screen"
-summary = '''The options screen as a window: how it sits over what's behind it, which tab it opens on, its keys, what its sliders say and how its controls look greyed. How any [slider](interface.toml#scroll-bars-and-sliders), [dropdown](interface.toml#dropdowns) and [edit box](interface.toml#edit-boxes) works is in the interface spec, and the Nickname box's limit is in [multiplayer](multiplayer.toml#nickname-length). What each setting does is in its own subject ([messages](messages.toml#options), [camera scroll](interface.toml#scroll-speed-option), [camera zoom](interface.toml#camera-zoom-option), [game speed](multiplayer.toml#game-speed-option), [sounds](sounds.toml#audio-options-sounds), [music](music.toml#music-volume)).'''
+summary = '''The options screen as a window: how it sits over what's behind it, which tab it opens on, its keys, what its Defaults and Cancel buttons do, what its sliders say and how its controls look greyed. How any [slider](interface.toml#scroll-bars-and-sliders), [dropdown](interface.toml#dropdowns) and [edit box](interface.toml#edit-boxes) works is in the interface spec, and the Nickname box's limit is in [multiplayer](multiplayer.toml#nickname-length). What each setting does is in its own subject ([messages](messages.toml#options), [camera scroll](interface.toml#scroll-speed-option), [camera zoom](interface.toml#camera-zoom-option), [game speed](multiplayer.toml#game-speed-option), [sounds](sounds.toml#audio-options-sounds), [music](music.toml#music-volume)).'''
 checked = ["aa", "k2"]
 intro = '''The screen is `UI/Shared/options_dialog.tgi`, each game having its own.'''
 
@@ -35,7 +35,77 @@ text = '''The first time the options open in a run of the game they show the fir
 [[topic.rule]]
 id = "options-keys"
 tags = ["code", "game", "data"]
-text = '''Enter is Ok, Escape is Cancel and D is Defaults, over the main menu and in a match alike. They go to the options alone: Escape doesn't also bring up the main menu's quit question or open or close the game menu, so options opened from the game menu close back to it. Enter and Escape do the same while the Nickname box is being typed in (Enter applies the new name), but D is then a letter. With a dropdown's list open, Escape [closes only the list](interface.toml#dropdown-choosing-closing).'''
+text = '''Enter is Ok, Escape is Cancel and D is Defaults (without [its question](#defaults-question)), over the main menu and in a match alike. They go to the options alone: Escape doesn't also bring up the main menu's quit question or open or close the game menu, so options opened from the game menu close back to it. Enter and Escape do the same while the Nickname box is being typed in (Enter applies the new name), but D is then a letter. With a dropdown's list open, Escape [closes only the list](interface.toml#dropdown-choosing-closing).'''
+
+[[topic]]
+title = "Defaults and Cancel"
+
+[[topic.rule]]
+id = "defaults-question"
+tags = ["code", "game", "data"]
+text = '''The Defaults button first asks "Reset Options?" (`ui_game_confirm_reset_options`), in a box with Ok and Cancel over the options. Ok goes ahead; Cancel or Escape closes just the box and changes nothing. The D key goes ahead at once, without asking.'''
+
+[[topic.rule]]
+id = "defaults-every-page"
+tags = ["code", "game"]
+text = '''Defaults resets the settings on every page, not only the page showing, including controls that are greyed or that the data hides. The options stay open on the same page, with its controls moved to their new values. As with a change made by hand, nothing is taken up until Ok, except the volumes, which are heard at once ([volumes](#volume-position)), and the resolution, if the [Video page is left](#resolution-accept) first. So Defaults and then Cancel leaves the settings as they were.'''
+
+[[topic.rule]]
+id = "defaults-values"
+tags = ["code", "data"]
+text = '''
+The values are the ones the data files give (`UVars.tgi`, and any other `UVars*.tgi` that adds to it), as read when the game started and before the player's saved settings were laid over them. What the player had when the game or the options opened plays no part. Four settings on the pages aren't in the stock data, and go back to on: Names, Audio Only, Away and Different Language. The [World War II page's](world-war.toml#campaign-options) go back to the values given there.
+
+These don't follow that:
+- Connection and Nickname have no default. They go back to what the player has saved, so an edit not yet taken up with Ok is lost.
+- Hotkeys goes to `classic_hotkey_config` ("Standard" in AA, "Classic" in Kohan II).
+- Details, and the settings under it, go to [the high preset](#defaults-details).
+- Game Speed goes to [100%](multiplayer.toml#game-speed-slider-defaults).
+'''
+
+[[topic.rule]]
+id = "defaults-details"
+tags = ["code", "game", "data"]
+text = '''Defaults sets Details to High: the values of the `high` entry in `Game/GraphicsPresets/GraphicsPresets.tgi`. A fresh install usually starts lower: the first time the game runs, with no saved settings, it takes the `medium` entry's values if the machine has under 700 MB of memory (500 MB in Kohan II), or 2 GB or more, as every modern one has. There Shadow Detail and Particles start lower than Defaults puts them (1 rather than 3, 0.6 rather than 1), and Additional Terrain Details and High Quality Object Fog start off rather than on. No other setting on the pages starts at a value different from its default.'''
+quirk = '''Only machines short of memory were meant to start at medium: one with 2 GB or more is taken to have none.'''
+
+[[topic.rule]]
+id = "defaults-resolution"
+tags = ["code", "game", "data"]
+text = '''Defaults sets Resolution to `ResolutionX` by `ResolutionY` in 32-bit colour (1024x768x32). If the [list](interface.toml#resolution-list) doesn't offer that, the dropdown goes blank.'''
+
+[[topic.rule]]
+id = "blank-resolution-stuck"
+tags = ["code", "game"]
+text = '''While Resolution is blank, Ok doesn't close the options or take up the Video page's settings, though it does take up and save every other page's, and the Video page can't be left for another. Picking a resolution or pressing Cancel gets out.'''
+quirk = '''Nothing tells the player why Ok does nothing. The blank choice was evidently never expected.'''
+
+[[topic.rule]]
+id = "resolution-accept"
+tags = ["code", "data"]
+text = '''Once a resolution has been picked, or Defaults has set one, pressing Ok or leaving the Video page for another changes to it at once and asks whether to keep it (`accept_changes_confirm|d`), counting down `OptionsAcceptNewResolutionTimeout` (10) seconds. It asks even if the resolution is the one already in use. Accepting finishes what was asked, closing the options or changing page. Refusing, or letting the time run out, puts the resolution and its dropdown back. The page then changes all the same, but after Ok the options stay open, with the other pages' settings taken up and the Video page's not. If the system won't switch to the resolution, a message says so (`failed_to_change_resolution`) instead of the question, the old one is put back, and the options stay open on the Video page or whichever page Ok was pressed on.'''
+
+[[topic.rule]]
+id = "defaults-greying"
+tags = ["code", "game"]
+text = '''Audio Only's greying follows Defaults: Engagement goes off, so Audio Only is greyed, and on. The refresh time slider's doesn't: Automatic Server Refresh goes off, but a slider that was usable stays usable until the switch is next clicked or the options are reopened.'''
+quirk = '''The slider was evidently meant to grey with its switch, as it does when the switch is clicked.'''
+
+[[topic.rule]]
+id = "defaults-open-list"
+tags = ["code", "game"]
+text = '''D works while a dropdown's list is open, and leaves the list open. A click on the Defaults button closes the list, as [any click outside it](interface.toml#dropdown-choosing-closing) does, and brings up the question.'''
+
+[[topic.rule]]
+id = "cancel-every-page"
+tags = ["code", "game"]
+text = '''Cancel closes the options without asking, whatever has been changed, and drops the changes on every page, including pages no longer showing. What an Ok that left the options open (a [blank](#blank-resolution-stuck) or [refused](#resolution-accept) resolution) had already taken up stays. A resolution changed since the options opened is changed back. Two things stay changed besides: the [positioned sounds' volume](#volume-position) and the [keys in use](#hotkeys-at-once).'''
+
+[[topic.rule]]
+id = "hotkeys-at-once"
+tags = ["code"]
+text = '''Picking an entry from the Hotkeys list puts its keys in use at once, before Ok. Cancel and Defaults change the choice shown but not the keys in use. After Cancel the picked keys go on working, with the old choice showing when the options are reopened, and after Defaults and Ok the standard set is saved but not used, each until an entry is picked again or the game is restarted.'''
+quirk = '''Cancel and Defaults were evidently meant to bring the keys with them.'''
 
 [[topic]]
 title = "What the sliders say"
