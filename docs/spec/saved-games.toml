@@ -183,7 +183,7 @@ title = "What loading keeps and what it makes again"
 [[topic.rule]]
 id = "load-not-redone"
 tags = ["code"]
-text = '''Loading a save sets nothing up as a new match does: the lobby's sides, nations and teams aren't applied, placeholders aren't replaced ([match start](match-start.toml#saved-games-not-redone)), starting stockpiles aren't given, and triggers that already ran (opening messages, cutscenes) don't run again, their state being saved with them. The match counts as already started, and a side that has no score snapshot yet gets one at once.'''
+text = '''Loading a save sets nothing up as a new match does: the lobby's sides, nations and teams aren't applied, placeholders aren't replaced ([match start](match-start.toml#saved-games-not-redone)), starting stockpiles aren't given, and triggers that already ran (opening messages, cutscenes) don't run again, their state being saved with them. The match counts as already started, and a side that has no score snapshot yet gets one at once. What becomes of each side's statistics is in [scoring](scoring.toml#statistics-carry-on).'''
 
 [[topic.rule]]
 id = "load-made-again"
