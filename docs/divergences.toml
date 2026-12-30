@@ -159,14 +159,14 @@ text = '''A team setup worked out more than one way is listed once, where the or
 see = ["crates/tghost/src/presets.rs"]
 
 [[group.divergence]]
-id = "message-box-words"
-title = "Words in message boxes' buttons and fields"
+id = "button-words"
+title = "Words on buttons and in message boxes' fields"
 kind = "presentation"
 plays-out = "same"
-rules = ["message-boxes#art"]
-text = '''Under the original interface, the words on a message box's buttons and what's typed in its number box are centred up and down, and a button's words stay put while it's held, where the original sets them at offsets its layouts give.'''
+rules = ["message-boxes#art", "interface#text-from-top", "interface#pressed-client"]
+text = '''Under the original interface, the words on buttons and what's typed in a message box's number box are centred up and down, and a button's words stay put while it's held, where the original sets them at offsets its layouts give.'''
 why = '''The original's offsets leave the words out of place at many window sizes.'''
-see = ["crates/tgclient/src/hud/original/confirm.rs#says", "crates/tgclient/src/hud/original/widgets.rs#edit_box"]
+see = ["crates/tgclient/src/hud/original/laid.rs#says", "crates/tgclient/src/hud/original/widgets.rs#edit_box"]
 
 [[group.divergence]]
 id = "original-interface"

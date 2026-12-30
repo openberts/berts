@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::text::Font as Face;
 use bevy::ui::{InteractionDisabled, RelativeCursorPosition, ScrollPosition, UiGlobalTransform};
 use bevy::ui_widgets::{Button, ScrollArea};
-use tgdata::widgets::{Bounds, Edge, RESTING, Rect, Tiles, ViewElement, Widget};
+use tgdata::widgets::{RESTING, Rect, Tiles, ViewElement, Widget};
 use tgrender::textures;
 
 use super::Pictures;
@@ -1286,11 +1286,10 @@ pub(crate) fn saying<'a>(
     let words = client.and_then(|c| {
         let client_at = c.bounds(at);
         match c.view.as_ref().filter(|v| v.text.is_some()) {
-            Some(view) => Some((client_at, held_client(widget, at), view.clone())),
+            Some(view) => Some((client_at, view)),
             None => {
                 let label = c.label_part().filter(|l| worded(l))?;
-                let held = held_client(widget, at).map(|held| label.bounds.place(held));
-                Some((label.bounds.place(client_at), held, label.clone()))
+                Some((label.bounds.place(client_at), label))
             }
         }
     });
@@ -1298,7 +1297,7 @@ pub(crate) fn saying<'a>(
     let words = words.or_else(|| {
         let parts = widget.view.iter().flat_map(|v| &v.children);
         let label = (parts.filter(|p| p.kind.as_deref() == Some("LABEL"))).find(|p| worded(p))?;
-        Some((label.bounds.place(at), None, label.clone()))
+        Some((label.bounds.place(at), label))
     });
     let id = commands
         .spawn((
@@ -1331,41 +1330,53 @@ pub(crate) fn saying<'a>(
             None => picture.insert(fill()),
         };
     }
-    if let Some((client_at, held, part)) = words {
-        let font = kit.font(&part);
-        let colours = colours(&part);
+    if let Some((words_at, part)) = words {
         let text = match said {
             Some(said) => said.to_string(),
             None => (kit.strings).localized(part.text.as_deref().unwrap_or_default()),
         };
-        let holder = commands
-            .spawn((
-                Laid::over(client_at, Vec2::new(at.left, at.top)),
-                Node {
-                    justify_content: JustifyContent::Center,
-                    // From the top of where they go, however tall that is.
-                    align_items: AlignItems::Start,
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(id),
-            ))
-            .id();
-        if let Some(held) = held {
-            let corner = Vec2::new(at.left, at.top);
-            commands.entity(holder).insert(Pushed {
-                rest: Laid::over(client_at, corner),
-                held: Laid::over(held, corner),
-            });
-        }
-        commands.spawn((
-            kit.letters.text(&font, &text, colours.colour),
-            TextLayout::new(Justify::Center, LineBreak::NoWrap),
-            colours,
-            ChildOf(holder),
-        ));
+        let across = (words_at.left - at.left, words_at.right - at.left);
+        says(commands, id, (across, at.height()), part, &text, kit);
     }
     commands.entity(id)
+}
+
+/// Has `button`, `height` tall, say `words` lettered as `part` is, centred
+/// up and down it and between the edges `across`, whatever its layout says.
+pub(crate) fn says(
+    commands: &mut Commands,
+    button: Entity,
+    ((left, right), height): ((f32, f32), f32),
+    part: &ViewElement,
+    words: &str,
+    kit: &mut Kit,
+) {
+    let over = Rect {
+        left,
+        top: 0.0,
+        right,
+        bottom: height,
+    };
+    let font = kit.font(part);
+    let colours = colours(part);
+    let holder = commands
+        .spawn((
+            Laid::over(over, Vec2::ZERO),
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(button),
+        ))
+        .id();
+    commands.spawn((
+        kit.letters.text(&font, words, colours.colour),
+        TextLayout::new(Justify::Center, LineBreak::NoWrap),
+        colours,
+        ChildOf(holder),
+    ));
 }
 
 /// Draws each picture among `element`'s children over `at` in `parent`
@@ -1392,19 +1403,6 @@ pub(crate) fn lit(
             ChildOf(parent),
         ));
     }
-}
-
-/// Where a button laid out by `widget`, over `at`, has its client while
-/// it's held down.
-fn held_client(widget: &Widget, at: Rect) -> Option<Rect> {
-    let edge = |key: &str| widget.fields.value(key).and_then(Edge::parse);
-    let bounds = Bounds {
-        left: edge("pressed_client_L")?,
-        top: edge("pressed_client_T")?,
-        right: edge("pressed_client_R")?,
-        bottom: edge("pressed_client_B")?,
-    };
-    Some(bounds.place(at))
 }
 
 /// Something on a button that moves while the button's held down: where it
@@ -1649,44 +1647,122 @@ mod tests {
     }
 
     #[test]
-    fn a_held_buttons_words_keep_to_every_side_its_layout_gives() {
+    fn a_buttons_words_are_centred_whatever_top_its_layout_gives_them() {
         use bevy::ecs::system::RunSystemOnce;
-        // The connection window's Send button's.
-        let sides = [("L", "4"), ("T", "4"), ("R", "2r"), ("B", "2b")];
-        let fields = sides.map(|(side, at)| (format!("pressed_client_{side}"), at.to_string()));
-        let widget = Widget {
-            name: "SendButton".into(),
-            kind: None,
-            visible: true,
-            view: None,
-            parts: Vec::new(),
-            children: Vec::new(),
-            videos: Vec::new(),
-            fields: tgdata::widgets::Fields(fields.into()),
-        };
-        let rect = |left, top, right, bottom| Rect {
-            left,
-            top,
+        use tgdata::widgets::{Bounds, Edge, Fields};
+
+        let dir = std::env::temp_dir().join(format!("button-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Data.rwd"), "").unwrap();
+        let game = tgdata::GameData::open(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let sides = |left, top, right, bottom| Bounds {
+            left: Edge::Start(left),
+            top: Edge::Start(top),
             right,
             bottom,
         };
-        let at = rect(100.0, 50.0, 179.0, 68.0);
-        let held = held_client(&widget, at).unwrap();
-        assert_eq!(held, rect(104.0, 54.0, 177.0, 66.0));
+        let view = |bounds, text: Option<&str>| ViewElement {
+            name: "View".into(),
+            kind: None,
+            bounds,
+            when: Vec::new(),
+            texture: None,
+            colour: [1.0; 3],
+            text: text.map(Into::into),
+            font: None,
+            justify: None,
+            tiles: None,
+            scenes: Vec::new(),
+            children: Vec::new(),
+            fields: Fields::default(),
+        };
+        let widget = |name: &str, view, children, fields: &[(&str, &str)]| Widget {
+            name: name.into(),
+            kind: Some("PUSH_BUTTON".into()),
+            visible: true,
+            view: Some(view),
+            parts: Vec::new(),
+            children,
+            videos: Vec::new(),
+            fields: Fields(
+                (fields.iter())
+                    .map(|&(k, v)| (k.into(), v.into()))
+                    .collect(),
+            ),
+        };
+        // AA's secondary close button's.
+        let client = view(
+            sides(18.0, 12.0, Edge::End(8.0), Edge::End(8.0)),
+            Some("Close"),
+        );
+        let pressed = [("L", "17"), ("T", "14"), ("R", "13r"), ("B", "6b")]
+            .map(|(side, at)| (format!("pressed_client_{side}"), at));
+        let pressed = pressed.each_ref().map(|(k, v)| (k.as_str(), *v));
+        let over = sides(100.0, 50.0, Edge::Past(166.0), Edge::Past(45.0));
+        let client = widget("Client", client, Vec::new(), &[]);
+        let widget = widget("Close", view(over, None), vec![client], &pressed);
 
-        let corner = Vec2::new(at.left, at.top);
-        let rest = Laid::over(rect(113.0, 50.0, 166.0, 67.0), corner);
-        let held = Laid::over(held, corner);
         let mut world = World::new();
-        let button = world.spawn_empty().id();
-        let words = (Pushed { rest, held }, rest, ChildOf(button));
-        let words = world.spawn(words).id();
+        let stage = world.spawn_empty().id();
+        let button = move |mut commands: Commands| {
+            let (mut images, mut faces) = (Assets::default(), Assets::default());
+            let formats = bevy::image::CompressedImageFormats::NONE;
+            let mut kit = Kit {
+                pictures: &mut Pictures::new(&game, None, &mut images, formats),
+                letters: &mut Letters::default(),
+                faces: &mut faces,
+                strings: &game.strings(),
+            };
+            let placed = (&widget, Rect::SCREEN);
+            super::button(&mut commands, stage, placed, "", false, &mut kit).id()
+        };
+        let button = world.run_system_once(button).unwrap();
         world.entity_mut(button).insert(bevy::ui::Pressed);
         world.run_system_once(push).unwrap();
-        assert_eq!(*world.get::<Laid>(words).unwrap(), held);
+        let held = world.get::<Children>(button).unwrap();
+        let [words] = held[..] else {
+            panic!("only its words are on it");
+        };
+        let over = Rect {
+            left: 18.0,
+            top: 0.0,
+            right: 158.0,
+            bottom: 45.0,
+        };
+        assert_eq!(
+            *world.get::<Laid>(words).unwrap(),
+            Laid::over(over, Vec2::ZERO)
+        );
+        assert_eq!(
+            world.get::<Node>(words).unwrap().align_items,
+            AlignItems::Center
+        );
+    }
+
+    #[test]
+    fn a_held_buttons_picture_moves_as_its_layout_says() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (rest, held) = (Vec2::new(5.0, 5.0), Vec2::new(9.0, 7.0));
+        let [rest, held] = [rest, held].map(|corner| {
+            let at = Rect {
+                left: corner.x,
+                top: corner.y,
+                right: corner.x + 20.0,
+                bottom: corner.y + 20.0,
+            };
+            Laid::over(at, Vec2::ZERO)
+        });
+        let mut world = World::new();
+        let button = world.spawn(bevy::ui::Pressed).id();
+        let picture = world
+            .spawn((Pushed { rest, held }, rest, ChildOf(button)))
+            .id();
+        world.run_system_once(push).unwrap();
+        assert_eq!(*world.get::<Laid>(picture).unwrap(), held);
         world.entity_mut(button).remove::<bevy::ui::Pressed>();
         world.run_system_once(push).unwrap();
-        assert_eq!(*world.get::<Laid>(words).unwrap(), rest);
+        assert_eq!(*world.get::<Laid>(picture).unwrap(), rest);
     }
 
     #[test]

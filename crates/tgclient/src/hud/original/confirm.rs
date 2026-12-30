@@ -343,34 +343,10 @@ fn boxed(
         drawn::draws(&mut drawing, answer.entity);
         let id = drawing.id();
         if let Some(label) = label {
-            says(commands, id, size, label, &answer.control.words, kit);
+            let over = ((0.0, size.x), size.y);
+            laid::says(commands, id, over, label, &answer.control.words, kit);
         }
     }
-}
-
-/// Has `button`, `size` big, say `words` in its middle, lettered as `label`
-/// is.
-fn says(
-    commands: &mut Commands,
-    button: Entity,
-    size: Vec2,
-    label: &ViewElement,
-    words: &str,
-    kit: &mut Kit,
-) {
-    let over = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: size.x,
-        bottom: size.y,
-    };
-    let over = Laid::over(over, Vec2::ZERO);
-    let holder = laid::label(commands, button, over, label, words.to_string(), kit);
-    commands.entity(holder).insert(Node {
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        ..default()
-    });
 }
 
 /// Draws `number` as `widget` over `at`, its controls among `parts`: the
@@ -404,9 +380,9 @@ fn number_box(
         drawn::draws(&mut drawing, step.entity);
         let id = drawing.id();
         if let Some(label) = button.child(STEP_LABEL).and_then(Widget::label_part) {
-            let over = button.bounds(at);
-            let size = Vec2::new(over.width(), over.height());
-            says(commands, id, size, label, &step.control.words, kit);
+            let at = button.bounds(at);
+            let over = ((0.0, at.width()), at.height());
+            laid::says(commands, id, over, label, &step.control.words, kit);
         }
     }
 }
