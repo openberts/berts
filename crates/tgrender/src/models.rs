@@ -459,6 +459,16 @@ impl Animation {
         self.fade.is_some() || self.texture.is_some()
     }
 
+    /// The material's alpha and the texture's UV transform at `t`, for
+    /// those it changes.
+    pub(crate) fn painted(&self, t: f32, phase: Option<f32>) -> (Option<f32>, Option<Affine2>) {
+        let alpha = (self.fade.as_ref())
+            .and_then(|(c, keys)| keys.sample(c.key_time(t, phase)))
+            .map(|a| a.clamp(0.0, 1.0));
+        let uv = (self.texture.as_ref()).map(|m| uv_transform(&m.at(t, phase)));
+        (alpha, uv)
+    }
+
     fn transform(&self, t: f32, phase: Option<f32>) -> Transform {
         let placed = self.motion.iter().fold(nif::Transform::IDENTITY, |at, m| {
             let own = m.keys.apply(&m.base, m.controller.key_time(t, phase));
@@ -566,18 +576,7 @@ impl Animated {
 
     /// Gives the part's material its fade and texture placement at its time.
     fn paint(&self, materials: &mut PartMaterials) {
-        let (t, phase) = (self.time, self.phase);
-        let alpha = self
-            .animation
-            .fade
-            .as_ref()
-            .and_then(|(c, keys)| keys.sample(c.key_time(t, phase)))
-            .map(|a| a.clamp(0.0, 1.0));
-        let uv = self
-            .animation
-            .texture
-            .as_ref()
-            .map(|m| uv_transform(&m.at(t, phase)));
+        let (alpha, uv) = self.animation.painted(self.time, self.phase);
         materials.set_base(&self.material, alpha, uv);
     }
 }
@@ -659,18 +658,54 @@ impl ModelClock {
     }
 }
 
-/// Sets the clocks of the animations and particle systems under a newly
-/// spawned model by its [`ModelClock`].
+/// On the root of a model that starts over from its beginning each time it
+/// has played this many seconds, its particle systems empty again.
+#[derive(Component)]
+pub struct StartsOver {
+    length: f32,
+    played: f32,
+}
+
+impl StartsOver {
+    pub fn every(length: f32) -> Self {
+        StartsOver {
+            length,
+            played: 0.0,
+        }
+    }
+
+    /// Plays `dt` seconds more, saying whether it starts over.
+    fn play(&mut self, dt: f32) -> bool {
+        self.played += dt;
+        let over = self.length > 0.0 && self.played > self.length;
+        if over {
+            self.played = 0.0;
+        }
+        over
+    }
+}
+
+/// The models whose clocks [`pace`] may have to set.
+type Clocked = Or<(Added<ModelClock>, With<StartsOver>)>;
+
+/// Sets the clocks of the animations and particle systems under a model by
+/// its [`ModelClock`], when it's newly spawned and when it starts over.
 pub fn pace(
-    clocked: Query<(Entity, &ModelClock), Added<ModelClock>>,
+    (time, real): (Res<Time>, Res<Time<Real>>),
+    mut clocked: Query<(Entity, Ref<ModelClock>, Option<&mut StartsOver>), Clocked>,
     children: Query<&Children>,
     mut animated: Query<&mut Animated>,
     mut rigs: Query<&mut crate::rig::Playing>,
     mut systems: Query<&mut particles::Particles>,
 ) {
-    for (root, &clock) in &clocked {
-        let (start, phase) = clock.start();
+    for (root, clock, starts_over) in &mut clocked {
         let pace = clock.pace();
+        let new = clock.is_added();
+        let over = !new && starts_over.is_some_and(|mut s| s.play(pace.dt(&time, &real)));
+        if !new && !over {
+            continue;
+        }
+        let (start, phase) = clock.start();
         for e in std::iter::once(root).chain(children.iter_descendants(root)) {
             if let Ok(mut a) = animated.get_mut(e) {
                 (a.pace, a.phase, a.time) = (pace, phase, start);
@@ -680,6 +715,9 @@ pub fn pace(
             }
             if let Ok(mut s) = systems.get_mut(e) {
                 s.set_clock(pace, start, phase);
+                if over {
+                    s.empty();
+                }
             }
         }
     }

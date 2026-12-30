@@ -1,5 +1,6 @@
 //! Models lit as the game lights them: the sun's light as Bevy's PBR gives
-//! it, and ambient light reflected at the material's own ambient colour.
+//! it, and ambient light reflected at the material's own ambient colour, the
+//! lot [capped](../../../docs/spec/lighting.toml#light-cap).
 //!
 //! Bevy damps ambient light by a view-dependent factor that at full
 //! roughness reflects only about half of it, which the game never does
@@ -24,11 +25,6 @@ pub struct Lit {
     /// material's own, so the fog of war doesn't dim it (w).
     #[uniform(100)]
     pub ambient: Vec4,
-    /// The base colour without its texture (rgb), for one whose light is
-    /// capped at 1 before its texture is seen in it (w is 1), as a skin's
-    /// is ([lighting](../../../docs/spec/lighting.toml#skinned-model-light)).
-    #[uniform(101)]
-    pub capped: Vec4,
     /// Whether it writes depth even though it blends with what's behind
     /// it, so it still hides its own farther parts.
     pub writes_depth: bool,
@@ -38,7 +34,6 @@ impl Lit {
     pub fn new(ambient: Vec4) -> Self {
         Lit {
             ambient,
-            capped: Vec4::ZERO,
             writes_depth: false,
         }
     }
@@ -96,21 +91,22 @@ impl MaterialExtension for Lit {
 /// given its material's `(ambient, diffuse)` colours and whether it has
 /// vertex colours standing for both.
 ///
-/// The base colour is the diffuse colour, so the factor is ambient over
-/// diffuse, channel by channel; a channel with no diffuse colour has no
-/// base colour to scale, so reflects none. Vertex colours standing for both
+/// The base colour is the diffuse colour's [`lit_base`], so the factor is
+/// ambient over that, channel by channel. Vertex colours standing for both
 /// reflect ambient light as they do the sun's, as does a shape with no
 /// material.
 pub fn ambient_factor(colours: Option<([f32; 3], [f32; 3])>, vertex_coloured: bool) -> Vec3 {
     let Some((ambient, diffuse)) = colours.filter(|_| !vertex_coloured) else {
         return Vec3::ONE;
     };
-    let factor = |a: f32, d: f32| if d > 0.0 { a / d } else { 0.0 };
-    Vec3::new(
-        factor(ambient[0], diffuse[0]),
-        factor(ambient[1], diffuse[1]),
-        factor(ambient[2], diffuse[2]),
-    )
+    Vec3::from(ambient) / Vec3::from(lit_base(diffuse))
+}
+
+/// The base colour of a lit material of this `diffuse` colour: that, but
+/// never quite black, so there's always something for [`ambient_factor`] to
+/// scale, as K2's lake reflects ambient light alone.
+pub fn lit_base(diffuse: [f32; 3]) -> [f32; 3] {
+    diffuse.map(|d| d.max(1e-3))
 }
 
 #[cfg(test)]
@@ -119,11 +115,12 @@ mod tests {
 
     #[test]
     fn ambient_is_reflected_in_proportion_to_the_diffuse_colour() {
-        let colours = ([0.588, 0.3, 0.5], [0.588, 0.6, 0.0]);
-        assert_eq!(
-            ambient_factor(Some(colours), false),
-            Vec3::new(1.0, 0.5, 0.0)
-        );
+        let (ambient, diffuse) = ([0.588, 0.3, 0.5], [0.588, 0.6, 0.0]);
+        let factor = ambient_factor(Some((ambient, diffuse)), false);
+        assert_eq!((factor.x, factor.y), (1.0, 0.5));
+        // All of it, even where there's no diffuse colour.
+        let reflected = factor * Vec3::from(lit_base(diffuse));
+        assert!(reflected.distance(ambient.into()) < 1e-6);
     }
 
     #[test]

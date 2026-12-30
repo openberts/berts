@@ -7,7 +7,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::main_pass_post_lighting_processing,
 };
-import package::lighting::light;
+import package::lighting::{light, texel};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> team_colour: vec4<f32>;
 // Lit::ambient.
@@ -22,8 +22,9 @@ fn fragment(
     let base = pbr_input.material.base_color;
     let painted = vec4(mix(team_colour.rgb, base.rgb, base.a), 1.0);
     pbr_input.material.base_color = painted;
+    let seen = mix(team_colour.rgb, texel(base.rgb, in), base.a);
 
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr_input, light(pbr_input, ambient, in.instance_index));
+    out.color = main_pass_post_lighting_processing(pbr_input, light(pbr_input, ambient, seen, in.instance_index));
     return out;
 }

@@ -6,7 +6,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{alpha_discard, main_pass_post_lighting_processing},
 };
-import package::lighting::light;
+import package::lighting::{light, texel};
 
 struct Lit {
     // Lit::ambient.
@@ -14,8 +14,6 @@ struct Lit {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> lit: Lit;
-// Lit::capped.
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> capped: vec4<f32>;
 
 @fragment
 fn fragment(
@@ -29,13 +27,8 @@ fn fragment(
         pbr_input.material.base_color,
     );
     var out: FragmentOutput;
-    var c = light(pbr_input, lit.ambient, in.instance_index);
-    if capped.w != 0.0 {
-        // A channel with no colour of its own has only its glow, which is
-        // never past 1.
-        let texel = pbr_input.material.base_color.rgb / max(capped.rgb, vec3(1e-4));
-        c = vec4(select(c.rgb, min(c.rgb, texel), capped.rgb > vec3(0.0)), c.a);
-    }
+    let base = pbr_input.material.base_color.rgb;
+    let c = light(pbr_input, lit.ambient, texel(base, in), in.instance_index);
     out.color = main_pass_post_lighting_processing(pbr_input, c);
     return out;
 }

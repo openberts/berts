@@ -16,7 +16,7 @@ use tgdata::{GameData, View};
 
 use crate::cache::cached;
 use crate::glow::{Glow, GlowMaterial};
-use crate::lit::{Lit, LitMaterial, ambient_factor};
+use crate::lit::{Lit, LitMaterial, ambient_factor, lit_base};
 use crate::models::{Animation, ModelAssets, Part, PartMaterial, motion, painting, uv_transform};
 use crate::particles::{self, Blend, Frames, Look, System};
 use crate::rig::Nodes;
@@ -170,7 +170,7 @@ impl<'a> Loader<'a, '_> {
                 None => s.av.transform,
             };
             let props = &shape.properties;
-            if let Some(mut part) = self.part(g, props, &transform, s.skin.is_some()) {
+            if let Some(mut part) = self.part(g, props, &transform) {
                 part.team = team::marked(nif, &s.av);
                 part.animation = painting(nif, props).map(Arc::new);
                 meshes.push((part, i));
@@ -180,13 +180,12 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// A mesh and its material, with `props` the properties in effect for
-    /// it, nearest first, and `skinned` whether bones hold it.
+    /// it, nearest first.
     fn part(
         &mut self,
         g: &nif::Geometry,
         props: &[nif::Ref],
         transform: &nif::Transform,
-        skinned: bool,
     ) -> Option<Part> {
         let nif = self.nif;
         let texturing = nif.property::<nif::Texturing>(props);
@@ -231,7 +230,7 @@ impl<'a> Loader<'a, '_> {
         let ([r, g, b], emissive) = match (replaced, unlit) {
             (true, _) => ([1.0; 3], [0.0; 3]),
             (false, true) => (emissive, [0.0; 3]),
-            (false, false) => (material.map_or([1.0; 3], |m| m.diffuse), emissive),
+            (false, false) => (material.map_or([1.0; 3], |m| lit_base(m.diffuse)), emissive),
         };
         // The material's own glow is added to the light it takes, and the
         // texture multiplies the lot. Alpha 0 keeps it from being scaled by
@@ -270,11 +269,6 @@ impl<'a> Loader<'a, '_> {
             AlphaMode::Multiply => Glow::new(ambient, nif::BlendFactor::One),
             _ => None,
         };
-        // Vertex colours aren't told from the texture, so aren't capped.
-        let capped = match skinned && !unlit && !coloured {
-            true => Vec4::new(r, g, b, 1.0),
-            false => Vec4::ZERO,
-        };
         let materials = &mut self.assets.materials;
         let material = match glow {
             Some(glow) => PartMaterial::Glow(materials.glow.add(GlowMaterial {
@@ -289,7 +283,6 @@ impl<'a> Loader<'a, '_> {
             _ => PartMaterial::Lit(materials.lit.add(LitMaterial {
                 base: standard,
                 extension: Lit {
-                    capped,
                     writes_depth: alpha_mode == AlphaMode::Blend && writes_depth,
                     ..Lit::new(ambient)
                 },
@@ -376,7 +369,7 @@ impl<'a> Loader<'a, '_> {
                     }
                     (None, painting) => (placed.transform, painting),
                 };
-            if let Some(mut part) = self.part(g, props, &mesh_transform, false) {
+            if let Some(mut part) = self.part(g, props, &mesh_transform) {
                 part.animation = animation.map(Arc::new);
                 part.team = team::marked(nif, &placed.shape.av);
                 parts.push(part);
@@ -394,16 +387,16 @@ impl<'a> Loader<'a, '_> {
         let layer = self.particle_layer(props);
         let m = nif.property::<nif::Material>(props);
         let opacity = m.map_or(1.0, |m| m.alpha);
-        // Squares that also test alpha still blend: cut out instead, soft
-        // smoke turns to specks.
         let alpha = nif.property::<nif::Alpha>(props);
         let blend = match alpha_mode(alpha, opacity) {
             AlphaMode::Mask(_) if alpha.is_some_and(|a| a.blend()) => Blend::Over,
-            AlphaMode::Mask(cutoff) => Blend::Opaque { cutoff },
-            AlphaMode::Opaque => Blend::Opaque { cutoff: 0.0 },
+            AlphaMode::Mask(_) | AlphaMode::Opaque => Blend::Opaque,
             AlphaMode::Add => Blend::Add,
             _ => Blend::Over,
         };
+        // Squares that blend test alpha too
+        // ([particles](../../../docs/spec/particles.toml#blend-and-test)).
+        let cutoff = cutoff(alpha);
         let rgb = |c: Option<[f32; 3]>, a: f32| {
             let [r, g, b] = c.unwrap_or([1.0; 3]);
             Color::linear_rgba(r, g, b, a)
@@ -435,14 +428,20 @@ impl<'a> Loader<'a, '_> {
             (false, _, true) => (rgb(m.map(|m| m.diffuse), opacity), emissive, true, false),
         };
         let emissive = emissive.unwrap_or([0.0; 3]);
+        let fades = !replace && !tinted;
+        let ambient = m.filter(|_| fades).map_or([1.0; 3], |m| m.ambient);
         Look {
             layer: layer.unwrap_or(0),
             colour: base_color.to_linear().to_f32_array(),
             emissive,
+            ambient,
             lit,
             blend,
+            cutoff,
             tinted,
             own,
+            fades,
+            painting: painting(nif, props).map(Arc::new),
         }
     }
 
@@ -546,6 +545,11 @@ impl Source<'_> {
     }
 }
 
+/// The alpha a pixel has to reach to be drawn: none unless `alpha` tests it.
+fn cutoff(alpha: Option<&nif::Alpha>) -> f32 {
+    (alpha.filter(|a| a.test())).map_or(0.0, |a| a.threshold as f32 / 255.0)
+}
+
 /// How a shape with `alpha` and its material's `opacity` blends.
 fn alpha_mode(alpha: Option<&nif::Alpha>, opacity: f32) -> AlphaMode {
     // An additive shape that tests alpha too, as flashes do, is still
@@ -554,7 +558,7 @@ fn alpha_mode(alpha: Option<&nif::Alpha>, opacity: f32) -> AlphaMode {
     match alpha {
         Some(a) if a.blend() && a.adds() => AlphaMode::Add,
         Some(a) if a.blend() && a.multiplies() => AlphaMode::Multiply,
-        Some(a) if a.test() => AlphaMode::Mask(a.threshold as f32 / 255.0),
+        Some(a) if a.test() => AlphaMode::Mask(cutoff(alpha)),
         Some(a) if a.blend() => AlphaMode::Blend,
         _ if opacity < 1.0 => AlphaMode::Blend,
         _ => AlphaMode::Opaque,
@@ -676,6 +680,17 @@ mod tests {
         assert_eq!(mode(0x00ed, 0), AlphaMode::Blend);
         assert_eq!(mode(0x0200, 64), AlphaMode::Mask(64.0 / 255.0));
         assert_eq!(alpha_mode(None, 1.0), AlphaMode::Opaque);
+    }
+
+    #[test]
+    fn alpha_is_tested_whether_or_not_it_blends() {
+        let cutoff = |flags, threshold| cutoff(Some(&nif::Alpha { flags, threshold }));
+        // The dust in K2's menu scene.
+        assert_eq!(cutoff(0x12ed, 80), 80.0 / 255.0);
+        assert_eq!(cutoff(0x120d, 20), 20.0 / 255.0);
+        assert_eq!(cutoff(0x0200, 64), 64.0 / 255.0);
+        // A threshold that isn't tested.
+        assert_eq!(cutoff(0x10ed, 71), 0.0);
     }
 
     #[test]
