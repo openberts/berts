@@ -84,7 +84,7 @@ fn focus(pressed: On<Activate>, mut fields: Query<&mut Field>, mut focused: ResM
 }
 
 /// Types what's pressed into the field that has the keyboard.
-fn type_in(
+pub(crate) fn type_in(
     mut commands: Commands,
     mut presses: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
