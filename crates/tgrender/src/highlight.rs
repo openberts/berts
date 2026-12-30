@@ -44,7 +44,7 @@ pub struct SpecularColour(pub [f32; 3]);
 
 /// On a mesh whose material, its alone, has a highlight.
 #[derive(Component)]
-pub(crate) struct Shines;
+pub struct Shines;
 
 /// A material that can have a highlight.
 pub(crate) trait Shiny: Material {
