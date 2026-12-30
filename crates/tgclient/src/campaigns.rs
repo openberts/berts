@@ -45,6 +45,11 @@ impl Plugin for CampaignsPlugin {
             .add_systems(
                 Update,
                 (
+                    // Ahead of the Load dialog's name box, whose Enter can
+                    // close the dialog.
+                    play_or_leave_by_key
+                        .run_if(not(resource_exists::<crate::saves::Dialog>))
+                        .before(crate::fields::type_in),
                     complete_by_key.run_if(not(resource_exists::<crate::saves::Dialog>)),
                     close_difficulty,
                     spawn.run_if(
@@ -215,6 +220,10 @@ impl PlayButton {
         &self.0[usize::from(state == COMPLETE)]
     }
 }
+
+/// The button that leaves the screen.
+#[derive(Component)]
+struct BackButton;
 
 /// Whether the list of difficulties is open.
 #[derive(Resource, Default, PartialEq)]
@@ -490,13 +499,15 @@ fn spawn(
             |_: On<Activate>, mut commands: Commands| commands.run_system_cached(load::open),
         );
     }
-    commands.spawn_button(
-        right,
-        said("choose_campaign_Client_View_text_4", "Back"),
-        Font::Large,
-        "campaign.back",
-        menu::open(menu::MenuPage::NewGame),
-    );
+    commands
+        .spawn_button(
+            right,
+            said("choose_campaign_Client_View_text_4", "Back"),
+            Font::Large,
+            "campaign.back",
+            menu::open(menu::MenuPage::NewGame),
+        )
+        .insert(BackButton);
 }
 
 fn choose_campaign(
@@ -619,6 +630,37 @@ fn complete_by_key(
     }
     if let Some(c) = campaigns.list.get(picked.campaign) {
         progress.all_completed(&c.id);
+    }
+}
+
+/// What over the screen has its keys.
+type Over = Or<(With<confirm::Question>, With<crate::video::Playing>)>;
+
+/// The screen's own keys ([campaigns#play-replay]): Enter plays the mission
+/// picked, suggesting no other campaign first, and Escape closes the list of
+/// difficulties if it's open or else is Back. Both are left to a question
+/// asked over the screen, or a video, which only takes the keys itself from
+/// the frame after it starts.
+///
+/// [campaigns#play-replay]: ../../../docs/spec/campaigns.toml
+fn play_or_leave_by_key(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    over: Query<(), Over>,
+    mut open: ResMut<DifficultyOpen>,
+    back: Query<Entity, With<BackButton>>,
+) {
+    if !over.is_empty() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        if open.0 {
+            open.0 = false;
+        } else if let Ok(entity) = back.single() {
+            commands.trigger(Activate { entity });
+        }
+    } else if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
+        commands.queue(play_picked);
     }
 }
 
@@ -893,6 +935,102 @@ mod tests {
         let next = world.resource::<NextState<Screen>>();
         assert!(matches!(next, NextState::Pending(Screen::Campaign)));
         assert!(world.contains_resource::<GoingOn>());
+    }
+
+    /// How many times Back was pressed.
+    #[derive(Resource, Default)]
+    struct Left(u32);
+
+    /// The campaign screen's keys, with a campaign picked that suggests
+    /// another be finished first, whose one mission is a video there's no
+    /// file of.
+    fn keyed(name: &str) -> App {
+        let dir = std::env::temp_dir().join(format!("campaign-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Data.rwd"), "").unwrap();
+        let data = tgdata::GameData::open(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut tutorial = campaign(1);
+        tutorial.id = Id::from("tutorial");
+        let mut allies = campaign(1);
+        allies.depends_on = Some(tutorial.id.clone());
+        let medium = Id::from("medium");
+        let mut progress = Progress::beside(None, None, vec![medium.clone()], &medium);
+        progress.need(&tutorial.id, 1);
+        progress.need(&allies.id, 1);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<NextState<Screen>>()
+            .init_resource::<DifficultyOpen>()
+            .init_resource::<Remembered>()
+            .init_resource::<Left>()
+            .insert_resource(Data(std::sync::Arc::new(data)))
+            .insert_resource(progress)
+            .insert_resource(Picked {
+                campaign: 1,
+                mission: Some(0),
+            })
+            .insert_resource(Campaigns {
+                list: vec![tutorial, allies],
+                difficulties: Vec::new(),
+                default: medium,
+                cutscene_colour: [0.0; 3],
+                folder: None,
+            })
+            .add_systems(Update, play_or_leave_by_key);
+        (app.world_mut().spawn(BackButton))
+            .observe(|_: On<Activate>, mut left: ResMut<Left>| left.0 += 1);
+        app
+    }
+
+    /// Presses `key`, and gives whether the mission picked has been played
+    /// and how many times Back has been pressed.
+    fn press(app: &mut App, key: KeyCode) -> (bool, u32) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(key);
+        app.update();
+        let world = app.world();
+        let played = world.resource::<Progress>().complete(&Id::from("allies"));
+        (played, world.resource::<Left>().0)
+    }
+
+    #[test]
+    fn enter_plays_the_mission_picked_without_suggesting_another_campaign() {
+        for key in [KeyCode::Enter, KeyCode::NumpadEnter] {
+            let mut app = keyed(&format!("{key:?}"));
+            assert_eq!(press(&mut app, key), (true, 0));
+            let world = app.world_mut();
+            assert!(!world.resource::<Remembered>().dependencies_waived);
+            let mut questions = world.query::<&confirm::Question>();
+            assert_eq!(questions.iter(world).count(), 0);
+        }
+    }
+
+    #[test]
+    fn enter_plays_nothing_with_no_mission_picked() {
+        let mut app = keyed("none");
+        app.world_mut().resource_mut::<Picked>().mission = None;
+        assert_eq!(press(&mut app, KeyCode::Enter), (false, 0));
+    }
+
+    #[test]
+    fn escape_closes_the_list_of_difficulties_before_going_back() {
+        let mut app = keyed("escape");
+        app.world_mut().resource_mut::<DifficultyOpen>().0 = true;
+        assert_eq!(press(&mut app, KeyCode::Escape), (false, 0));
+        assert!(!app.world().resource::<DifficultyOpen>().0);
+        assert_eq!(press(&mut app, KeyCode::Escape), (false, 1));
+    }
+
+    #[test]
+    fn a_question_over_the_screen_keeps_its_keys() {
+        let mut app = keyed("question");
+        app.world_mut().spawn(confirm::Question);
+        for key in [KeyCode::Enter, KeyCode::Escape] {
+            assert_eq!(press(&mut app, key), (false, 0));
+        }
     }
 
     #[test]
