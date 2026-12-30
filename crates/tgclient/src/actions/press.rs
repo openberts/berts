@@ -19,9 +19,9 @@ use super::looks::{Looks, Recruit, TeamCommand};
 use super::menu::{Action, Actions};
 use super::tips::fill;
 use super::{
-    AIR_ATTACK, AIR_RECON, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY,
-    DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY,
-    RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL,
+    AIR_ATTACK, AIR_RECON, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK, COMMISSION, CONSTRUCT,
+    DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page,
+    RALLY, RECALL, RESEARCH, Refusal, SALLY_FORTH, SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL,
     TEAM_CHAT, TEAM_COMMANDS, TEAM_REPORT, Target, UPGRADE, WIDGET,
 };
 
@@ -52,6 +52,7 @@ pub(crate) fn bound(entry: Entry, page: Page, lists: Lists) -> Vec<String> {
         Entry::Cancel => vec!["ActorCommandCancel".into()],
         Entry::Open(Menu::Deploy) => vec![command(DEPLOY)],
         Entry::Open(Menu::Location) => vec![command(DEPLOY_TO_LOCATION)],
+        Entry::Open(Menu::Commission) => vec![command(COMMISSION)],
         Entry::Open(Menu::Research) => vec![command(RESEARCH)],
         Entry::Open(Menu::Build) => vec![command(CONSTRUCT)],
         Entry::Open(Menu::Structures) => vec![command(BUILD_STRUCTURE)],
@@ -130,7 +131,8 @@ pub(crate) fn called(
     let parts: Vec<String> = match entry {
         Entry::Order(i) => vec![command(&ORDERS[i].0)],
         Entry::Cancel | Entry::TeamCancel => vec!["cancel".into()],
-        Entry::Open(Menu::Deploy) => vec![command(&DEPLOY)],
+        // A script recruits the same way in both games.
+        Entry::Open(Menu::Deploy | Menu::Commission) => vec![command(&DEPLOY)],
         Entry::Open(Menu::Location) => vec![command(&DEPLOY_TO_LOCATION)],
         Entry::Open(Menu::Research) => vec![command(&RESEARCH)],
         Entry::Open(Menu::Build) => vec![command(&CONSTRUCT)],
@@ -1212,6 +1214,10 @@ mod tests {
         assert_eq!(
             names(Entry::Cancel, Page::Menu(Menu::Location))[0],
             "CancelRecruit"
+        );
+        assert_eq!(
+            names(Entry::Open(Menu::Commission), Page::Orders),
+            ["ActorCommand commission"]
         );
         assert_eq!(
             names(Entry::Open(Menu::Location), Page::Orders)[0],

@@ -620,13 +620,15 @@ pub(super) fn fill_all(text: &str, with: &[impl Into<Fill> + Clone]) -> Words {
             .strip_prefix('.')
             .map(|p| p.trim_start_matches(|c: char| c.is_ascii_digit()))
             .filter(|p| p.starts_with('f'));
-        let after = places.unwrap_or(after);
+        // A glyph, e.g. a resource's, given as a character of its own.
+        let after = places.or(after.strip_prefix('l').filter(|p| p.starts_with('c')));
+        let after = after.unwrap_or(&rest[i + 1..]);
         match after.chars().next() {
             Some('%') => {
                 out.text.push('%');
                 rest = &after[1..];
             }
-            Some('s' | 'd' | 'i' | 'f') => {
+            Some('s' | 'd' | 'i' | 'f' | 'c') => {
                 if let Some(Fill { words, side, ink }) = with.next() {
                     if let Some(rgb) = side {
                         let at = out.text.len();

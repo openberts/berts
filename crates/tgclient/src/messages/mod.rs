@@ -562,6 +562,12 @@ mod tests {
     }
 
     #[test]
+    fn a_glyph_takes_a_place_of_its_own() {
+        let line = fill_all("%lc%.0f recovered from %s", &["Gold ", "50", "Camp"]);
+        assert_eq!(line.text, "Gold 50 recovered from Camp");
+    }
+
+    #[test]
     fn a_number_with_its_places_given_fills_like_any_other() {
         let line = fill_all("Game speed changed to %.0f%%", &["141"]);
         assert_eq!(line.text, "Game speed changed to 141%");

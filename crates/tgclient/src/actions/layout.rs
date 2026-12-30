@@ -69,6 +69,8 @@ pub(crate) fn place(
 pub(crate) struct BuildingButtons<'a> {
     deploy: Option<Place>,
     location: Option<Place>,
+    /// Where a settlement's Recruit button goes.
+    commission: Option<Place>,
     recruits: &'a [(Menu, Offer)],
     research: Option<Place>,
     /// How it offers each technology it lists, in its menu's order.
@@ -420,6 +422,11 @@ pub(crate) fn layout(
             let before = [
                 (true, b.disband, Entry::Order(DISBAND)),
                 (true, b.cancel, Entry::CancelSite),
+                (
+                    b.offers(Menu::Commission),
+                    b.commission,
+                    Entry::Open(Menu::Commission),
+                ),
                 (b.offers(Menu::Deploy), b.deploy, Entry::Open(Menu::Deploy)),
                 (true, b.rally, Entry::Rally),
                 (
@@ -692,8 +699,12 @@ pub(super) fn contents(
             _ => Lacking::default(),
         })
         .collect();
+    let settled = crate::favourites::settlement(sim, building).is_some();
     let recruits: Vec<(Menu, Offer)> = (menu.iter().zip(&lacks))
-        .map(|(r, lacking)| (r.menu, Offer::from(lacking)))
+        .map(|(r, lacking)| match settled {
+            true => (Menu::Commission, Offer::from(lacking)),
+            false => (r.menu, Offer::from(lacking)),
+        })
         .collect();
     let topics = looks.topics(sim, building);
     let list = building.map_or(&[][..], |b| sim.research_list(b));
@@ -718,8 +729,8 @@ pub(super) fn contents(
             None => None,
         })
         .collect();
-    let designs =
-        page == Page::Menu(Menu::Deploy) && crate::favourites::settlement(sim, building).is_some();
+    let designs = page == Page::Menu(Menu::Commission)
+        && crate::favourites::settlement(sim, building).is_some();
     let entries = if designs {
         design_menu(looks)
     } else {
@@ -730,9 +741,12 @@ pub(super) fn contents(
             building.map(|b| {
                 let deploys = deploys(sim, b);
                 BuildingButtons {
-                    // A settlement goes on recruiting while it's upgraded.
-                    deploy: (looks.deploy.0).filter(|_| deploys || sim.recruits_companies(b)),
+                    deploy: looks.deploy.0.filter(|_| deploys),
                     location: looks.location.0.filter(|_| deploys),
+                    // It goes on recruiting while it's upgraded, and under siege
+                    // says why it can't.
+                    commission: (looks.commission.0)
+                        .filter(|_| deploys || sim.recruits_companies(b)),
                     recruits: &recruits,
                     research: looks.research.0.filter(|_| deploys),
                     researches: &researches,
@@ -1278,6 +1292,7 @@ mod tests {
         let site = BuildingButtons {
             deploy: at(0),
             location: None,
+            commission: None,
             recruits: &[],
             research: None,
             researches: &[],
@@ -1534,6 +1549,7 @@ mod tests {
         let hq = BuildingButtons {
             deploy: at(0),
             location: high(1),
+            commission: None,
             recruits: &corps,
             research: None,
             researches: &[],
@@ -1636,6 +1652,7 @@ mod tests {
         let hq = BuildingButtons {
             deploy: at(0),
             location: high(1),
+            commission: None,
             recruits: &infantry,
             research: None,
             researches: &[],
@@ -1800,6 +1817,7 @@ mod tests {
         let pool = BuildingButtons {
             deploy: None,
             location: None,
+            commission: None,
             recruits: &[],
             research: at(6),
             researches: &researches,
@@ -1874,12 +1892,46 @@ mod tests {
     }
 
     #[test]
+    fn a_settlement_offers_recruit_and_not_deploy() {
+        // `recruiting#settlement-recruits`
+        let companies = [(Menu::Commission, Offer::Offered)];
+        let centre = BuildingButtons {
+            deploy: None,
+            location: None,
+            commission: at(0),
+            recruits: &companies,
+            research: None,
+            researches: &[],
+            rally: None,
+            pack: None,
+            sell: None,
+            disband: None,
+            site: None,
+            air_attack: None,
+            air_recon: None,
+            escort: None,
+            sally: None,
+            structure: None,
+            structures: &[],
+            upgrade: None,
+            upgrades: 0,
+            cancel: None,
+        };
+        let orders = [true; ORDERS.len()];
+        let page = Page::Orders;
+        let grid = layout(page, &GAME, &orders, Some(centre), None, false, 0, None);
+        assert_eq!(grid[0], Some(Entry::Open(Menu::Commission)));
+        assert_eq!(grid.iter().flatten().count(), 1);
+    }
+
+    #[test]
     fn a_settlements_militia_switch_shows_the_face_that_turns_it_the_other_way() {
         // `commands#militia-switch`
         for on in [true, false] {
             let centre = BuildingButtons {
                 deploy: at(0),
                 location: None,
+                commission: None,
                 recruits: &[],
                 research: None,
                 researches: &[],
@@ -1920,6 +1972,7 @@ mod tests {
         let centre = |structure| BuildingButtons {
             deploy: at(0),
             location: None,
+            commission: None,
             recruits: &[],
             research: None,
             researches: &[],
@@ -1992,6 +2045,7 @@ mod tests {
         let airfield = BuildingButtons {
             deploy: None,
             location: None,
+            commission: None,
             recruits: &[],
             research: None,
             researches: &[],
@@ -2079,6 +2133,7 @@ mod tests {
         let hq = BuildingButtons {
             deploy: None,
             location: None,
+            commission: None,
             recruits: &[],
             research: None,
             researches: &[],

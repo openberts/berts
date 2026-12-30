@@ -14,8 +14,8 @@ use super::layout::{GameHas, Place, upgrades};
 use super::tips::{Row, Said};
 use super::{
     AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, BUILD_STRUCTURE, CANCEL_FLARE, CANCEL_LOOK,
-    COMMAND_ALL_HELP, COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF,
-    ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
+    COMMAND_ALL_HELP, COMMAND_ALL_ICON, COMMAND_ALL_NAME, COMMISSION, DEPLOY, DEPLOY_TO_LOCATION,
+    ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RECALL, RESEARCH, Refusal,
     SALLY_FORTH, SELECT_ALLY, SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS, UPGRADE,
 };
 
@@ -155,6 +155,7 @@ pub struct Looks {
     pub(crate) orders: Vec<(Option<Place>, Look)>,
     pub(crate) deploy: (Option<Place>, Look),
     pub(crate) location: (Option<Place>, Look),
+    pub(crate) commission: (Option<Place>, Look),
     pub(crate) research: (Option<Place>, Look),
     pub(crate) rally: (Option<Place>, Look),
     pub(crate) pack: (Option<Place>, Look),
@@ -559,6 +560,7 @@ pub fn setup(
     let orders = ORDERS.iter().map(|(ids, _)| look_of(game, ids)).collect();
     let deploy = look_of(game, &DEPLOY);
     let location = look_of(game, &DEPLOY_TO_LOCATION);
+    let commission = look_of(game, &COMMISSION);
     let research = look_of(game, &RESEARCH);
     let transports = game.transports();
     let rally = look_of(game, &RALLY);
@@ -851,6 +853,7 @@ pub fn setup(
         orders,
         deploy,
         location,
+        commission,
         research,
         rally,
         pack,
@@ -951,6 +954,7 @@ pub(crate) fn look_of<'a>(
         Entry::Cancel => &looks.cancel,
         Entry::Open(Menu::Deploy) => &looks.deploy.1,
         Entry::Open(Menu::Location) => &looks.location.1,
+        Entry::Open(Menu::Commission) => &looks.commission.1,
         Entry::Open(Menu::Research) => &looks.research.1,
         Entry::Open(Menu::Structures) => &looks.structure.1,
         Entry::Research(i) => &looks.topics(sim, building)[i].look,

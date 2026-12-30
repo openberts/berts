@@ -50,6 +50,7 @@ command_ids! {
     Bombard = "bombard",
     BuildStructure = "build_structure",
     CancelFlare = "cancel_flare",
+    Commission = "commission",
     Construct = "construct",
     ConstructionCancel = "construction_cancel",
     Detach = "detach",

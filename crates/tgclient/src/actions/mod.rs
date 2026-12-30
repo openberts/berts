@@ -88,6 +88,8 @@ const AIR_AFTER: usize = 12;
 /// The commands whose buttons open a recruiter's two menus.
 const DEPLOY: CommandId = CommandId::Recruit;
 const DEPLOY_TO_LOCATION: CommandId = CommandId::RecruitLocation;
+/// The command whose button opens a settlement's Recruit menu.
+const COMMISSION: CommandId = CommandId::Commission;
 /// The command whose button opens a regiment's Build menu.
 const CONSTRUCT: CommandId = CommandId::Construct;
 /// The command whose button opens a building's research menu.
@@ -332,6 +334,11 @@ pub enum Target {
 pub enum Menu {
     Deploy,
     Location,
+    /// A settlement's, of designs for whole companies
+    /// ([recruiting#settlement-recruits]).
+    ///
+    /// [recruiting#settlement-recruits]: ../../../../docs/spec/recruiting.toml
+    Commission,
     Research,
     Structures,
     Build,
@@ -436,7 +443,7 @@ impl Shown {
 
     /// Fills the favourites bar, where `page` has one.
     fn favour(&mut self, page: Page, building: Option<usize>, from: &Designs, looks: &Looks) {
-        let (Page::Menu(Menu::Deploy), Some(building), Some(player), Some(favourites)) =
+        let (Page::Menu(Menu::Commission), Some(building), Some(player), Some(favourites)) =
             (page, building, from.local.0, &from.looks)
         else {
             return;
