@@ -142,6 +142,7 @@ impl World {
             } => self.may_cancel(player, building, commission).map(drop),
             Command::Rally { building, .. } => self.may_rally(player, building),
             Command::Attach { organization } => self.may_attach(player, organization).map(drop),
+            Command::AttachTo { organization, hq } => self.may_attach_to(player, organization, hq),
             Command::Detach { organization } => self.may_detach(player, organization),
             Command::AttachHero {
                 organization,
@@ -219,7 +220,7 @@ impl World {
 
     /// Tells `player` the organization at `organization` has left the HQ
     /// `left`, if it had one.
-    fn tell_detached(&mut self, player: u32, left: Option<u32>, organization: usize) {
+    pub(crate) fn tell_detached(&mut self, player: u32, left: Option<u32>, organization: usize) {
         let left = left.map(|hq| Notice::Detached {
             player,
             hq,
@@ -397,15 +398,11 @@ impl World {
             Command::Rally { building, at } => self.set_rally(player, building, at)?,
             Command::Attach { organization } => {
                 let hq = self.may_attach(player, organization)?;
-                self.spend(player, self.attach_cost(organization));
-                let left = self.organizations[organization].hq.replace(hq);
-                self.tell_detached(player, left, organization);
-                let joined = Notice::Attached {
-                    player,
-                    hq,
-                    organization,
-                };
-                self.notices.push(joined);
+                self.attach(player, organization, hq);
+            }
+            Command::AttachTo { organization, hq } => {
+                self.may_attach_to(player, organization, hq)?;
+                self.attach(player, organization, hq);
             }
             Command::Detach { organization } => {
                 self.may_detach(player, organization)?;
@@ -1135,6 +1132,7 @@ pub(crate) fn ordered(command: &Command) -> Option<usize> {
     match *command {
         Command::Rout { organization }
         | Command::Attach { organization }
+        | Command::AttachTo { organization, .. }
         | Command::Detach { organization }
         | Command::AttachHero { organization, .. }
         | Command::DetachHero { organization } => Some(organization),
@@ -1172,6 +1170,7 @@ impl Command {
             | Command::Disband { organization }
             | Command::Rout { organization }
             | Command::Attach { organization }
+            | Command::AttachTo { organization, .. }
             | Command::Detach { organization }
             | Command::AttachHero { organization, .. }
             | Command::DetachHero { organization } => *organization = r,

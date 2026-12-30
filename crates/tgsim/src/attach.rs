@@ -3,7 +3,7 @@
 
 use tgdata::{Id, Logistics};
 
-use crate::{Refused, World, distance};
+use crate::{Notice, Refused, World, distance};
 
 /// A Division HQ as it stands: packed, an organization of its truck, or
 /// unpacked, a building.
@@ -178,12 +178,25 @@ impl World {
             && recruits.is_some_and(|l| l.contains(&organization.template))
     }
 
+    /// Whether an HQ [suits](Self::suits) the organization at `r` and has a
+    /// place for it.
+    fn takes(&self, hq: &Hq, r: usize) -> bool {
+        self.suits(hq, r) && self.free_places(hq) > 0
+    }
+
+    /// The first HQ, in the order the attach order steps through, that could
+    /// take the organization at `r`.
+    pub(crate) fn first_to_take(&self, r: usize) -> Option<u32> {
+        let hqs = self.hqs();
+        hqs.iter().find(|h| self.takes(h, r)).map(|h| h.id)
+    }
+
     /// The HQ an order to attach would put the organization at `r` in: the
     /// nearest with a place for one that's detached, else the next after
     /// its own, round to the first again.
     pub fn attaches_to(&self, r: usize) -> Option<u32> {
         let hqs = self.hqs();
-        let open = |h: &&Hq| self.suits(h, r) && self.free_places(h) > 0;
+        let open = |h: &&Hq| self.takes(h, r);
         let at = self.leader_position(r);
         match self.organizations[r]
             .hq
@@ -200,15 +213,48 @@ impl World {
     }
 
     pub(crate) fn may_attach(&self, player: u32, r: usize) -> Result<u32, Refused> {
+        self.may_join(player, r, |w| w.attaches_to(r))
+    }
+
+    pub(crate) fn may_attach_to(&self, player: u32, r: usize, hq: u32) -> Result<(), Refused> {
+        let named = |w: &World| {
+            let hqs = w.hqs();
+            let hq = hqs.iter().find(|h| h.id == hq)?;
+            (w.organizations[r].hq != Some(hq.id) && w.takes(hq, r)).then_some(hq.id)
+        };
+        self.may_join(player, r, named).map(drop)
+    }
+
+    /// The HQ `pick` finds for the organization at `r`, if `player` may
+    /// attach it there.
+    fn may_join(
+        &self,
+        player: u32,
+        r: usize,
+        pick: impl FnOnce(&World) -> Option<u32>,
+    ) -> Result<u32, Refused> {
         self.may_command(player, r)?;
         if !self.uses_supply(r) {
             return Err(Refused::Unable);
         }
-        let hq = self.attaches_to(r).ok_or(Refused::Unable)?;
+        let hq = pick(self).ok_or(Refused::Unable)?;
         if self.attach_cost(r) > self.stockpile(player) {
             return Err(Refused::Unaffordable);
         }
         Ok(hq)
+    }
+
+    /// Moves the organization at `r` to the HQ `hq`, which `player` pays for
+    /// and is told of.
+    pub(crate) fn attach(&mut self, player: u32, r: usize, hq: u32) {
+        self.spend(player, self.attach_cost(r));
+        let left = self.organizations[r].hq.replace(hq);
+        self.tell_detached(player, left, r);
+        self.notices.push(Notice::Attached {
+            player,
+            hq,
+            organization: r,
+        });
     }
 
     pub(crate) fn may_detach(&self, player: u32, r: usize) -> Result<(), Refused> {
@@ -395,11 +441,21 @@ mod tests {
         assert_eq!(w.notices[2..], [left(50)]);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         assert_eq!(w.organizations[1].hq, Some(70));
+        // Or the one it's told, but not the one it's in or one that isn't there.
+        let to = |hq| Command::AttachTo {
+            organization: 1,
+            hq,
+        };
+        assert_eq!(w.check(1, &to(70)), Err(Refused::Unable));
+        assert_eq!(w.check(1, &to(999)), Err(Refused::Unable));
+        w.apply(1, to(50)).unwrap();
+        assert_eq!(w.organizations[1].hq, Some(50));
         // Not an enemy's, nor one that doesn't recruit its kind.
         w.organizations[1].hq = None;
         w.organizations[0].owner = 2;
         w.rules.recruit_lists.clear();
         assert_eq!(w.attaches_to(1), None);
+        assert_eq!(w.check(1, &to(70)), Err(Refused::Unable));
     }
 
     #[test]
