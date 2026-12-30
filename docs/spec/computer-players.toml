@@ -1269,7 +1269,19 @@ under = "Building up"
 id = "construct-goal"
 tags = ["code", "data"]
 checked = ["aa", "k2"]
-text = '''Each region has a construct goal, which can build once its side has itself explored any ground there; what its allies explored doesn't count, and it needn't hold anything in the region. With `construct_in_all_regions` on (Kohan II) that's enough; with it off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), whether or not that thing is in supply. `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
+text = '''Each region has a construct goal, which can build once its side has itself explored any ground there; what its allies explored doesn't count, and it needn't hold anything in the region. With `construct_in_all_regions` on (Kohan II) that's enough; with it off (AA), it builds only in regions where it has something to defend ([construct-region-things](#construct-region-things)). `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
+
+[[topic.rule]]
+id = "construct-region-things"
+tags = ["code", "data"]
+only = ["aa"]
+text = '''
+With `construct_in_all_regions` off, a region has something to defend when a building of the computer player's own side stands in it, by the building's own position, that is one of:
+- a city centre (`construct_to_defend_cities`): a `[CityComponent]` with `zone_radius` above 0, the campaigns' oil refinery, ammo bunker and the like included ([buildings](buildings.toml#city-centre-zone)). A town's banks, factories, refineries and blocks, whose `zone_radius` is 0, don't count, so a region holding only those isn't one to build in, even when their centre stands in the next region and is the side's too;
+- a building that researches (`construct_to_defend_research`) or recruits (`construct_to_defend_recruiters`), once it's finished: not while it's going up, packing or unpacking.
+
+A city centre counts for as long as it's the side's, contested or not, and would even while going up. Being out of supply makes no difference to any of them. Things that can move never count, such as a carrier that recruits, nor does a building that's a regiment's member: a Division HQ, though it recruits, gives its region nothing to defend, while a Corps HQ does.
+'''
 
 [[topic.rule]]
 id = "building-choice"
