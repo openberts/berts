@@ -176,6 +176,11 @@ impl Fields {
         number.parse().ok()
     }
 
+    /// A field that's true or false.
+    pub fn flag(&self, key: &str) -> Option<bool> {
+        self.value(key).and_then(tgi::parse_bool)
+    }
+
     /// A field naming an image, as an archive path.
     pub fn image(&self, key: &str) -> Option<String> {
         self.value(key).and_then(ui_path)
@@ -245,6 +250,18 @@ impl Rect {
 
     pub fn height(&self) -> f32 {
         self.bottom - self.top
+    }
+
+    /// As much of it as is within `parent`.
+    pub fn cut(&self, parent: Rect) -> Rect {
+        let left = self.left.clamp(parent.left, parent.right);
+        let top = self.top.clamp(parent.top, parent.bottom);
+        Rect {
+            left,
+            top,
+            right: self.right.clamp(left, parent.right),
+            bottom: self.bottom.clamp(top, parent.bottom),
+        }
     }
 }
 
@@ -616,6 +633,20 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    /// AA's Difficulty dropdown, as the spec has it.
+    #[test]
+    fn a_widget_is_cut_to_its_parent() {
+        let across = |left, right| Rect {
+            left,
+            right,
+            ..Rect::SCREEN
+        };
+        let panel = across(323.0, 975.0).cut(across(323.0, 963.0));
+        assert_eq!(panel, across(323.0, 963.0));
+        let outside = across(980.0, 990.0).cut(panel);
+        assert_eq!(outside.width(), 0.0);
     }
 
     #[test]

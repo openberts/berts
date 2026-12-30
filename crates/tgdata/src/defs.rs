@@ -2390,6 +2390,8 @@ pub struct AVars {
     pub ui_use_pause_button: Option<bool>,
     pub ui_show_faction_experience: Option<bool>,
     pub ui_floaters_display_end_cap: Option<bool>,
+    /// Whether the campaign screen's globe turns.
+    pub ui_choose_campaign_use_bink: Option<bool>,
     /// How many favourite designs a player keeps for each kind of
     /// settlement, and the rows they're shown in.
     pub favorites_max: Option<usize>,

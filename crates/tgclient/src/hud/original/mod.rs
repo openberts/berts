@@ -34,6 +34,7 @@ mod game_menu;
 mod groups;
 pub(crate) mod laid;
 pub(crate) mod lettering;
+pub(crate) mod list_box;
 mod messages;
 mod object;
 mod objectives;
@@ -177,7 +178,6 @@ impl Plugin for OriginalHudPlugin {
                         chat::list.run_if(resource_exists::<crate::Orders>),
                     )
                         .after(crate::chat::tell),
-                    file_dialog::show_rows,
                     file_dialog::fill_preview
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
                     (

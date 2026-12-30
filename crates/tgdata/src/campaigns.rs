@@ -104,6 +104,12 @@ impl GameData {
             .collect()
     }
 
+    /// Whether the campaign screen shows its globe's video.
+    pub fn campaign_globe(&self) -> bool {
+        self.avar(|v| v.ui_choose_campaign_use_bink)
+            .unwrap_or(false)
+    }
+
     /// What a cutscene's name is drawn in on the campaign screen.
     pub fn cutscene_colour(&self) -> Option<[f32; 3]> {
         self.uvar(|v| v.ui_color_campaign_cutscene)

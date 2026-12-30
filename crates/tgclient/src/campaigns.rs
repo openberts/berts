@@ -6,19 +6,21 @@
 //! folder beside the options file.
 
 mod load;
+mod modern;
+mod original;
 mod progress;
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::{Campaign, Id, MissionKind};
 
+use crate::components::{Control, ControlOf};
+use crate::drawn;
+use crate::hud::Hud;
 use crate::keys::Chord;
 use crate::loading::Pending;
 use crate::options::Options;
-use crate::ui::{
-    Dropdown, Font, Ink, SpawnButton, Surface, called, coloured, label, panel, toggle,
-};
+use crate::ui::{Chosen, LastClick, visible};
 use crate::{Data, Screen, Seed, confirm, menu};
 pub(crate) use load::load as load_save;
 pub(crate) use progress::COMPLETE;
@@ -30,6 +32,11 @@ pub(crate) const DIFFICULTY: &str = tgdata::DIFFICULTY_LEVEL;
 
 pub struct CampaignsPlugin;
 
+/// Where the screen's described and drawn, ahead of whatever keeps what's
+/// drawn looking as it stands.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
+
 impl Plugin for CampaignsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Picked>()
@@ -40,7 +47,12 @@ impl Plugin for CampaignsPlugin {
             })
             .add_systems(
                 OnEnter(Screen::Campaign),
-                (arrive, crate::background::start, bind_complete, go_on),
+                (
+                    (arrive, describe).chain(),
+                    crate::background::start,
+                    bind_complete,
+                    go_on,
+                ),
             )
             .add_systems(
                 Update,
@@ -52,13 +64,22 @@ impl Plugin for CampaignsPlugin {
                         .before(crate::fields::type_in),
                     complete_by_key.run_if(not(resource_exists::<crate::saves::Dialog>)),
                     close_difficulty,
-                    spawn.run_if(
-                        resource_changed::<Picked>
-                            .or_else(resource_changed::<Progress>)
-                            .or_else(resource_changed::<DifficultyOpen>),
-                    ),
+                    (offer_missions, offer_difficulties, picture, tell),
+                    (modern::draw, modern::missions, modern::difficulty)
+                        .chain()
+                        .run_if(resource_equals(Hud::Modern)),
+                    (
+                        original::draw,
+                        original::missions,
+                        original::difficulties,
+                        original::settle,
+                    )
+                        .chain()
+                        .run_if(resource_equals(Hud::Original)),
+                    show_play,
                 )
                     .chain()
+                    .in_set(Draw)
                     .run_if(in_state(Screen::Campaign)),
             );
     }
@@ -175,8 +196,8 @@ fn arrive(
     mut open: ResMut<DifficultyOpen>,
 ) {
     open.set_if_neq(DifficultyOpen(false));
-    // Kept while what's on the screen is laid out again.
-    commands.spawn((Camera2d, DespawnOnExit(Screen::Campaign)));
+    let drawer = crate::hud::original::laid::Drawer;
+    commands.spawn((Camera2d, drawer, DespawnOnExit(Screen::Campaign)));
     for c in &campaigns.list {
         progress.need(&c.id, c.missions.len());
     }
@@ -196,21 +217,54 @@ fn pick(campaigns: &Campaigns, progress: &Progress, campaign: usize) -> Picked {
     }
 }
 
-/// Everything on the screen, which is laid out again as the campaign
-/// picked or its progress changes.
+/// What the screen is put up on, with its controls. Either interface draws
+/// it ([`drawn`]).
 #[derive(Component)]
 struct CampaignScreen;
+
+/// The screen, until it's drawn.
+type Undrawn = (With<CampaignScreen>, Without<drawn::Drawn>);
+
+/// The missions the screen has controls for: their campaign's, by place,
+/// with how each stands.
+#[derive(Component, Default, PartialEq)]
+struct Offered {
+    campaign: usize,
+    missions: Vec<(usize, u32)>,
+}
 
 #[derive(Component)]
 struct CampaignChoice(usize);
 
+/// The picture a campaign's button has, by its archive path.
+#[derive(Component, PartialEq)]
+struct Pictured(Option<String>);
+
+impl Pictured {
+    fn of(campaign: &Campaign, progress: &Progress) -> Self {
+        Pictured(match progress.complete(&campaign.id) {
+            true => campaign.complete_picture.clone(),
+            false => campaign.incomplete_picture.clone(),
+        })
+    }
+}
+
 #[derive(Component)]
 struct MissionChoice(usize);
+
+/// What a mission's name is drawn in.
+#[derive(Component)]
+struct NameColour(Color);
+
+/// The control that opens the list of difficulties, which says the one
+/// chosen.
+#[derive(Component)]
+struct DifficultyOpener;
 
 #[derive(Component)]
 struct DifficultyChoice(Id);
 
-/// The button that plays the mission picked, and what it says of one not
+/// The control that plays the mission picked, and what it says of one not
 /// yet complete and of one that is.
 #[derive(Component)]
 struct PlayButton([String; 2]);
@@ -221,7 +275,15 @@ impl PlayButton {
     }
 }
 
-/// The button that leaves the screen.
+/// On what's drawn for Play, there only with a mission picked: for one
+/// that's complete, for one that isn't, or for either.
+#[derive(Component)]
+struct Plays(Option<bool>);
+
+#[derive(Component)]
+struct LoadButton;
+
+/// The control that leaves the screen.
 #[derive(Component)]
 struct BackButton;
 
@@ -230,284 +292,202 @@ struct BackButton;
 struct DifficultyOpen(bool);
 
 /// Part of the list of difficulties, which a click anywhere else closes.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct InList;
 
-/// How wide the difficulty's list is.
-const DIFFICULTY_WIDTH: f32 = 200.0;
+/// Describes the screen, but for what goes with the campaign picked.
+fn describe(
+    mut commands: Commands,
+    campaigns: Res<Campaigns>,
+    progress: Res<Progress>,
+    data: Res<Data>,
+) {
+    let strings = data.0.strings();
+    let said = crate::ui::said(&strings);
+    let whole = Node {
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    };
+    let on_screen = DespawnOnExit(Screen::Campaign);
+    let screen = (commands.spawn((CampaignScreen, Offered::default(), whole, on_screen))).id();
+    let control = |id: &str, words: String| (Control::new(id, words), ControlOf(screen));
+    for (i, c) in campaigns.list.iter().enumerate() {
+        commands
+            .spawn((
+                control(&format!("campaign.{}", c.id), c.name.clone()),
+                CampaignChoice(i),
+                Pictured::of(c, &progress),
+                Chosen(false),
+            ))
+            .observe(choose_campaign);
+    }
+    (commands.spawn((control("difficulty", String::new()), DifficultyOpener)))
+        .observe(|_: On<Activate>, mut open: ResMut<DifficultyOpen>| open.0 = !open.0);
+    let play = PlayButton([
+        said("choose_campaign_Client_View_text", "Play"),
+        said("choose_campaign_Client_View_text_2", "Replay"),
+    ]);
+    (commands.spawn((
+        control("campaign.play", String::new()),
+        play,
+        Visibility::Hidden,
+    )))
+    .observe(ask_play);
+    if campaigns.folder.is_some() {
+        let load = said("choose_campaign_Client_View_text_3", "Load");
+        (commands.spawn((control("campaign.load", load), LoadButton))).observe(
+            |_: On<Activate>, mut commands: Commands| commands.run_system_cached(load::open),
+        );
+    }
+    let back = said("choose_campaign_Client_View_text_4", "Back");
+    (commands.spawn((control("campaign.back", back), BackButton)))
+        .observe(menu::open(menu::MenuPage::NewGame));
+}
 
-#[allow(clippy::too_many_arguments)]
-fn spawn(
+/// Offers the missions of the campaign picked, in place of the last one's
+/// or as more of them open.
+fn offer_missions(
     mut commands: Commands,
     campaigns: Res<Campaigns>,
     progress: Res<Progress>,
     picked: Res<Picked>,
-    open: Res<DifficultyOpen>,
-    backdrop: Res<crate::background::Background>,
-    data: Res<Data>,
-    shown: Query<Entity, With<CampaignScreen>>,
-    mut images: ResMut<Assets<Image>>,
-    formats: Res<CompressedImageFormatSupport>,
+    screen: Single<(Entity, &mut Offered)>,
+    old: Query<Entity, With<MissionChoice>>,
 ) {
-    shown.iter().for_each(|e| commands.entity(e).despawn());
-    let game = &data.0;
-    let strings = game.strings();
-    let said = crate::ui::said(&strings);
-    let root = commands
-        .spawn((
-            DespawnOnExit(Screen::Campaign),
-            CampaignScreen,
-            Node {
-                width: percent(100),
-                height: percent(100),
-                padding: UiRect::all(px(16)),
-                column_gap: px(16),
-                ..default()
-            },
-        ))
-        .id();
-    let column = |commands: &mut Commands, width: Option<f32>| {
-        let node = Node {
-            width: width.map_or(auto(), px),
-            flex_grow: if width.is_some() { 0.0 } else { 1.0 },
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(12)),
-            row_gap: px(8),
-            ..default()
+    let Some(c) = campaigns.list.get(picked.campaign) else {
+        return;
+    };
+    let (screen, mut offered) = screen.into_inner();
+    let missions = listed(&progress, c).into_iter();
+    let missions = missions.map(|m| (m, progress.state(&c.id, m))).collect();
+    let campaign = picked.campaign;
+    if !offered.set_if_neq(Offered { campaign, missions }) {
+        return;
+    }
+    for mission in &old {
+        commands.entity(mission).despawn();
+    }
+    for &(i, state) in &offered.missions {
+        let m = &c.missions[i];
+        let colour = match state {
+            _ if matches!(m.kind, MissionKind::Cutscene(_)) => campaigns.cutscene_colour,
+            COMPLETE => c.complete_colour,
+            _ => c.incomplete_colour,
         };
         commands
-            .spawn((ChildOf(root), panel(Surface::Panel, node)))
-            .id()
-    };
-
-    let left = column(&mut commands, Some(320.0));
-    for (i, c) in campaigns.list.iter().enumerate() {
-        let picture = if progress.complete(&c.id) {
-            &c.complete_picture
-        } else {
-            &c.incomplete_picture
-        };
-        let image = picture
-            .as_deref()
-            .and_then(|p| crate::ui::read_image(game, p, formats.0));
-        let entry = commands
             .spawn((
-                toggle(c.name.clone(), Font::Large),
-                called(format!("campaign.{}", c.id)),
-                CampaignChoice(i),
-                ChildOf(left),
+                Control::new(mission_name(m), &m.name),
+                MissionChoice(i),
+                NameColour(Color::srgb_from_array(colour)),
+                Chosen(picked.mission == Some(i)),
+                ControlOf(screen),
             ))
-            .insert(crate::ui::Chosen(i == picked.campaign))
-            .observe(choose_campaign)
-            .id();
-        if let Some(image) = image {
-            // A clear picture still sets the button's height, so it matches
-            // the others, but takes no width, so the name stays centred.
-            let shown = !crate::ui::clear(&image);
-            let picture = commands
-                .spawn(Node {
-                    width: px(if shown { 48 } else { 0 }),
-                    height: px(48),
-                    margin: UiRect::right(px(if shown { 8 } else { 0 })),
-                    ..default()
-                })
-                .id();
-            if shown {
-                commands
-                    .entity(picture)
-                    .insert(ImageNode::new(images.add(image)));
-            }
-            commands
-                .entity(entry)
-                .insert_children(0, &[picture])
-                .insert(crate::ui::card(crate::ui::padded()));
-        }
+            .observe(choose_mission);
     }
+}
 
-    let middle = column(&mut commands, None);
-    let well = commands
-        .spawn((
-            ChildOf(middle),
-            crate::ui::well(Node {
-                flex_grow: 1.0,
-                overflow: Overflow::clip(),
-                ..default()
-            }),
-        ))
-        .id();
-    if let Some(video) = &backdrop.0 {
-        // Covering the list's whole box at its own shape, cut to it, and
-        // darkened for the names over it to be read.
-        let cover = Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            overflow: Overflow::clip(),
-            ..default()
-        };
-        let picture = Node {
-            min_width: percent(100),
-            min_height: percent(100),
-            flex_shrink: 0.0,
-            ..default()
-        };
-        let image = ImageNode::new(video.clone());
-        let dim = Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            ..default()
-        };
-        commands.spawn((
-            ChildOf(well),
-            cover,
-            Pickable::IGNORE,
-            children![
-                (picture, image, crate::video::Shaped, Pickable::IGNORE),
-                (dim, Surface::Scrim, Pickable::IGNORE)
-            ],
-        ));
+/// Offers the difficulties while their list is open.
+fn offer_difficulties(
+    mut commands: Commands,
+    campaigns: Res<Campaigns>,
+    open: Res<DifficultyOpen>,
+    screen: Single<Entity, With<CampaignScreen>>,
+    old: Query<Entity, With<DifficultyChoice>>,
+) {
+    if !open.is_changed() {
+        return;
     }
-    let list = commands
-        .spawn((
-            ChildOf(well),
-            Node {
-                flex_grow: 1.0,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(4)),
-                row_gap: px(2),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            ScrollPosition::default(),
-        ))
-        .id();
-    if let Some(c) = campaigns.list.get(picked.campaign) {
-        let colours = [
-            c.complete_colour,
-            c.incomplete_colour,
-            campaigns.cutscene_colour,
-        ];
-        let [done, undone, cutscene] = colours.map(Color::srgb_from_array);
-        for i in listed(&progress, c) {
-            let m = &c.missions[i];
-            let colour = match progress.state(&c.id, i) {
-                _ if matches!(m.kind, MissionKind::Cutscene(_)) => cutscene,
-                COMPLETE => done,
-                _ => undone,
-            };
-            let node = Node {
-                padding: UiRect::axes(px(8), px(4)),
-                flex_shrink: 0.0,
-                ..default()
-            };
-            commands
-                .spawn((
-                    crate::ui::list_item(node),
-                    called(mission_name(m)),
-                    MissionChoice(i),
-                    ChildOf(list),
-                    children![coloured(m.name.clone(), Font::Body, colour)],
-                ))
-                .insert(crate::ui::Chosen(picked.mission == Some(i)))
-                .observe(choose_mission);
-        }
+    for choice in &old {
+        commands.entity(choice).despawn();
     }
-    // The label beside the list, at the right, as the original has it.
-    let row = commands
-        .spawn((
-            ChildOf(middle),
-            Node {
-                justify_content: JustifyContent::End,
-                align_items: AlignItems::Center,
-                column_gap: px(12),
-                ..default()
-            },
-        ))
-        .id();
-    commands.spawn((
-        label(
-            said("choose_campaign_Child_text", "Difficulty"),
-            Font::Body,
-            Ink::Body,
-        ),
-        ChildOf(row),
-    ));
-    let difficulty = (campaigns.list.get(picked.campaign))
-        .and_then(|c| progress.difficulty(&c.id))
-        .unwrap_or(campaigns.default.clone());
-    let name = (campaigns.difficulties.iter())
-        .find(|(id, _)| *id == difficulty)
-        .map_or(String::new(), |(_, name)| name.clone());
-    let dropdown = Dropdown {
-        id: "difficulty".into(),
-        row,
-        width: px(DIFFICULTY_WIDTH),
-        label: name.into(),
-        open: open.0,
-    };
-    let choices = (campaigns.difficulties.iter()).map(|(id, name)| {
-        (
-            id.to_string(),
-            (DifficultyChoice(id.clone()), InList),
-            name.clone(),
-        )
-    });
-    let list = dropdown.spawn(
-        &mut commands,
-        InList,
-        |_: On<Activate>, mut open: ResMut<DifficultyOpen>| open.0 = !open.0,
-        choices,
-        choose_difficulty,
-    );
-    // It's at the foot of the screen.
-    if let Some(list) = list {
-        crate::ui::rise(&mut commands, list);
-    }
-
-    let right = commands
-        .spawn((
-            ChildOf(root),
-            Node {
-                width: px(240),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::End,
-                row_gap: px(12),
-                ..default()
-            },
-        ))
-        .id();
-    let chosen = campaigns.list.get(picked.campaign).zip(picked.mission);
-    if let Some((c, mission)) = chosen {
-        let button = PlayButton([
-            said("choose_campaign_Client_View_text", "Play"),
-            said("choose_campaign_Client_View_text_2", "Replay"),
-        ]);
-        let says = button.says(progress.state(&c.id, mission)).to_string();
+    for (id, name) in campaigns.difficulties.iter().filter(|_| open.0) {
         commands
-            .spawn_button(right, says, Font::Large, "campaign.play", ask_play)
-            .insert(button);
+            .spawn((
+                Control::new(format!("difficulty.{id}"), name),
+                DifficultyChoice(id.clone()),
+                ControlOf(*screen),
+            ))
+            .observe(choose_difficulty);
     }
-    if campaigns.folder.is_some() {
-        commands.spawn_button(
-            right,
-            said("choose_campaign_Client_View_text_3", "Load"),
-            Font::Large,
-            "campaign.load",
-            |_: On<Activate>, mut commands: Commands| commands.run_system_cached(load::open),
-        );
+}
+
+/// Has the screen drawn again as a campaign's picture changes with it
+/// complete.
+fn picture(
+    mut commands: Commands,
+    campaigns: Res<Campaigns>,
+    progress: Res<Progress>,
+    mut choices: Query<(&CampaignChoice, &mut Pictured)>,
+) {
+    if !progress.is_changed() {
+        return;
     }
-    commands
-        .spawn_button(
-            right,
-            said("choose_campaign_Client_View_text_4", "Back"),
-            Font::Large,
-            "campaign.back",
-            menu::open(menu::MenuPage::NewGame),
-        )
-        .insert(BackButton);
+    let mut changed = false;
+    for (choice, mut pictured) in &mut choices {
+        if let Some(c) = campaigns.list.get(choice.0) {
+            changed |= pictured.set_if_neq(Pictured::of(c, &progress));
+        }
+    }
+    if changed {
+        commands.run_system_cached(drawn::redraw::<CampaignScreen>);
+    }
+}
+
+/// Whether the mission picked, if one is, is complete.
+fn played(campaigns: &Campaigns, progress: &Progress, picked: &Picked) -> Option<bool> {
+    let c = campaigns.list.get(picked.campaign)?;
+    Some(progress.state(&c.id, picked.mission?) == COMPLETE)
+}
+
+/// Keeps the controls as chosen as what's picked, and Play and the
+/// difficulty saying what goes with it.
+#[allow(clippy::type_complexity)]
+fn tell(
+    campaigns: Res<Campaigns>,
+    progress: Res<Progress>,
+    picked: Res<Picked>,
+    mut choices: Query<(&CampaignChoice, &mut Chosen), Without<MissionChoice>>,
+    mut missions: Query<(&MissionChoice, &mut Chosen)>,
+    opener: Single<&mut Control, (With<DifficultyOpener>, Without<PlayButton>)>,
+    play: Single<(&PlayButton, &mut Control, &mut Visibility)>,
+) {
+    for (choice, mut chosen) in &mut choices {
+        chosen.set_if_neq(Chosen(choice.0 == picked.campaign));
+    }
+    for (choice, mut chosen) in &mut missions {
+        chosen.set_if_neq(Chosen(picked.mission == Some(choice.0)));
+    }
+    let say = |mut control: Mut<Control>, words: &str| {
+        if control.words != words {
+            control.words = words.to_string();
+        }
+    };
+    let c = campaigns.list.get(picked.campaign);
+    let difficulty =
+        (c.and_then(|c| progress.difficulty(&c.id))).unwrap_or(campaigns.default.clone());
+    let mut difficulties = campaigns.difficulties.iter();
+    let name = difficulties.find(|(id, _)| *id == difficulty);
+    say(opener.into_inner(), name.map_or("", |(_, name)| name));
+    let (button, control, mut shown) = play.into_inner();
+    shown.set_if_neq(visible(picked.mission.is_some()));
+    if let Some((c, mission)) = c.zip(picked.mission) {
+        say(control, button.says(progress.state(&c.id, mission)));
+    }
+}
+
+/// Shows what's drawn for Play while it's there for the mission picked.
+fn show_play(
+    campaigns: Res<Campaigns>,
+    progress: Res<Progress>,
+    picked: Res<Picked>,
+    mut drawn: Query<(&Plays, &mut Visibility)>,
+) {
+    let played = played(&campaigns, &progress, &picked);
+    for (plays, mut shown) in &mut drawn {
+        let there = played.is_some_and(|played| plays.0.is_none_or(|of| of == played));
+        shown.set_if_neq(visible(there));
+    }
 }
 
 fn choose_campaign(
@@ -524,41 +504,33 @@ fn choose_campaign(
     }
 }
 
-/// Picks a mission, marking it chosen where it's listed rather than
-/// laying the screen out again, which would draw the screen's buttons
-/// unhovered for a frame. Only the first mission picked adds Play.
+/// Picks a mission. A second click on it soon after does what Play does
+/// ([campaigns#play-replay]).
+///
+/// [campaigns#play-replay]: ../../../docs/spec/campaigns.toml
+#[allow(clippy::too_many_arguments)]
 fn choose_mission(
     activate: On<Activate>,
-    mut choices: Query<(Entity, &MissionChoice, &mut crate::ui::Chosen)>,
+    mut commands: Commands,
+    choices: Query<&MissionChoice>,
+    play: Query<Entity, With<PlayButton>>,
     campaigns: Res<Campaigns>,
     mut progress: ResMut<Progress>,
     mut picked: ResMut<Picked>,
-    play: Query<(&PlayButton, &Children)>,
-    mut texts: Query<&mut Text>,
+    time: Res<Time<Real>>,
+    mut last: Local<LastClick<(usize, usize)>>,
 ) {
-    let Ok((_, &MissionChoice(i), _)) = choices.get(activate.entity) else {
+    let Ok(&MissionChoice(i)) = choices.get(activate.entity) else {
         return;
     };
-    if picked.mission.is_none() {
-        picked.mission = Some(i);
-    } else {
-        picked.bypass_change_detection().mission = Some(i);
-    }
+    picked.mission = Some(i);
     if let Some(c) = campaigns.list.get(picked.campaign) {
-        // Where the screen opens next time, which nothing on it shows.
-        progress.bypass_change_detection().select(&c.id, i);
-        let state = progress.state(&c.id, i);
-        for (button, children) in &play {
-            let mut words = texts.iter_many_mut(children);
-            while let Some(mut words) = words.fetch_next() {
-                if let Ok(words) = &mut words {
-                    words.set_if_neq(Text::new(button.says(state)));
-                }
-            }
-        }
+        progress.select(&c.id, i);
     }
-    for (entity, _, mut chosen) in &mut choices {
-        chosen.set_if_neq(crate::ui::Chosen(entity == activate.entity));
+    if last.again((picked.campaign, i), time.elapsed())
+        && let Ok(entity) = play.single()
+    {
+        commands.trigger(Activate { entity });
     }
 }
 
@@ -1030,6 +1002,24 @@ mod tests {
         app.world_mut().spawn(confirm::Question);
         for key in [KeyCode::Enter, KeyCode::Escape] {
             assert_eq!(press(&mut app, key), (false, 0));
+        }
+    }
+
+    #[test]
+    fn a_second_click_on_a_mission_does_what_play_does() {
+        let mut app = keyed("double");
+        app.init_resource::<Time<Real>>();
+        let world = app.world_mut();
+        world.resource_mut::<Picked>().mission = None;
+        let play = PlayButton(["Play".into(), "Replay".into()]);
+        // Counting its presses as Back's are.
+        (world.spawn(play)).observe(|_: On<Activate>, mut left: ResMut<Left>| left.0 += 1);
+        let mission = world.spawn(MissionChoice(0)).observe(choose_mission).id();
+        for presses in [0, 1] {
+            world.trigger(Activate { entity: mission });
+            world.flush();
+            assert_eq!(world.resource::<Picked>().mission, Some(0));
+            assert_eq!(world.resource::<Left>().0, presses);
         }
     }
 
