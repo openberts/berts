@@ -1872,8 +1872,9 @@ pub enum Command {
         hero: Option<Id>,
     },
     /// As [`Command::Commission`], for an organization that's flown in and
-    /// dropped at `to`. Refused for one nothing flies, or where it
-    /// hasn't [room to land](World::room_to_land).
+    /// dropped at `to`. Refused for one nothing flies, but not where it
+    /// hasn't [room to land](World::room_to_land): that's for whoever aims
+    /// it to test.
     Deliver {
         building: usize,
         template: Id,
@@ -1881,9 +1882,9 @@ pub enum Command {
     },
     /// As [`Command::Deliver`], for the organization at this index into
     /// [`World::organizations`], a lone unit that recruits such as a
-    /// battleship, whose boat brings it ashore by `to`. Refused for one
-    /// it can't raise, which needn't be on its own list, and for one no
-    /// boat carries.
+    /// battleship, whose boat brings it ashore by `to`. Refused where it
+    /// hasn't [room to land](World::room_to_land), for one it can't raise,
+    /// which needn't be on its own list, and for one no boat carries.
     DeliverFrom {
         organization: usize,
         template: Id,
