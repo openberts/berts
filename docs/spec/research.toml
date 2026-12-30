@@ -257,7 +257,7 @@ text = '''A map can bar sides from technologies, units and buildings with restri
 [[topic.rule]]
 id = "restriction-lists"
 tags = ["code", "data"]
-text = '''A group holds four lists. Only the third and fourth, which the map format names `required_actors` and `required_technologies`, matter in a match: they're what the group bars (the editor shows them as "Selected Restrictions"). The first two (`allowed_actors`, `allowed_technologies`) are only the editor's other column, everything not selected, and play no part. Nothing in a group is given to a side, at the start or later.'''
+text = '''A group holds four lists. Only the third and fourth, `barred_actors` and `barred_technologies`, matter in a match: they're what the group bars (the editor shows them as "Selected Restrictions"). The first two (`unbarred_actors`, `unbarred_technologies`) are only the editor's other column, everything not selected, and play no part. Nothing in a group is given to a side, at the start or later.'''
 
 [[topic.rule]]
 id = "who-is-barred"

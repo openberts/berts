@@ -248,7 +248,7 @@ In every form a death is heard by one pass only (the next, or the rest of the pa
 id = "kingdom-begins-construction"
 tags = ["code", "data"]
 text = '''
-`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side, or one of its buildings began an upgrade to that template. `mi_actor_data_any` matches any template. The template must be the site's own, or the one being upgraded to, exactly. There's no event thing.
+`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side, or one of its buildings began an upgrade to that template. A source that stands for any template matches them all. The template must be the site's own, or the one being upgraded to, exactly. There's no event thing.
 
 Upgrades (Kohan II only, as no AA building has any):
 - One is heard as its order is carried out and paid for ([upgrade-order](buildings.toml#upgrade-order)), before any work is done on it. An order that's dropped or can't be paid for isn't heard.
@@ -296,7 +296,7 @@ then = { heard_during_the_pause = [], heard_in_the_first_pass_after = ["ActorCom
 [[topic.rule]]
 id = "cutscene-complete"
 tags = ["code"]
-text = '''`cutscene_complete` (`mi_cutscene`): the named video, started by `play_cutscene`, has finished on some player's machine. Each machine reports its own video's end as an order; the event holds from the tick the first of those reports is carried out, whoever's it was, and goes on holding for the rest of the match. Later reports change nothing. No shipped AA map uses it.'''
+text = '''`cutscene_complete` (a video, by name): the named video, started by `play_cutscene`, has finished on some player's machine. Each machine reports its own video's end as an order; the event holds from the tick the first of those reports is carried out, whoever's it was, and goes on holding for the rest of the match. Later reports change nothing. No shipped AA map uses it.'''
 
 [[topic]]
 title = "Parameter values"
@@ -323,8 +323,8 @@ text = '''
 Kingdoms (`ma_kingdom`):
 - `mi_kingdom_named`: the kingdom of that name in the map (`kingdom_0`, `independent_2`).
 - `mi_kingdom_id`: the kingdom whose thing id is stored.
-- `mi_kingdom_event` and `mi_kingdom_condition`: a kingdom an earlier parameter picked (below).
-- `mi_kingdom_any`, `mi_kingdom_all` and the ally, enemy and team sources aren't read by any of the elements traced here, apart from `mi_kingdom_all` in `kingdom_gains_technology` ([Technologies](#technologies)) and in `kingdom_display_message` (which then posts to everyone, [messages](messages.toml)): elsewhere they give no kingdom, so the element fails. No shipped map uses them.
+- `mi_kingdom_condition`, and the source like it for events: a kingdom an earlier parameter picked (below).
+- The sources for any kingdom, for all kingdoms, and for allies, enemies and teams aren't read by any of the elements traced here, apart from the one for all kingdoms in `kingdom_gains_technology` ([Technologies](#technologies)) and in `kingdom_display_message` (which then posts to everyone, [messages](messages.toml)): elsewhere they give no kingdom, so the element fails. No shipped map uses them.
 '''
 
 [[topic.rule]]
@@ -348,12 +348,12 @@ text = '''
 [[topic.rule]]
 id = "event-and-condition-kingdom"
 tags = ["code"]
-text = '''A kingdom picked by an event's parameter becomes the event kingdom (`mi_kingdom_event`); one picked by a condition's parameter becomes the condition kingdom (`mi_kingdom_condition`). Kingdoms that effects pick aren't remembered.'''
+text = '''A kingdom picked by an event's parameter becomes the event kingdom, which a source of its own gives back; one picked by a condition's parameter becomes the condition kingdom (`mi_kingdom_condition`). Kingdoms that effects pick aren't remembered.'''
 
 [[topic.rule]]
 id = "picked-values-persist"
 tags = ["code"]
-text = '''Each is overwritten only by the next parameter of its kind. Nothing clears it between triggers or ticks. So a trigger whose events name no kingdom sees, as `mi_kingdom_event`, the last one another trigger named.'''
+text = '''Each is overwritten only by the next parameter of its kind. Nothing clears it between triggers or ticks. So a trigger whose events name no kingdom sees, as the event kingdom, the last one another trigger named.'''
 
 [[topic.rule]]
 id = "condition-kingdom-order"
@@ -525,7 +525,7 @@ text = '''These elements take a kingdom or a thing, then the technology (`ma_tec
 [[topic.rule]]
 id = "kingdom-gains-technology"
 tags = ["code"]
-text = '''`kingdom_gains_technology` (`ma_kingdom`, `ma_technology`): gives the side a grant of the technology, as research would, but saying "technology gained" when it's new to the side. Already having it adds a silent grant; a technology barred for the side isn't given and nothing is said. With `mi_kingdom_all` every side but the independent ones gets a grant, each told for itself.'''
+text = '''`kingdom_gains_technology` (`ma_kingdom`, `ma_technology`): gives the side a grant of the technology, as research would, but saying "technology gained" when it's new to the side. Already having it adds a silent grant; a technology barred for the side isn't given and nothing is said. Given all kingdoms, every side but the independent ones gets a grant, each told for itself.'''
 
 [[topic.rule]]
 id = "kingdom-loses-technology"
@@ -536,7 +536,7 @@ text = '''
 - the side loses the technology, with "technology lost", only when the grant taken was its last;
 - with another grant left (a crate standing, a second trigger grant) it keeps the technology and nothing is said;
 - with no research or trigger grant (none at all, or only a start technology or a building's), nothing happens.
-- `mi_kingdom_all` gives no kingdom here, so it fails.
+- The source for all kingdoms gives no kingdom here, so it fails.
 '''
 
 [[topic.rule]]
