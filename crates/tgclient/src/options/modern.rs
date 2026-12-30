@@ -7,7 +7,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use super::{
-    Caption, DrawnBy, Group, InList, Kind, Leaves, NicknameBox, Open, Options, Page, Pick, Setting,
+    Caption, Does, DrawnBy, Group, InList, Kind, NicknameBox, Open, Options, Page, Pick, Setting,
     Shows, Tab,
 };
 use crate::components::{Control, Level};
@@ -51,7 +51,7 @@ pub(super) fn draw(
     nickname: Res<Nickname>,
     settings: Query<Offered>,
     tabs: Query<(Entity, &Control), With<Shows>>,
-    leaves: Query<(Entity, &Control), With<Leaves>>,
+    buttons: Query<(Entity, &Control), With<Does>>,
 ) {
     let Ok(page) = pages.single() else {
         return;
@@ -102,9 +102,9 @@ pub(super) fn draw(
         drawn::draws(&mut commands.spawn(button), tab);
     }
     commands.spawn((menu::spacer(), ChildOf(side)));
-    for (leave, control) in &leaves {
+    for (does, control) in &buttons {
         let button = (button(&control.words, Font::Large), ChildOf(side));
-        drawn::draws(&mut commands.spawn(button), leave);
+        drawn::draws(&mut commands.spawn(button), does);
     }
 }
 

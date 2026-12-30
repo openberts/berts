@@ -2096,6 +2096,8 @@ pub struct SVars {
     /// The slowest and fastest a match is played, as powers of two.
     pub game_speed_min: Option<f32>,
     pub game_speed_max: Option<f32>,
+    /// The one the options' Defaults sets, as a power of two.
+    pub game_speed: Option<f32>,
     /// The lowest a terrain's speed limit comes to.
     pub terrain_minimum_move_speed: Option<f32>,
     /// What stepping onto slower ground adds to a route's cost: see

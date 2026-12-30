@@ -13,6 +13,11 @@ impl GameData {
         slowest.min(fastest)..=fastest.max(slowest)
     }
 
+    /// The speed the options go back to by default, as a power of two.
+    pub fn default_game_speed(&self) -> f32 {
+        self.svar_or(|s| s.game_speed, 0.0)
+    }
+
     /// The least the options' slider changes that by, if its layout says.
     pub fn game_speed_step(&self) -> Option<f32> {
         let dialog = self.options_dialog();
