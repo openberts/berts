@@ -5,6 +5,7 @@ use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
+use bevy::window::PrimaryWindow;
 use tgrender::textures;
 
 use crate::components::{Control, ControlOf, Described};
@@ -25,6 +26,7 @@ impl Plugin for MenuPlugin {
                 OnEnter(Screen::MainMenu),
                 (
                     read_logo,
+                    describe_link,
                     backdrop.run_if(modern),
                     (crate::background::start, original::stage)
                         .chain()
@@ -86,11 +88,52 @@ pub fn open(
     }
 }
 
+/// This project's page, which the main menu links to.
+const PAGE: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// GitHub's mark, white on clear, and how big our own interface draws it.
+const MARK: &str = "UI/Modern/Icons/github.svg";
+const MARK_SIZE: f32 = 18.0;
+
+/// The link to [`PAGE`], there whichever column is up.
+#[derive(Component)]
+struct PageLink;
+
+fn describe_link(mut commands: Commands) {
+    let root = commands
+        .spawn((PageLink, DespawnOnExit(Screen::MainMenu)))
+        .id();
+    commands
+        .spawn((Control::new("menu.github", "GitHub"), ControlOf(root)))
+        .observe(open_page);
+}
+
+/// Opens [`PAGE`] in the player's browser, unless there's no window and so
+/// nobody to see it.
+fn open_page(_: On<Activate>, windows: Query<(), With<PrimaryWindow>>) {
+    if windows.is_empty() {
+        info!("not opening {PAGE} without a window");
+    } else if let Err(e) = ::open::that_detached(PAGE) {
+        warn!("can't open {PAGE}: {e}");
+    }
+}
+
 /// What stays on the main menu's screen whichever column is up.
 /// The camera comes with [`crate::backdrop`].
-fn backdrop(mut commands: Commands, look: Res<Look>) {
+fn backdrop(
+    mut commands: Commands,
+    look: Res<Look>,
+    link: Single<Entity, (With<PageLink>, Without<Drawn>)>,
+    described: Described,
+    data: Res<Data>,
+    mut images: ResMut<Assets<Image>>,
+    formats: Res<CompressedImageFormatSupport>,
+) {
+    // Twice as big as it's drawn, for screens with that many pixels.
+    let height = (MARK_SIZE * 2.0) as u32;
+    let mark = textures::read_at(&data.0, MARK, height, formats.0, true).map(|i| images.add(i));
     let version = format!("Version {}", look.version);
-    commands.spawn((
+    let mut backing = commands.spawn((
         // Backed to be read over the map.
         panel(
             Surface::Hud,
@@ -98,13 +141,42 @@ fn backdrop(mut commands: Commands, look: Res<Look>) {
                 position_type: PositionType::Absolute,
                 left: px(16),
                 bottom: px(12),
-                padding: UiRect::axes(px(8), px(4)),
+                // As much round the button on each side, and more after
+                // the words, which have no frame of their own.
+                padding: UiRect::all(px(6)).with_right(px(12)),
+                align_items: AlignItems::Center,
+                column_gap: px(10),
                 ..default()
             },
         ),
         DespawnOnExit(Screen::MainMenu),
-        children![label(version, Font::Body, Ink::Muted)],
     ));
+    backing.with_children(|backing| {
+        for control in described.controls(*link) {
+            let node = Node {
+                padding: UiRect::all(px(6)),
+                ..crate::ui::padded()
+            };
+            let look = (crate::ui::clickable(crate::ui::card(node)), crate::ui::Card);
+            let mut button = backing.spawn(look);
+            button.with_children(|button| {
+                if let Some(mark) = &mark {
+                    button.spawn((
+                        ImageNode::new(mark.clone()),
+                        Node {
+                            width: px(MARK_SIZE),
+                            height: px(MARK_SIZE),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                }
+            });
+            drawn::draws(&mut button, control.entity);
+        }
+        backing.spawn(label(version, Font::Body, Ink::Muted));
+    });
+    commands.entity(*link).insert(Drawn);
 }
 
 /// The column of buttons down the right of the menus, as the game has it.
@@ -346,5 +418,18 @@ mod tests {
         world.flush();
         let used = crate::components::activate(&mut world, "menu.internet");
         assert_eq!(used, Err(crate::components::Unavailable::Disabled));
+    }
+
+    #[test]
+    fn the_link_can_be_used_whichever_column_is_up() {
+        for page in [MenuPage::Top, MenuPage::NewGame, MenuPage::Multiplayer] {
+            let mut world = World::new();
+            describe_link(world.commands());
+            offer(&mut world.commands(), page, true);
+            world.flush();
+            // With no window, it opens nothing.
+            let used = crate::components::activate(&mut world, "menu.github");
+            assert_eq!(used, Ok(()));
+        }
     }
 }

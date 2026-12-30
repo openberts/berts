@@ -3,12 +3,13 @@
 //! [`background`](crate::background).
 
 use bevy::image::CompressedImageFormatSupport;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::Font as Face;
 use bevy::ui_widgets::Button;
 use tgdata::widgets::Rect;
 
-use super::{Column, MenuPage, Part};
+use super::{Column, MARK, MenuPage, PageLink, Part};
 use crate::background::{self, Background};
 use crate::components::Described;
 use crate::drawn::{self, Drawn};
@@ -30,6 +31,20 @@ const VERSION: &str = "MainMenuLabelVersion";
 /// background: a company's in AA, so left out, and the game's in K2.
 const GLOBE: &str = "MiniMenuBackground";
 const LOGO: &str = "MenuBackgroundLogo";
+
+/// The badge that links to this project's page, covering what shows of the
+/// publisher's logo in AA, and the size of the mark in its middle.
+const BADGE: Rect = Rect {
+    left: 23.0,
+    top: 720.0,
+    right: 118.0,
+    bottom: 756.0,
+};
+const BADGE_MARK: f32 = 28.0;
+const BADGE_COLOUR: Color = Color::srgb(0.141, 0.161, 0.184);
+/// Where the version starts beside it, as AA lays it out. K2 has it in the
+/// corner, where the badge goes.
+const VERSION_AT: Vec2 = Vec2::new(130.0, 743.0);
 
 /// A column's layout file and panel.
 fn laid_out(page: MenuPage) -> (&'static str, &'static str) {
@@ -65,6 +80,8 @@ pub(super) fn stage(
     data: Res<Data>,
     look: Res<Look>,
     background: Res<Background>,
+    link: Single<Entity, (With<PageLink>, Without<Drawn>)>,
+    described: Described,
     mut images: ResMut<Assets<Image>>,
     mut faces: ResMut<Assets<Face>>,
     formats: Res<CompressedImageFormatSupport>,
@@ -103,6 +120,19 @@ pub(super) fn stage(
     };
     let background = background.0.as_ref();
     backing(&mut commands, stage, background, look.version, &mut kit);
+    commands.entity(*link).insert(Drawn);
+    for control in described.controls(*link) {
+        let mut button = commands.spawn((
+            Laid::over(BADGE, Vec2::ZERO),
+            Node::default(),
+            Button,
+            Hovered::default(),
+            crate::ui::Click::PUSH,
+            crate::ui::Blocks,
+            ChildOf(stage),
+        ));
+        drawn::draws(&mut button, control.entity);
+    }
 }
 
 /// The main menu as it shows behind something that goes over it on `stage`:
@@ -139,7 +169,7 @@ pub(crate) fn behind(
     ));
 }
 
-/// What stays whichever column is up.
+/// Draws what stays whichever column is up.
 fn backing(
     commands: &mut Commands,
     stage: Entity,
@@ -178,8 +208,35 @@ fn backing(
     if let Some((label, part)) = label.and_then(|v| Some((v, v.label_part()?))) {
         let at = part.bounds.place(label.bounds(Rect::SCREEN));
         let words = format!("Version {version}");
-        let at = Laid::over(at, Vec2::ZERO);
+        let at = Laid {
+            at: Some(VERSION_AT),
+            ..Laid::over(at, Vec2::ZERO)
+        };
         laid::label(commands, stage, at, part, words, kit);
+    }
+    commands.spawn((
+        Laid::over(BADGE, Vec2::ZERO),
+        Node::default(),
+        BackgroundColor(BADGE_COLOUR),
+        Pickable::IGNORE,
+        ChildOf(stage),
+    ));
+    if let Some((mark, _)) = kit.pictures.sized(MARK) {
+        let across = (BADGE.width() - BADGE_MARK) / 2.0;
+        let down = (BADGE.height() - BADGE_MARK) / 2.0;
+        let at = Rect {
+            left: BADGE.left + across,
+            top: BADGE.top + down,
+            right: BADGE.right - across,
+            bottom: BADGE.bottom - down,
+        };
+        commands.spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            ImageNode::new(mark).with_mode(NodeImageMode::Stretch),
+            Pickable::IGNORE,
+            ChildOf(stage),
+        ));
     }
 }
 
