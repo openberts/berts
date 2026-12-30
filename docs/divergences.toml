@@ -325,12 +325,12 @@ why = '''The original, installed alongside, keeps its own options, which ours ne
 see = ["crates/tgclient/src/saved.rs"]
 
 [[group.divergence]]
-id = "options-apply-at-once"
-title = "Options apply at once"
+id = "options-wait-for-ok"
+title = "Every option waits for Ok"
 kind = "control"
 plays-out = "same"
-rules = ["interface#tooltips-switch-applies", "interface#camera-rotation-switch-option", "interface#scroll-speed-option-scaling", "options#defaults-every-page", "options#resolution-accept", "sounds#apply-on-ok"]
-text = '''An option takes effect as soon as it's changed, by hand or by Defaults, where the original applies the whole page when its Ok is pressed. Ok only leaves, and Cancel puts back what was changed. A resolution only sizes the window, so taking one doesn't ask whether to keep it.'''
+rules = ["options#volume-position", "options#cancel-every-page", "options#hotkeys-at-once", "options#resolution-accept"]
+text = '''Nothing chosen in the options takes effect until Ok is pressed, and Cancel drops all of it. In the original, the volumes are heard as their sliders move, a set of hotkeys is used as soon as it's picked, and leaving the Video page changes the resolution. Its Cancel leaves the positioned sounds at whatever the FX slider was left on, and neither Cancel nor Defaults changes the hotkeys in use. A resolution here only sizes the window, so taking one doesn't ask whether to keep it.'''
 see = ["crates/tgclient/src/options.rs"]
 
 [[group.divergence]]
@@ -340,15 +340,6 @@ kind = "control"
 plays-out = "same"
 rules = ["options#defaults-resolution", "options#blank-resolution-stuck"]
 text = '''Defaults leaves the window, its resolution, the interface's scale and the interface as they are, so as not to change under the player what they're looking at, where the original sets the resolution to 1024x768, or to none where that isn't offered, which then holds up Ok.'''
-see = ["crates/tgclient/src/options.rs"]
-
-[[group.divergence]]
-id = "options-put-back-whole"
-title = "Volumes and hotkeys put back"
-kind = "fix"
-plays-out = "same"
-rules = ["options#volume-position", "options#cancel-every-page", "options#hotkeys-at-once"]
-text = '''Cancel puts back every volume and the hotkeys in use, and Defaults has the hotkeys it chooses used at once. The original's Cancel leaves the positioned sounds at whatever the FX slider was left on, and neither changes the keys in use, only which are shown as chosen.'''
 see = ["crates/tgclient/src/options.rs"]
 
 [[group.divergence]]

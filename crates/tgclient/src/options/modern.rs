@@ -5,18 +5,18 @@
 use bevy::ecs::system::EntityCommands;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 
 use super::{
-    Caption, Does, DrawnBy, Group, InList, Kind, NicknameBox, Open, Options, Page, Pick, Setting,
-    Shows, Tab,
+    Caption, Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows,
+    Tab, Undrawn,
 };
 use crate::components::{Control, Level};
 use crate::drawn::{self, Drawn, Draws, Picture, Reads};
 use crate::fields::{Field, field};
-use crate::hud::Hud;
 use crate::ui::{
-    CHECKBOX_PAD, Card, Dropdown, Font, Hint, Ink, Surface, button, checkbox, label, slider, text,
-    toggle,
+    CHECKBOX_PAD, Card, Dropdown, Font, Hint, Ink, Shown, Surface, button, checkbox, label, slider,
+    text, toggle,
 };
 use crate::{Nickname, menu};
 
@@ -45,7 +45,7 @@ type Offered = (
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
-    pages: Query<Entity, (With<Page>, Without<Drawn>)>,
+    pages: Query<(Entity, &Pending), Undrawn>,
     tab: Res<Tab>,
     options: Res<Options>,
     nickname: Res<Nickname>,
@@ -53,10 +53,10 @@ pub(super) fn draw(
     tabs: Query<(Entity, &Control), With<Shows>>,
     buttons: Query<(Entity, &Control), With<Does>>,
 ) {
-    let Ok(page) = pages.single() else {
+    let Ok((page, pending)) = pages.single() else {
         return;
     };
-    commands.entity(page).insert((Drawn, DrawnBy(Hud::Modern)));
+    commands.entity(page).insert(Drawn);
     let whole = Node {
         width: percent(100),
         height: percent(100),
@@ -93,7 +93,13 @@ pub(super) fn draw(
             let Some(offered) = settings.iter().find(|(_, s, ..)| **s == setting) else {
                 continue;
             };
-            draw_setting(&mut commands, section, offered, &options, &nickname);
+            draw_setting(
+                &mut commands,
+                section,
+                offered,
+                &options,
+                pending.nickname(&nickname),
+            );
         }
     }
     let side = commands.spawn((ChildOf(picture), menu::side())).id();
@@ -134,7 +140,7 @@ fn draw_setting(
     section: Entity,
     (control, &setting, caption, level): (Entity, &Setting, &Caption, Option<&Level>),
     options: &Options,
-    nickname: &Nickname,
+    nickname: &str,
 ) {
     match setting.kind() {
         Kind::Switch => {
@@ -168,9 +174,9 @@ fn draw_setting(
         }
         Kind::Text => {
             let holder = named(commands, section, &caption.0).id();
-            let typed = Field::new(&nickname.0, tghost::NAME_LONGEST);
+            let typed = Field::new(nickname, tghost::NAME_LONGEST);
             commands.spawn((
-                NicknameBox(nickname.0.clone()),
+                NicknameBox(nickname.to_string()),
                 field(typed, px(LIST_WIDTH)),
                 Card,
                 Draws(control),
@@ -246,12 +252,12 @@ pub(super) fn lists(
     mut commands: Commands,
     open: Res<Open>,
     holders: Query<(Entity, Ref<Holder>)>,
-    controls: Query<(&Setting, Ref<Control>)>,
+    controls: Query<(&Setting, Ref<Control>, Has<InteractionDisabled>)>,
     picks: Query<(Entity, &Control), With<Pick>>,
 ) {
     for (row, holder) in &holders {
         let control = holder.0;
-        let Ok((setting, shown)) = controls.get(control) else {
+        let Ok((setting, shown, greyed)) = controls.get(control) else {
             continue;
         };
         if !open.is_changed() && !shown.is_changed() && !holder.is_added() {
@@ -263,7 +269,10 @@ pub(super) fn lists(
             id: shown.id.clone(),
             row,
             width: px(LIST_WIDTH),
-            label: shown.words.as_str().into(),
+            label: Shown {
+                ink: greyed.then_some(Ink::Muted),
+                ..shown.words.as_str().into()
+            },
             open: opened,
         };
         let choices = picks.iter().filter(|_| opened).map(|(pick, control)| {

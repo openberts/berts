@@ -348,6 +348,14 @@ pub(crate) struct WhileOpen {
     open: bool,
 }
 
+/// Over a dropdown's pictures but under its words, drawn only while it can't
+/// be used: the layouts have no picture for that, and words don't grey
+/// ([options](../../../../../docs/spec/options.toml#greyed-labels)).
+#[derive(Component)]
+pub(crate) struct Shade(Entity);
+
+const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
+
 /// Whether the list a dropdown opens is.
 #[derive(Component, PartialEq)]
 pub(crate) struct Opened(pub bool);
@@ -399,6 +407,15 @@ pub(crate) fn dropdown(
         if let Some(view) = &shown.view {
             laid::elements(commands, parent, view, at, kit);
         }
+        commands.spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            BackgroundColor(SHADE),
+            Shade(opener),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ));
         words = line(commands, parent, shown, at, kit);
     }
     commands.entity(opener).insert((
@@ -566,20 +583,28 @@ fn words_at(
 /// A dropdown, whether its list is open, and whether it sounds.
 type Opener = (Entity, &'static Opened, Has<Click>);
 
-/// Shows each dropdown's arrow as its list is open or not, and each row's
-/// highlight while the pointer's on it. A dropdown sounds only as it opens
-/// its list, so not while that's open, when a press closes it:
+type Shades = (Without<Highlight>, Without<WhileOpen>);
+
+/// Shows each dropdown's arrow as its list is open or not, its [`Shade`]
+/// while it can't be used, and each row's highlight while the pointer's on
+/// it. A dropdown sounds only as it opens its list, so not while that's open,
+/// when a press closes it:
 /// [sounds](../../../../../docs/spec/sounds.toml#dropdown-open-close).
 pub(crate) fn light(
     mut commands: Commands,
     openers: Query<Opener>,
     mut arrows: Query<(&WhileOpen, &mut Visibility), Without<Highlight>>,
+    mut shades: Query<(&Shade, &mut Visibility), Shades>,
+    greyed: Query<(), With<InteractionDisabled>>,
     rows: Query<(&Hovered, &Children), With<Row>>,
     mut lit: Query<&mut Visibility, With<Highlight>>,
 ) {
     for (when, mut shown) in &mut arrows {
         let open = openers.get(when.opener).is_ok_and(|(_, open, _)| open.0);
         shown.set_if_neq(crate::ui::visible(when.open == open));
+    }
+    for (shade, mut shown) in &mut shades {
+        shown.set_if_neq(crate::ui::visible(greyed.contains(shade.0)));
     }
     for (opener, open, sounds) in &openers {
         match (open.0, sounds) {

@@ -43,8 +43,7 @@ use crate::{Nickname, NicknameSet, Screen, Sim};
 mod modern;
 mod original;
 
-const UI_SCALE_HINT: &str =
-    "A match played with the original interface scales with its view instead.";
+const UI_SCALE_HINT: &str = "The original interface scales with the window instead.";
 const AUTO_PLACE: &str = "options_dialog_Child_text_10";
 
 /// What the player has chosen, and what there is to choose from.
@@ -504,12 +503,10 @@ impl Setting {
 
 /// The options, over the whole screen, described by the controls on it.
 #[derive(Component)]
-#[require(Before)]
+#[require(Pending)]
 pub struct Page;
 
-/// On a [`Page`], the interface that drew it.
-#[derive(Component)]
-struct DrawnBy(Hud);
+type Undrawn = (With<Page>, Without<drawn::Drawn>);
 
 /// On a control, the [`Tab`] it shows.
 #[derive(Component)]
@@ -520,9 +517,9 @@ struct Shows(Tab);
 enum Does {
     /// Puts them back to the game's own.
     Defaults,
-    /// Leaves them as they are.
+    /// Has everything chosen on the page take effect, and leaves.
     Ok,
-    /// Puts back what's been changed on this page, and leaves.
+    /// Leaves with none of it having.
     Cancel,
 }
 
@@ -573,17 +570,24 @@ enum Value {
     /// Of a slider's, in what it's kept in rather than how far along.
     At(f32),
     Picked(Pick),
-    /// The window's mode and size, which choosing either can change, and
-    /// the size it has out of the modes that take the whole screen.
-    Screened(Display, Vec2, Option<Vec2>),
-    /// What the player goes by, and whether they've said so.
-    Called(Nickname, NicknameSet),
+    /// What the player goes by.
+    Called(String),
 }
 
-/// On a [`Page`], what each setting changed on it was before, which outlasts
-/// the page being drawn again.
+/// On a [`Page`], what's been chosen on it, none of which takes effect until
+/// Ok's pressed.
 #[derive(Component, Default)]
-struct Before(HashMap<Setting, Value>);
+struct Pending(HashMap<Setting, Value>);
+
+impl Pending {
+    /// What the player's to go by, who goes by `now`.
+    fn nickname<'a>(&'a self, now: &'a Nickname) -> &'a str {
+        match self.0.get(&Setting::Nickname) {
+            Some(Value::Called(name)) => name,
+            _ => &now.0,
+        }
+    }
+}
 
 /// What the settings are before the player has chosen any.
 #[derive(Resource, Default)]
@@ -838,7 +842,6 @@ impl Plugin for OptionsPlugin {
                     offer,
                     offer_choices,
                     tell,
-                    redraw,
                     (modern::draw, modern::lists)
                         .chain()
                         .run_if(up(Hud::Modern)),
@@ -848,7 +851,7 @@ impl Plugin for OptionsPlugin {
                         crate::background::start
                             .run_if(in_state(Screen::Options))
                             .run_if(resource_exists::<crate::Data>)
-                            .run_if(any_match_filter::<(With<Page>, Without<drawn::Drawn>)>),
+                            .run_if(any_match_filter::<Undrawn>),
                         original::draw,
                         original::list,
                     )
@@ -911,10 +914,10 @@ pub fn page(commands: &mut Commands, options: &Options) -> Entity {
         let mut control = commands.spawn(control);
         match does {
             Does::Defaults => control.observe(ask_defaults),
-            Does::Ok => control.observe(|_: On<Activate>, mut commands: Commands| {
+            Does::Ok => control.observe(accept),
+            Does::Cancel => control.observe(|_: On<Activate>, mut commands: Commands| {
                 commands.run_system_cached(leave);
             }),
-            Does::Cancel => control.observe(cancel),
         };
     }
     page
@@ -940,8 +943,8 @@ fn ask_defaults(
     confirm::confirm(&mut commands, &words, *screen.get(), question, reset).modal(&mut commands);
 }
 
-/// Puts the settings on every tab back to the game's own, and the nickname,
-/// which has none, to what it was before it was typed over
+/// Chooses the game's own for the settings on every tab, and drops what was
+/// typed for the nickname, which has none
 /// ([options#defaults-every-page], [options#defaults-values]).
 ///
 /// [options#defaults-every-page]: ../../../docs/spec/options.toml
@@ -955,32 +958,23 @@ fn defaults(
     let kept = |s: &Setting| s.has_default();
     for setting in settings.options.settings().into_iter().filter(kept) {
         if let Some(value) = stock.0.get(&setting) {
-            settings.note(setting);
-            settings.put(setting, value);
+            settings.choose(setting, value.clone());
         }
     }
-    let before = settings.before.iter();
-    let named = before.filter_map(|b| b.0.get(&Setting::Nickname)).next();
-    if let Some(named) = named.cloned() {
-        settings.put(Setting::Nickname, &named);
-        for (mut field, mut shown) in &mut boxes {
-            field.text.clone_from(&settings.nickname.0);
-            shown.0.clone_from(&settings.nickname.0);
-        }
+    for mut pending in &mut settings.pending {
+        pending.0.remove(&Setting::Nickname);
+    }
+    for (mut field, mut shown) in &mut boxes {
+        field.text.clone_from(&settings.nickname.0);
+        shown.0.clone_from(&settings.nickname.0);
     }
     // A list that's open stays so, marking what's chosen now.
     open.set_changed();
 }
 
-/// Puts back what's been changed since the options opened, and leaves them.
-fn cancel(_: On<Activate>, mut commands: Commands, mut settings: Settings) {
-    let mut changed = HashMap::new();
-    for mut before in &mut settings.before {
-        changed.extend(std::mem::take(&mut before.0));
-    }
-    for (setting, value) in &changed {
-        settings.put(*setting, value);
-    }
+/// Has everything chosen take effect, and leaves the options.
+fn accept(_: On<Activate>, mut commands: Commands, mut settings: Settings) {
+    settings.take_up();
     commands.run_system_cached(leave);
 }
 
@@ -1119,7 +1113,7 @@ type Placed = (
     Option<&'static OnMonitor>,
 );
 
-/// Everything the options set.
+/// Everything the options set, and what's been chosen for it.
 #[derive(SystemParam)]
 struct Settings<'w, 's> {
     options: ResMut<'w, Options>,
@@ -1146,93 +1140,121 @@ struct Settings<'w, 's> {
     primary: Query<'w, 's, &'static Monitor, With<PrimaryMonitor>>,
     nickname: ResMut<'w, Nickname>,
     nickname_set: ResMut<'w, NicknameSet>,
-    before: Query<'w, 's, &'static mut Before>,
+    pending: Query<'w, 's, &'static mut Pending>,
 }
 
 impl Settings<'_, '_> {
-    /// What each setting is set to, of those there are.
+    /// What each setting is now, of those there are.
     fn all(&self) -> HashMap<Setting, Value> {
         let settings = self.options.settings().into_iter();
-        settings.filter_map(|s| Some((s, self.value(s)?))).collect()
+        settings
+            .filter_map(|s| Some((s, self.current(s)?)))
+            .collect()
     }
 
-    /// What a setting is set to.
+    /// What a setting is to be: what's been chosen for it, or what it is.
     fn value(&self, setting: Setting) -> Option<Value> {
-        Some(match setting {
-            Setting::Window | Setting::Resolution => {
-                let (window, ..) = self.window.single().ok()?;
-                let display = Display::of(window.mode);
-                Value::Screened(display, window.size(), self.windowed.0)
+        // What can't be set stays what it is, whatever Defaults chose.
+        let settable = setting != Setting::GameSpeed || self.speed.set_by().is_some();
+        let pending = self.pending.iter().next().filter(|_| settable);
+        let chosen = pending.and_then(|p| p.0.get(&setting).cloned());
+        chosen.or_else(|| self.current(setting))
+    }
+
+    /// Chooses what a setting is to be on Ok.
+    fn choose(&mut self, setting: Setting, value: Value) {
+        for mut pending in &mut self.pending {
+            pending.0.insert(setting, value.clone());
+        }
+    }
+
+    /// Has everything chosen take effect.
+    fn take_up(&mut self) {
+        let mut chosen = HashMap::new();
+        for mut pending in &mut self.pending {
+            chosen.extend(std::mem::take(&mut pending.0));
+        }
+        let picked = |setting| match chosen.get(&setting) {
+            Some(Value::Picked(pick)) => Some(pick),
+            _ => None,
+        };
+        if let Some(Pick::Window(display)) = picked(Setting::Window) {
+            let size = match picked(Setting::Resolution) {
+                Some(Pick::Resolution(size)) => Some(size.as_vec2()),
+                _ => None,
+            };
+            self.fit_window(*display, size);
+        }
+        for (setting, value) in chosen {
+            if self.current(setting).as_ref() != Some(&value) {
+                self.set(setting, value);
             }
-            Setting::Nickname => Value::Called(self.nickname.clone(), *self.nickname_set),
-            _ => match setting.kind() {
-                Kind::Switch => Value::On(self.on(setting)),
-                Kind::Slider => Value::At(self.at(setting)),
-                Kind::List => Value::Picked(self.picked(setting)?),
-                Kind::Text => return None,
-            },
+        }
+    }
+
+    /// What a setting is now, of those there are.
+    fn current(&self, setting: Setting) -> Option<Value> {
+        let window = || self.window.single().ok().map(|(window, ..)| window);
+        let on = Value::On;
+        let picked = Value::Picked;
+        Some(match setting {
+            Setting::GameSpeed => Value::At(self.speed.power()),
+            Setting::ScrollSpeed => Value::At(self.scroll.0),
+            Setting::Zoom => Value::At(self.zoom.0),
+            Setting::LogFade => Value::At(self.log.fade_ms),
+            Setting::LogLines => Value::At(self.log.lines as f32),
+            Setting::Volume(channel) => Value::At(self.volumes.get(channel)),
+            Setting::Rotation => on(self.rotation.0),
+            Setting::ShowTooltips => on(self.tooltips.0),
+            Setting::Confirmations => on(self.confirming.0),
+            Setting::Names => on(self.names.0),
+            Setting::AutoPlacing => on(self.placing.0),
+            Setting::Notification(i) => on(self.log.on(&self.options.notifications[i])),
+            Setting::Damage => on(self.damage.0),
+            Setting::SupplyBorder => on(self.border.0),
+            Setting::ElapsedTime => on(self.elapsed.0),
+            Setting::ChatSounds => on(self.sounds.switches.chat),
+            Setting::Replies => on(self.sounds.switches.replies),
+            Setting::Hotkeys => picked(Pick::Hotkeys(self.options.hotkeys.clone()?)),
+            Setting::Window => picked(Pick::Window(Display::of(window()?.mode))),
+            Setting::Resolution => picked(Pick::Resolution(size_of(window()?))),
+            Setting::Smoothing => picked(Pick::Smoothing(*self.anti_aliasing)),
+            Setting::UiScale => picked(Pick::UiScale(self.ui_scale.0)),
+            Setting::Interface => picked(Pick::Interface(*self.hud)),
+            Setting::Nickname => Value::Called(self.nickname.0.clone()),
         })
     }
 
-    /// Sets a setting to what it was.
-    fn put(&mut self, setting: Setting, value: &Value) {
-        if self.value(setting).as_ref() == Some(value) {
-            return;
-        }
-        match value {
+    /// Sets a setting, but for the window's, to what it isn't already.
+    fn set(&mut self, setting: Setting, to: Value) {
+        match to {
             Value::On(_) => self.flip(setting),
-            Value::At(at) => self.set(setting, *at),
-            Value::Picked(pick) => self.choose(pick),
-            Value::Screened(display, size, windowed) => {
-                self.windowed.0 = *windowed;
-                if let Ok((mut window, ..)) = self.window.single_mut() {
-                    window.mode = display.mode();
-                    // The others are the screen's size.
-                    if *display == Display::Windowed {
-                        window.resolution.set(size.x, size.y);
-                    }
-                }
+            Value::At(to) => match setting {
+                Setting::GameSpeed => self.speed.ask(to),
+                Setting::ScrollSpeed => self.scroll.0 = to,
+                Setting::Zoom => self.zoom.0 = to,
+                Setting::LogFade => self.log.fade_ms = to,
+                Setting::LogLines => self.log.lines = to as usize,
+                Setting::Volume(channel) => self.volumes.set(channel, to),
+                _ => {}
+            },
+            Value::Picked(pick) => match pick {
+                Pick::Hotkeys(id) => self.options.hotkeys = Some(id),
+                Pick::Window(_) | Pick::Resolution(_) => {}
+                Pick::Smoothing(to) => *self.anti_aliasing = to,
+                Pick::UiScale(to) => self.ui_scale.0 = to,
+                Pick::Interface(to) => *self.hud = to,
+            },
+            Value::Called(name) => {
+                self.nickname.0 = name;
+                self.nickname_set.0 = true;
             }
-            Value::Called(nickname, set) => {
-                self.nickname.set_if_neq(nickname.clone());
-                self.nickname_set.set_if_neq(*set);
-            }
-        }
-    }
-
-    /// Notes what a setting about to change on the page was before, for
-    /// Cancel. Only what the page changes, as the match's speed and the
-    /// window's size can change from elsewhere meanwhile.
-    fn note(&mut self, setting: Setting) {
-        // One undoes the other.
-        let setting = match setting {
-            Setting::Resolution => Setting::Window,
-            setting => setting,
-        };
-        let Some(value) = self.value(setting) else {
-            return;
-        };
-        for mut before in &mut self.before {
-            before.0.entry(setting).or_insert_with(|| value.clone());
         }
     }
 
     /// Whether a switch is on.
     fn on(&self, setting: Setting) -> bool {
-        match setting {
-            Setting::Rotation => self.rotation.0,
-            Setting::ShowTooltips => self.tooltips.0,
-            Setting::Confirmations => self.confirming.0,
-            Setting::Names => self.names.0,
-            Setting::AutoPlacing => self.placing.0,
-            Setting::Notification(i) => self.log.on(&self.options.notifications[i]),
-            Setting::Damage => self.damage.0,
-            Setting::SupplyBorder => self.border.0,
-            Setting::ElapsedTime => self.elapsed.0,
-            Setting::ChatSounds => self.sounds.switches.chat,
-            Setting::Replies => self.sounds.switches.replies,
-            _ => false,
-        }
+        self.value(setting) == Some(Value::On(true))
     }
 
     fn flip(&mut self, setting: Setting) {
@@ -1257,55 +1279,46 @@ impl Settings<'_, '_> {
     }
 
     /// Whether it can be set now: a notification under another only while
-    /// that's on, and the game's speed only while it's this machine's to
-    /// set.
+    /// that's on, the game's speed only while it's this machine's to set,
+    /// and the interface's scale only for the one that takes it.
     fn usable(&self, setting: Setting) -> bool {
         match setting {
             Setting::GameSpeed => self.speed.set_by().is_some(),
+            Setting::UiScale => {
+                self.picked(Setting::Interface) == Some(Pick::Interface(Hud::Modern))
+            }
             Setting::Notification(i) => (self.options.notifications[i].under)
-                .and_then(|over| self.options.notifications.get(over))
-                .is_none_or(|over| self.log.on(over)),
+                .filter(|over| *over < self.options.notifications.len())
+                .is_none_or(|over| self.on(Setting::Notification(over))),
             _ => true,
         }
     }
 
     /// How far along its slider a setting is, and what that's called.
     fn level(&self, setting: Setting) -> (f32, String) {
+        let at = self.at(setting);
         match setting {
             Setting::GameSpeed => {
                 let speeds = &self.options.speeds;
-                let power = self.options.speed(self.speed.power());
+                let power = self.options.speed(at);
                 (share(speeds, power), percentage(power.exp2()))
             }
-            Setting::ScrollSpeed => {
-                let top = self.scroll.0;
-                (share(&scroll_tops(), top), format!("{top}"))
-            }
-            Setting::Zoom => {
-                let zoom = self.zoom.0;
-                (share(&zooms(), zoom), format!("{zoom:.2}"))
-            }
+            Setting::ScrollSpeed => (share(&scroll_tops(), at), format!("{at}")),
+            Setting::Zoom => (share(&zooms(), at), format!("{at:.2}")),
             Setting::LogFade => {
-                let ms = self.log.fade_ms;
-                let words = match ms < 100.0 {
-                    true => format!("{ms:.0} ms"),
-                    false => format!("{:.1} s", ms / 1000.0),
+                let words = match at < 100.0 {
+                    true => format!("{at:.0} ms"),
+                    false => format!("{:.1} s", at / 1000.0),
                 };
-                (share(&messages::FADE_MS, ms), words)
+                (share(&messages::FADE_MS, at), words)
             }
-            Setting::LogLines => {
-                let lines = self.log.lines;
-                (share(&lines_range(), lines as f32), lines.to_string())
-            }
-            Setting::Volume(channel) => {
-                let volume = self.volumes.get(channel);
-                (volume, percentage(volume))
-            }
+            Setting::LogLines => (share(&lines_range(), at), format!("{at:.0}")),
+            Setting::Volume(_) => (at, percentage(at)),
             _ => (0.0, String::new()),
         }
     }
 
-    /// Sets a setting to the step nearest `share` along its slider.
+    /// Chooses the step nearest `share` along a setting's slider.
     fn slide(&mut self, setting: Setting, share: f32) {
         let to = match setting {
             Setting::GameSpeed => {
@@ -1318,47 +1331,54 @@ impl Settings<'_, '_> {
             Setting::LogLines => along(&lines_range(), share).round(),
             _ => share,
         };
-        self.set(setting, to);
+        self.choose(setting, Value::At(to));
     }
 
     /// What a slider sets, as it's kept.
     fn at(&self, setting: Setting) -> f32 {
-        match setting {
-            Setting::GameSpeed => self.speed.power(),
-            Setting::ScrollSpeed => self.scroll.0,
-            Setting::Zoom => self.zoom.0,
-            Setting::LogFade => self.log.fade_ms,
-            Setting::LogLines => self.log.lines as f32,
-            Setting::Volume(channel) => self.volumes.get(channel),
+        match self.value(setting) {
+            Some(Value::At(at)) => at,
             _ => 0.0,
-        }
-    }
-
-    /// Sets what a slider sets to `to`.
-    fn set(&mut self, setting: Setting, to: f32) {
-        match setting {
-            Setting::GameSpeed => self.speed.ask(to),
-            Setting::ScrollSpeed => _ = self.scroll.set_if_neq(ScrollSpeed(to)),
-            Setting::Zoom => _ = self.zoom.set_if_neq(CameraZoom(to)),
-            Setting::LogFade => self.log.fade_ms = to,
-            Setting::LogLines => self.log.lines = to as usize,
-            Setting::Volume(channel) => self.volumes.set(channel, to),
-            _ => {}
         }
     }
 
     /// The choice a list has made, where it's one it offers or not.
     fn picked(&self, setting: Setting) -> Option<Pick> {
-        let window = || self.window.single().ok().map(|(window, ..)| window);
-        Some(match setting {
-            Setting::Hotkeys => Pick::Hotkeys(self.options.hotkeys.clone()?),
-            Setting::Window => Pick::Window(Display::of(window()?.mode)),
-            Setting::Resolution => Pick::Resolution(size_of(window()?)),
-            Setting::Smoothing => Pick::Smoothing(*self.anti_aliasing),
-            Setting::UiScale => Pick::UiScale(self.ui_scale.0),
-            Setting::Interface => Pick::Interface(*self.hud),
-            _ => return None,
-        })
+        match (setting, self.value(setting)?) {
+            (Setting::Resolution, _) => Some(Pick::Resolution(self.size()?)),
+            (_, Value::Picked(pick)) => Some(pick),
+            _ => None,
+        }
+    }
+
+    /// The window's size, as it is or as what's been chosen would have it.
+    fn size(&self) -> Option<UVec2> {
+        let (window, ..) = self.window.single().ok()?;
+        let Some(Pick::Window(display)) = self.picked(Setting::Window) else {
+            return None;
+        };
+        let pending = self.pending.iter().next();
+        let chosen = match pending.and_then(|p| p.0.get(&Setting::Resolution)) {
+            Some(Value::Picked(Pick::Resolution(size))) => Some(*size),
+            _ => None,
+        };
+        let size = match (Display::of(window.mode), display) {
+            (Display::Windowed, Display::Windowed) => chosen,
+            (_, Display::Windowed) => {
+                let last = self.windowed.0.map(|size| size.round().as_uvec2());
+                chosen.or(last)
+            }
+            (Display::Windowed, _) => self.room(),
+            _ => None,
+        };
+        Some(size.unwrap_or_else(|| size_of(window)))
+    }
+
+    /// The size of the screen the window's on.
+    fn room(&self) -> Option<UVec2> {
+        let on = self.window.single().ok().and_then(|(_, _, on)| on);
+        let on = on.and_then(|on| self.monitors.get(on.0).ok());
+        on.or(self.primary.single().ok()).map(room)
     }
 
     /// The choices a list offers.
@@ -1380,13 +1400,8 @@ impl Settings<'_, '_> {
                     .collect()
             }
             Setting::Resolution => {
-                // The screen the window's on, which the other modes take
-                // too.
-                let on = window
-                    .and_then(|(_, _, on)| on)
-                    .and_then(|on| self.monitors.get(on.0).ok());
-                let room = on.or(self.primary.single().ok()).map(room);
-                fitting(room).map(Pick::Resolution).collect()
+                // The other modes take the same screen.
+                fitting(self.room()).map(Pick::Resolution).collect()
             }
             Setting::Smoothing => AntiAliasing::ALL.map(Pick::Smoothing).to_vec(),
             Setting::UiScale => (UI_SCALE_CHOICES.into_iter())
@@ -1398,44 +1413,39 @@ impl Settings<'_, '_> {
         }
     }
 
-    fn choose(&mut self, pick: &Pick) {
-        match pick {
-            Pick::Hotkeys(id) => self.options.hotkeys = Some(id.clone()),
-            Pick::Window(display) => self.display(*display),
-            Pick::Resolution(size) => {
-                if let Ok((mut window, ..)) = self.window.single_mut() {
-                    // Neither a maximised window nor one that fills the
-                    // screen takes a size.
-                    window.mode = WindowMode::Windowed;
-                    window.set_maximized(false);
-                    let size = size.as_vec2();
-                    window.resolution.set(size.x, size.y);
-                }
-            }
-            Pick::Smoothing(to) => _ = self.anti_aliasing.set_if_neq(*to),
-            Pick::UiScale(to) => _ = self.ui_scale.set_if_neq(UiScaleSetting(*to)),
-            Pick::Interface(to) => _ = self.hud.set_if_neq(*to),
+    /// Chooses `pick` from a setting's list.
+    fn pick(&mut self, setting: Setting, pick: &Pick) {
+        if setting == Setting::Resolution {
+            // A window that fills the screen takes no size.
+            let windowed = Pick::Window(Display::Windowed);
+            self.choose(Setting::Window, Value::Picked(windowed));
         }
+        self.choose(setting, Value::Picked(pick.clone()));
     }
 
-    /// Has the window take the screen as `display` does.
-    fn display(&mut self, display: Display) {
+    /// Has the window take the screen as `display` does, and `size` while
+    /// it's windowed.
+    fn fit_window(&mut self, display: Display, size: Option<Vec2>) {
         let Ok((mut window, ..)) = self.window.single_mut() else {
             return;
         };
-        // Taking the whole screen resizes the window to it, which not every
-        // platform undoes on leaving.
-        match (Display::of(window.mode), display) {
-            (Display::Windowed, Display::Windowed) => {}
-            (Display::Windowed, _) => self.windowed.0 = Some(window.size()),
-            (_, Display::Windowed) => {
-                if let Some(size) = self.windowed.0 {
-                    window.resolution.set(size.x, size.y);
-                }
-            }
-            _ => {}
-        }
+        let was = Display::of(window.mode);
         window.mode = display.mode();
+        if display != Display::Windowed {
+            // Taking the whole screen resizes the window to it, which not
+            // every platform undoes on leaving.
+            let now = (was == Display::Windowed).then(|| window.size());
+            self.windowed.0 = size.or(now).or(self.windowed.0);
+            return;
+        }
+        if size.is_some() {
+            // A maximised window takes no size.
+            window.set_maximized(false);
+        }
+        let last = self.windowed.0.filter(|_| was != Display::Windowed);
+        if let Some(size) = size.or(last) {
+            window.resolution.set(size.x, size.y);
+        }
     }
 
     /// What a choice is called.
@@ -1463,18 +1473,17 @@ impl Settings<'_, '_> {
     }
 }
 
-/// Switches what a switch is for.
+/// Chooses the other way for a switch.
 fn flip(activate: On<Activate>, controls: Query<&Setting>, mut settings: Settings) {
     if let Ok(&setting) = controls.get(activate.entity) {
-        settings.note(setting);
-        settings.flip(setting);
+        let on = settings.on(setting);
+        settings.choose(setting, Value::On(!on));
     }
 }
 
-/// Sets what a slider's moved to.
+/// Chooses what a slider's moved to.
 fn slide(moved: On<ValueChange<f32>>, controls: Query<&Setting>, mut settings: Settings) {
     if let Ok(&setting) = controls.get(moved.source) {
-        settings.note(setting);
         settings.slide(setting, moved.value);
     }
 }
@@ -1525,11 +1534,8 @@ fn choose(
     mut settings: Settings,
     mut open: ResMut<Open>,
 ) {
-    if let Ok(pick) = picks.get(activate.entity) {
-        if let Some(setting) = open.0 {
-            settings.note(setting);
-        }
-        settings.choose(pick);
+    if let (Ok(pick), Some(setting)) = (picks.get(activate.entity), open.0) {
+        settings.pick(setting, pick);
         open.0 = None;
     }
 }
@@ -1555,7 +1561,7 @@ type Standing = (
     Has<InteractionDisabled>,
 );
 
-/// Keeps each control saying what it sets is set to.
+/// Keeps each control saying what it sets is to be.
 fn tell(mut commands: Commands, settings: Settings, mut controls: Query<Standing>) {
     for (entity, &setting, mut control, chosen, level, disabled) in &mut controls {
         if let Some(mut chosen) = chosen {
@@ -1571,7 +1577,10 @@ fn tell(mut commands: Commands, settings: Settings, mut controls: Query<Standing
                 let picked = settings.picked(setting);
                 Some(picked.map_or(String::new(), |p| settings.name(&p)))
             }
-            Kind::Text => Some(settings.nickname.0.clone()),
+            Kind::Text => match settings.value(setting) {
+                Some(Value::Called(name)) => Some(name),
+                _ => None,
+            },
             Kind::Switch | Kind::Slider => None,
         };
         if let Some(words) = words.filter(|w| *w != control.words) {
@@ -1582,19 +1591,6 @@ fn tell(mut commands: Commands, settings: Settings, mut controls: Query<Standing
             (false, false) => _ = commands.entity(entity).insert(InteractionDisabled),
             _ => {}
         }
-    }
-}
-
-/// Has the page drawn again once the interface isn't the one that drew it.
-fn redraw(
-    mut commands: Commands,
-    playing: Option<Res<State<InMatch>>>,
-    chosen: Res<Hud>,
-    pages: Query<&DrawnBy, With<drawn::Drawn>>,
-) {
-    let now = interface(playing, chosen);
-    if pages.iter().any(|by| by.0 != now) {
-        commands.run_system_cached(drawn::redraw::<Page>);
     }
 }
 
@@ -1711,18 +1707,18 @@ fn anti_alias(
     }
 }
 
-/// Has the player go by what's typed in the [`NicknameBox`] whenever that
-/// makes a name.
+/// Chooses what's typed in the [`NicknameBox`] for the player's nickname
+/// whenever that makes a name.
 fn type_nickname(boxes: Query<(&Field, &NicknameBox), Changed<Field>>, mut settings: Settings) {
     for (field, NicknameBox(before)) in &boxes {
-        settings.note(Setting::Nickname);
-        let typed = tghost::name(&field.text);
+        let mut pending = settings.pending.iter();
+        let chosen = pending.any(|p| p.0.contains_key(&Setting::Nickname));
         // Not just for being put up with the name it has.
-        if typed.is_some() && field.text != *before {
-            settings.nickname_set.set_if_neq(NicknameSet(true));
+        if field.text != *before || chosen {
+            let typed = tghost::name(&field.text);
+            let named = typed.unwrap_or_else(|| before.clone());
+            settings.choose(Setting::Nickname, Value::Called(named));
         }
-        let named = Nickname(typed.unwrap_or_else(|| before.clone()));
-        settings.nickname.set_if_neq(named);
     }
 }
 
@@ -1878,21 +1874,28 @@ mod tests {
         }
         // Nothing left is no name, so the last stands.
         assert_eq!(shown_nickname(&mut app), "_");
-        assert_eq!(nickname(&app), "Player");
+        assert_eq!(control(&mut app, "options.nickname").words, "Player");
         for key in ["space", "b", "o", "b", "space"] {
             press(&mut app, key);
         }
         assert_eq!(shown_nickname(&mut app), " bob _");
-        assert_eq!(nickname(&app), "bob");
-        assert!(app.world().resource::<NicknameSet>().0);
+        assert_eq!(control(&mut app, "options.nickname").words, "bob");
+        // Looking at another tab loses none of it.
+        activate(&mut app, "options.tab.game");
+        activate(&mut app, "options.tab.network");
+        app.update();
+        assert_eq!(control(&mut app, "options.nickname").words, "bob");
+        activate(&mut app, "options.nickname");
         for _ in 0..30 {
             press(&mut app, "x");
         }
-        assert_eq!(nickname(&app), format!(" bob {}", "x".repeat(13)).trim());
+        assert_eq!(nickname(&app), "Player");
+        assert!(!app.world().resource::<NicknameSet>().0);
         // Enter is the options' own, and leaves them with the name it has.
         press(&mut app, "enter");
         assert_eq!(*app.world().resource::<State<Screen>>(), Screen::MainMenu);
-        assert_eq!(nickname(&app).len(), 17);
+        assert_eq!(nickname(&app), format!("bob{}", "x".repeat(15)));
+        assert!(app.world().resource::<NicknameSet>().0);
     }
 
     #[test]
@@ -1923,6 +1926,7 @@ mod tests {
         activate(&mut app, "options.hotkeys.visual");
         assert!(choices(&mut app).is_empty());
         assert_eq!(control(&mut app, "options.hotkeys").words, "Visual");
+        activate(&mut app, "options.ok");
         let options = app.world().resource::<Options>();
         assert_eq!(options.hotkeys().map(|c| c.id.as_str()), Some("visual"));
     }
@@ -1934,27 +1938,63 @@ mod tests {
         activate(&mut app, "options.tab.video");
         activate(&mut app, "options.resolution");
         activate(&mut app, "options.resolution.1600x900");
+        assert_eq!(*app.world().resource::<Open>(), Open(None));
+        assert_eq!(window(&mut app), (Display::Windowed, DEFAULT));
+        assert_eq!(control(&mut app, "options.resolution").words, "1600x900");
+        activate(&mut app, "options.ok");
+        let chosen = UVec2::new(1600, 900);
+        assert_eq!(window(&mut app), (Display::Windowed, chosen));
+    }
+
+    /// The size a window has to begin with.
+    const DEFAULT: UVec2 = UVec2::new(1280, 720);
+
+    /// How the window takes the screen, and its size.
+    fn window(app: &mut App) -> (Display, UVec2) {
         let world = app.world_mut();
         let window = world.query::<&Window>().single(world).unwrap();
-        assert_eq!(window.size(), Vec2::new(1600.0, 900.0));
-        assert_eq!(*world.resource::<Open>(), Open(None));
+        (Display::of(window.mode), size_of(window))
     }
 
     #[test]
-    fn a_display_chosen_sets_the_window_mode_and_a_resolution_unsets_it() {
+    fn a_display_chosen_waits_for_ok_and_a_resolution_unsets_it() {
+        for (resolution, display) in [(false, Display::Borderless), (true, Display::Windowed)] {
+            let mut app = app();
+            app.world_mut().spawn((Window::default(), PrimaryWindow));
+            activate(&mut app, "options.tab.video");
+            activate(&mut app, "options.display");
+            activate(&mut app, "options.display.borderless");
+            if resolution {
+                activate(&mut app, "options.resolution");
+                activate(&mut app, "options.resolution.1600x900");
+            }
+            // Nor does looking at another tab have it take them.
+            activate(&mut app, "options.tab.audio");
+            activate(&mut app, "options.tab.video");
+            assert_eq!(control(&mut app, "options.display").words, display.name());
+            assert_eq!(window(&mut app).0, Display::Windowed);
+            press(&mut app, "enter");
+            assert_eq!(window(&mut app).0, display);
+        }
+    }
+
+    #[test]
+    fn a_size_chosen_is_kept_for_when_the_window_is_windowed_again() {
         let mut app = app();
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         activate(&mut app, "options.tab.video");
-        activate(&mut app, "options.display");
-        activate(&mut app, "options.display.borderless");
-        let mode = |app: &mut App| {
-            let world = app.world_mut();
-            Display::of(world.query::<&Window>().single(world).unwrap().mode)
-        };
-        assert_eq!(mode(&mut app), Display::Borderless);
         activate(&mut app, "options.resolution");
         activate(&mut app, "options.resolution.1600x900");
-        assert_eq!(mode(&mut app), Display::Windowed);
+        activate(&mut app, "options.display");
+        activate(&mut app, "options.display.borderless");
+        press(&mut app, "enter");
+        reopen(&mut app);
+        activate(&mut app, "options.display");
+        activate(&mut app, "options.display.windowed");
+        assert_eq!(control(&mut app, "options.resolution").words, "1600x900");
+        press(&mut app, "enter");
+        let chosen = UVec2::new(1600, 900);
+        assert_eq!(window(&mut app), (Display::Windowed, chosen));
     }
 
     #[test]
@@ -1993,9 +2033,11 @@ mod tests {
         activate(&mut app, "options.tab.video");
         activate(&mut app, "options.hud");
         activate(&mut app, "options.hud.original");
-        assert_eq!(*app.world().resource::<Hud>(), Hud::Original);
         activate(&mut app, "options.hud");
         assert_eq!(marked(&mut app, "options.hud."), ["options.hud.original"]);
+        assert_eq!(*app.world().resource::<Hud>(), Hud::Modern);
+        activate(&mut app, "options.ok");
+        assert_eq!(*app.world().resource::<Hud>(), Hud::Original);
     }
 
     #[test]
@@ -2004,13 +2046,26 @@ mod tests {
         activate(&mut app, "options.tab.video");
         activate(&mut app, "options.ui-scale");
         activate(&mut app, "options.ui-scale.150");
-        assert_eq!(app.world().resource::<UiScaleSetting>().0, 1.5);
         assert_eq!(*app.world().resource::<Open>(), Open(None));
         activate(&mut app, "options.ui-scale");
         assert_eq!(
             marked(&mut app, "options.ui-scale."),
             ["options.ui-scale.150"]
         );
+        activate(&mut app, "options.ok");
+        assert_eq!(app.world().resource::<UiScaleSetting>().0, 1.5);
+    }
+
+    #[test]
+    fn the_ui_scale_can_be_set_only_for_the_modern_interface() {
+        let mut app = app();
+        activate(&mut app, "options.tab.video");
+        for (hud, disabled) in [("original", true), ("modern", false)] {
+            activate(&mut app, "options.hud");
+            activate(&mut app, &format!("options.hud.{hud}"));
+            app.update();
+            assert_eq!(control(&mut app, "options.ui-scale").disabled, disabled);
+        }
     }
 
     /// The ids that start with `start` of the choices marked as made.
@@ -2028,14 +2083,16 @@ mod tests {
         let first = app.world_mut().spawn(camera()).id();
         app.update();
         assert_eq!(app.world().get::<Msaa>(first), Some(&Msaa::Sample4));
-        activate(&mut app, "options.tab.video");
-        activate(&mut app, "options.anti-aliasing");
-        activate(&mut app, "options.anti-aliasing.smaa");
+        app.insert_resource(AntiAliasing::Smaa);
+        app.update();
         let world = app.world();
         assert_eq!(world.get::<Msaa>(first), Some(&Msaa::Off));
         assert!(world.get::<Smaa>(first).is_some());
+        activate(&mut app, "options.tab.video");
         activate(&mut app, "options.anti-aliasing");
         activate(&mut app, "options.anti-aliasing.fxaa");
+        assert!(app.world().get::<Smaa>(first).is_some());
+        activate(&mut app, "options.ok");
         let later = app.world_mut().spawn(camera()).id();
         app.update();
         for camera in [first, later] {
@@ -2051,11 +2108,13 @@ mod tests {
         activate(&mut app, "options.tab.audio");
         assert_eq!(level(&mut app, "options.volume.music").share, 0.7);
         slide_to(&mut app, "options.volume.music", 0.25);
-        let volumes = app.world().resource::<Volumes>();
-        assert_eq!(volumes.get(Channel::Music), 0.25);
         let music = level(&mut app, "options.volume.music");
         assert_eq!((music.share, music.words.as_str()), (0.25, "25%"));
         assert_eq!(level(&mut app, "options.volume.speech").words, "95%");
+        let heard = |app: &App| app.world().resource::<Volumes>().get(Channel::Music);
+        assert_eq!(heard(&app), 0.7);
+        activate(&mut app, "options.ok");
+        assert_eq!(heard(&app), 0.25);
     }
 
     /// Whether the switch called `id` is on.
@@ -2071,6 +2130,7 @@ mod tests {
         activate(&mut app, "options.sound.replies");
         assert!(!ticked(&mut app, "options.sound.replies"));
         assert!(ticked(&mut app, "options.sound.chat"));
+        activate(&mut app, "options.ok");
         let switches = app.world().resource::<Sounds>().switches;
         assert!(!switches.replies && switches.chat);
     }
@@ -2081,14 +2141,16 @@ mod tests {
         let before = app.world().resource::<Border>().0;
         assert_eq!(ticked(&mut app, "options.supply-border"), before);
         activate(&mut app, "options.supply-border");
-        assert_eq!(app.world().resource::<Border>().0, !before);
         assert_eq!(ticked(&mut app, "options.supply-border"), !before);
+        activate(&mut app, "options.ok");
+        assert_eq!(app.world().resource::<Border>().0, !before);
     }
 
     #[test]
     fn the_elapsed_time_switch_switches_it() {
         let mut app = app();
         activate(&mut app, "options.elapsed-game-time");
+        activate(&mut app, "options.ok");
         assert!(app.world().resource::<Elapsed>().0);
     }
 
@@ -2113,6 +2175,7 @@ mod tests {
     fn the_names_switch_hides_names_over_things() {
         let mut app = app();
         activate(&mut app, "options.names");
+        activate(&mut app, "options.ok");
         assert!(!app.world().resource::<ObjectNames>().0);
     }
 
@@ -2120,6 +2183,7 @@ mod tests {
     fn the_auto_place_switch_leaves_placing_structures_to_the_player() {
         let mut app = app();
         activate(&mut app, "options.auto-place-structures");
+        activate(&mut app, "options.ok");
         assert!(!app.world().resource::<AutoPlacing>().0);
     }
 
@@ -2128,6 +2192,7 @@ mod tests {
         let mut app = app();
         assert!(!app.world().resource::<CameraRotation>().0);
         activate(&mut app, "options.camera-rotation");
+        activate(&mut app, "options.ok");
         assert!(app.world().resource::<CameraRotation>().0);
     }
 
@@ -2136,6 +2201,7 @@ mod tests {
         let mut app = app();
         assert!(!app.world().resource::<DamageNumbers>().0);
         activate(&mut app, "options.damage-numbers");
+        activate(&mut app, "options.ok");
         assert!(app.world().resource::<DamageNumbers>().0);
     }
 
@@ -2143,8 +2209,9 @@ mod tests {
     fn the_tooltips_and_confirmation_switches_turn_them_off() {
         let mut app = app();
         activate(&mut app, "options.tooltips");
-        assert!(!app.world().resource::<Tooltips>().0);
         activate(&mut app, "options.confirmation-dialogs");
+        activate(&mut app, "options.ok");
+        assert!(!app.world().resource::<Tooltips>().0);
         assert!(!app.world().resource::<Confirming>().0);
     }
 
@@ -2173,8 +2240,9 @@ mod tests {
         assert!((at - 9.0 / 29.0).abs() < 1e-6, "the built-in 10");
         // Halfway from 1 to 30 is 15.5.
         slide_to(&mut app, id, 0.5);
-        assert_eq!(app.world().resource::<ScrollSpeed>().0, 15.5);
+        assert_eq!(level(&mut app, id).words, "15.5");
         slide_to(&mut app, id, 0.123);
+        activate(&mut app, "options.ok");
         assert_eq!(app.world().resource::<ScrollSpeed>().0, 4.6);
     }
 
@@ -2186,6 +2254,7 @@ mod tests {
         let id = "options.camera-zoom";
         assert_eq!(level(&mut app, id).share, 0.0, "past its nearest, at In");
         slide_to(&mut app, id, 0.5);
+        activate(&mut app, "options.ok");
         assert_eq!(app.world().resource::<CameraZoom>().0, 1.05);
     }
 
@@ -2198,9 +2267,11 @@ mod tests {
         assert_eq!((at, greyed, said.as_str()), (0.5, false, "100%"));
         // 1.2 of the way from -2 to 2 is nearest 1, twice as fast.
         slide_to(&mut app, "options.game-speed", 0.8);
-        assert_eq!(app.world().resource::<Orders>().speeding(), 2.0);
         let (at, _, said) = speed_slider(&mut app);
         assert_eq!((at, said.as_str()), (0.75, "200%"));
+        assert_eq!(app.world().resource::<Orders>().speeding(), 1.0);
+        activate(&mut app, "options.ok");
+        assert_eq!(app.world().resource::<Orders>().speeding(), 2.0);
     }
 
     #[test]
@@ -2302,42 +2373,31 @@ mod tests {
     }
 
     #[test]
-    fn cancel_puts_back_what_was_changed_on_every_tab_and_ok_keeps_it() {
-        let mut app = app();
-        let before = standing(&mut app);
-        change(&mut app);
-        let changed = standing(&mut app);
-        assert_ne!(changed, before);
-        press(&mut app, "enter");
-        assert_eq!(shown(&app), Screen::MainMenu);
-        assert_eq!(standing(&mut app), changed);
-
-        let mut app = app_on(Screen::Options);
-        change(&mut app);
-        press(&mut app, "esc");
-        assert_eq!(shown(&app), Screen::MainMenu);
-        assert_eq!(standing(&mut app), before);
+    fn nothing_chosen_on_any_tab_takes_effect_until_ok() {
+        for (key, kept) in [("enter", true), ("esc", false)] {
+            let mut app = app();
+            let before = standing(&mut app);
+            change(&mut app);
+            activate(&mut app, "options.tab.video");
+            activate(&mut app, "options.hud");
+            activate(&mut app, "options.hud.original");
+            assert_eq!(standing(&mut app), before);
+            press(&mut app, key);
+            assert_eq!(shown(&app), Screen::MainMenu);
+            let now = standing(&mut app);
+            assert_eq!(now != before, kept);
+            assert_eq!(*app.world().resource::<Hud>() == Hud::Original, kept);
+            // Nor is it still chosen when they're next opened.
+            reopen(&mut app);
+            press(&mut app, "enter");
+            assert_eq!(standing(&mut app), now);
+        }
     }
 
     #[test]
-    fn cancel_puts_back_the_interface_and_what_changed_before_it() {
-        let mut app = app();
-        let before = standing(&mut app);
-        activate(&mut app, "options.tooltips");
-        activate(&mut app, "options.tab.video");
-        activate(&mut app, "options.hud");
-        activate(&mut app, "options.hud.original");
-        app.update();
-        assert_eq!(*app.world().resource::<Hud>(), Hud::Original);
-        activate(&mut app, "options.cancel");
-        assert_eq!(standing(&mut app), before);
-    }
-
-    #[test]
-    fn cancel_puts_back_the_window_and_its_size() {
+    fn cancel_leaves_the_window_as_it_is() {
         let mut app = app();
         app.world_mut().spawn((Window::default(), PrimaryWindow));
-        let before = standing(&mut app);
         activate(&mut app, "options.tab.video");
         for (list, pick) in [
             ("options.resolution", "options.resolution.1600x900"),
@@ -2346,13 +2406,12 @@ mod tests {
             activate(&mut app, list);
             activate(&mut app, pick);
         }
-        assert_ne!(standing(&mut app), before);
         activate(&mut app, "options.cancel");
-        assert_eq!(standing(&mut app), before);
+        assert_eq!(window(&mut app), (Display::Windowed, DEFAULT));
     }
 
     #[test]
-    fn cancel_puts_back_a_nickname_typed_and_that_none_was_set() {
+    fn cancel_drops_a_nickname_typed() {
         let mut app = app();
         activate(&mut app, "options.tab.network");
         app.update();
@@ -2360,8 +2419,7 @@ mod tests {
         // Typed, not Defaults.
         press(&mut app, "d");
         app.update();
-        assert_eq!(nickname(&app), "Playerd");
-        assert!(app.world().resource::<NicknameSet>().0);
+        assert_eq!(control(&mut app, "options.nickname").words, "Playerd");
         press(&mut app, "esc");
         assert_eq!(nickname(&app), "Player");
         assert!(!app.world().resource::<NicknameSet>().0);
@@ -2374,37 +2432,20 @@ mod tests {
         app.update();
         app.insert_resource(Elapsed(true));
         slide_to(&mut app, "options.game-speed", 1.0);
-        assert_eq!(app.world().resource::<Orders>().speeding(), 4.0);
         activate(&mut app, "options.cancel");
         assert_eq!(app.world().resource::<Orders>().speeding(), 1.0);
         assert!(app.world().resource::<Elapsed>().0);
     }
 
-    #[test]
-    fn defaults_goes_back_to_stock_but_for_the_window_and_interface() {
-        let mut app = app();
-        take_stock(app.world_mut());
-        let stock = standing(&mut app);
-        change(&mut app);
-        let changed = standing(&mut app);
-        press(&mut app, "d");
-        assert_eq!(shown(&app), Screen::Options);
-        let now = standing(&mut app);
-        for (setting, value) in &now {
-            let from = match setting.has_default() {
-                true => &stock,
-                false => &changed,
-            };
-            assert_eq!(value, &from[setting], "{setting:?}");
-        }
-        assert_eq!(app.world().resource::<UiScaleSetting>().0, 1.5);
-        // And Cancel puts back what they were before that.
-        activate(&mut app, "options.cancel");
-        assert_eq!(standing(&mut app), stock);
+    /// Opens the options again once they've been left.
+    fn reopen(app: &mut App) {
+        app.insert_resource(NextState::Pending(Screen::Options));
+        app.update();
+        app.update();
     }
 
     #[test]
-    fn defaults_then_cancel_puts_back_the_players_own() {
+    fn defaults_then_ok_goes_back_to_stock_but_for_the_window_and_interface() {
         let mut app = app();
         take_stock(app.world_mut());
         let stock = standing(&mut app);
@@ -2412,14 +2453,30 @@ mod tests {
         press(&mut app, "enter");
         let own = standing(&mut app);
         for (key, after) in [("esc", &own), ("enter", &stock)] {
-            app.insert_resource(NextState::Pending(Screen::Options));
-            app.update();
+            reopen(&mut app);
             press(&mut app, "d");
+            assert_eq!(shown(&app), Screen::Options);
+            assert_eq!(standing(&mut app), own);
             press(&mut app, key);
-            let now = standing(&mut app);
-            for (setting, value) in now.iter().filter(|(s, _)| s.has_default()) {
-                assert_eq!(value, &after[setting], "{key}: {setting:?}");
+            for (setting, value) in &standing(&mut app) {
+                let from = if setting.has_default() { after } else { &own };
+                assert_eq!(value, &from[setting], "{key}: {setting:?}");
             }
+        }
+        assert_eq!(app.world().resource::<UiScaleSetting>().0, 1.5);
+    }
+
+    #[test]
+    fn defaults_drops_what_was_chosen_before_it() {
+        let mut app = app();
+        take_stock(app.world_mut());
+        let stock = standing(&mut app);
+        change(&mut app);
+        press(&mut app, "d");
+        press(&mut app, "enter");
+        let now = standing(&mut app);
+        for (setting, value) in now.iter().filter(|(s, _)| s.has_default()) {
+            assert_eq!(value, &stock[setting], "{setting:?}");
         }
     }
 
@@ -2427,14 +2484,13 @@ mod tests {
     fn the_defaults_button_asks_first() {
         let mut app = app();
         take_stock(app.world_mut());
-        let stock = standing(&mut app);
+        let stock = ticked(&mut app, "options.tooltips");
         activate(&mut app, "options.tooltips");
-        let own = standing(&mut app);
-        for (answer, after) in [("confirm.cancel", &own), ("confirm.ok", &stock)] {
+        for (answer, after) in [("confirm.cancel", !stock), ("confirm.ok", stock)] {
             activate(&mut app, "options.defaults");
-            assert_eq!(standing(&mut app), own);
             activate(&mut app, answer);
-            assert_eq!(&standing(&mut app), after);
+            app.update();
+            assert_eq!(ticked(&mut app, "options.tooltips"), after);
             assert_eq!(shown(&app), Screen::Options);
         }
     }
@@ -2448,13 +2504,12 @@ mod tests {
         activate(&mut app, "options.nickname");
         press(&mut app, "x");
         app.update();
-        assert_eq!(nickname(&app), "Playerx");
+        assert_eq!(control(&mut app, "options.nickname").words, "Playerx");
         activate(&mut app, "options.defaults");
         activate(&mut app, "confirm.ok");
         app.update();
-        assert_eq!(nickname(&app), "Player");
+        assert_eq!(control(&mut app, "options.nickname").words, "Player");
         assert!(shown_nickname(&mut app).starts_with("Player_"));
-        assert!(!app.world().resource::<NicknameSet>().0);
 
         activate(&mut app, "options.tab.game");
         activate(&mut app, "options.hotkeys");
@@ -2465,6 +2520,9 @@ mod tests {
             marked(&mut app, "options.hotkeys."),
             ["options.hotkeys.classic"]
         );
+        activate(&mut app, "options.ok");
+        assert_eq!(nickname(&app), "Player");
+        assert!(!app.world().resource::<NicknameSet>().0);
     }
 
     #[test]
@@ -2488,12 +2546,12 @@ mod tests {
             app.update();
             let ours = ids(&mut app, "options.");
             app.insert_resource(Hud::Original);
-            app.update();
-            app.update();
+            activate(
+                &mut app,
+                Tab::ALL.into_iter().find(|t| *t != tab).unwrap().id(),
+            );
+            activate(&mut app, tab.id());
             assert_eq!(ids(&mut app, "options."), ours);
-            let world = app.world_mut();
-            let by = world.query::<&DrawnBy>().single(world).unwrap();
-            assert_eq!(by.0, Hud::Original);
         }
     }
 
