@@ -723,6 +723,70 @@ fn it_disbands_a_weaker_company_to_make_room_for_fighting_strength() {
     );
 }
 
+/// Sets how much of `limit` a thing made from `template` uses.
+fn uses(w: &mut World, template: &str, limit: &str, amount: f32) {
+    let economy = w.rules.economies.entry(Id::from(template)).or_default();
+    economy.upkeep.set(limit, amount);
+}
+
+// computer-players#max-goals-per-think
+#[test]
+fn a_limit_it_is_over_holds_back_only_what_uses_it() {
+    let (mut w, _) = no_room_for_a_company();
+    let company = w.rules.raisable[&Id::from("company")].clone();
+    w.add_organization(&company);
+    let limit = |w: &World, consumed: &str| {
+        let limits = w.balance(1).limits;
+        let limit = limits.into_iter().find(|l| l.consumed == *consumed);
+        limit.map(|l| (l.used, l.provided)).unwrap()
+    };
+    assert_eq!(limit(&w, "unit_limit_consumed"), (2.0, 1.0));
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    let truck = testing::commission(0, "truck");
+    let recruits = |w: &World| {
+        let orders = planner(vec![ego.clone()]).thought(w, 1);
+        orders.contains(&truck)
+    };
+    assert!(recruits(&w));
+    // Not once the limit it does use is full.
+    let used = limit(&w, "building_limit_consumed").0;
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("building_limit_provided", used);
+    assert!(!recruits(&w));
+}
+
+// computer-players#disbanding-to-make-room
+#[test]
+fn it_disbands_what_frees_as_much_as_the_recruit_needs() {
+    let (mut w, weak) = no_room_for_a_company();
+    let company = w.rules.raisable[&Id::from("company")].clone();
+    w.add_organization(&company);
+    let disbands = |w: &World| {
+        let orders = planner(vec![mood()]).thought(w, 1);
+        let disbands = orders.contains(&Command::Disband { organization: weak });
+        let recruits = orders.contains(&testing::commission(0, "company"));
+        assert_eq!(disbands, recruits, "{orders:?}");
+        disbands
+    };
+    // Still over the limit once one has taken the other's place.
+    assert_eq!(w.balance(1).limits[0].used, 2.0);
+    assert!(disbands(&w));
+    // With room for one of the two a recruit needs, what frees only one
+    // won't do, though the recruit would fit.
+    let light = Id::from("light");
+    w.organizations[weak].template = light.clone();
+    let economy = w.rules.economies[&Id::from("company")].clone();
+    w.rules.economies.insert(light, economy);
+    uses(&mut w, "company", "unit_limit_consumed", 2.0);
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("unit_limit_provided", 4.0);
+    assert_eq!(w.balance(1).limits[0].used, 3.0);
+    assert!(!disbands(&w));
+    uses(&mut w, "light", "unit_limit_consumed", 2.0);
+    assert!(disbands(&w));
+}
+
 // computer-players#disbanding-to-make-room
 #[test]
 fn it_disbands_nothing_for_a_recruit_it_cant_pay_for_yet() {

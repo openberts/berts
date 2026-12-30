@@ -91,12 +91,30 @@ pub struct Balance {
     pub limits: Vec<Limit>,
 }
 
+impl Balance {
+    /// The first limit without room for `upkeep`. One it uses none of
+    /// doesn't count, even if the side is over it already.
+    pub(crate) fn lacks_room(&self, upkeep: &Amounts) -> Option<&Limit> {
+        self.limits.iter().find(|l| {
+            let needed = upkeep.get(l.consumed.as_str());
+            needed > 0.0 && l.used + needed > l.provided
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Limit {
     /// The resource used up, such as `unit_limit_consumed`.
     pub consumed: Id,
     pub used: f32,
     pub provided: f32,
+}
+
+impl Limit {
+    /// How much more can be used, below 0 when it's exceeded.
+    pub(crate) fn room(&self) -> f32 {
+        self.provided - self.used
+    }
 }
 
 /// A side's money, credited as it earns and taken as it spends.
@@ -469,11 +487,7 @@ impl World {
     pub fn over_limit(&self, player: u32, organization: &tgmap::Organization) -> Option<Id> {
         let needs = self.commission_ledger(organization).upkeep;
         let balance = self.balance(player);
-        let full = balance.limits.iter().find(|l| {
-            let needed = needs.get(l.consumed.as_str());
-            needed > 0.0 && l.used + needed > l.provided
-        });
-        full.map(|l| l.consumed.clone())
+        balance.lacks_room(&needs).map(|l| l.consumed.clone())
     }
 
     /// The money commissioning `organization` as raised at the building at

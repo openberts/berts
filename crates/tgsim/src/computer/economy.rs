@@ -449,13 +449,13 @@ struct Made<'w> {
 }
 
 /// The goals of `made`, best first, that fit the side's limits along with
-/// those kept before them, or that make room by disbanding something.
+/// those kept before them, or that make room by disbanding something
+/// ([computer-players#max-goals-per-think]).
+///
+/// [computer-players#max-goals-per-think]: ../../../../docs/spec/computer-players.toml
 fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
     let world = picture.world;
-    let fits = |changes: &[Change]| {
-        let (_, after) = world.preview_all(picture.player, changes);
-        after.limits.iter().all(|l| l.used <= l.provided)
-    };
+    let after = |changes: &[Change]| world.preview_all(picture.player, changes).1;
     let mut kept: Vec<Change> = Vec::new();
     let mut held: Vec<usize> = Vec::new();
     let settled = world.sites_left() == (false, false);
@@ -471,10 +471,10 @@ fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
         let mut goal = goal.clone();
         let recruit =
             Change::Commission(crate::Target::Building(offer.building), &offer.organization);
-        let mut with = kept.clone();
-        with.push(recruit);
-        if fits(&with) {
-            kept = with;
+        let needs = world.commission_ledger(&offer.organization).upkeep;
+        let before = after(&kept);
+        if before.lacks_room(&needs).is_none() {
+            kept.push(recruit);
             out.push(goal);
             continue;
         }
@@ -497,8 +497,12 @@ fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
             .filter(|&(value, _)| value <= most)
             .filter(|&(_, r)| {
                 let mut with = kept.clone();
-                with.extend([Change::Disband(r), recruit]);
-                fits(&with)
+                with.push(Change::Disband(r));
+                // What it frees counts, not whether the recruit then fits.
+                (before.limits.iter().zip(&after(&with).limits)).all(|(before, after)| {
+                    let needed = needs.get(before.consumed.as_str());
+                    needed <= 0.0 || after.room() - before.room() >= needed
+                })
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((_, r)) = replaced else {
