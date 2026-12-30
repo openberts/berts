@@ -1291,6 +1291,65 @@ fn steps_over_controllers() {
     );
 }
 
+/// The data of a mesh of two vertices with two shapes, the first without
+/// keys.
+fn morph_data() -> Bytes {
+    Bytes::new()
+        .u32(2)
+        .u32(2)
+        .u8(1)
+        .u32(0)
+        .u32(0)
+        .floats(&[0.0; 6])
+        .linear_keys(2, &[0.0, 0.0, 1.0, 1.0])
+        .floats(&[1.0; 6])
+}
+
+/// That the controllers of `nif` at `at` are kept as unread ones.
+fn assert_steps_over(nif: &Nif, at: &[usize]) {
+    assert!(nif.incomplete.is_none(), "stops at {:?}", nif.incomplete);
+    for &i in at {
+        assert!(
+            matches!(&nif.objects[i], Object::Controller(c) if c.kind == ControllerKind::Unread && c.target == Some(0)),
+            "object {i}"
+        );
+    }
+}
+
+#[test]
+fn steps_over_what_no_reader_uses() {
+    let mut b = Builder::new();
+    b.add("NiNode", Scene::new("root").node(&[]));
+    b.add("NiShadeProperty", named(None).u16(0));
+    b.add("NiUVController", time_controller(0).u16(0).obj(3));
+    let slide = Bytes::new()
+        .u32(0)
+        .linear_keys(2, &[0.0, 0.0, 1.0, -1.0])
+        .u32(0)
+        .u32(0);
+    b.add("NiUVData", slide);
+    b.add(
+        "NiGeomMorpherController",
+        time_controller(0).u16(0).obj(5).u8(0),
+    );
+    b.add("NiMorphData", morph_data());
+    for kind in ["NiPSysEmitterDeclinationCtlr", "NiPSysEmitterLifeSpanCtlr"] {
+        b.add(kind, time_controller(0).string("Emitter").no_obj());
+    }
+    let nif = Nif::parse(&b.finish(&[0])).unwrap();
+    assert_steps_over(&nif, &[2, 4, 6, 7]);
+}
+
+#[test]
+fn steps_over_netimmerse_morphs() {
+    let mut b = Builder::new();
+    b.add("NiNode", Scene::new("root").netimmerse_node(&[]));
+    b.add("NiGeomMorpherController", time_controller(0).obj(2).u8(0));
+    b.add("NiMorphData", morph_data());
+    let nif = Nif::parse(&b.finish_netimmerse(&[0])).unwrap();
+    assert_steps_over(&nif, &[1]);
+}
+
 #[test]
 fn reads_texture_controllers() {
     let mut b = Builder::new();
