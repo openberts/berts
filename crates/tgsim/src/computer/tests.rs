@@ -4904,6 +4904,33 @@ fn it_disbands_a_new_thing_worth_nothing_where_the_enemy_is_stronger() {
     assert!(!disbands(&orders), "{orders:?}");
 }
 
+// computer-players#destroy-goal
+#[test]
+fn it_disbands_an_unpacked_hq_it_cant_sell_under_siege() {
+    let mut w = rated_halves_with_truck_and_enemy();
+    let r = testing::stored_hq(&mut w);
+    w.rules.sellable.insert(w.buildings[0].template.clone());
+    w.rules.economy.sell_under_siege = false;
+    let orders = |w: &World| {
+        let mut orders = planner(vec![denies()]).thought(w, 1);
+        orders.retain(|o| {
+            *o == Command::Sell { building: 0 } || *o == Command::Disband { organization: r }
+        });
+        orders
+    };
+    assert_eq!(orders(&w), [Command::Sell { building: 0 }]);
+    w.buildings[0].besieged = Some(w.time + 100.0);
+    let disband = Command::Disband { organization: r };
+    assert_eq!(orders(&w), std::slice::from_ref(&disband));
+    // Not one it's kept from ordering.
+    let mut off = w.clone();
+    let id = off.organizations[r].id;
+    off.triggers.computer.off_for_things.insert(id);
+    assert_eq!(orders(&off), []);
+    w.apply(1, disband).unwrap();
+    assert!(w.buildings[0].gone());
+}
+
 /// [`rated_halves`] with a truck of player 1's beside a rifleman of
 /// player 2's.
 fn rated_halves_with_truck_and_enemy() -> World {
