@@ -90,3 +90,57 @@ fn everything_a_spell_summons_can_be_put_on_the_map() {
     let golem = fighters[&Id::from("bone_golem")].on_death.as_ref().unwrap();
     assert!(golem.summons[0].on_user);
 }
+
+#[test]
+fn casters_use_each_spell_they_have_in_a_fight() {
+    let Some(game) = game() else { return };
+    let map = game.find_map("(1v1)Battleground").unwrap();
+    let setup = Setup {
+        map,
+        ..Setup::default()
+    };
+    let mut w = tghost::start(&game, &setup, |_| {}, || {}).unwrap().world;
+    let sides: Vec<u32> = w.settlements.iter().map(|s| s.owner).collect();
+    let [x, y] = (w.buildings.iter().find(|b| b.owner == sides[0]))
+        .unwrap()
+        .position;
+    let raisable = w.rules().raisable.clone();
+    for caster in ["moonwatcher", "healer", "elder", "warlock", "huntmaster"] {
+        for r in 0..w.organizations.len() {
+            w.destroy(r);
+        }
+        // In place of a bandit company's own, his fellows wounded and hard
+        // to kill.
+        let mut ours = raisable[&Id::from("militia_bandit2")].clone();
+        let place = ours.members.pop().unwrap();
+        for m in &mut ours.members {
+            m.fighter.as_mut().unwrap().health = 900.0;
+            m.health = 0.8;
+        }
+        ours.members.push(tgmap::Member {
+            id: place.id,
+            position: place.position,
+            ..raisable[&Id::from(caster)].members[0].clone()
+        });
+        let mut theirs = raisable[&Id::from("company_mauler")].clone();
+        (ours.owner, theirs.owner) = (sides[0], sides[1]);
+        ours.place([x + 26.0, y], [0.0, 1.0]);
+        theirs.place([x + 26.0, y + 16.0], [0.0, -1.0]);
+        let r = w.add_new_organization(ours);
+        w.add_new_organization(theirs);
+        let u = *w.organizations[r].units.last().unwrap();
+        assert_eq!(w.units[u].template, Id::from(caster));
+        let mut cast = std::collections::HashSet::new();
+        for _ in 0..40 * 16 {
+            w.tick();
+            cast.extend(w.units[u].shot.map(|(_, i)| i));
+        }
+        let weapons = &w.units[u].fighter.as_ref().unwrap().weapons;
+        for (i, spell) in weapons.iter().enumerate().filter(|(_, s)| s.spell) {
+            // At no experience.
+            if spell.choice.levels[0].is_none_or(|l| l == 0) {
+                assert!(cast.contains(&i), "{caster}: {:?}", spell.definition);
+            }
+        }
+    }
+}
