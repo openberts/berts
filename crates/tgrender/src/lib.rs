@@ -23,6 +23,7 @@ mod rig;
 pub mod screen;
 pub mod shade;
 pub mod shot;
+mod sorting;
 pub mod space;
 pub mod stored;
 mod team;
@@ -119,7 +120,7 @@ impl Plugin for MapRenderPlugin {
             .add_plugins(MaterialPlugin::<decals::DecalMaterial>::default())
             .add_plugins(MaterialPlugin::<particles::ParticleMaterial>::default())
             .add_plugins(FullscreenMaterialPlugin::<stored::StoredColours>::default())
-            .add_plugins(warm::WarmPlugin)
+            .add_plugins((warm::WarmPlugin, sorting::plugin))
             .insert_resource(ClearColor(beyond))
             .insert_resource(self.edge)
             .insert_resource(MeshPicking(self.pickable))

@@ -27,6 +27,7 @@ use crate::measures::Measures;
 use crate::particles::{self, Frames, System};
 use crate::rig::{Clips, Nodes, Rig};
 use crate::screen::ScreenTest;
+use crate::sorting::Origin;
 use crate::space::{bevy_transform, facing_turn, heading, in_world, world};
 use crate::team::{Team, TeamMaterial};
 
@@ -101,6 +102,8 @@ pub(crate) struct Part {
     /// Bevy's shadows ignore alpha blending, so a faded or see-through mesh
     /// would cast a solid one.
     pub blended: bool,
+    /// Its shape's own origin, in the mesh's space.
+    pub origin: Vec3,
     /// Its owner's colour shows where its texture is see-through.
     pub team: bool,
 }
@@ -117,7 +120,7 @@ impl Part {
         entity.insert(Mesh3d(self.mesh.clone()));
         material.insert(entity);
         if self.blended {
-            entity.insert(NotShadowCaster);
+            entity.insert((NotShadowCaster, Origin(self.origin)));
         }
     }
 }
