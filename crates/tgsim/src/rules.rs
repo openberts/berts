@@ -460,6 +460,13 @@ fn stock_conducts() -> HashMap<Id, tgdata::Conduct> {
     conducts.into()
 }
 
+impl Rules {
+    /// Whether `template` gives its things `component`, such as `Builder`.
+    pub(crate) fn gives_component(&self, template: &Id, component: impl Into<Id>) -> bool {
+        (self.components.get(template)).is_some_and(|c| c.contains(&component.into()))
+    }
+}
+
 impl Default for Rules {
     fn default() -> Self {
         Rules {

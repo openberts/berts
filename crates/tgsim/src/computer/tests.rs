@@ -723,6 +723,70 @@ fn it_disbands_a_weaker_company_to_make_room_for_fighting_strength() {
     );
 }
 
+/// Sets how much of `limit` a thing made from `template` uses.
+fn uses(w: &mut World, template: &str, limit: &str, amount: f32) {
+    let economy = w.rules.economies.entry(Id::from(template)).or_default();
+    economy.upkeep.set(limit, amount);
+}
+
+// computer-players#max-goals-per-think
+#[test]
+fn a_limit_it_is_over_holds_back_only_what_uses_it() {
+    let (mut w, _) = no_room_for_a_company();
+    let company = w.rules.raisable[&Id::from("company")].clone();
+    w.add_organization(&company);
+    let limit = |w: &World, consumed: &str| {
+        let limits = w.balance(1).limits;
+        let limit = limits.into_iter().find(|l| l.consumed == *consumed);
+        limit.map(|l| (l.used, l.provided)).unwrap()
+    };
+    assert_eq!(limit(&w, "unit_limit_consumed"), (2.0, 1.0));
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    let truck = testing::commission(0, "truck");
+    let recruits = |w: &World| {
+        let orders = planner(vec![ego.clone()]).thought(w, 1);
+        orders.contains(&truck)
+    };
+    assert!(recruits(&w));
+    // Not once the limit it does use is full.
+    let used = limit(&w, "building_limit_consumed").0;
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("building_limit_provided", used);
+    assert!(!recruits(&w));
+}
+
+// computer-players#disbanding-to-make-room
+#[test]
+fn it_disbands_what_frees_as_much_as_the_recruit_needs() {
+    let (mut w, weak) = no_room_for_a_company();
+    let company = w.rules.raisable[&Id::from("company")].clone();
+    w.add_organization(&company);
+    let disbands = |w: &World| {
+        let orders = planner(vec![mood()]).thought(w, 1);
+        let disbands = orders.contains(&Command::Disband { organization: weak });
+        let recruits = orders.contains(&testing::commission(0, "company"));
+        assert_eq!(disbands, recruits, "{orders:?}");
+        disbands
+    };
+    // Still over the limit once one has taken the other's place.
+    assert_eq!(w.balance(1).limits[0].used, 2.0);
+    assert!(disbands(&w));
+    // With room for one of the two a recruit needs, what frees only one
+    // won't do, though the recruit would fit.
+    let light = Id::from("light");
+    w.organizations[weak].template = light.clone();
+    let economy = w.rules.economies[&Id::from("company")].clone();
+    w.rules.economies.insert(light, economy);
+    uses(&mut w, "company", "unit_limit_consumed", 2.0);
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("unit_limit_provided", 4.0);
+    assert_eq!(w.balance(1).limits[0].used, 3.0);
+    assert!(!disbands(&w));
+    uses(&mut w, "light", "unit_limit_consumed", 2.0);
+    assert!(disbands(&w));
+}
+
 // computer-players#disbanding-to-make-room
 #[test]
 fn it_disbands_nothing_for_a_recruit_it_cant_pay_for_yet() {
@@ -3881,6 +3945,65 @@ fn it_builds_wherever_its_units_are_when_it_builds_in_all_regions() {
     assert!(!builds(&orders), "{orders:?}");
 }
 
+// computer-players#construct-region-things
+#[test]
+fn it_builds_only_where_it_has_something_to_defend() {
+    type Change<'a> = &'a dyn Fn(&mut World);
+    let mut ego = likes_bunkers();
+    let construction = &mut ego.goal_engine.construction;
+    construction.construct_in_all_regions = false;
+    construction.construct_to_defend_cities = true;
+    construction.construct_to_defend_recruiters = true;
+    construction.construct_to_defend_research = true;
+    let built = |change: Change| {
+        let mut w = builder();
+        change(&mut w);
+        builds(&planner(vec![ego.clone()]).thought(&w, 1))
+    };
+    let city = |w: &mut World| w.buildings[0].zone = Some(10.0);
+    let recruiter = |w: &mut World| {
+        let list = vec![Id::from("soldier")];
+        w.rules.recruit_lists.insert(Id::from("house"), list);
+    };
+    let researcher = |w: &mut World| {
+        w.rules.research_lists.insert(Id::from("house"), Vec::new());
+    };
+    // A town's other buildings have the component, but no zone.
+    assert!(!built(&|w| give_component(w, "house", "City")));
+    let kinds: [(Change, bool); 3] = [(&city, true), (&recruiter, false), (&researcher, false)];
+    let now = Some((0.0, 10.0));
+    let states: [&dyn Fn(&mut crate::Building); 3] =
+        [&|b| b.constructing = true, &|b| b.packing = now, &|b| {
+            b.unpacking = now
+        }];
+    for (kind, (thing, unfinished)) in kinds.into_iter().enumerate() {
+        assert!(built(thing), "{kind}");
+        // Only a city counts whatever its state.
+        for (i, state) in states.iter().enumerate() {
+            let counts = built(&|w| {
+                thing(w);
+                state(&mut w.buildings[0]);
+            });
+            assert_eq!(counts, unfinished, "{kind} {i}");
+        }
+        let enemys = built(&|w| {
+            thing(w);
+            w.buildings[0].owner = 2;
+        });
+        assert!(!enemys, "{kind}");
+        // Nor does a regiment's member count.
+        let member = built(&|w| {
+            thing(w);
+            testing::stored_hq(w);
+        });
+        assert!(!member, "{kind}");
+    }
+    assert!(built(&|w| {
+        city(w);
+        w.buildings[0].state = crate::State::Disabled;
+    }));
+}
+
 /// Player 1's rifleman and player 2's at either end of a row of three
 /// regions along x, with player 2's house worth fighting at `house`, as
 /// shares of the map's side.
@@ -4838,6 +4961,33 @@ fn it_disbands_a_new_thing_worth_nothing_where_the_enemy_is_stronger() {
     w.time += 301.0;
     let orders = p.thought(&w, 1);
     assert!(!disbands(&orders), "{orders:?}");
+}
+
+// computer-players#destroy-goal
+#[test]
+fn it_disbands_an_unpacked_hq_it_cant_sell_under_siege() {
+    let mut w = rated_halves_with_truck_and_enemy();
+    let r = testing::stored_hq(&mut w);
+    w.rules.sellable.insert(w.buildings[0].template.clone());
+    w.rules.economy.sell_under_siege = false;
+    let orders = |w: &World| {
+        let mut orders = planner(vec![denies()]).thought(w, 1);
+        orders.retain(|o| {
+            *o == Command::Sell { building: 0 } || *o == Command::Disband { organization: r }
+        });
+        orders
+    };
+    assert_eq!(orders(&w), [Command::Sell { building: 0 }]);
+    w.buildings[0].besieged = Some(w.time + 100.0);
+    let disband = Command::Disband { organization: r };
+    assert_eq!(orders(&w), std::slice::from_ref(&disband));
+    // Not one it's kept from ordering.
+    let mut off = w.clone();
+    let id = off.organizations[r].id;
+    off.triggers.computer.off_for_things.insert(id);
+    assert_eq!(orders(&off), []);
+    w.apply(1, disband).unwrap();
+    assert!(w.buildings[0].gone());
 }
 
 /// [`rated_halves`] with a truck of player 1's beside a rifleman of
@@ -6030,6 +6180,133 @@ fn a_bombarder_on_an_attack_is_given_the_nearest_enemy_with_strength_however_far
     assert_eq!(react(&w, Key::Attack(0)), []);
 }
 
+/// Has `template`'s things have `component`.
+fn give_component(w: &mut World, template: &str, component: &str) {
+    let names = [Id::from(component)].into();
+    w.rules.components.insert(template.into(), names);
+}
+
+/// Player 1's bombarder on an attack goal, with player 2's airfield near it,
+/// worth 50 itself, and an enemy regiment further off.
+fn gun_by_an_airfield() -> World {
+    let mut w = strips(&[1, 2, 2], &[(3, 5.0), (0, 5.0), (3, 50.0)]);
+    let gun = tgdata::Weapon {
+        bombard: true,
+        ..testing::rifle(50.0, 10.0)
+    };
+    w.units[0].fighter.as_mut().unwrap().weapons = vec![gun];
+    w.add_buildings(&[testing::building_of("airfield", 90, 2, [40.0, 5.0])]);
+    rate(&mut w, "airfield", 50.0);
+    w.buildings[0].airbase.hangar = vec![crate::airfields::Berth {
+        template: "soldier".into(),
+        health: 1.0,
+        out: None,
+        outside: None,
+    }];
+    w
+}
+
+// computer-players#bombarder-stock-targets
+#[test]
+fn a_bombarder_goes_for_what_an_enemy_has_out_instead_of_what_houses_it() {
+    let mut w = gun_by_an_airfield();
+    let given = |w: &World| match reacts(&mut serving(&[0], Key::Attack(0)), w)[..] {
+        [Command::Pursue { enemy, .. }] => enemy,
+        ref orders => panic!("{orders:?}"),
+    };
+    let airfield = Piece::Building(0);
+    assert_eq!(given(&w), airfield);
+    give_component(&mut w, "airfield", "Denizen");
+    assert_eq!(given(&w), Piece::Organization(1));
+    // One standing in a regiment, as a Division HQ does, counts as that.
+    let mut hq = w.clone();
+    let regiment = testing::organization(91, "hq", 2, testing::member(92, [40.0, 5.0], 0.0));
+    hq.buildings[0].organization = Some(Box::new(regiment));
+    assert_eq!(given(&hq), airfield);
+    // One that's out counts wherever it is, and with no strength.
+    w.buildings[0].airbase.hangar[0].outside = Some(2);
+    w.units[2].template = "unarmed".into();
+    assert_eq!(given(&w), Piece::Organization(2));
+    // One of its own side's, out when the airfield was taken, doesn't.
+    let mut taken = w.clone();
+    taken.organizations[2].owner = 1;
+    assert_eq!(given(&taken), Piece::Organization(1));
+    // It's kept to, and not ordered again.
+    let mut p = serving(&[0], Key::Attack(0));
+    assert_eq!(reacts(&mut p, &w).len(), 1);
+    assert_eq!(reacts(&mut p, &w), []);
+    // With nothing else, the airfield will do.
+    for u in [1, 2] {
+        w.units[u].died = Some(0.0);
+    }
+    assert_eq!(given(&w), airfield);
+}
+
+// computer-players#targets-ignore-fog
+#[test]
+fn a_building_that_cant_be_targeted_takes_no_unit() {
+    let mut w = strips(&[1, 2], &[(0, 5.0), (3, 20.0)]);
+    w.add_buildings(&[testing::building(90, 2, [8.0, 25.0])]);
+    let react = |w: &World| reacts(&mut serving(&[0], Key::Attack(0)), w);
+    assert_eq!(react(&w).len(), 1);
+    let mut hidden = w.clone();
+    hidden.buildings[0].fighter.targetable = false;
+    assert_eq!(react(&hidden), []);
+    // A city's centre is no exception.
+    w.buildings[0].fighter.flags.push(Id::from("invulnerable"));
+    assert_eq!(react(&w), []);
+    w.buildings[0].zone = Some(10.0);
+    assert_eq!(react(&w), []);
+}
+
+// computer-players#candidate-regiment-flags
+#[test]
+fn a_regiment_takes_its_turn_though_its_unit_is_invulnerable_but_a_lone_unit_doesnt() {
+    let mut w = strips(&[1, 2, 2], &[(0, 5.0), (0, 20.0), (0, 40.0)]);
+    // Nothing the rifles can be used on.
+    w.units[2].fighter.as_mut().unwrap().flags = ["tank", "invulnerable"].map(Id::from).into();
+    let react = |w: &World| reacts(&mut serving(&[0], Key::Attack(0)), w);
+    // The last made goes first, and none can attack it.
+    assert!(!w.lone(2));
+    assert_eq!(react(&w), []);
+    w.organizations[2].template = w.units[2].template.clone();
+    assert!(w.lone(2));
+    assert_eq!(react(&w), [testing::pursue(0, 1)]);
+}
+
+// computer-players#region-attack-target
+#[test]
+fn a_region_isnt_attacked_for_a_building_that_cant_be_unless_its_a_citys() {
+    let house = testing::building(50, 2, [10.0, 30.0]);
+    let mut w = testing::with_buildings(testing::skirmish(), &[house]);
+    w.units[1].died = Some(0.0);
+    rated_halves(&mut w);
+    let onto = Command::MoveOnto {
+        organization: 0,
+        piece: Piece::Building(0),
+    };
+    let attacked = |w: &World| {
+        let mut ego = mood();
+        likes(&mut ego, "house", 500.0);
+        ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
+        planner(vec![ego]).thought(w, 1).contains(&onto)
+    };
+    w.buildings[0].fighter.destructible = true;
+    assert!(attacked(&w));
+    let changes: [fn(&mut tgdata::Fighter); 3] = [
+        |f| f.targetable = false,
+        |f| f.destructible = false,
+        |f| f.flags.push(Id::from("invulnerable")),
+    ];
+    for change in changes {
+        let mut w = w.clone();
+        change(&mut w.buildings[0].fighter);
+        assert!(!attacked(&w));
+        give_component(&mut w, "house", "City");
+        assert!(attacked(&w));
+    }
+}
+
 // computer-players#city-candidates
 #[test]
 fn units_are_moved_onto_a_citys_buildings() {
@@ -6300,9 +6577,19 @@ fn a_drop_reinforces_the_fight_where_its_units_are_engaged() {
         dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
         Some(1)
     );
-    // Not engaged, there's no fight to reinforce, and the recruiter is
+    // Being attacked without fighting back is fighting too.
+    let engaged = std::mem::take(&mut w.organizations[ours].engaged);
+    let crate::Piece::Organization(enemy) = engaged[0] else {
+        panic!("{engaged:?}");
+    };
+    w.organizations[enemy].engaged = vec![crate::Piece::Organization(ours)];
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(1)
+    );
+    // With neither, there's no fight to reinforce, and the recruiter is
     // on the main land mass, so nothing's dropped.
-    w.organizations[ours].engaged.clear();
+    w.organizations[enemy].engaged.clear();
     assert_eq!(dropped(&mut p, &w, &fights, [20.0, 20.0], even, even), None);
 }
 
@@ -6438,7 +6725,35 @@ fn it_has_what_it_recruits_by_air_dropped_where_its_units_fight() {
 }
 
 #[test]
-fn it_saves_for_no_drop_with_no_room_to_land() {
+fn with_no_clear_spot_a_drop_goes_to_the_regions_centre() {
+    // `computer-players#delivered-recruit-spot`
+    let mut w = shores();
+    engaged_at(&mut w, [36.0, 40.0]);
+    // Blocked all round the centre, out to the furthest ring.
+    let block = tgmap::Obstacle::new(
+        [36.0, 40.0],
+        [0.0, 1.0],
+        tgdata::Shape::Circle { radius: 30.0 },
+    );
+    w.scenery.push(block);
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let mut p = planner(vec![ego]);
+    p.delivering.remember(&[fight(1, false, 100.0, &w)]);
+    let mut memory = Vec::new();
+    let mut picture = super::picture::Picture::new(&w, 1, &mut memory);
+    (picture.friendly, picture.enemy) = (vec![1.0; 4], vec![1.0; 4]);
+    let template = Id::from("company");
+    let to = super::delivering::drop_at(&mut p, &picture, &template, [20.0, 20.0]);
+    assert_eq!(to, Some([36.0, 40.0]));
+    assert!(!w.room_to_land(1, &template, [36.0, 40.0]));
+}
+
+#[test]
+fn it_saves_for_a_drop_whatever_room_there_is_to_land() {
+    // `computer-players#delivered-recruit-spot`
     let mut w = shores();
     let hq = testing::building(5, 1, [20.0, 20.0]);
     w.pathing.block(hq.obstacle.as_ref().unwrap());
@@ -6473,7 +6788,7 @@ fn it_saves_for_no_drop_with_no_room_to_land() {
     };
     assert!(saved_for([30.0, 40.0]));
     // Onto the HQ.
-    assert!(!saved_for([20.0, 20.0]));
+    assert!(saved_for([20.0, 20.0]));
 }
 
 #[test]

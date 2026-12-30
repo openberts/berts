@@ -224,36 +224,36 @@ types:
         doc: The world version, which other sections' layouts follow.
       - id: rng_seed
         type: u4
-      - id: game_ticks
+      - id: ticks_run
         type: u4
         doc: Ticks the game has run; 0 in every shipped map.
-      - id: game_time_begin
+      - id: tick_starts_at
         type: f4
         doc: The game time at the start of the last tick.
-      - id: game_time_end
+      - id: tick_ends_at
         type: f4
         doc: The game time at the end of the last tick.
-      - id: game_time_per_tick
+      - id: tick_seconds
         type: f4
         doc: Seconds.
-      - id: next_player_id
+      - id: next_player
         type: u4
-      - id: next_camera_id
+      - id: next_camera_number
         type: u4
         if: version >= 4
         doc: The number the editor gives the next camera it names (`camera_3`).
-      - id: next_area_id
+      - id: next_area_number
         type: u4
         if: version >= 4
         doc: The number the editor gives the next area it names (`area_4`).
-      - id: next_structure_queue_item_id
+      - id: next_queued_id
         type: u4
         if: version >= 27
-      - id: map_status
+      - id: verification
         type: u4
         if: version >= 5
         doc: 0 unverified, 1 repaired, 2 verified; a mission only starts on a verified map.
-      - id: mission_state
+      - id: match_progress
         type: u4
         if: version >= 7
         doc: 0 not started, 1 running, 2 won.
@@ -271,10 +271,10 @@ types:
         doc: |
           Names handed out from the game's name lists, so none is given
           twice: the list's id and the name's index in it.
-      - id: pre_cutscene_game_speed
+      - id: resume_speed
         type: f4
         doc: The speed to go back to when a cutscene ends.
-      - id: active_weather
+      - id: weather
         type: string
         doc: A weather id; empty for none.
       - id: ui_script_listens
@@ -447,12 +447,12 @@ types:
       - id: count
         type: u4
         doc: How many updatables the world has; ids run up to it.
-      - id: delayed
+      - id: one_off
         type: update_queue
         repeat: expr
         repeat-expr: 2
         doc: Ring buffers of ticks, each slot holding the updates due then.
-      - id: periodic
+      - id: repeating
         type: update_queue
         repeat: expr
         repeat-expr: 3
@@ -777,12 +777,12 @@ types:
           max: 7
       - id: rules
         type: world_rules
-      - id: parameters
-        type: world_parameters(rules.is_saved_game)
+      - id: sides
+        type: side_setup(rules.is_saved_game)
       - id: header_version
         type: u4
         doc: The version again, so that it travels with the header.
-      - id: checksum
+      - id: file_check
         type: u4
         doc: 0 in a saved map; the game fills it in when it launches one.
       - id: name
@@ -866,7 +866,7 @@ types:
         doc: It's the player on the machine that saved the map.
   world_creator:
     doc: |
-      What the editor generated the map from. Its rules and parameters are
+      What the editor generated the map from. Its rules and sides are
       a second copy of the header's, the same in every shipped map.
     seq:
       - id: class_name
@@ -878,8 +878,8 @@ types:
         valid: 3
       - id: rules
         type: world_rules
-      - id: parameters
-        type: world_parameters(_parent.rules.is_saved_game)
+      - id: sides
+        type: side_setup(_parent.rules.is_saved_game)
       - id: size
         type: f4
         repeat: expr
@@ -943,7 +943,7 @@ types:
         type: u4
         if: type == rule_type::choice
         doc: The index of one of the rule's choices.
-  world_parameters:
+  side_setup:
     doc: The sides a map is set up with.
     params:
       - id: saved
@@ -1024,7 +1024,7 @@ types:
       - id: technologies
         type: strings
         doc: Technologies it starts with.
-      - id: merge_into
+      - id: joins
         type: string
         doc: The kingdom it merges into; empty for none.
       - id: actors
@@ -1039,7 +1039,7 @@ types:
       - id: resources
         type: amounts
         if: version >= 13
-        doc: Bonus stockpiles.
+        doc: Amounts added to its stockpiles.
 
   # Objectives and triggers.
   objectives:
@@ -1311,14 +1311,14 @@ types:
         type: string
         if: _root.is_saved_game and display_name.len != 0
         doc: In a saved game, the text `display_name` stood for (see `is_saved_game`).
-      - id: allowed_actors
+      - id: unbarred_actors
         type: strings
         doc: Actor templates.
-      - id: allowed_technologies
+      - id: unbarred_technologies
         type: strings
-      - id: required_actors
+      - id: barred_actors
         type: strings
-      - id: required_technologies
+      - id: barred_technologies
         type: strings
   teams:
     doc: |
@@ -1475,7 +1475,7 @@ types:
       - id: outcome
         type: u4
         doc: 0 still playing, 1 won, 2 lost.
-      - id: start_technologies
+      - id: opening_technologies
         type: strings
         if: version >= 14
         doc: Technologies it's given when the mission starts.
@@ -1527,7 +1527,7 @@ types:
         type: flag
         if: version >= 19
         doc: Its team won by holding the share of cities the rules require.
-      - id: bonus_stockpile
+      - id: extra_stockpile
         type: amounts
         if: version >= 20
         doc: Amounts added to the stockpiles when the mission starts.
@@ -1741,11 +1741,10 @@ types:
       Running totals: each resource's total production, ten slots in the
       game's resource order (`money`, `ammo`, `oil`, then the unit and
       building limits provided and consumed), then a counter per statistic
-      in the order of the ids in the game's `Scoring/Scoring.tgi`
-      (`TRIBUTE_GIVEN`, `TRIBUTE_RECEIVED`, ...). Version 0 leaves out the
-      statistics from `CITIES_CAPTURED` to `FACTION_ABILITIES_USED` and
-      `CITIES_OWNED`. The slots of the counts the game works out live (the
-      `..._OWNED` ones) hold leftover memory.
+      in the order of `scoring#fixed-counts`, up to `CITIES_OWNED`. Version
+      0 leaves out the statistics from `CITIES_CAPTURED` to
+      `FACTION_ABILITIES_USED` and `CITIES_OWNED`. In a map, the slots of
+      the `..._OWNED` counts hold nothing meaningful.
     seq:
       - id: version
         type: u4
@@ -2578,9 +2577,8 @@ types:
       - id: version
         type: u4
         valid:
-          min: 4
+          min: 6
           max: 9
-        doc: Earlier versions are undecoded.
       - id: stage
         type: u4
         doc: The stage of the ability under way, 0 to 5; 3 when idle.
@@ -2596,9 +2594,6 @@ types:
       - id: current_ability
         type: s4
         doc: The index of the ability under way; -1 for none.
-      - id: old_abilities
-        type: u4s
-        if: version < 5
       - id: stage_start
         type: f4
         doc: When the current stage began.
@@ -2615,19 +2610,16 @@ types:
         doc: The index of the turret the ability uses; -1 for none.
       - id: use_kind
         type: u4
-        if: version >= 6
         doc: |
           How the ability under way was started: 1 an ordinary use, 3 a
           bombardment or a commander's own ability; 0 until the actor first
           uses one, as in every map.
       - id: num_abilities
         type: u4
-        if: version >= 5
       - id: abilities
         type: ability
         repeat: expr
         repeat-expr: num_abilities
-        if: version >= 5
       - id: turrets_turning
         type: u1
         if: version >= 7
@@ -3089,30 +3081,13 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: has_rally_point
         type: u1
-        if: version >= 1
       - id: rally_point
         type: vec2
-        if: version >= 1 and has_rally_point != 0
+        if: has_rally_point != 0
         doc: Where new recruits head.
-      - id: num_entries
-        type: u4
-        if: version >= 1 and version <= 2
-      - id: entries
-        type: recruit_entry
-        repeat: expr
-        repeat-expr: num_entries
-        if: version >= 1 and version <= 2
-        doc: Read and ignored by the game, as are the two fields after them.
-      - id: old_value
-        type: u4
-        if: version >= 1 and version <= 2
-      - id: old_flag
-        type: u1
-        if: version == 2
   recruit_entry:
     seq:
       - id: template
@@ -3926,9 +3901,9 @@ types:
         doc: |
           How many times it has planned its path for this move; it gives up on
           the third failure.
-      - id: move_state
+      - id: move_stage
         type: u4
-      - id: move_precision
+      - id: move_closeness
         type: u4
         doc: How close it must get.
       - id: move_planned_destination

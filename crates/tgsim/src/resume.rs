@@ -480,7 +480,7 @@ impl World {
             plans: u32::from(o.tries),
             formation: i32::try_from(o.moving_in).ok(),
             speed: 0.0,
-            precision: 0,
+            closeness: 0,
         });
         Underway {
             route,
@@ -546,7 +546,7 @@ impl World {
                 plans: u32::from(unit.ways),
                 formation: None,
                 speed: self.organizations[r].handed,
-                precision: match leads {
+                closeness: match leads {
                     true => 0,
                     false => tgmap::SavedRoute::KEEPING_PLACE,
                 },
@@ -982,7 +982,7 @@ mod tests {
             plans: 1,
             formation: None,
             speed: 0.0,
-            precision: 0,
+            closeness: 0,
         };
         let underway = Underway {
             route: Some(route),

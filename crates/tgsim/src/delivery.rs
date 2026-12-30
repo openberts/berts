@@ -392,10 +392,10 @@ impl World {
             .all(|(position, shape)| self.room_seen(player, &spot(position, [0.0, -1.0], shape)))
     }
 
-    /// Whether the point `at` is on the map, on land, and clear of
-    /// everything that blocks.
-    pub(crate) fn clear_at(&self, at: [f32; 2]) -> bool {
-        self.clear(&spot(at, [0.0, -1.0], None))
+    /// Whether something of `shape`, or a point, at `at` is on the map, on
+    /// land, and clear of everything that blocks.
+    pub(crate) fn clear_at(&self, at: [f32; 2], shape: Option<Shape>) -> bool {
+        self.clear(&spot(at, [0.0, -1.0], shape))
     }
 
     /// Whether `spot` is on ground `player` has explored, with room to
@@ -481,20 +481,20 @@ impl World {
             .chain(&self.scenery)
     }
 
+    /// Whether `player` may have `template` flown in from `building`. The
+    /// place is tested only as it's aimed ([deliveries#order-like-recruit]).
+    ///
+    /// [deliveries#order-like-recruit]: ../../../docs/spec/deliveries.toml
     pub(crate) fn may_deliver(
         &self,
         player: u32,
         building: usize,
         template: &Id,
-        to: [f32; 2],
     ) -> Result<&tgmap::Organization, Refused> {
         let organization = self.may_commission(player, building, template)?;
-        if !self.rules.airlifts.contains_key(template) {
-            return Err(Refused::Unable);
-        }
-        match self.room_to_land(player, template, to) {
+        match self.rules.airlifts.contains_key(template) {
             true => Ok(organization),
-            false => Err(Refused::NoRoom),
+            false => Err(Refused::Unable),
         }
     }
 
@@ -2536,13 +2536,20 @@ pub(crate) mod tests {
             to: [40.0, 20.0],
         };
         assert_eq!(w.check(1, &truck), Err(Refused::Unable));
+        let company = Id::from("company");
+        let room = |w: &World, at| w.room_to_land(1, &company, at);
         // On the building, and off the map.
-        assert_eq!(w.check(1, &deliver([20.0, 20.0])), Err(Refused::NoRoom));
-        assert_eq!(w.check(1, &deliver([90.0, 20.0])), Err(Refused::NoRoom));
-        assert_eq!(w.check(1, &deliver([40.0, 20.0])), Ok(()));
+        assert!(!room(&w, [20.0, 20.0]));
+        assert!(!room(&w, [90.0, 20.0]));
+        assert!(room(&w, [40.0, 20.0]));
         w.set_fog(tgdata::FogSetting::Full);
-        assert_eq!(w.check(1, &deliver([70.0, 70.0])), Err(Refused::NoRoom));
-        assert!(w.buildings[0].queue.is_empty());
+        assert!(!room(&w, [70.0, 70.0]));
+        // Only aiming tests the place: the order is taken anywhere on the
+        // map.
+        for to in [[20.0, 20.0], [70.0, 70.0]] {
+            assert_eq!(w.check(1, &deliver(to)), Ok(()));
+        }
+        assert_eq!(w.check(1, &deliver([90.0, 20.0])), Err(Refused::Unable));
     }
 
     #[test]

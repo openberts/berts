@@ -1019,35 +1019,36 @@ fn skip_character(cur: &mut Cursor) -> Result<()> {
 }
 
 fn skip_performer(cur: &mut Cursor) -> Result<()> {
+    /// The state of the ability under way.
+    const UNDER_WAY: usize = 32;
     Updatable::parse(cur)?;
-    let v = cur.version("performer", 4..=9)?;
-    cur.bytes(24)?;
-    if v < 5 {
-        cur.u32s()?;
+    let v = cur.version("performer", 6..=9)?;
+    cur.bytes(UNDER_WAY)?;
+    let turret = match v {
+        6 => 8,
+        7 => 12,
+        8 => 21,
+        _ => 25,
+    };
+    skip_items(cur, turret)?;
+    let _current_turret = cur.i32()?;
+    let _use_kind = cur.u32()?;
+    for _ in 0..cur.u32()? {
+        skip_ability(cur)?;
     }
-    if v >= 3 {
-        cur.bytes(8)?;
+    if v > 6 {
+        let _turrets_turning = cur.u8()?;
     }
-    if v >= 1 {
-        for _ in 0..cur.u32()? {
-            cur.bytes(8)?;
-            let more = [(7, 4), (8, 9), (9, 4)];
-            for (from, size) in more {
-                if v >= from {
-                    cur.bytes(size)?;
-                }
-            }
-        }
-        cur.u32()?;
-    }
-    if v >= 6 {
-        cur.u32()?;
-    }
-    if v >= 5 {
-        cur.list(Ability::parse)?;
-    }
-    if v >= 7 {
-        cur.u8()?;
+    Ok(())
+}
+
+/// Reads past an `ability` of `rmp.ksy`.
+fn skip_ability(cur: &mut Cursor) -> Result<()> {
+    let v = cur.version("ability", 0..=1)?;
+    // How often and when it was used, an unused field, and whether it may be.
+    cur.bytes(13)?;
+    if v == 1 {
+        skip_items(cur, 4)?;
     }
     Ok(())
 }
@@ -1120,19 +1121,10 @@ fn skip_recruit_entry(cur: &mut Cursor) -> Result<()> {
 
 fn skip_recruit(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
-    let v = cur.version("recruit", 0..=3)?;
-    if v == 0 {
-        return Ok(());
-    }
-    if cur.u8()? != 0 {
-        cur.bytes(8)?;
-    }
-    if v <= 2 {
-        cur.list(skip_recruit_entry)?;
-        cur.u32()?;
-        if v >= 2 {
-            cur.u8()?;
-        }
+    cur.expect("recruit version", 3)?;
+    let has_rally_point = cur.u8()? != 0;
+    if has_rally_point {
+        let _rally_point = cur.f32s::<2>()?;
     }
     Ok(())
 }

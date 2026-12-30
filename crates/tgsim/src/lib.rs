@@ -149,7 +149,7 @@ pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
-pub use scoring::{Favored, Recorded, Tally};
+pub use scoring::{Favored, Tally};
 pub use sealift::SavedTrip;
 use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
@@ -273,15 +273,17 @@ pub(crate) fn staggered(time: f32, step: f32, i: usize, every: f32) -> bool {
     passed(time + step) > passed(time)
 }
 
-/// How far, squared, the enemy an organization pursues gets from where it's
-/// headed, against how far, squared, it is from the organization, before the
-/// organization turns after it: about 22.5° off course.
-pub const PURSUIT_DRIFT: f32 = 0.14646;
+/// The share of the distance left that what's pursued may drift from where
+/// its pursuer is headed before the pursuer plans again: the sine of 22.5°
+/// ([combat#attack-thing]).
+///
+/// [combat#attack-thing]: ../../../docs/spec/combat.toml
+pub const PURSUIT_DRIFT: f32 = 0.3827;
 
 /// Whether `headed` is more than [`PURSUIT_DRIFT`] off `goal` for something
 /// at `from`.
 fn drifted(headed: [f32; 2], goal: [f32; 2], from: [f32; 2]) -> bool {
-    squared_distance(headed, goal) > PURSUIT_DRIFT * squared_distance(from, goal)
+    distance(headed, goal) > PURSUIT_DRIFT * distance(from, goal)
 }
 
 /// A match in progress.
@@ -1872,8 +1874,9 @@ pub enum Command {
         hero: Option<Id>,
     },
     /// As [`Command::Commission`], for an organization that's flown in and
-    /// dropped at `to`. Refused for one nothing flies, or where it
-    /// hasn't [room to land](World::room_to_land).
+    /// dropped at `to`. Refused for one nothing flies, but not where it
+    /// hasn't [room to land](World::room_to_land): that's for whoever aims
+    /// it to test.
     Deliver {
         building: usize,
         template: Id,
@@ -1881,9 +1884,9 @@ pub enum Command {
     },
     /// As [`Command::Deliver`], for the organization at this index into
     /// [`World::organizations`], a lone unit that recruits such as a
-    /// battleship, whose boat brings it ashore by `to`. Refused for one
-    /// it can't raise, which needn't be on its own list, and for one no
-    /// boat carries.
+    /// battleship, whose boat brings it ashore by `to`. Refused where it
+    /// hasn't [room to land](World::room_to_land), for one it can't raise,
+    /// which needn't be on its own list, and for one no boat carries.
     DeliverFrom {
         organization: usize,
         template: Id,

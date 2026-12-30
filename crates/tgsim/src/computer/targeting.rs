@@ -81,7 +81,7 @@ pub(super) fn pursuits(
         //
         // [computer-players#recover-orders-counted]: ../../../../docs/spec/computer-players.toml
         for r in units {
-            if (planner.fighting.target(r)).is_some_and(|t| !attackable(world, player, t)) {
+            if (planner.fighting.target(r)).is_some_and(|t| !stands_against(world, player, t)) {
                 planner.fighting.tell(r, Told::Orders);
             }
         }
@@ -146,20 +146,81 @@ impl Place {
     }
 }
 
-/// Whether `piece` is there, an enemy of `player`'s and could be taken, or
-/// is part of a city ([computer-players#city-candidates]).
+/// Whether `piece` is still there and an enemy of `player`'s.
+fn stands_against(world: &World, player: u32, piece: Piece) -> bool {
+    world.piece_stands(piece)
+        && world.sides.relation(player, world.piece_owner(piece)) == Relation::Enemy
+}
+
+/// Whether `piece` is one of the enemy things units reacting are given as
+/// targets, wherever it is ([computer-players#targets-ignore-fog]).
 ///
-/// [computer-players#city-candidates]: ../../../../docs/spec/computer-players.toml
-fn attackable(world: &World, player: u32, piece: Piece) -> bool {
-    match piece {
+/// [computer-players#targets-ignore-fog]: ../../../../docs/spec/computer-players.toml
+fn candidate(world: &World, player: u32, piece: Piece) -> bool {
+    let counts = match piece {
         Piece::Organization(e) => enemy(world, player, e),
+        Piece::Building(b) => stands_against(world, player, piece) && !world.in_settlement(b),
+    };
+    counts && targetable(world, piece)
+}
+
+/// Whether the enemy's `piece` can be what a region's attack goal is to
+/// attack ([computer-players#region-attack-target]).
+///
+/// [computer-players#region-attack-target]: ../../../../docs/spec/computer-players.toml
+pub(super) fn regions_target(world: &World, piece: Piece) -> bool {
+    let Piece::Building(b) = piece else {
+        return targetable(world, piece);
+    };
+    let building = &world.buildings[b];
+    world.rules.gives_component(&building.template, "City")
+        || world.settlement_of(b).is_some()
+        || (targetable(world, piece)
+            && (single(world, piece).is_none() || building.fighter.destructible))
+}
+
+/// The one thing `piece` is, or `None` for a regiment, unpacked or not.
+fn single(world: &World, piece: Piece) -> Option<Target> {
+    match piece {
+        Piece::Organization(r) => {
+            (world.lone(r)).then(|| Target::Unit(world.organizations[r].units[0]))
+        }
         Piece::Building(b) => {
-            let building = &world.buildings[b];
-            building.standing()
-                && world.sides.relation(player, building.owner) == Relation::Enemy
-                && (city(world, piece) || world.can_be_taken(Target::Building(b)))
+            let regiment = world.buildings[b].organization.is_some() || world.stood_as(b).is_some();
+            (!regiment).then_some(Target::Building(b))
         }
     }
+}
+
+/// Whether `piece`'s flags let it be targeted. A regiment, unpacked or not,
+/// goes by its own template's, which always do in the games' data, whatever
+/// its members' say ([computer-players#candidate-regiment-flags]).
+///
+/// [computer-players#candidate-regiment-flags]: ../../../../docs/spec/computer-players.toml
+fn targetable(world: &World, piece: Piece) -> bool {
+    single(world, piece).is_none_or(|thing| {
+        (world.fighter(thing))
+            .is_some_and(|f| f.targetable && !f.flags.iter().any(|f| *f == "invulnerable"))
+    })
+}
+
+/// What `player`'s bombarder looks at in place of `piece` if it's one that
+/// houses units: those of its stock that are out
+/// ([computer-players#bombarder-stock-targets]), but for planes still flying
+/// for the side a captured airfield was taken from, if that's no enemy.
+///
+/// [computer-players#bombarder-stock-targets]: ../../../../docs/spec/computer-players.toml
+fn sent_out(world: &World, player: u32, piece: Piece) -> Option<Vec<Piece>> {
+    let home = single(world, piece)?;
+    let template = world.template_of(piece.into());
+    (world.rules.gives_component(template, "Denizen")).then(|| {
+        (world.airbase(home).hangar.iter())
+            .filter_map(|berth| world.abroad(berth))
+            .filter(|&u| world.units[u].alive())
+            .map(|u| Piece::Organization(world.units[u].organization))
+            .filter(|&p| stands_against(world, player, p))
+            .collect()
+    })
 }
 
 /// Whether `piece` is a city's centre or another of a city's buildings.
@@ -307,7 +368,7 @@ impl<'a> Share<'a> {
         let organizations = (0..world.organizations.len()).map(Piece::Organization);
         let buildings = (0..world.buildings.len()).map(Piece::Building);
         let mut out: Vec<_> = (organizations.chain(buildings))
-            .filter(|&p| attackable(world, self.player, p))
+            .filter(|&p| candidate(world, self.player, p))
             .filter_map(|p| {
                 let (region, steps) = self.near(world.middle(p))?;
                 if steps > self.reacting.attack_distance {
@@ -343,16 +404,22 @@ impl<'a> Share<'a> {
         thing: Option<Piece>,
         candidates: &[Candidate],
     ) -> Option<Piece> {
-        let from = self.world.centre(r);
-        let nearest = |strong: bool| {
-            (candidates.iter())
-                .filter(|c| !strong || c.value > 0.0)
-                .map(|c| (c.piece, crate::distance(self.world.middle(c.piece), from)))
+        let world = self.world;
+        let from = world.centre(r);
+        let nearest = |pieces: Vec<Piece>| {
+            (pieces.into_iter())
+                .map(|p| (p, crate::distance(world.middle(p), from)))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(piece, _)| piece)
         };
-        let any = nearest(false)?;
-        nearest(true).or(thing).or(Some(any))
+        let any = nearest(candidates.iter().map(|c| c.piece).collect())?;
+        let strong = (candidates.iter())
+            .flat_map(|c| {
+                sent_out(world, self.player, c.piece)
+                    .unwrap_or_else(|| Vec::from_iter((c.value > 0.0).then_some(c.piece)))
+            })
+            .collect();
+        nearest(strong).or(thing).or(Some(any))
     }
 
     /// Goes round `candidates` twice, up to each advantage.

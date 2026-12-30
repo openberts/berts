@@ -33,6 +33,8 @@ pub struct Field {
     pub longest: usize,
     /// Whether it takes digits alone.
     pub digits: bool,
+    /// The most a number typed comes to, more becoming this at once.
+    pub most: Option<i64>,
     /// Whether what's typed is hidden, as for a password.
     pub masked: bool,
     /// Whether all of its text is selected, so the first key typed
@@ -84,7 +86,7 @@ fn focus(pressed: On<Activate>, mut fields: Query<&mut Field>, mut focused: ResM
 }
 
 /// Types what's pressed into the field that has the keyboard.
-fn type_in(
+pub(crate) fn type_in(
     mut commands: Commands,
     mut presses: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -116,6 +118,12 @@ fn type_in(
     }
     if typed.digits {
         now.retain(|c| c.is_ascii_digit());
+    }
+    if took
+        && let Some(most) = typed.most
+        && now.parse::<i64>().is_ok_and(|n| n > most)
+    {
+        now = most.to_string();
     }
     if typed.selected {
         typed.selected = false;
@@ -215,6 +223,23 @@ mod tests {
         }
         app.update();
         app.world().get::<Field>(entity).unwrap().clone()
+    }
+
+    #[test]
+    fn a_number_typed_past_the_most_becomes_it_at_once() {
+        let five = (KeyCode::Digit5, Key::Character("5".into()));
+        let most = |text: &str| Field {
+            digits: true,
+            most: Some(60),
+            ..Field::new(text, 10)
+        };
+        let after = |text: &str| typed(most(text), std::slice::from_ref(&five)).text;
+        assert_eq!(after("6"), "60");
+        assert_eq!(after("60"), "60");
+        assert_eq!(after("5"), "55");
+        assert_eq!(after(""), "5");
+        // What's already there stays until something's typed.
+        assert_eq!(typed(most("75"), &[]).text, "75");
     }
 
     #[test]

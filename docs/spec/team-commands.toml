@@ -293,10 +293,10 @@ title = "Giving and asking for money"
 
 [[topic.rule]]
 id = "resource-amount-dialog"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''
 Give Resources and Request Resources open a message box with a number box: text "Resource Amount" (`resource_transfer_dialog_name`), a number field starting at 0 and at most 10 characters, a "+25" and a "-25" button (`TeamCommandTransferResourceIncrementValue`, 25), OK and Cancel.
-- "+25" adds 25 but never goes above the cap: for Give, your money stockpile, rounded down; for Request, the ally's money stockpile, rounded down. "-25" subtracts 25, not below 0. Typing can enter any number.
+- "+25" adds 25 but never goes above the cap: for Give, your money stockpile, rounded down; for Request, the ally's money stockpile, rounded down. "-25" subtracts 25, not below 0. An amount typed over the cap becomes the cap at once.
 - OK with an amount above 0 sends it; 0 or less sends nothing. Cancel closes the box.
 '''
 

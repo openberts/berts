@@ -90,11 +90,12 @@ pub(super) fn spawn(
 
 /// How the window's `line` draws each objective.
 fn line_look(window: &Widget, line: &Widget, kit: &mut Kit) -> Lines {
+    let at = line.bounds(window.bounds(Rect::SCREEN));
     let row = Rect {
         left: 0.0,
         top: 0.0,
-        right: line.bounds(window.bounds(Rect::SCREEN)).width(),
-        bottom: laid::ROW,
+        right: at.width(),
+        bottom: at.height(),
     };
     let icon = line.child(LINE_ICON).map_or(row, |i| i.bounds(row));
     let text = line.child(LINE_TEXT).and_then(|text| {

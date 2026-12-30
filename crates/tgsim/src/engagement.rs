@@ -11,7 +11,7 @@ use crate::bumping::{Blocker, Surroundings};
 use crate::follow::NEW_AIM;
 use crate::{
     CONTACT, Footing, Order, OutOfReach, PURSUIT_DRIFT, Piece, Relation, Step, Target, World,
-    bounding_radius, distance, drifted, heading, squared_distance, within, within_strictly,
+    bounding_radius, distance, drifted, heading, within, within_strictly,
 };
 
 /// How far inside its reach a man closing in on a thing has to come
@@ -551,7 +551,7 @@ impl World {
             let to_go = to_go.max(0.0);
             let near = |at: [f32; 2]| match fixed {
                 true => (at[0] - goal[0]).abs().max((at[1] - goal[1]).abs()) < NEW_AIM,
-                false => squared_distance(at, goal) <= PURSUIT_DRIFT * to_go * to_go,
+                false => distance(at, goal) <= PURSUIT_DRIFT * to_go,
             };
             // A building's by where his route was planned to, which may
             // end short of it. A route that ends short of a thing that

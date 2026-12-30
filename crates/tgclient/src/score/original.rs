@@ -11,7 +11,7 @@ use super::{Page, Part, Shown, graph};
 use crate::Screen;
 use crate::drawn;
 use crate::hud::original::Pictures;
-use crate::hud::original::laid::{self, Kit, Laid, ROW, Stage};
+use crate::hud::original::laid::{self, Kit, Laid, Stage};
 use crate::hud::original::lettering::Letters;
 use crate::ui::Gem;
 
@@ -215,7 +215,7 @@ fn table(
     };
     let panel_at = panel.bounds(at);
     let content = laid::scrolling(commands, stage, panel, panel_at, kit.pictures);
-    let width = laid::items(panel, panel_at).width();
+    let items = laid::items(panel, panel_at);
     for side in &page.results.sides {
         let kind = ROWS.iter().find(|(_, odd)| *odd == side.odd);
         let Some(widget) = kind.and_then(|(name, _)| panel.find(name)) else {
@@ -224,8 +224,8 @@ fn table(
         let at = widget.bounds(Rect {
             left: 0.0,
             top: 0.0,
-            right: width,
-            bottom: ROW,
+            right: items.width(),
+            bottom: items.height(),
         });
         let laid = Laid {
             width: Some(at.width()),

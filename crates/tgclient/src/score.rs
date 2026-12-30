@@ -10,7 +10,7 @@ use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs, Statistic};
-use tgsim::{Favored, Recorded};
+use tgsim::Favored;
 
 use crate::campaigns::Playing;
 use crate::components::{Control, ControlOf};
@@ -70,7 +70,8 @@ pub(crate) struct Side {
     /// Whether its place among the map's sides is an odd one, counting
     /// from 1.
     odd: bool,
-    recorded: Vec<Recorded>,
+    /// Its statistics each time they were recorded, oldest first.
+    recorded: Vec<Vec<(Id, f32)>>,
     /// Each of its favourites there is, by its statistic.
     favorites: Vec<(Id, Named)>,
     /// What's said where there's none.
@@ -88,7 +89,7 @@ struct Named {
 impl Side {
     /// Each value `id` was recorded at, oldest first.
     fn values<'a>(&'a self, id: &'a Id) -> impl Iterator<Item = f32> + 'a {
-        let of = move |r: &Recorded| r.values.iter().find(|(i, _)| i == id).map(|v| v.1);
+        let of = move |r: &Vec<(Id, f32)>| r.iter().find(|(i, _)| i == id).map(|v| v.1);
         self.recorded.iter().filter_map(of)
     }
 
@@ -207,9 +208,7 @@ fn sides(
             name: named(player),
             rgb: player.rgb,
             odd: place.is_multiple_of(2),
-            recorded: (world.tallies.get(&player.id))
-                .map(|t| t.recorded.clone())
-                .unwrap_or_default(),
+            recorded: world.recordings(player.id),
             favorites: favorites(player.id),
             none: none.to_string(),
         }
@@ -270,8 +269,9 @@ pub(crate) fn open_from_lobby(
 fn replay(_: On<Activate>, mut commands: Commands) {
     commands.queue(|world: &mut World| {
         let mission = (world.get_resource::<Results>()).is_some_and(|r| r.kind == Kind::Mission);
-        if let Some(&Playing { campaign, mission }) =
-            (world.get_resource::<Playing>()).filter(|_| mission)
+        if let Some(&Playing {
+            campaign, mission, ..
+        }) = (world.get_resource::<Playing>()).filter(|_| mission)
         {
             crate::campaigns::play(world, campaign, mission, true);
             return;

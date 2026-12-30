@@ -29,7 +29,7 @@ pub struct Route {
     /// For a unit, the speed it was handed, and how near it has to get:
     /// see [`Route::KEEPING_PLACE`].
     pub speed: f32,
-    pub precision: u32,
+    pub closeness: u32,
 }
 
 impl Route {
@@ -345,9 +345,9 @@ impl Underway {
             rest.move_plans = route.plans;
             rest.move_facing = [0.0, 0.0];
             rest.move_speed = route.speed;
-            rest.move_precision = route.precision;
+            rest.move_closeness = route.closeness;
             // It follows the path it was handed.
-            rest.move_state = 1;
+            rest.move_stage = 1;
             rest.move_path = path(route, at);
         }
     }
@@ -398,7 +398,7 @@ fn organization_route(rest: &OrganizationMindRest) -> Option<Route> {
 fn unit_route(rest: &ElementMindRest) -> Option<Route> {
     (rest.move_activity != 0).then_some(())?;
     let mut route = route(&rest.move_path, rest.move_destination, rest.move_plans)?;
-    (route.speed, route.precision) = (rest.move_speed, rest.move_precision);
+    (route.speed, route.closeness) = (rest.move_speed, rest.move_closeness);
     Some(route)
 }
 
@@ -415,7 +415,7 @@ fn route(path: &MovePath, to: [f32; 2], plans: u32) -> Option<Route> {
         plans,
         formation: None,
         speed: 0.0,
-        precision: 0,
+        closeness: 0,
     })
 }
 
@@ -459,7 +459,7 @@ mod tests {
             plans: 2,
             formation,
             speed: 0.0,
-            precision: 0,
+            closeness: 0,
         }
     }
 
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn a_members_copy_of_its_regiments_route_reads_back_moving() {
         let mut copy = route(None);
-        (copy.speed, copy.precision) = (2.5, Route::KEEPING_PLACE);
+        (copy.speed, copy.closeness) = (2.5, Route::KEEPING_PLACE);
         let underway = Underway {
             route: Some(copy),
             ..Underway::default()
@@ -636,7 +636,7 @@ mod tests {
         };
         let rest = m.rest.as_ref().unwrap();
         assert_eq!(
-            (rest.move_activity, rest.move_state, rest.sleep_activity),
+            (rest.move_activity, rest.move_stage, rest.sleep_activity),
             (ACTIVE, 1, 0)
         );
         // Kept up with its regiment as it was saved, so it doesn't head back.

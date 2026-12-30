@@ -1,6 +1,8 @@
 //! The statistics kept for each side, what adds to each, and the scores
 //! recorded from them: [scoring](../../../docs/spec/scoring.toml).
 
+mod saved;
+
 use std::collections::BTreeMap;
 
 use tgdata::{
@@ -14,6 +16,15 @@ use crate::{Ledger, World};
 /// Game seconds between recordings of a side's statistics.
 const RECORDED_EVERY: f32 = 60.0;
 
+/// The most resources and scores a recording holds, as a saved game does.
+const RESOURCES: usize = 10;
+const SCORES: usize = 10;
+/// The counts a recording holds: all but the hero inventory's size, which
+/// isn't kept with them ([scoring#hero-inventory-size]).
+///
+/// [scoring#hero-inventory-size]: ../../../docs/spec/scoring.toml
+const COUNTS: usize = Count::ALL.len() - 1;
+
 /// A side's statistics.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Tally {
@@ -25,7 +36,7 @@ pub struct Tally {
     /// What each favourite is chosen from, for those with anything tallied.
     favorites: BTreeMap<Favorite, Favorites>,
     /// Each time its statistics were recorded, oldest first.
-    pub recorded: Vec<Recorded>,
+    recorded: Vec<Recorded>,
     /// Game seconds since they last were by the minute.
     since: f32,
 }
@@ -41,29 +52,41 @@ pub enum Favored {
 /// The tallies one favourite is chosen from.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Favorites {
-    tallies: BTreeMap<Favored, f32>,
+    /// In the order each was first added to.
+    tallies: Vec<(Favored, f32)>,
     /// The one with the highest, the first to reach it of equals.
-    first: Option<Favored>,
+    first: Option<usize>,
 }
 
 impl Favorites {
     fn add(&mut self, favored: Favored, amount: f32) {
-        let tally = self.tallies.entry(favored.clone()).or_default();
-        *tally += amount;
-        let tally = *tally;
-        let best = self.first.as_ref().map(|f| self.tallies[f]);
-        if best.is_none_or(|best| tally > best) {
-            self.first = Some(favored);
+        let found = self.tallies.iter().position(|(f, _)| *f == favored);
+        let i = found.unwrap_or_else(|| {
+            self.tallies.push((favored, 0.0));
+            self.tallies.len() - 1
+        });
+        self.tallies[i].1 += amount;
+        let best = self.first.map(|f| self.tallies[f].1);
+        if best.is_none_or(|best| self.tallies[i].1 > best) {
+            self.first = Some(i);
         }
     }
 }
 
-/// What a side's statistics stood at at a game time.
+/// What a side's statistics stood at when they were recorded, whether or
+/// not the data names them, as a saved game's snapshot holds them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recorded {
-    pub time: f32,
-    /// Each statistic with a number, in the order they're defined.
-    pub values: Vec<(Id, f32)>,
+    /// How much of each resource had been produced, in the order the data
+    /// defines them.
+    produced: [f32; RESOURCES],
+    /// Each count, in the order of [`Count::ALL`].
+    counts: [f32; COUNTS],
+    /// Each resource's rate, in the same order as `produced`.
+    rates: [f32; RESOURCES],
+    hero_inventory: f32,
+    /// Each score, in the order the data defines them.
+    scores: [f32; SCORES],
 }
 
 impl Tally {
@@ -93,14 +116,6 @@ impl Tally {
     fn count(&self, count: Count) -> f32 {
         self.counts.get(&count).copied().unwrap_or(0.0)
     }
-
-    /// The score `id` as it was last recorded.
-    fn score(&self, id: &Id) -> Option<f32> {
-        let last = self.recorded.last()?;
-        (last.values.iter())
-            .find(|(i, _)| i == id)
-            .map(|&(_, value)| value)
-    }
 }
 
 impl World {
@@ -113,14 +128,58 @@ impl World {
             Statistic::Favorite(_) => None,
             Statistic::Production(resource) => Some(tally.produced.get(resource.as_str())),
             Statistic::Rate(resource) => Some(self.net_rate(&self.ledger(player), resource)),
-            Statistic::Score(score) => tally.score(&score.ids),
+            Statistic::Score(_) => self.recorded_as(tally.recorded.last()?, statistic),
         }
+    }
+
+    /// What `recorded` has for `statistic`; `None` for a favourite, and for
+    /// what isn't kept.
+    fn recorded_as(&self, recorded: &Recorded, statistic: &Statistic) -> Option<f32> {
+        let of = |values: &[f32], resource: &Id| {
+            let mut resources = self.rules.economy.resources.iter();
+            values
+                .get(resources.position(|r| r.id == *resource)?)
+                .copied()
+        };
+        match statistic {
+            Statistic::Count(Count::HeroInventorySize) => Some(recorded.hero_inventory),
+            Statistic::Count(Count::SettlementLevelsOwned) => None,
+            Statistic::Count(count) => recorded.counts.get(*count as usize).copied(),
+            Statistic::Favorite(_) => None,
+            Statistic::Production(resource) => of(&recorded.produced, resource),
+            Statistic::Rate(resource) => of(&recorded.rates, resource),
+            Statistic::Score(score) => {
+                let i = self.scores().position(|s| s.ids == score.ids)?;
+                recorded.scores.get(i).copied()
+            }
+        }
+    }
+
+    /// The scores the data defines, in order.
+    fn scores(&self) -> impl Iterator<Item = &Score> {
+        self.rules.statistics.iter().filter_map(|(_, s)| match s {
+            Statistic::Score(score) => Some(score),
+            _ => None,
+        })
+    }
+
+    /// Each time `player`'s statistics were recorded, oldest first: every
+    /// one the data defines that has a number, by its id.
+    pub fn recordings(&self, player: u32) -> Vec<Vec<(Id, f32)>> {
+        let recorded = self.tallies.get(&player).map_or(&[][..], |t| &t.recorded);
+        let values = |r: &Recorded| {
+            (self.rules.statistics.iter())
+                .filter_map(|(id, s)| Some((id.clone(), self.recorded_as(r, s)?)))
+                .collect()
+        };
+        recorded.iter().map(values).collect()
     }
 
     /// What `player`'s `favorite` is now, if anything's been tallied for it.
     pub fn favorite(&self, player: u32, favorite: Favorite) -> Option<&Favored> {
         let tally = self.tallies.get(&player)?;
-        tally.favorites.get(&favorite)?.first.as_ref()
+        let favorites = tally.favorites.get(&favorite)?;
+        Some(&favorites.tallies[favorites.first?].0)
     }
 
     /// What `ledger` nets of `resource` a minute, as the resource bar has
@@ -159,9 +218,9 @@ impl World {
             | Count::BuildingsOwned
             | Count::BuildingUpgradesOwned
             | Count::CitiesOwned => Some(self.owned(player, count) as f32),
-            // The spec doesn't say what the first holds, and nothing in
-            // play has a settlement's level.
-            Count::HeroInventorySize | Count::SettlementLevelsOwned => None,
+            Count::HeroInventorySize => Some(self.heroes(player).len() as f32),
+            // Nothing in play has a settlement's level.
+            Count::SettlementLevelsOwned => None,
             _ => Some(self.tallies.get(&player)?.count(count)),
         }
     }
@@ -548,12 +607,23 @@ impl World {
     /// [scoring#score]: ../../../docs/spec/scoring.toml
     fn record(&mut self, player: u32) {
         let ledger = self.ledger(player);
-        let values = (self.rules.statistics.iter())
-            .filter_map(|(id, s)| Some((id.clone(), self.recordable(player, s, &ledger)?)))
-            .collect();
-        let time = self.time;
+        let value = |s: &Statistic| self.recordable(player, s, &ledger).unwrap_or(0.0);
+        let mut recorded = Recorded {
+            produced: [0.0; RESOURCES],
+            counts: std::array::from_fn(|i| value(&Statistic::Count(Count::ALL[i]))),
+            rates: [0.0; RESOURCES],
+            hero_inventory: value(&Statistic::Count(Count::HeroInventorySize)),
+            scores: [0.0; SCORES],
+        };
+        for (i, resource) in (self.rules.economy.resources.iter().enumerate()).take(RESOURCES) {
+            recorded.produced[i] = value(&Statistic::Production(resource.id.clone()));
+            recorded.rates[i] = value(&Statistic::Rate(resource.id.clone()));
+        }
+        for (slot, score) in recorded.scores.iter_mut().zip(self.scores()) {
+            *slot = value(&Statistic::Score(score.clone()));
+        }
         if let Some(tally) = self.tally(player) {
-            tally.recorded.push(Recorded { time, values });
+            tally.recorded.push(recorded);
         }
     }
 
@@ -580,7 +650,13 @@ digest!(Tally {
     since
 });
 
-digest!(Recorded { time, values });
+digest!(Recorded {
+    produced,
+    counts,
+    rates,
+    hero_inventory,
+    scores
+});
 
 digest!(Favorites { tallies, first });
 
@@ -962,8 +1038,7 @@ mod tests {
         assert_eq!(of(&w, 2), rate);
         run(&mut w, 31.0);
         assert!((of(&w, 2) - (50.0 + rate)).abs() < 0.1);
-        let times: Vec<f32> = w.tallies[&1].recorded.iter().map(|r| r.time).collect();
-        assert_eq!(times, [0.0, 60.0]);
+        assert_eq!(w.recordings(1).len(), 2);
     }
 
     #[test]
@@ -972,9 +1047,9 @@ mod tests {
         run(&mut w, 30.0);
         w.over = true;
         run(&mut w, 1.0);
-        assert_eq!(w.tallies[&1].recorded.len(), 1);
+        assert_eq!(w.recordings(1).len(), 1);
         w.record_leaving();
-        assert_eq!(w.tallies[&1].recorded.len(), 2);
+        assert_eq!(w.recordings(1).len(), 2);
         assert!((of(&w, 2) - (2.0 * of(&w, 0) + of(&w, 1))).abs() < 0.1);
     }
 
@@ -987,7 +1062,7 @@ mod tests {
             .map(|r| (Id::from(r), Statistic::Rate(r.into())))
             .to_vec();
         w.start_score();
-        let recorded = &w.tallies[&1].recorded[0].values;
+        let recorded = &w.recordings(1)[0];
         // Cut to the most there can be.
         let values: Vec<f32> = recorded.iter().map(|&(_, v)| v).collect();
         assert_eq!(values, [20.0, 1.0]);

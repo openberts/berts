@@ -49,7 +49,7 @@ share and where they differ.
 
 > [!NOTE]
 > That paper also describes how the original's computer players work inside, so it's a source for
-> the specs and [not one to code from](../CONTRIBUTING.md#clean-room).
+> the specs and [not one to code from](../CONTRIBUTING.md#when-the-specs-fall-short).
 
 ## After it
 

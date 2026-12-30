@@ -60,10 +60,10 @@ pub(super) fn spawn(
         let at = widget.bounds(Rect::SCREEN);
         let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
         commands.entity(column).insert(List);
-        let width = laid::items(widget, at).width();
+        let items = laid::items(widget, at);
         for child in &widget.children {
             if child.name == LINE {
-                commands.insert_resource(line_look(child, width, kit));
+                commands.insert_resource(line_look(child, items, kit));
             } else {
                 windows::close(&mut commands, window, (child, at), PANEL, kit);
             }
@@ -71,13 +71,13 @@ pub(super) fn spawn(
     });
 }
 
-/// How `line` draws each technology, in a list `width` across.
-fn line_look(line: &Widget, width: f32, kit: &mut Kit) -> Lines {
+/// How `line` draws each technology, in a list over `items`.
+fn line_look(line: &Widget, items: Rect, kit: &mut Kit) -> Lines {
     let row = Rect {
         left: 0.0,
         top: 0.0,
-        right: width,
-        bottom: laid::ROW,
+        right: items.width(),
+        bottom: line.bounds(items).height(),
     };
     let icon = line.child(LINE_ICON).map_or(row, |i| i.bounds(row));
     let name = line.child(LINE_NAME).and_then(|name| {

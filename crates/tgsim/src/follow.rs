@@ -266,8 +266,7 @@ impl World {
                         false => 0.0,
                     };
                     let gap = (distance(here, to) - self.lone_soft(r) - thing).max(0.0);
-                    let off = distance(headed, to);
-                    if off * off > PURSUIT_DRIFT * gap * gap {
+                    if distance(headed, to) > PURSUIT_DRIFT * gap {
                         self.send(r, to, facing);
                     }
                 }

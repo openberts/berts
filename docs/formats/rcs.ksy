@@ -55,9 +55,9 @@ types:
         valid: 0
       - id: state
         type: u4
-        enum: mission_state
+        enum: mission_progress
 enums:
-  mission_state:
+  mission_progress:
     0: open
     1: locked
     2: complete

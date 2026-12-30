@@ -159,6 +159,16 @@ text = '''A team setup worked out more than one way is listed once, where the or
 see = ["crates/tghost/src/presets.rs"]
 
 [[group.divergence]]
+id = "button-words"
+title = "Words on buttons and in message boxes' fields"
+kind = "presentation"
+plays-out = "same"
+rules = ["message-boxes#art", "interface#text-from-top", "interface#pressed-client"]
+text = '''Under the original interface, the words on buttons and what's typed in a message box's number box are centred up and down, and a button's words stay put while it's held, where the original sets them at offsets its layouts give.'''
+why = '''The original's offsets leave the words out of place at many window sizes.'''
+see = ["crates/tgclient/src/hud/original/laid.rs#says", "crates/tgclient/src/hud/original/widgets.rs#edit_box"]
+
+[[group.divergence]]
 id = "original-interface"
 title = "The original's interface"
 kind = "presentation"
@@ -166,12 +176,12 @@ plays-out = "same"
 rules = ["interface#aspect-ratio", "interface#layout-stretch", "interface#other-window-sizes", "interface#small-bold-line-height"]
 option = "Interface"
 text = '''
-The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins, and with it the main menu, the options, a campaign mission's debriefing and the score screen, drawn from their own layouts; the other menus stay ours. Each is kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches it to fill the screen.
+The original's own in-match interface can be chosen instead, drawn from its layouts and its nations' skins, and with it the main menu, the options, the campaign screen and its Load dialog, a campaign mission's debriefing and the score screen, drawn from their own layouts; the other menus stay ours. Each is kept at the layouts' 4:3 shape, as large as fits the window and centred between black bars, where the original stretches it to fill the screen.
 Text in a Windows face the data names but doesn't hold, such as Arial, is drawn in a stand-in of the same metrics from this project's data, so its glyphs differ a little in shape and hinting.
 The main menu leaves out the buttons for what this project doesn't have there (Editor, Film, Credits and Updates), greys out Internet, and shows this project's version in place of the original's. It also has a badge that links to this project's page, with the version beside it, which K2's has in the corner. AA's is drawn without its developer's and publisher's logos and copyright line, and has the badge where the publisher's logo was.
 The options leave out what this project doesn't have (the graphics detail settings, what's for Internet play and AA's World War II tab), and give what the original doesn't offer the look of what it does: Window, Anti-aliasing, Interface Scale and Interface on the Video page, and in AA the placing of structures, which its layout hides.
 '''
-see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/menu/original.rs", "crates/tgclient/src/options/original.rs", "data/aa/Modern/menus.tgi", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
+see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/menu/original.rs", "crates/tgclient/src/options/original.rs", "crates/tgclient/src/campaigns/original.rs", "data/aa/Modern/menus.tgi", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
 
 [[group.divergence]]
 id = "company-editor-captain"
@@ -430,6 +440,15 @@ text = '''Winning a campaign's last mission goes to its debriefing, where the or
 see = ["crates/tgclient/src/campaigns.rs"]
 
 [[group.divergence]]
+id = "selected-mission-in-view"
+title = "The selected mission in view"
+kind = "fix"
+plays-out = "same"
+rules = ["interface#list-box-scroll-to-selected"]
+text = '''The original interface's lists open scrolled as far as it takes to show what's selected, such as the campaign screen's mission. The first time the original's holds more than fit it scrolls by one row at most, which can leave the selected one out of view.'''
+see = ["crates/tgclient/src/hud/original/list_box.rs#first_shown"]
+
+[[group.divergence]]
 id = "save-film"
 title = "Save Film after a match"
 kind = "omission"
@@ -488,6 +507,27 @@ plays-out = "same-on-stock"
 rules = ["computer-players#learning-age-weight"]
 text = '''A computer player weighs its notes by its current mood's `recruit_scale_over_duration` and `cv_scale_over_duration`. The original reads them once from the first mood that needs them and keeps those values for every computer player until the program closes. Every shipped mood has the same values, so stock data plays out the same either way.'''
 see = ["crates/tgsim/src/computer/learning.rs"]
+
+[[group]]
+title = "Saved games"
+
+[[group.divergence]]
+id = "loaded-favourite-enemies"
+title = "Favourite enemies through a saved game"
+kind = "fix"
+plays-out = "same"
+rules = ["scoring#enemy-tallies-after-load"]
+text = '''Loading a save keeps every tally a side's favourite enemy is chosen from. The original loses those of the sides after it in the map's order, so the first side has no favourite enemy until its next unit kill or loss.'''
+see = ["crates/tgsim/src/scoring/saved.rs#resume_scores"]
+
+[[group.divergence]]
+id = "loaded-unfinished-buildings"
+title = "Unfinished buildings through a saved game"
+kind = "fix"
+plays-out = "differs"
+rules = ["scoring#owned-after-load"]
+text = '''The statistics of what a side owns leave out buildings that aren't finished, in a loaded match as in any other. The original counts those a save holds as it loads, and never takes off one that's lost before it's finished.'''
+see = ["crates/tgsim/src/scoring.rs#owned"]
 
 [[group]]
 title = "Multiplayer"

@@ -2302,6 +2302,8 @@ pub struct UVars {
     pub ui_color_option_invalid: Option<[f32; 3]>,
     /// What marks the key for something in its name.
     pub ui_color_highlight: Option<[f32; 3]>,
+    /// What a cutscene's name is drawn in on the campaign screen.
+    pub ui_color_campaign_cutscene: Option<[f32; 3]>,
     /// What tints the icon of a property a side holds, such as a
     /// technology.
     pub ui_color_property_technology: Option<[f32; 3]>,
@@ -2388,6 +2390,8 @@ pub struct AVars {
     pub ui_use_pause_button: Option<bool>,
     pub ui_show_faction_experience: Option<bool>,
     pub ui_floaters_display_end_cap: Option<bool>,
+    /// Whether the campaign screen's globe turns.
+    pub ui_choose_campaign_use_bink: Option<bool>,
     /// How many favourite designs a player keeps for each kind of
     /// settlement, and the rows they're shown in.
     pub favorites_max: Option<usize>,
@@ -2512,6 +2516,9 @@ pub struct AVars {
 pub struct Interface {
     /// The music it asks for when shown; none leaves what's playing.
     pub interface_music: Option<Id>,
+    /// What a mission's debriefing asks for, won or not.
+    pub victory_music: Option<Id>,
+    pub defeat_music: Option<Id>,
 }
 
 /// One of the resources sides earn and spend.

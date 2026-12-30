@@ -132,9 +132,13 @@ impl Builder {
     /// Writes the model as version 4.2.2.0, which names each object's type
     /// in front of it instead of in a table.
     fn finish_netimmerse(&self, roots: &[usize]) -> Vec<u8> {
+        self.finish_netimmerse_as(NETIMMERSE_VERSION, roots)
+    }
+
+    fn finish_netimmerse_as(&self, version: u32, roots: &[usize]) -> Vec<u8> {
         let mut out = Bytes::new()
-            .raw(b"NetImmerse File Format, Version 4.2.2.0\n")
-            .u32(NETIMMERSE_VERSION)
+            .raw(b"NetImmerse File Format, Version 4.2\n")
+            .u32(version)
             .u32(self.objects.len() as u32);
         for (t, body) in &self.objects {
             out = out.string(self.types[*t as usize]).raw(&body.0);
@@ -1287,6 +1291,65 @@ fn steps_over_controllers() {
     );
 }
 
+/// The data of a mesh of two vertices with two shapes, the first without
+/// keys.
+fn morph_data() -> Bytes {
+    Bytes::new()
+        .u32(2)
+        .u32(2)
+        .u8(1)
+        .u32(0)
+        .u32(0)
+        .floats(&[0.0; 6])
+        .linear_keys(2, &[0.0, 0.0, 1.0, 1.0])
+        .floats(&[1.0; 6])
+}
+
+/// That the controllers of `nif` at `at` are kept as unread ones.
+fn assert_steps_over(nif: &Nif, at: &[usize]) {
+    assert!(nif.incomplete.is_none(), "stops at {:?}", nif.incomplete);
+    for &i in at {
+        assert!(
+            matches!(&nif.objects[i], Object::Controller(c) if c.kind == ControllerKind::Unread && c.target == Some(0)),
+            "object {i}"
+        );
+    }
+}
+
+#[test]
+fn steps_over_what_no_reader_uses() {
+    let mut b = Builder::new();
+    b.add("NiNode", Scene::new("root").node(&[]));
+    b.add("NiShadeProperty", named(None).u16(0));
+    b.add("NiUVController", time_controller(0).u16(0).obj(3));
+    let slide = Bytes::new()
+        .u32(0)
+        .linear_keys(2, &[0.0, 0.0, 1.0, -1.0])
+        .u32(0)
+        .u32(0);
+    b.add("NiUVData", slide);
+    b.add(
+        "NiGeomMorpherController",
+        time_controller(0).u16(0).obj(5).u8(0),
+    );
+    b.add("NiMorphData", morph_data());
+    for kind in ["NiPSysEmitterDeclinationCtlr", "NiPSysEmitterLifeSpanCtlr"] {
+        b.add(kind, time_controller(0).string("Emitter").no_obj());
+    }
+    let nif = Nif::parse(&b.finish(&[0])).unwrap();
+    assert_steps_over(&nif, &[2, 4, 6, 7]);
+}
+
+#[test]
+fn steps_over_netimmerse_morphs() {
+    let mut b = Builder::new();
+    b.add("NiNode", Scene::new("root").netimmerse_node(&[]));
+    b.add("NiGeomMorpherController", time_controller(0).obj(2).u8(0));
+    b.add("NiMorphData", morph_data());
+    let nif = Nif::parse(&b.finish_netimmerse(&[0])).unwrap();
+    assert_steps_over(&nif, &[1]);
+}
+
 #[test]
 fn reads_texture_controllers() {
     let mut b = Builder::new();
@@ -1660,6 +1723,45 @@ fn reads_animation_sequences() {
     let keyframes = nif.get_as::<Keyframes>(ctlr.data).unwrap();
     let t = keyframes.apply(&Transform::IDENTITY, 0.75);
     assert_eq!(t.translation, [1.5, 0.0, 0.0]);
+}
+
+#[test]
+fn reads_netimmerse_sequences() {
+    let mut b = Builder::new();
+    let sequence = Bytes::new()
+        .string("BeastRiderIdle")
+        .string("")
+        .obj(1)
+        .u32(1)
+        .string("Bip02")
+        .obj(2);
+    b.add("NiSequence", sequence);
+    let text = Bytes::new()
+        .no_obj()
+        .u32(0)
+        .u32(1)
+        .floats(&[1.0])
+        .string("end");
+    b.add("NiTextKeyExtraData", text);
+    let ctlr = Bytes::new()
+        .no_obj()
+        .u16(8)
+        .floats(&[1.0, 0.0, 0.0, 1.0])
+        .no_obj()
+        .no_obj();
+    b.add("NiKeyframeController", ctlr);
+
+    for version in [NETIMMERSE_VERSION, OLD_NETIMMERSE_VERSION] {
+        let nif = Nif::parse(&b.finish_netimmerse_as(version, &[0])).unwrap();
+        assert!(nif.incomplete.is_none());
+        let seq = nif.get_as::<Sequence>(nif.roots[0]).unwrap();
+        assert_eq!(seq.name, "BeastRiderIdle");
+        assert_eq!(seq.accumulation_root, "");
+        assert_eq!(seq.blocks[0].target, "Bip02");
+        assert!(nif.get_as::<Controller>(seq.blocks[0].controller).is_some());
+        let text = nif.get_as::<TextKeys>(seq.text_keys).unwrap();
+        assert_eq!(text.keys[0].text, "end");
+    }
 }
 
 #[test]

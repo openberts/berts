@@ -1,5 +1,5 @@
 subject = "Campaigns"
-summary = '''AA's scripted campaigns (Tutorial, Allies, Axis), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map, which is in [World War II campaign](world-war.toml). What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
+summary = '''The scripted campaigns (AA's Tutorial, Allies and Axis; Kohan II's Tutorial and Kings of War), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, missions that are scenes, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map, which is in [World War II campaign](world-war.toml). What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
 checked = ["aa"]
 
 [[topic]]
@@ -8,17 +8,26 @@ title = "The campaigns and their missions"
 [[topic.rule]]
 id = "campaign-list"
 tags = ["code", "data"]
-text = '''`Campaign/campaign_aa.tgi` lists the campaigns in the order the screen shows them, each with its missions in the order they're played ("missions are listed in the linear progression order", `Templates/template_campaign.tgi`).'''
+checked = ["aa", "k2"]
+text = '''Campaigns are ordinary data: a game has those in the files its index lists name ([data](data.toml#index-lists)), in no fixed folder. AA's list names `Campaign/*.tgi`, which is `campaign_aa.tgi`; Kohan II's names `Campaigns/*.tgi`, which is `basic_tutorial_k2.tgi` then `campaign_k2.tgi`. Neither names the other's folder or any subfolder. The campaign screen shows the campaigns in the order they load (Kohan II's Tutorial, then Kings of War), each with its missions in the order they're played ("missions are listed in the linear progression order", `Templates/template_campaign.tgi`).'''
+
+[[topic.rule]]
+id = "campaign-paths"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''A path in a campaign's file (`map`, `cinematic`, `complete_texture`, `incomplete_texture`, `preview_texture`, `loading_texture_left`, `loading_texture_right`) is relative to the folder that file is in, or to the data's root if it starts with `/`. So Kohan II's `UI/Game/Campaign/KowTutorialIcon.png` is `Campaigns/UI/Game/Campaign/KowTutorialIcon.png`, and AA's `allies/Allies01Left.png` would be `Campaign/allies/Allies01Left.png`.'''
 
 [[topic.rule]]
 id = "mission-type"
 tags = ["code", "data"]
-text = '''A mission is one of three kinds (`mission_type`): `PLAYABLE`, a map played to a win or a loss; `CINEMATIC`, a video (`cinematic`, a `.bik`); `CUTSCENE`, a map that plays itself. AA ships only the first two: the Allies and Axis campaigns open with a video and have videos between missions (D-Day, Berlin, London, Moscow) and after the last one (the victory video).'''
+checked = ["aa", "k2"]
+text = '''A mission is one of three kinds (`mission_type`): `PLAYABLE`, a map played to a win or a loss; `CINEMATIC`, a video (`cinematic`, a `.bik`); `CUTSCENE`, a map that plays itself ([below](#cutscene-missions)). AA ships only the first two: the Allies and Axis campaigns open with a video and have videos between missions (D-Day, Berlin, London, Moscow) and after the last one (the victory video). Kohan II has no videos: each of Kings of War's five chapters opens with a `CUTSCENE` (`kow_c1cutscene` to `kow_c5cutscene`), and everything else is `PLAYABLE`.'''
 
 [[topic.rule]]
 id = "unused-mission-fields"
 tags = ["code", "data"]
-text = '''`cinematic_intro`, `cinematic_outro` and `preview_texture` are read but none of AA's missions or the screen uses them ("preview_texture is archaic").'''
+checked = ["aa", "k2"]
+text = '''`cinematic_intro`, `cinematic_outro` and `preview_texture` are read but no shipped mission or screen uses them ("preview_texture is archaic"). Kohan II's missions all name a `preview_texture`, of files it doesn't ship, to no effect.'''
 
 [[topic]]
 title = "The campaign screen"
@@ -31,42 +40,100 @@ text = '''The Campaign button of the single-player menu opens the campaign scree
 [[topic.rule]]
 id = "campaign-buttons"
 tags = ["code", "data"]
-text = '''Down the left, a button for each campaign: its name, and its `complete_texture` once every mission in it is complete, its `incomplete_texture` until then. The campaign last chosen is selected on arrival; the first time, the first campaign (the Tutorial). The choice is kept as the campaign's id in the user preferences file, `User/Preferences.rup` in the user folder, which the game writes when it exits.'''
+checked = ["aa", "k2"]
+text = '''Down the left, a button for each campaign: its name, and its `complete_texture` once every mission in it is complete, its `incomplete_texture` until then (Kohan II's campaigns name the same picture for both). The campaign last chosen is selected on arrival; the first time, the first campaign (the Tutorial in both games). The choice is kept as the campaign's id in the user preferences file, `User/Preferences.rup` in the user folder, which the game writes when it exits.'''
+
+[[topic.rule]]
+id = "campaign-button-places"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The buttons are stacked from the top left of `CampaignButtonsViewport` with no gap between them, each as big as `CampaignButton`'s `[View]`: 257 by 129 in AA, so at 28 across and 88, 217 and 346 down; 470 by 214 in Kohan II, so at 21 across and 52 and 266 down. The viewport's scroll bar, in its last 20 units, shows only when the buttons together are taller than the viewport, which the stock campaigns' never are (AA's three come to exactly its 387).'''
+
+[[topic.rule]]
+id = "campaign-button-contents"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+`CampaignButtonDecalLabel` lies over the whole button: its own `[View]` isn't used, so its `Decal` (the picture) and `Label` (the name) are placed from the button's top left. Both names are white, in the `medium` font.
+
+| Within the button | AA | Kohan II |
+|---|---|---|
+| Picture (left, top, width, height) | 32, 42, 192, 34 | 60, 63, 88, 88 |
+| Name | centred across the button, its line starting 20 down | left-justified from 236, 100, cut off at the button's right edge |
+
+The picture is stretched to its area whatever its own size: AA's are 194 wide and 34 to 38 tall, Kohan II's are the area's size already.
+'''
+
+[[topic.rule]]
+id = "campaign-button-states"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+A campaign is chosen as the left button goes down on it, not on release, so a button is never seen held but not yet selected, and Kohan II's `CampaignButtonPressed` never shows.
+- AA draws `CampaignButtonUnselected`, `CampaignButtonFocused` under the pointer, `CampaignButtonSelected`, and `CampaignButtonSelectedFocused` when selected and under the pointer. The name and picture never move.
+- Kohan II draws `CampaignButtonUnfocused`, `CampaignButtonFocused` under the pointer, and `CampaignButtonSelected` whether the pointer is on it or not. The name and picture sit 4 right and 4 down for as long as the campaign is selected, not only while the button is held.
+'''
 
 [[topic.rule]]
 id = "mission-list"
 tags = ["code"]
-text = '''In the middle, the selected campaign's missions, by `name`, in order. Only missions that have been opened are listed: a fresh campaign shows just its first mission, and the list grows by one each time the newest is completed (see Progress).'''
+checked = ["aa", "k2"]
+text = '''In the middle, the selected campaign's missions, by `name`, in order. Only missions that have been opened are listed: a fresh campaign shows just its first mission, and the list grows by one each time the newest is completed (see Progress). A row is the name alone: no description, objectives or picture shows anywhere on the screen.'''
+
+[[topic.rule]]
+id = "mission-list-look"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+The missions are in a [list box](interface.toml#list-boxes), `MissionListbox`, whose height the layout fixes, so its `num_visible_items` (26 in AA, 23 in Kohan II) isn't how many show.
+
+| | AA | Kohan II |
+|---|---|---|
+| List (left, top, width, height) | 329, 82, 622, 520 | 553, 124, 410, 347 |
+| First row's top | 92 | 134 |
+| Rows of 20 that fit | 25 | 16 |
+| Names' left | 347 | 571 |
+| Marks, from left to right | 337 to 926 | 561 to 938 |
+
+Names are in the `medium` font, left-justified, each starting at its row's top. A name keeps its [colour](#mission-name-colour) selected or not. The scroll bar takes the list's last 20 units, and shows once more missions are open than fit: never in AA, whose longest campaigns have 16 missions, and from the 17th of Kings of War's 30.
+'''
 
 [[topic.rule]]
 id = "mission-name-colour"
 tags = ["code", "data"]
-text = '''A mission's name is drawn in the campaign's `complete_color` once it's complete (stock 0, 0.75, 0, a green) and `incomplete_color` until then (stock white); a `CUTSCENE` mission's always in the interface's cutscene colour.'''
+checked = ["aa", "k2"]
+text = '''A mission's name is drawn in the campaign's `complete_color` once it's complete (stock 0, 0.75, 0, a green) and `incomplete_color` until then (stock white); a `CUTSCENE` mission's is always in the user setting `UIColorCampaignCutscene` (stock 0, 1, 0, a brighter green), complete or not.'''
 
 [[topic.rule]]
 id = "mission-selection"
-tags = ["code"]
-text = '''On arrival and on choosing a campaign, the first open mission that isn't complete is selected. When every mission is complete nothing is selected and there's no Play button until the player picks one.'''
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''On arrival and on choosing a campaign, the first open mission that isn't complete is selected. When every mission is complete nothing is selected and there's no Play button until the player picks one: its place is left empty. The list then scrolls as [any list box's does](interface.toml#list-box-scroll-to-selected) to bring the selected mission into view.'''
 
 [[topic.rule]]
 id = "difficulty-dropdown"
-tags = ["code", "data"]
-text = '''Beneath the list, a Difficulty dropdown (Easy, Normal, Hard; below).'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Beneath the list, a Difficulty dropdown of the game's difficulty levels ([below](#campaign-difficulty)): AA's at 804, 624, 159 by 20, Kohan II's at 716, 483, 119 by 20. It looks and opens as [every dropdown](interface.toml#dropdowns) does, AA's list opening over the Back button. AA's layout asks for 171, but the panel it's in is wider than the mission panel around that, and is [cut](interface.toml#cut-to-parent) at the mission panel's right edge, 963: the arrow and the list end there.'''
 
 [[topic.rule]]
 id = "play-replay"
-tags = ["code", "data"]
-text = '''Buttons along the bottom: Play, Load, Back. Play reads "Play" either way, but it's a different button for a mission not yet complete (play on) and a complete one (replay); they differ only in what follows a video (below).'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Buttons: Play, Load, Back (along the bottom in AA, down the lower right in Kohan II). There are two Play buttons in the same place, one for a mission not yet complete (play on) and one for a complete one (replay); AA labels both "Play", Kohan II the second "Replay". They differ only in what follows a video or a cutscene (below). With no mission selected neither shows. All are the menus' own buttons, `MenuPushButtonWidget`, as on the main menu. Enter plays the selected mission either way, without the [question about another campaign](#dependent-campaign-ids), and Esc is Back. Double-clicking a mission does what clicking Play does, that question included.'''
 
 [[topic.rule]]
 id = "dependent-campaign-ids"
 tags = ["code", "data"]
-text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Yes plays and turns the warning off for good: the setting `UICampaignConfirmDependentCampaign` (on by default, `UVars.tgi`) is switched off and kept in the user settings file, `User/UVars.tgi` in the user folder, written when the game exits (`flag UICampaignConfirmDependentCampaign = false`). No stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started.'''
+only = ["aa"]
+checked = ["aa", "k2"]
+text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Ok plays and turns the warning off for good: the setting `UICampaignConfirmDependentCampaign` (on by default, `UVars.tgi`) is switched off and kept in the user settings file, `User/UVars.tgi` in the user folder, written when the game exits (`flag UICampaignConfirmDependentCampaign = false`). Cancel stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started. Kohan II's campaigns name no other, so it never asks.'''
 
 [[topic.rule]]
 id = "load-and-back"
-tags = ["code", "data"]
-text = '''Load opens the saved-game list for campaign saves (below). Back returns to the single-player menu.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Load opens the saved-game list for campaign saves ([dialog](file-dialogs.toml)), with the campaign screen still drawn behind it. Back returns to the single-player menu.'''
 
 [[topic]]
 title = "Progress"
@@ -74,37 +141,44 @@ title = "Progress"
 [[topic.rule]]
 id = "mission-states"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Each mission of a campaign is locked, open or complete. A fresh campaign has its first mission open and the rest locked.'''
 
 [[topic.rule]]
 id = "completing-mission"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Completing a mission marks it complete and opens the one after it. Only the newest can open a new one: completing an already complete mission again changes nothing.'''
 
 [[topic.rule]]
 id = "what-completes-mission"
 tags = ["code"]
-text = '''A playable mission is completed by winning it: the player's side has won (outcome won) when the player leaves the match. A video is completed by being watched (see Videos). Losing, or leaving before the outcome is decided, completes nothing.'''
+checked = ["aa", "k2"]
+text = '''A playable mission is completed by winning it: the player's side has won (outcome won) when the player leaves the match. A video is completed by being watched (see Videos), a cutscene by ending in any way ([below](#cutscene-completes)). Losing a playable mission, or leaving it before the outcome is decided, completes nothing.'''
 
 [[topic.rule]]
 id = "completion-on-leaving"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Completion is recorded when the player leaves the match for the debriefing, not at the moment of winning.'''
 
 [[topic.rule]]
 id = "campaign-complete"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''The campaign is complete once its last mission is.'''
 
 [[topic.rule]]
 id = "linear-progress"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Progress is linear: the player can play the open mission or replay any complete one, but can't jump ahead to a locked one.'''
 
 [[topic.rule]]
 id = "complete-campaign-key"
 tags = ["code", "data"]
-text = '''A hidden key on the campaign screen, Alt+Shift+A (`CampaignComplete` in `Localization/Hotkeys/hotkeys_custom.txt`), marks every mission of the selected campaign complete and the campaign complete, and writes the progress file.'''
+checked = ["aa", "k2"]
+text = '''A hidden key on the campaign screen, Alt+Shift+A in AA and Ctrl+Shift+C in Kohan II (`CampaignComplete` in `Localization/Hotkeys/hotkeys_custom.txt`), marks every mission of the selected campaign complete and the campaign complete, and writes the progress file.'''
 
 [[topic]]
 title = "Difficulty"
@@ -112,17 +186,19 @@ title = "Difficulty"
 [[topic.rule]]
 id = "campaign-difficulty"
 tags = ["code", "data"]
-text = '''The Difficulty dropdown sets the campaign's difficulty: Easy, Normal or Hard (`Game/difficulty_level.tgi`, ids `easy`, `medium`, `hard`). Each campaign keeps its own; a fresh one starts at Normal, the `DifficultyLevel` world rule's default.'''
+checked = ["aa", "k2"]
+text = '''The Difficulty dropdown sets the campaign's difficulty, one of the levels in `Game/difficulty_level.tgi`, shown by `name`: in AA Easy, Normal and Hard (ids `easy`, `medium`, `hard`), in Kohan II Normal and Hard (ids `easy`, `hard`). Each campaign keeps its own; a fresh one starts at the `DifficultyLevel` world rule's default, which is `MEDIUM` in AA and `EASY` in Kohan II, so Normal in both.'''
 
 [[topic.rule]]
 id = "difficultylevel-rule"
 tags = ["code"]
+checked = ["aa", "k2"]
 text = '''Every mission of the campaign is launched at that difficulty: it becomes the match's `DifficultyLevel` world rule.'''
 
 [[topic.rule]]
 id = "difficulty-only-in-triggers"
 tags = ["code", "data"]
-text = '''That rule changes nothing by itself: no handicap, no change to the computer players. It matters only where a map's triggers test it (`difficulty_compare_difficulty`, in [triggers](triggers.toml)).'''
+text = '''That rule changes nothing by itself: no handicap, no change to the computer players. It matters only where a map's triggers test it (`difficulty_compare_difficulty`, in [triggers](triggers.toml)). Each of Kohan II's 25 playable Kings of War missions has one trigger that tests for `hard`; its cutscenes and tutorials have none.'''
 
 [[topic.rule]]
 id = "difficulty-saved-with-progress"
@@ -186,7 +262,7 @@ id = "video-end"
 tags = ["code"]
 text = '''
 When it ends it counts as watched and is marked complete, and then:
-- chosen with Play (not yet complete): the next mission starts at once, straight to its loading screen, so the Allies intro leads into El Alamein; a video that is the campaign's last returns to the menus;
+- chosen with Play (not yet complete): the next mission starts at once, straight to its loading screen, so the Allies intro leads into El Alamein; a video that is the campaign's last goes back to the campaign screen;
 - chosen with replay (already complete): back to the campaign screen.
 '''
 
@@ -196,42 +272,100 @@ tags = ["code"]
 text = '''The same goes for a video reached by Next Mission from a debriefing: it plays, then the mission after it starts.'''
 
 [[topic]]
-title = "Menu background video"
-intro = '''The video that plays behind the campaign screen and other menu screens, and the campaign screen's small globe. Neither is a full-screen video in the sense of Videos above: the pointer stays, Esc does nothing to them, and no other sound is paused.'''
+title = "Cutscene missions"
+only = ["k2"]
+checked = ["aa", "k2"]
+intro = '''A `CUTSCENE` mission is a map whose header's `map_type` is 1 ([saved games](saved-games.toml#save-kinds)). It's launched, loaded and run as any mission's map is, and its triggers play the scene. Only Kohan II's campaigns have any, but AA would play one the same way.'''
+
+[[topic.rule]]
+id = "cutscene-loading"
+tags = ["code", "data"]
+text = '''It has the same loading screen as a playable mission ([below](#loading-screen)) and waits for Continue in the same way, whether it was chosen on the campaign screen or follows another mission.'''
+
+[[topic.rule]]
+id = "cutscene-sides"
+tags = ["code", "data"]
+text = '''Sides are set up as in any mission ([below](#who-plays-which-side)): the player has `kingdom_0` in all five and sees the map as that side does, and the others get computer players by the same rule. Those never do anything of their own while cutscene mode is on ([triggers](triggers.toml#cutscene-mode)), and the scenes' triggers also switch some of them off.'''
+
+[[topic.rule]]
+id = "cutscene-plays"
+tags = ["data"]
+text = '''The shipped five fade to black as they start, switch cutscene mode on (at once in chapter 5, after a quarter of a second in 2 and 3, half a second in 4 and 8 seconds in 1) and never switch it off. The last trigger of the scene is `kingdom_mission_won` for `kingdom_0`.'''
+
+[[topic.rule]]
+id = "cutscene-ends"
+tags = ["code"]
+text = '''
+A cutscene mission ends, at once and with no "Mission Won" or "Mission Lost" box, on the first of:
+- the player's side winning or losing, whether or not cutscene mode is on;
+- Esc while cutscene mode is on. In a playable map that hurries the scene on ([triggers](triggers.toml#cutscene-mode)); here it ends the mission;
+- the player leaving from the game menu, which Esc opens before cutscene mode is on (so in practice only in the first 8 seconds of chapter 1's).
+'''
+
+[[topic.rule]]
+id = "cutscene-completes"
+tags = ["code"]
+text = '''However it ends, it counts as completed: a skipped or abandoned one, or one the player's side lost, just as one that played out.'''
+
+[[topic.rule]]
+id = "cutscene-what-follows"
+tags = ["code"]
+text = '''
+It never reaches the debriefing or the score screen. As after a [video](#video-end):
+- chosen with Play, or reached by Next Mission from a debriefing (already complete or not): the next mission starts at once, straight to its loading screen;
+- chosen with Replay on the campaign screen: back to the campaign screen.
+'''
+
+[[topic]]
+title = "Menu background"
+intro = '''What's behind the campaign screen and other menu screens (a video in AA, a 3D scene in Kohan II), and AA's campaign screen's small globe. Neither video is a full-screen video in the sense of Videos above: the pointer stays, Esc does nothing to them, and no other sound is paused.'''
 
 [[topic.rule]]
 id = "menu-background-screens"
 tags = ["code", "data"]
-text = '''A menu screen with `show_menu_background = true` has the menu background video behind it: in AA the main menu, the campaign screen, the film list, profiles, login and the online lobby (the server browser; not the custom game lobby). It's one background shared by all of them (`MenuBackground` in `UI/Menus/menu_background.tgi`, its video only when `use_bink = true`, as stock): moving from one such screen to another leaves it playing on undisturbed, and it's taken away when a screen without it opens, such as a match.'''
+text = '''A menu screen with `show_menu_background = true` has the menu background behind it: in AA the main menu, the campaign screen, the film list, profiles, login and the online lobby (the server browser; not the custom game lobby); in Kohan II the main menu, the campaign screen, the film list, login, the online lobby and the custom game lobby. It's one background shared by all of them (`MenuBackground` in `UI/Menus/menu_background.tgi`): moving from one such screen to another leaves it running on undisturbed, and it's taken away when a screen without it opens, such as a match. With `use_bink = true`, as in AA, it's a video.'''
+
+[[topic.rule]]
+id = "menu-background-scene"
+tags = ["game", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''Kohan II has `use_bink = false` and shows a 3D scene instead, the model `/Special/MenuBackground/MainMenuBackground.nif` seen through its own camera `SceneCamera`: a cloaked figure by a dead tree, and a green beam over a lake. It fills the whole screen, the campaign screen included, whose buttons and mission list are drawn straight over it. The game's logo shows over it on the main menu alone (`show_logo_and_build_stamp`).'''
 
 [[topic.rule]]
 id = "menu-background-videos"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''The videos are `IntroCinematic`'s `VideoResource` list, in order: `/Video/MainMenu/` `USAIntroMovie.bik`, `JPNIntroMovie.bik`, `GERIntroMovie.bik`, `RUSIntroMovie.bik`, `GBRIntroMovie.bik`, a nation's parade each. The ones played are `Video.rwd`'s: 512 × 384, 10 seconds each (24 fps; Russia's 30), with a stereo sound track. `Data.rwd` holds one-frame, silent files of the same names, which `Video.rwd` overrides, being mounted after it.'''
 
 [[topic.rule]]
 id = "menu-background-choice"
 tags = ["code", "game"]
+only = ["aa"]
 text = '''Each time the background appears (the first menu after starting the game, coming back from a match, or from a screen without it), one of the videos is picked at random, each equally likely, and starts from its beginning. Nothing about the player decides it: not the profile, nor a nation chosen before. So it can change between visits to the menus, but never while the player moves between screens that keep it.'''
 
 [[topic.rule]]
 id = "menu-background-sequence"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''When a video ends, the next in the list follows straight on, wrapping from the last to the first (USA, Japan, Germany, Russia, Britain, USA…), so the background runs through all five in turn, for as long as it's shown, from wherever the random pick started. `repeating_video = true` is what keeps it going; without it the background would stop after one video. An entry with no file named is skipped.'''
 
 [[topic.rule]]
 id = "menu-background-sound"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''Each video's own sound plays along with the menu music, which carries on: neither pauses the other. Its volume follows Main × Music like any video's ([video-volume](#video-volume)).'''
 
 [[topic.rule]]
 id = "menu-background-framing"
 tags = ["code", "game", "data"]
+only = ["aa"]
 text = '''The video fills the whole screen, stretched to it as full-screen videos are ([video-shape](#video-shape)), and is drawn behind everything the screen has. It's seen only where the screen's own artwork lets it through. On the campaign screen that's the mission list's window alone (316, 72, 656 × 546 in the layout): its centre is dark grey (33, 33, 35) at about 57% opacity (alpha 145 of 255), so the video shows through darkened, with the mission names over it; all the rest of the screen is opaque. The window shows the part of the full-screen picture that lies behind it, not the whole video shrunk into it.'''
 
 [[topic.rule]]
 id = "campaign-globe"
 tags = ["code", "game", "data"]
+only = ["aa"]
 text = '''The campaign screen's small globe, `ChooseCampaignGlobeBink` in `choose_campaign.tgi`, is shown when the AVar `UIChooseCampaignUseBink` is true (as stock). It plays `/Video/MainMenu/AAGlobeSmall.bik` (40 × 40, 24 fps, about 17 seconds, no sound) at 496, 9, 33 × 33 in the layout, stretched to fit. Being its list's only video, it loops on itself with `repeating_video`, starting from its first frame each time the campaign screen opens. It sits in the logo at the top centre, as its globe.'''
 
 [[topic]]
@@ -240,12 +374,14 @@ title = "Who plays which side"
 [[topic.rule]]
 id = "map-decides-sides"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''There's no lobby. The map decides everything about the sides: their nations, generals, colours, teams, which are independent, what each starts with.'''
 
 [[topic.rule]]
 id = "player-side"
 tags = ["code", "data"]
-text = '''The player plays the one side the map's header names as the local human player: `kingdom_0` in most missions, `kingdom_3` in Allies 5 (Monte Cassino) and Axis 6 (Kursk), `kingdom_1` in Axis 4 (Stalingrad).'''
+checked = ["aa", "k2"]
+text = '''The player plays the one side the map's header names as the local human player: `kingdom_0` in all of Kohan II's and most of AA's, in AA `kingdom_3` in Allies 5 (Monte Cassino) and Axis 6 (Kursk), `kingdom_1` in Axis 4 (Stalingrad).'''
 
 [[topic.rule]]
 id = "computer-sides"
@@ -279,7 +415,8 @@ title = "Loading screen"
 [[topic.rule]]
 id = "loading-screen-contents"
 tags = ["code", "game", "data"]
-text = '''A campaign mission's loading screen (`UI/Loading/loading_screen.tgi`) shows the map's name and description (MAP_HEADER) and the mission's two pictures, `loading_texture_left` and `loading_texture_right`. It lists no objectives ([loading-screen-no-objectives](#loading-screen-no-objectives)). Single-player, so play waits for Continue ([multiplayer](multiplayer.toml#loading)).'''
+checked = ["aa", "k2"]
+text = '''A campaign mission's loading screen (`UI/Loading/loading_screen.tgi`) shows the map's name and description (MAP_HEADER) and two pictures, the mission's `loading_texture_left` and `loading_texture_right` if it has them ([loading-picture-fallback](#loading-picture-fallback)). It lists no objectives ([loading-screen-no-objectives](#loading-screen-no-objectives)). Single-player, so play waits for Continue ([multiplayer](multiplayer.toml#loading)).'''
 
 [[topic.rule]]
 id = "loading-screen-no-objectives"
@@ -290,12 +427,14 @@ quirk = '''The layout has an `ObjectivesList` (objective icons, a scrolling list
 [[topic.rule]]
 id = "loading-picture-paths"
 tags = ["code", "data"]
-text = '''The pictures are relative to `Campaign/`. A `%s` in the path stands for a folder named after the screen width; when there's no such file the `%s/` part is dropped, so `allies/%s/Allies01Left.png` is `Campaign/allies/Allies01Left.png`, the only copy AA ships.'''
+only = ["aa"]
+text = '''In a loading picture's path ([campaign-paths](#campaign-paths)) a `%s` stands for a folder named after the screen width; when there's no such file the `%s/` part is dropped, so `allies/%s/Allies01Left.png` is `Campaign/allies/Allies01Left.png`, the only copy AA ships.'''
 
 [[topic.rule]]
 id = "loading-picture-fallback"
-tags = ["code"]
-text = '''A mission without both pictures shows the ones any other match would: the player's nation's, or failing that the loading screen's own ([match start](match-start.toml#loading-pictures)).'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''A mission without both pictures shows the ones any other match would: the player's nation's, or failing that the loading screen's own ([match start](match-start.toml#loading-pictures)). None of Kohan II's missions, cutscenes included, names any, so each shows the pictures of the nation its map gives the player's side: every Kohan II nation names a pair, such as `Nations/Human/SplashScreenLeft.tga` and `SplashScreenRight.tga`.'''
 
 [[topic]]
 title = "Debriefing"
@@ -303,6 +442,7 @@ title = "Debriefing"
 [[topic.rule]]
 id = "debriefing-entry"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''Leaving a playable mission (End Mission, or Abort Mission before the end; see [outcome](outcome.toml#when-the-match-is-over)) goes to the debriefing (`UI/Menus/debriefing.tgi`): the campaign's name, its `debriefing_success` text if the player's side won or `debriefing_failure` if not (lost, or left still playing), the side's primary and secondary objectives ([objectives](objectives.toml#mission-debrief)), and victory or defeat music ([music](music.toml)).'''
 
 [[topic.rule]]
@@ -313,17 +453,20 @@ text = '''Only a scripted campaign's missions have a debriefing. Every other mat
 [[topic.rule]]
 id = "debriefing-title"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''The label at the top left (`MissionNameLabel`) shows the campaign's `name`, the one its button on the campaign screen shows ("Axis Campaign", "Tutorial"), not the mission's. It replaces the layout's own text ("Mission Name").'''
 
 [[topic.rule]]
 id = "debriefing-backdrop"
 tags = ["code", "data"]
-text = '''The four backdrop pictures (`TopLeftMissionStatusDecal` and the rest) show the screen's `decal_*_won` set (`BackgroundSuccessTile*`) after a win and its `decal_*_lost` set (`BackgroundFailedTile*`) otherwise, a loss or an abort alike, each corner's picture in its own decal. The textures the decals name in the layout (`BackgroundFailed*.png`, which AA doesn't ship) are always replaced, so never looked for.'''
+checked = ["aa", "k2"]
+text = '''The four backdrop pictures (`TopLeftMissionStatusDecal` and the rest) show the screen's `decal_*_won` set (`BackgroundSuccessTile*`; Kohan II's `TopLeftWon.tga` and the rest) after a win and its `decal_*_lost` set (`BackgroundFailedTile*`; `TopLeftLost.tga`) otherwise, a loss or an abort alike, each corner's picture in its own decal. The textures the decals name in the layout (in AA `BackgroundFailed*.png`, which it doesn't ship) are always replaced, so never looked for.'''
 
 [[topic.rule]]
 id = "debriefing-status-text"
 tags = ["code", "data"]
-text = '''The mission status box (`MissionStatusLabel`) holds the success or failure text in place of the layout's "Mission Status", whatever the text is: an empty one leaves the box blank. Every playable mission AA ships has both texts; only its videos' entries are empty, and they never reach the debriefing.'''
+checked = ["aa", "k2"]
+text = '''The mission status box (`MissionStatusLabel`) holds the success or failure text in place of the layout's "Mission Status", whatever the text is: an empty one leaves the box blank. Every playable mission has both texts: Kohan II's name no `debriefing_failure`, so all show the template's, "You have failed to complete all of the primary objectives for this mission." Only videos' and cutscenes' entries are empty, and they never reach the debriefing.'''
 
 [[topic.rule]]
 id = "debriefing-scrolling"
@@ -337,13 +480,14 @@ The status box and the two objective boxes each scroll their contents in a viewp
 [[topic.rule]]
 id = "debriefing-buttons"
 tags = ["code", "data"]
+checked = ["aa", "k2"]
 text = '''
 Its buttons, each at its own place in the layout whatever else is shown:
-- Next Mission, shown only when this mission is complete and isn't the campaign's last, and otherwise hidden, never greyed: plays the next one (a video plays first if the next is one). So it shows after a win, and after a loss on a mission already won before;
+- Next Mission, shown only when this mission is complete and isn't the campaign's last, and otherwise hidden, never greyed: plays the next one, a video or cutscene included. So it shows after a win, and after a loss on a mission already won before;
 - Replay Mission: plays this mission again;
 - Score: the score screen;
 - Save Film: saves the recording of the match, shown only when there's one to keep ([multiplayer](multiplayer.toml#save-film));
-- Exit: leaves for the menus.
+- Exit: back to the campaign screen.
 
 Replay Mission, Score and Exit are always shown and enabled. A hidden button leaves its place empty: the others don't move up.
 '''
@@ -356,7 +500,15 @@ text = '''The labels and panels are drawn in the layout's order, later over earl
 [[topic.rule]]
 id = "is-final-mission"
 tags = ["code", "data", "guess"]
+only = ["aa"]
 text = '''A mission with `is_final_mission = true` (Allies 12, Okinawa; Axis 12, Hawaii), once won, is marked complete and skips the debriefing: the game cuts to the credits. The victory video after it is then open on the campaign screen.'''
+
+[[topic.rule]]
+id = "last-mission-without-final"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''No Kohan II mission sets `is_final_mission`. Winning a campaign's last (`kow_c5m25`, or the second tutorial) goes to the usual debriefing, with no Next Mission, and completes the campaign; no credits play.'''
 
 [[topic]]
 title = "What carries over"
@@ -364,7 +516,8 @@ title = "What carries over"
 [[topic.rule]]
 id = "nothing-carries-over"
 tags = ["code"]
-text = '''Nothing but progress: each mission starts from its map alone. No generals' levels, experience, units, money or technologies carry from one mission to the next.'''
+checked = ["aa", "k2"]
+text = '''Nothing but progress: each mission starts from its map alone. No generals' or heroes' levels, experience, units, money or technologies carry from one mission to the next.'''
 
 [[topic.rule]]
 id = "progress-file"
@@ -417,7 +570,7 @@ id = "progress-file-kohan2"
 tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
-text = '''Kohan II keeps its campaigns' progress the same way, in the same folder, file name and layout. Its difficulty levels are only Easy (0) and Hard (1).'''
+text = '''Kohan II keeps its campaigns' progress the same way, in the same folder, file name and layout. Its difficulty levels are only `easy` (0, shown as Normal) and `hard` (1).'''
 
 [[topic.rule]]
 id = "campaign-saves"
@@ -469,16 +622,6 @@ Nothing in the triggers shows the German base (Corps HQ at (23, 113), ammo depot
 '''
 
 [[open]]
-q = '''Where exactly Exit from the debriefing, and the end of a campaign's last video, land: the campaign screen or the main menu.'''
-by = "analysis"
-asked = 2026-11-21
-
-[[open]]
 q = '''What follows the credits after a final mission: the victory video, or the menus.'''
-by = "analysis"
-asked = 2026-11-21
-
-[[open]]
-q = '''What the campaign screen's mission list shows besides names, if anything (a description, the objectives).'''
 by = "analysis"
 asked = 2026-11-21

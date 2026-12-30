@@ -25,22 +25,19 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 - Each game plays like the original: the same rules giving the same results. Anywhere it looks or
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
-- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make.
+- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make. Even new games should be possible through the same engine.
 - Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [driving the game](docs/driving.md),
   [history of the engine](docs/history.md).
 
 ## Axis and Allies
 
 <p>
-<a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu"></a>
-<a href="docs/screenshots/stalingrad.jpg"><img src="docs/screenshots/stalingrad.jpg" width="32%" alt="A match on the Stalingrad map"></a>
-<a href="docs/screenshots/el-alamein.jpg"><img src="docs/screenshots/el-alamein.jpg" width="32%" alt="Tanks fighting on the El Alamein map"></a>
-<a href="docs/screenshots/berlin.jpg"><img src="docs/screenshots/berlin.jpg" width="32%" alt="Japan's corps HQ on the Fall of Berlin map, under the original interface"></a>
-<a href="docs/screenshots/normandy.jpg"><img src="docs/screenshots/normandy.jpg" width="32%" alt="A match on the Normandy map"></a>
-<a href="docs/screenshots/pearl-harbor.jpg"><img src="docs/screenshots/pearl-harbor.jpg" width="32%" alt="Battleships and a carrier in Pearl Harbor"></a>
-<a href="docs/screenshots/okinawa.jpg"><img src="docs/screenshots/okinawa.jpg" width="32%" alt="A town on the Okinawa map"></a>
-<a href="docs/screenshots/lobby.jpg"><img src="docs/screenshots/lobby.jpg" width="32%" alt="A custom game's lobby, with each side's nation chosen"></a>
-<a href="docs/screenshots/berlin-editor.jpg"><img src="docs/screenshots/berlin-editor.jpg" width="32%" alt="The Berlin map in tgeditor, with a window open on an object"></a>
+<a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu, under the original interface"></a>
+<a href="docs/screenshots/missions/allies01_el_alamein.jpg"><img src="docs/screenshots/missions/allies01_el_alamein.jpg" width="32%" alt="British mechanized infantry fighting beside the captured oil refinery on the El Alamein map"></a>
+<a href="docs/screenshots/missions/allies02_guadalcanal.jpg"><img src="docs/screenshots/missions/allies02_guadalcanal.jpg" width="32%" alt="American infantry storming the Japanese base on the Guadalcanal map"></a>
+<a href="docs/screenshots/missions/axis01_crete.jpg"><img src="docs/screenshots/missions/axis01_crete.jpg" width="32%" alt="German airborne infantry storming the port of Suda on the Crete map"></a>
+<a href="docs/screenshots/missions/(2v2)Berlin.jpg"><img src="docs/screenshots/missions/(2v2)Berlin.jpg" width="32%" alt="An atomic bomb landing on a Russian base on the Fall of Berlin map"></a>
+<a href="docs/screenshots/paratroopers.jpg"><img src="docs/screenshots/paratroopers.jpg" width="32%" alt="Paratroopers dropping beside a captured city in the second tutorial, under the original interface"></a>
 </p>
 
 |  | Status |
@@ -57,7 +54,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 ## Kohan II
 
 <p>
-<a href="docs/screenshots/k2-main-menu.jpg"><img src="docs/screenshots/k2-main-menu.jpg" width="32%" alt="K2's main menu"></a>
+<a href="docs/screenshots/k2-main-menu.jpg"><img src="docs/screenshots/k2-main-menu.jpg" width="32%" alt="K2's main menu, under the original interface"></a>
 <a href="docs/screenshots/k2-battleground.jpg"><img src="docs/screenshots/k2-battleground.jpg" width="32%" alt="A Drauga village at the start of a match on the Battleground map"></a>
 <a href="docs/screenshots/k2-skirmish.jpg"><img src="docs/screenshots/k2-skirmish.jpg" width="32%" alt="Drauga and Gauri companies fighting on the Battleground map"></a>
 </p>
@@ -70,7 +67,10 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Running
 
-You need Rust, and on Linux the system packages listed in the
+[Releases](https://github.com/rowanseymour/aak2/releases) have builds to download for
+Windows, macOS and Linux, each with a `PLAYING.txt` that says how to start.
+
+To build it yourself you need Rust, and on Linux the system packages listed in the
 [editor's README](crates/tgeditor/README.md). `run.sh` builds and runs the game or the
 map editor, given the folder your copy of the game is installed in:
 

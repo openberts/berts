@@ -9,6 +9,7 @@ use bevy::audio::Volume;
 use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, GameData, Id, MusicSettings};
 
+use crate::leaving::Debrief;
 use crate::sound::{Fades, Held, Sounds, Volumes, game_data};
 use crate::{Data, Loaded, Local, Screen, Sim, lobby};
 
@@ -167,6 +168,7 @@ pub struct MusicPlugin;
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::MainMenu), ask_for_menu)
+            .add_systems(OnEnter(Screen::Debriefing), ask_for_debriefing)
             .add_systems(OnEnter(Screen::Loading), read_ahead)
             .add_systems(OnEnter(Screen::Match), |mut commands: Commands| {
                 commands.insert_resource(MatchMusicDue)
@@ -189,6 +191,20 @@ pub struct Ducked;
 fn ask_for_menu(mut music: ResMut<Music>) {
     if let Some(menu) = music.settings.menu.clone() {
         music.ask(&menu);
+    }
+}
+
+/// Asks for the debriefing's music, by how the mission came out
+/// ([music#debriefing-music]).
+///
+/// [music#debriefing-music]: ../../../docs/spec/music.toml
+fn ask_for_debriefing(mut music: ResMut<Music>, debrief: Res<Debrief>) {
+    let asked = match debrief.won {
+        true => music.settings.victory.clone(),
+        false => music.settings.defeat.clone(),
+    };
+    if let Some(asked) = asked {
+        music.ask(&asked);
     }
 }
 
@@ -414,6 +430,8 @@ pub(crate) mod tests {
             silent: Id::from("music_silent"),
             observer: None,
             menu: None,
+            victory: None,
+            defeat: None,
             duck_volume: 0.5,
             duck_time: 1.0,
             recover_after: 2.0,
@@ -487,6 +505,26 @@ pub(crate) mod tests {
         });
         music.ask(&Id::from("b"));
         assert_eq!(music.asked, None);
+    }
+
+    #[test]
+    fn the_debriefing_asks_for_its_music_by_the_outcome_if_it_has_any() {
+        let asked = |settings, won| {
+            let mut app = App::new();
+            app.insert_resource(Music::with(settings))
+                .insert_resource(Debrief::came_out(won))
+                .add_systems(Update, ask_for_debriefing);
+            app.update();
+            app.world().resource::<Music>().asked.clone()
+        };
+        let given = MusicSettings {
+            victory: Some(Id::from("win")),
+            defeat: Some(Id::from("loss")),
+            ..settings()
+        };
+        assert_eq!(asked(given.clone(), true), Some(Id::from("win")));
+        assert_eq!(asked(given, false), Some(Id::from("loss")));
+        assert_eq!(asked(settings(), true), None);
     }
 
     #[test]

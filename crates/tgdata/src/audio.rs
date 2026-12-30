@@ -68,6 +68,10 @@ pub struct MusicSettings {
     pub observer: Option<Id>,
     /// What the main menu asks for.
     pub menu: Option<Id>,
+    /// What a mission's debriefing asks for, won or not; none leaves what's
+    /// playing.
+    pub victory: Option<Id>,
+    pub defeat: Option<Id>,
     /// What music falls to while audio that fades it plays, as a fraction
     /// of its level.
     pub duck_volume: f32,
@@ -226,20 +230,26 @@ impl GameData {
     pub fn music_settings(&self) -> MusicSettings {
         let var = |of: fn(&defs::AVars) -> Option<f32>, or: f32| self.avar(of).unwrap_or(or);
         let id = |of: fn(&defs::AVars) -> Option<Id>| self.avar(of);
-        let menu = (self.parsed("UI/Menus/main.tgi")).and_then(|parsed| {
-            let block = parsed.root.blocks_of("MainMenuInterface").next()?;
+        let screen = |file: &str, kind: &str| {
+            let parsed = self.parsed(file)?;
+            let block = parsed.root.blocks_of(kind).next()?;
             logged(
-                "UI/Menus/main.tgi",
+                file,
                 block,
                 crate::reads::decode::<defs::Interface>(block, None),
-            )?
-            .interface_music
-        });
+            )
+        };
+        let menu = screen("UI/Menus/main.tgi", "MainMenuInterface");
+        let debriefing = screen("UI/Menus/debriefing.tgi", "DebriefingInterface");
+        let (victory, defeat) =
+            debriefing.map_or((None, None), |d| (d.victory_music, d.defeat_music));
         MusicSettings {
             silent: id(|v| v.audio_music_silent.clone())
                 .unwrap_or_else(|| Id::from("music_silent")),
             observer: id(|v| v.observer_game_music.clone()),
-            menu,
+            menu: menu.and_then(|m| m.interface_music),
+            victory: crate::not_null(victory),
+            defeat: crate::not_null(defeat),
             duck_volume: var(|v| v.audio_fade_volume, 0.5),
             duck_time: var(|v| v.audio_fade_time, 1.0),
             recover_after: var(|v| v.audio_recover_from_fade_time, 2.0),
@@ -641,6 +651,28 @@ mod tests {
 
     use super::*;
     use crate::combat::fighter;
+
+    #[test]
+    fn the_debriefings_music_is_what_its_screen_names() {
+        let read = |name: &str, victory: &str| {
+            let screen = format!(
+                "[DebriefingInterface Inherit=MenuInterface]\n{{\n\
+                 \tstring victory_music = {victory}\n\tstring defeat_music = null\n}}\n"
+            );
+            let files = [
+                ("Data.rwd", ""),
+                ("startup/autoexec.txt", "adddepot data/\n"),
+                ("data/UI/Menus/debriefing.tgi", &screen),
+            ];
+            let dir = crate::tests::folder(name, &files);
+            let settings = GameData::open(&dir).unwrap().music_settings();
+            let _ = std::fs::remove_dir_all(dir);
+            (settings.victory, settings.defeat)
+        };
+        let win = Some(Id::from("win_music"));
+        assert_eq!(read("debriefing-music", "win_music"), (win, None));
+        assert_eq!(read("debriefing-silent", "null"), (None, None));
+    }
 
     #[test]
     fn audio_takes_schema_defaults_and_finds_its_files() {

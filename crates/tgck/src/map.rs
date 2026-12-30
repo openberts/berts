@@ -42,7 +42,7 @@ pub use flight::{
     FlightStates, Fly, Guard, Home, Landing, Layout, Recon, Sortie, TakeOff, Transport,
 };
 pub use header::{
-    KingdomSetup, MapHeader, Player, Rule, RuleValue, TeamSetup, WorldCreator, WorldParameters,
+    KingdomSetup, MapHeader, Player, Rule, RuleValue, SideSetup, TeamSetup, WorldCreator,
     WorldRules,
 };
 pub use mind::{

@@ -24,7 +24,7 @@ text = '''Saves go under the user folder (`Documents/A&A/data/`): skirmish and o
 [[topic.rule]]
 id = "save-header"
 tags = ["code", "game"]
-text = '''A save's MAP_HEADER is the played map's, with these changed: `map_type` as above; `saved`, the time it was saved; `campaign`, the campaign's id, and `campaign_mission`, the mission's position in that campaign's list counting videos (El Alamein, after the Allies' opening video, is 1), both empty and -1 outside a scripted campaign; `checksum` 0. `name` and `description` keep the map's string ids, but the title text written with `name` (`name_text`) is the name the game was saved under, without folder or extension ("skirm-01" for `Save/skirm-01.RSG`; "Battle of El Alamein" only when saved under that name), and stays so if the file is renamed later; the description text stays the map's. `path` stays the map's own path (`Maps/Campaign/allies01_el_alamein.RMP`), which the Load dialog shows as where the save came from.'''
+text = '''A save's MAP_HEADER is the played map's, with these changed: `map_type` as above; `saved`, the time it was saved; `campaign`, the campaign's id, and `campaign_mission`, the mission's position in that campaign's list counting videos (El Alamein, after the Allies' opening video, is 1), both empty and -1 outside a scripted campaign; `file_check`, its check number, 0. `name` and `description` keep the map's string ids, but the title text written with `name` (`name_text`) is the name the game was saved under, without folder or extension ("skirm-01" for `Save/skirm-01.RSG`; "Battle of El Alamein" only when saved under that name), and stays so if the file is renamed later; the description text stays the map's. `path` stays the map's own path (`Maps/Campaign/allies01_el_alamein.RMP`), which the Load dialog shows as where the save came from.'''
 
 [[topic]]
 title = "What a save holds that a map doesn't"
@@ -183,7 +183,7 @@ title = "What loading keeps and what it makes again"
 [[topic.rule]]
 id = "load-not-redone"
 tags = ["code"]
-text = '''Loading a save sets nothing up as a new match does: the lobby's sides, nations and teams aren't applied, placeholders aren't replaced ([match start](match-start.toml#saved-games-not-redone)), starting stockpiles aren't given, and triggers that already ran (opening messages, cutscenes) don't run again, their state being saved with them. The match counts as already started, and a side that has no score snapshot yet gets one at once.'''
+text = '''Loading a save sets nothing up as a new match does: the lobby's sides, nations and teams aren't applied, placeholders aren't replaced ([match start](match-start.toml#saved-games-not-redone)), starting stockpiles aren't given, and triggers that already ran (opening messages, cutscenes) don't run again, their state being saved with them. The match counts as already started, and a side that has no score snapshot yet gets one at once. What becomes of each side's statistics is in [scoring](scoring.toml#statistics-carry-on).'''
 
 [[topic.rule]]
 id = "load-made-again"
@@ -234,9 +234,9 @@ tags = ["code"]
 text = '''
 Each side's stockpile and technologies are loaded as saved, and nothing that sets up a new match's sides is applied again. The following are only used when a new match starts, so loading ignores them even though the save still holds them:
 - the starting stockpile (`use_default_stockpile`, the Money rule's amount);
-- `bonus_stockpile`;
+- `extra_stockpile`;
 - the handicap's extra resources and technologies;
-- `start_technologies`.
+- `opening_technologies`.
 
 The technologies a side has, whether researched, captured or given, are saved in a list of their own and loaded as they are.
 '''
@@ -353,7 +353,7 @@ What a save writes for a shell, as AA's own saves do:
 - **Components**: `components` and `template_components` both have exactly bits 1 and 22: the projectile and its sight (below).
 - **Head**: `created_at` is the time fired, `position` where it is now, and `facing` (0, −1, 0). Scale is 1 and variation −1. The states are those of any new thing (AA writes bit 27). The trailer's main component is 1, the projectile, and the rest of the trailer is empty.
 - **Record**: the projectile record at version 4.
-- **Updatable**: an id of its own, and one entry in the every-tick queue: `periodic[0]`, its one slot, with argument 0. Without that entry the shell is never moved or landed after loading. It stays where it is for the rest of the match.
+- **Updatable**: an id of its own, and one entry in the every-tick queue: `repeating[0]`, its one slot, with argument 0. Without that entry the shell is never moved or landed after loading. It stays where it is for the rest of the match.
 '''
 
 [[topic.rule]]
@@ -362,7 +362,7 @@ tags = ["code", "game", "data"]
 text = '''
 The sight component (bit 22) comes from the `Projectile` template, which gives every shell a `detection_range` of 2. The shell sees that far round itself, for its own side. Its record holds nothing but its `updatable` and version 0.
 
-AA gives it an id of its own, with an entry in the 16-tick queue (`periodic[1]`). It needs neither: an `updatable` of −1 with no entry works too. The shell moves every tick, and its sight follows it each time it moves.
+AA gives it an id of its own, with an entry in the 16-tick queue (`repeating[1]`). It needs neither: an `updatable` of −1 with no entry works too. The shell moves every tick, and its sight follows it each time it moves.
 
 Leaving bit 22 out of both `components` and `template_components` also works: a fresh sight is made as the shell loads ([load-missing-components](#load-missing-components)).
 '''
@@ -484,9 +484,9 @@ tags = ["code", "game"]
 text = '''
 What a save writes for a plane in flight, as AA's own saves do:
 - **Thing**: the plane's actor, its head `position` where it is on its path and `facing` its heading, with thing flag bit 2 (value 4) set, as every plane an airfield sends out and every delivery plane has, so selection cycling passes over it.
-- **Mover** (bit 3): the main component, and its `updatable` an id of its own with one entry in the every-tick queue (`periodic[0]`, argument 0). That entry is what moves the plane: without it the plane hangs where it is for the rest of the match. An entry made in play isn't made again on loading.
+- **Mover** (bit 3): the main component, and its `updatable` an id of its own with one entry in the every-tick queue (`repeating[0]`, argument 0). That entry is what moves the plane: without it the plane hangs where it is for the rest of the match. An entry made in play isn't made again on loading.
 - **Plane** (bit 23): version 3; `low` set while taking off, landing, or from a run in until the turn away; its flight path as [load-plane-path](#load-plane-path) describes it, the pieces laid by the rules of [Flying a leg](airfields.toml#flying-a-leg) for the legs still to fly; `circling` as it is; the vec3 and the three sortie ids 0; `updatable` -1. `low` changes more than the drawing: it decides whether a leg laid next is added after the path or replaces it ([leg-path](airfields.toml#leg-path)), and whether the tests for a turn are made ([leg-behind](airfields.toml#leg-behind)).
-- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)); a plane not yet off the runway holds its job as a queued order ([save-plane-job](#save-plane-job)). The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. A `move` block in use holds the leg being flown, its first u1 set until the plane gets to the end of it; an attack holds the part of the pass it's in and the turn side ([load-plane-path-ends](#load-plane-path-ends)). An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
+- **Mind**: version 3, its `updatable` an id of its own with an entry in `one_off[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)); a plane not yet off the runway holds its job as a queued order ([save-plane-job](#save-plane-job)). The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. A `move` block in use holds the leg being flown, its first u1 set until the plane gets to the end of it; an attack holds the part of the pass it's in and the turn side ([load-plane-path-ends](#load-plane-path-ends)). An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
 - **Building**: its stock entry for the plane holds the plane's id; a plane waiting for the runway is in its `waiting` list, in turn order; `last_takeoff` the game time of the last take-off.
 
 A delivery plane from the map's edge has no home, no sortie and no stock entry: its `target` is 0.
@@ -672,11 +672,11 @@ A unit's mind needs its mover (bit 3) as well, though loading doesn't check it: 
 id = "load-updatable-ids"
 tags = ["code", "game", "guess"]
 text = '''
-UPDATABLES `count` sizes the table of updatable ids before any thing loads. Each component's `updatable` is -1 (not scheduled) or an id below `count` that no other component holds; anything else fails the load (the game's own check lets an id equal to `count` through and then writes past its table, so never write one). A `count` larger than needed is harmless.
+UPDATABLES `count` sizes the table of updatable ids before any thing loads. Each component's `updatable` is -1 (not scheduled) or an id below `count` that no other component holds; anything else fails the load (the game's own check lets an id equal to `count` through and then writes past its table, so never write one). A `count` larger than needed is harmless. Its queues are of two kinds: `one_off`, two rings whose entries fall due once, and `repeating`, three whose entries come round every 1, 16 and 80 ticks.
 
 Queue entries are checked against that table as the queues load. An id below -1 or above `count` fails the load. An entry naming -1, or an id that no loaded component holds, is quietly dropped, so entries for things left out of DYNAMIC_THINGS do no harm. The reverse isn't repaired: a component that holds an id but has no entry in any queue isn't updated after loading until something in play schedules it again. A thing that must carry on (a regiment moving, a building producing) needs its entries.
 
-Minds are the case that matters most. The game's own saves give every mind its own id and one entry in the second delayed queue (`delayed[1]`, 80 slots), whatever the mind is doing, at rest included: a (2v2)Berlin save with 120 minds has 120 entries there, spread over the ring. A mind with -1 or no entry never thinks after loading until something wakes it, so a regiment at rest doesn't take its queued orders or answer what happens around it. So write each mind an id and an entry in `delayed[1]`, in the slot after `current_slot`, so that it thinks again at once (the slot is a guess: the game's own entries fall all round the ring, as each mind last asked to be woken).
+Minds are the case that matters most. The game's own saves give every mind its own id and one entry in the second one-off queue (`one_off[1]`, 80 slots), whatever the mind is doing, at rest included: a (2v2)Berlin save with 120 minds has 120 entries there, spread over the ring. A mind with -1 or no entry never thinks after loading until something wakes it, so a regiment at rest doesn't take its queued orders or answer what happens around it. So write each mind an id and an entry in `one_off[1]`, in the slot after `current_slot`, so that it thinks again at once (the slot is a guess: the game's own entries fall all round the ring, as each mind last asked to be woken).
 '''
 
 [[topic.rule]]
@@ -708,12 +708,12 @@ OBJECTIVES only defines the objectives. Which a side has been given, and their s
 id = "save-world-fields"
 tags = ["code"]
 text = '''
-Besides the clock (`rng_seed`, `game_ticks`, the two game times) and MAP_HEADER's saved time, a save changes these from the map:
-- GWORLD `mission_state` must be 1 while the match is under way (2 once won). Left at the map's 0, the match behaves as if not started: sides aren't defeated for having nothing left, some game events aren't announced, and a building made later lays its ground as map setup does.
-- GWORLD `next_structure_queue_item_id` is the id the next queued item gets, so it should be above every queue item's id in the save.
+Besides the clock (`rng_seed`, the count of ticks run, the two game times) and MAP_HEADER's saved time, a save changes these from the map:
+- GWORLD `match_progress` must be 1 while the match is under way (2 once won). Left at the map's 0, the match behaves as if not started: sides aren't defeated for having nothing left, some game events aren't announced, and a building made later lays its ground as map setup does.
+- GWORLD `next_queued_id` is the id the next queued item gets, so it should be above every queue item's id in the save.
 - MISC_DATA holds what play has changed: names already handed out, the weather, the UI script listens, the countdown, and the speed to go back to after a cutscene. Each must be as it stood at the save.
 
-The match-started flag and the first score snapshot aren't saved: loading a save sets both ([load-not-redone](#load-not-redone)). Everything else in GWORLD (the editor's counters, `next_player_id`, `map_status`) stays as the map has it.
+The match-started flag and the first score snapshot aren't saved: loading a save sets both ([load-not-redone](#load-not-redone)). Everything else in GWORLD (the editor's counters, the id the next player gets, whether the map has been verified) stays as the map has it.
 '''
 
 [[topic.rule]]

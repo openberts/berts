@@ -14,7 +14,8 @@ text = '''The Save dialog is always `StagingFileSavedDialog` (`UI/Shared/staging
 [[topic.rule]]
 id = "place"
 tags = ["game", "data"]
-text = '''Each dialog is 839 by 637 with its top left at (98, 35). That's about centred across, but it sits near the top of the screen. Its panel is the shared gold-framed panel with a dark fill that lets what's behind show dimly through. Nothing else is drawn behind it: whatever screen it opened over stays up, so in a match that's the game menu over the match, not darkened further. Both titles are blank.'''
+checked = ["aa", "k2"]
+text = '''Each dialog is 839 by 637 with its top left at (98, 35) in AA, and 826 by 622 at (102.4, 76.8) in Kohan II. Its panel is the menus' (gold-framed with a dark fill in AA, blue in Kohan II), which lets what's behind show dimly through. Nothing else is drawn behind it: whatever screen it opened over stays up, not darkened further: in a match the game menu over the match, from the campaign screen that screen. Both titles are blank.'''
 
 [[topic]]
 title = "The list"
@@ -22,12 +23,19 @@ title = "The list"
 [[topic.rule]]
 id = "list-look"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
-The list's frame is 344 by 394 at (54, 53). Its entries start 19 in from the frame's left and 15 down, one 20-unit row each, in the `medium` font, white, left-justified. Seventeen fit.
+The entries are in a [list box](interface.toml#list-boxes) in a frame, 19 in from the frame's left and 15 down, reaching 95.6% of the way across it.
 
-The selected entry has a dark strip under it, bright along its top and bottom edges and fading out at its ends (`ListSelectedCenter`/`ListSelectedEnds`). The strip runs from 8 in from the row's left to 25 from its right. An unselected entry under the pointer gets the hover strip (`ListHighlightCenter`/`ListHighlightEnds`) in the same place.
+| | AA | Kohan II |
+|---|---|---|
+| Frame (left, top, width, height) | 54, 53, 344, 394 | 43, 38, 355, 459 |
+| Rows that fit | 17 | 20 |
+| List's height | 360 | 420 |
 
-A small scroll bar, 20 wide, runs down the frame's right side, with arrow buttons at each end; it shows when there are more entries than fit. Opening the dialog doesn't scroll the list to the selected entry, which can be out of view below.
+The first row starts 25 below the frame's top. Names are white, in the `medium` font, left-justified, 10 in from the list's left. The [marks](interface.toml#list-box-marks) on the selected entry and the one under the pointer start at the list's left edge here, not 8 in. The scroll bar is 20 wide, down the list's right side, and is hidden while every entry fits.
+
+Opening the dialog [scrolls to the selected entry](interface.toml#list-box-scroll-to-selected) only as any list box does, so it can be out of view below.
 '''
 
 [[topic]]
@@ -36,7 +44,7 @@ title = "The preview"
 [[topic.rule]]
 id = "preview-look"
 tags = ["game", "data"]
-text = '''The preview's frame is 369 by 443 at (421, 53). Its text starts 17 in from the frame's left and 9 down, in the `medium` font, white, left-justified. It holds the lines [saved-games](saved-games.toml#save-preview) lists, each label then its value at a tab. A player line isn't split at the tab: it's one text from the left, a gem (`ch_gem`, which the font draws as a narrow upright bar the height of a capital) in the side's colour, then the name ([saved-games](saved-games.toml#save-preview-players)). There's no picture of the map. With nothing selected it's empty, as the Save dialog is when it opens.'''
+text = '''The preview's frame is 369 by 443 at (421, 53) in AA, 376 by 458 at (411, 38) in Kohan II. Its text starts 17 in from the frame's left and 9 down, in the `medium` font, white, left-justified. It holds the lines [saved-games](saved-games.toml#save-preview) lists, each label then its value at a tab. A player line isn't split at the tab: it's one text from the left, a gem (`ch_gem`, which the font draws as a narrow upright bar the height of a capital) in the side's colour, then the name ([saved-games](saved-games.toml#save-preview-players)). There's no picture of the map. With nothing selected it's empty, as the Save dialog is when it opens.'''
 
 [[topic]]
 title = "The name box"
@@ -44,7 +52,7 @@ title = "The name box"
 [[topic.rule]]
 id = "name-box"
 tags = ["game", "data", "guess"]
-text = '''The name box is 344 by 27, with a thin gold border, at (54, 465) in the Load dialog and (54, 471) in the Save dialog. Its text sits at the left, white, the size of the list's entries. When opening or a click in the list fills the box, the whole text is highlighted in blue, with the cursor, a thin upright bar, just after it; typing then replaces it (the guess: replacing wasn't tried).'''
+text = '''The name box is 344 by 27, with a thin gold border, at (54, 465) in the Load dialog and (54, 471) in the Save dialog; in Kohan II it's 453 by 25 at (43, 506) in both. Its text sits at the left, white, the size of the list's entries. When opening or a click in the list fills the box, the whole text is highlighted in blue, with the cursor, a thin upright bar, just after it; typing then replaces it (the guess: replacing wasn't tried).'''
 
 [[topic]]
 title = "The buttons"
@@ -52,10 +60,11 @@ title = "The buttons"
 [[topic.rule]]
 id = "buttons"
 tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
-There are three buttons, each 182 by 46, along one row at y 538: Load (or Save) at x 241, Delete at x 423 and Cancel at x 605. They're the menus' gold buttons, with their words in the `large` font, centred, in white. There's no New Folder or Refresh.
+There are three buttons in a row: Load (or Save), Delete and Cancel. In AA each is 182 by 46, at y 538 and x 241, 423 and 605; in Kohan II 174 by 55, at y 541 and x 239, 428 and 621. They're the menus' buttons, with their words in the `large` font, centred, in white. There's no New Folder or Refresh.
 
-Delete is greyed only while the entry selected is the save of the game being played; with nothing selected it stays usable, and pressing it does nothing. Load and Save are never greyed: an unusable Load is refused with a message box instead ([saved-games](saved-games.toml#load-refusals)), and Save with an empty name does nothing. A greyed button keeps its picture (the plain one) and its words turn grey (60%).
+Delete is greyed while the entry selected is the save of the game being played, and, over Kohan II's campaign screen before any game has been played, while nothing is selected. Otherwise it's usable: with nothing selected in a match, pressing it does nothing. Load and Save are never greyed: an unusable Load is refused with a message box instead ([saved-games](saved-games.toml#load-refusals)), and Save with an empty name does nothing. A greyed button's words turn grey (60% in AA); AA's keeps its plain picture, Kohan II's has a grey one.
 '''
 
 [[topic.rule]]
@@ -64,6 +73,6 @@ tags = ["game"]
 text = '''Nothing else shows on either dialog: no description box, no notice and no world rules.'''
 
 [[open]]
-q = '''Is the list's scroll bar shown when every entry fits? Only a list longer than fits has been seen.'''
+q = '''Over a menu screen with nothing selected, is Delete greyed in AA too, and does it stay greyed after a game has been played or loaded in the same run? It's been seen greyed only in Kohan II before any game.'''
 by = "analysis"
-asked = 2026-12-14
+asked = 2026-12-30

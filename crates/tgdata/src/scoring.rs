@@ -149,6 +149,9 @@ macro_rules! counts {
         pub enum Count { $($variant),* }
 
         impl Count {
+            /// Every count, in the game's fixed order.
+            pub const ALL: &[Count] = &[$(Count::$variant),*];
+
             /// The count the data calls `id`, in any case.
             pub fn named(id: &Id) -> Option<Count> {
                 $(if id.as_str().eq_ignore_ascii_case($id) {

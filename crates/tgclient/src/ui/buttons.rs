@@ -1,6 +1,8 @@
 //! Buttons: what they're called, how they light, and their sounds.
 
 use bevy::picking::hover::Hovered;
+use std::time::Duration;
+
 use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
@@ -107,6 +109,24 @@ const PUSH: &str = "push_button";
 const OPEN: &str = "tiled_button";
 const TOGGLE: &str = "toggle_button";
 const SLIDER: &str = "slider_bar";
+
+/// How soon a second click on the same thing counts as a double-click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// The last thing clicked of some that can be double-clicked, and when.
+#[derive(Default)]
+pub struct LastClick<T>(Option<(T, Duration)>);
+
+impl<T: PartialEq> LastClick<T> {
+    /// Takes a click on `on` at `now`, and says whether it makes a
+    /// double-click.
+    pub fn again(&mut self, on: T, now: Duration) -> bool {
+        let last = self.0.as_ref();
+        let again = last.is_some_and(|(at, when)| *at == on && now - *when <= DOUBLE_CLICK);
+        self.0 = Some((on, now));
+        again
+    }
+}
 
 /// `name` for as long as the game runs, each name kept once: layouts name
 /// few sounds, and a [`Click`] is copied about freely.
@@ -364,5 +384,16 @@ mod tests {
     #[test]
     fn other_buttons_keep_their_own_frames() {
         assert_eq!(lit(true, false, false), Edge::Lit);
+    }
+
+    /// Two clicks on one thing, close together, make a double-click.
+    #[test]
+    fn a_double_click_is_two_on_one_thing_soon_enough() {
+        let at = Duration::from_millis;
+        let mut last = LastClick::default();
+        assert!(!last.again(1, at(0)));
+        assert!(!last.again(2, at(100)));
+        assert!(last.again(2, at(600)));
+        assert!(!last.again(2, at(1101)));
     }
 }

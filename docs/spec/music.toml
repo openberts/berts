@@ -159,12 +159,13 @@ text = '''The scenario editor is a `SilentInterface`: entering it fades the musi
 [[topic.rule]]
 id = "unused-menu-music"
 tags = ["code", "data"]
-text = '''`menu_background_music` is used only as the observers' match music (below). `win_interface_music` and `loss_interface_music` aren't used by the stock data: the debriefing screen's `victory_music` and `defeat_music` are both `null`, so after a match the match music plays on through the debriefing and scoring until the main menu replaces it.'''
+text = '''`menu_background_music` is used only as the observers' match music (below). In AA `win_interface_music` and `loss_interface_music` aren't used by the stock data: the debriefing screen's `victory_music` and `defeat_music` are both `null`, so after a match the match music plays on through the debriefing and scoring until the main menu replaces it.'''
 
 [[topic.rule]]
 id = "debriefing-music"
-tags = ["guess"]
-text = '''Given entries, the debriefing would play the victory one when the local player won and the defeat one otherwise.'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''Given entries, the debriefing plays the victory one when the player's side won and the defeat one otherwise. Kohan II's gives them: `win_interface_music` and `loss_interface_music`.'''
 
 [[topic]]
 title = "In a match"

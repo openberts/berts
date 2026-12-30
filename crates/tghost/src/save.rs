@@ -181,7 +181,7 @@ impl Saving<'_> {
         if header.campaign_mission.is_some() {
             header.campaign_mission = Some(mission);
         }
-        header.checksum = 0;
+        header.file_check = 0;
         // The rules the match was launched with, which loading goes by
         // ([saved-games#saved-world-rules]).
         //
@@ -207,14 +207,14 @@ impl Saving<'_> {
         header.players = listed(sides, local, &people, &computers, header.version);
         let players = &self.map.players;
         let copies = [
-            (&mut header.parameters, true),
-            (&mut header.creator.parameters, false),
+            (&mut header.sides, true),
+            (&mut header.creator.sides, false),
         ];
-        for (parameters, launched) in copies {
-            for team in &mut parameters.teams {
+        for (setup, launched) in copies {
+            for team in &mut setup.teams {
                 team.display_text = text.of(&team.display_name);
             }
-            for kingdom in &mut parameters.kingdoms {
+            for kingdom in &mut setup.kingdoms {
                 kingdom.display_text = text.of(&kingdom.display_name);
                 let Some(player) = players.iter().find(|p| p.name == kingdom.name) else {
                     continue;
@@ -266,17 +266,17 @@ impl Saving<'_> {
     /// [saved-games#load-clock-carries-on]: ../../../docs/spec/saved-games.toml
     fn clock(&self, file: &mut MapFile) {
         let world = &mut file.world;
-        world.game_ticks = self.world.steps as u32;
-        world.game_time_end = self.world.time;
-        world.game_time_begin = self.world.time - self.world.step();
+        world.ticks_run = self.world.steps as u32;
+        world.tick_ends_at = self.world.time;
+        world.tick_starts_at = self.world.time - self.world.step();
         world.rng_seed = self.world.random_state();
         // A map's 0 would load as a match not yet begun
         // ([saved-games#save-world-fields]).
-        world.mission_state = Some(if self.world.over { 2 } else { 1 });
+        world.match_progress = Some(if self.world.over { 2 } else { 1 });
     }
 
-    /// Each side's money, technologies, general, objectives, outcome and
-    /// regiment numbers ([saved-games#load-kingdom-stockpiles]).
+    /// Each side's money, technologies, general, objectives, outcome,
+    /// statistics and regiment numbers ([saved-games#load-kingdom-stockpiles]).
     ///
     /// [saved-games#load-kingdom-stockpiles]: ../../../docs/spec/saved-games.toml
     fn kingdoms(&self, file: &mut MapFile, text: &Text) {
@@ -338,6 +338,9 @@ impl Saving<'_> {
                 if kingdom.resigned.is_some() {
                     kingdom.resigned = Some(fate.resigned);
                 }
+            }
+            if let Some(stats) = world.saved_stats(id) {
+                kingdom.stats = Some(stats);
             }
             if kingdom.instance_numbers.is_some() {
                 let numbers = (world.numbers().iter()).filter(|((side, _), _)| *side == id);
@@ -1097,11 +1100,11 @@ impl Saving<'_> {
     fn shells(&self, file: &mut MapFile, mut saved: HashMap<u32, Thing>) {
         let world = self.world;
         let now = world.time;
-        let scheduled: HashSet<i32> = (file.updatables.periodic.iter().flatten())
+        let scheduled: HashSet<i32> = (file.updatables.repeating.iter().flatten())
             .flat_map(|q| q.slots.iter().flatten())
             .map(|u| u.updatable_id)
             .collect();
-        let Some([every_tick, ..]) = file.updatables.periodic.as_mut() else {
+        let Some([every_tick, ..]) = file.updatables.repeating.as_mut() else {
             return;
         };
         let Some(slot) = every_tick.slots.first_mut() else {
@@ -1470,19 +1473,19 @@ fn new_settlement() -> Settlement {
 }
 
 /// Gives every mind an updatable id of its own and an entry in the
-/// second delayed queue, due at its next slot, so that each thinks again
+/// second one-off queue, due at its next slot, so that each thinks again
 /// at once after loading, resting ones included
 /// ([saved-games#load-updatable-ids]).
 ///
 /// [saved-games#load-updatable-ids]: ../../../docs/spec/saved-games.toml
 fn schedule_minds(updatables: &mut Updatables, things: &mut [Thing]) {
-    let scheduled: HashSet<i32> = (updatables.delayed.iter())
-        .chain(updatables.periodic.iter().flatten())
+    let scheduled: HashSet<i32> = (updatables.one_off.iter())
+        .chain(updatables.repeating.iter().flatten())
         .flat_map(|q| q.slots.iter().flatten())
         .map(|u| u.updatable_id)
         .collect();
     let count = &mut updatables.count;
-    let queue = &mut updatables.delayed[1];
+    let queue = &mut updatables.one_off[1];
     if queue.slots.is_empty() {
         return;
     }
@@ -2005,7 +2008,7 @@ fn straight_path(from: [f32; 3], to: [f32; 3], speed: f32) -> FlightPath {
 ///
 /// [saved-games#save-plane]: ../../../docs/spec/saved-games.toml
 fn fly_planes(updatables: &mut Updatables, things: &mut [Thing]) {
-    let Some([every_tick, ..]) = updatables.periodic.as_mut() else {
+    let Some([every_tick, ..]) = updatables.repeating.as_mut() else {
         return;
     };
     let queued: HashSet<i32> = (every_tick.slots.iter().flatten())
@@ -2636,21 +2639,21 @@ mod tests {
         };
         let mut updatables = Updatables {
             count: 10,
-            delayed: [queue(5), queue(80)],
-            periodic: None,
+            one_off: [queue(5), queue(80)],
+            repeating: None,
         };
         let mut things = vec![regiment(&["man", "man"])];
         minds_together(&mut things[0], &templates());
         schedule_minds(&mut updatables, &mut things);
         assert_eq!(updatables.count, 13);
-        let mut due: Vec<i32> = (updatables.delayed[1].slots[0].iter())
+        let mut due: Vec<i32> = (updatables.one_off[1].slots[0].iter())
             .map(|u| u.updatable_id)
             .collect();
         due.sort();
         assert_eq!(due, [10, 11, 12]);
         // Once scheduled, a mind isn't scheduled again.
         schedule_minds(&mut updatables, &mut things);
-        assert_eq!(updatables.delayed[1].slots[0].len(), 3);
+        assert_eq!(updatables.one_off[1].slots[0].len(), 3);
     }
 
     #[test]

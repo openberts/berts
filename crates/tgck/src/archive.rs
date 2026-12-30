@@ -38,7 +38,7 @@ impl Entry {
     }
 }
 
-/// The archive's `Header` section; `source_check` is `None` when its version
+/// The archive's `Header` section; `release_number` is `None` when its version
 /// lacks it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Header {
@@ -46,7 +46,7 @@ pub struct Header {
     pub product: String,
     pub unknown: String,
     pub mod_name: String,
-    pub source_check: Option<u32>,
+    pub release_number: Option<u32>,
 }
 
 impl Header {
@@ -58,7 +58,7 @@ impl Header {
                 product: cur.string()?,
                 unknown: cur.string()?,
                 mod_name: cur.string()?,
-                source_check: cur.optional(version >= 2, Cursor::u32)?,
+                release_number: cur.optional(version >= 2, Cursor::u32)?,
             })
         })
     }
@@ -183,7 +183,7 @@ mod tests {
             (header.unknown.as_str(), header.mod_name.as_str()),
             ("", "")
         );
-        assert_eq!(header.source_check, Some(0));
+        assert_eq!(header.release_number, Some(0));
         let e = ar.find("b/TWO.bin").unwrap().clone();
         assert_eq!(ar.read(&e).unwrap(), b"\x00\x01\x02");
         assert_eq!(ar.read(&ar.entries[0].clone()).unwrap(), b"hello");

@@ -34,6 +34,7 @@ mod game_menu;
 mod groups;
 pub(crate) mod laid;
 pub(crate) mod lettering;
+pub(crate) mod list_box;
 mod messages;
 mod object;
 mod objectives;
@@ -177,7 +178,6 @@ impl Plugin for OriginalHudPlugin {
                         chat::list.run_if(resource_exists::<crate::Orders>),
                     )
                         .after(crate::chat::tell),
-                    file_dialog::show_rows,
                     file_dialog::fill_preview
                         .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
                     (
@@ -538,11 +538,12 @@ const GRID_ICON: &str = "ActionButtonsButtonDecal";
 const ICON_INSET: &str = "action_button_unpressed_client_";
 const ICON_INSET_PRESSED: &str = "action_button_pressed_client_";
 
-/// One step from the screen to a picture: into a child's bounds, or moved
-/// by an offset.
+/// One step from the screen to a picture: into a child's bounds, cut to
+/// what they're in or not, or moved by an offset.
 #[derive(Clone, Copy)]
 enum Step {
     Into(Bounds),
+    Uncut(Bounds),
     By([f32; 2]),
 }
 
@@ -813,6 +814,7 @@ fn key_colour(game: &tgdata::GameData) -> Color {
 fn reach(chain: &[Step]) -> Rect {
     chain.iter().fold(Rect::SCREEN, |within, step| match *step {
         Step::Into(b) => b.place(within),
+        Step::Uncut(b) => b.uncut(within),
         Step::By([x, y]) => moved(within, x, y),
     })
 }
@@ -1660,7 +1662,7 @@ impl Drawing<'_> {
 mod tests {
     use bevy::asset::RenderAssetUsages;
     use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    use tgdata::widgets::Bounds;
+    use tgdata::widgets::{Bounds, Edge};
 
     use super::*;
 
@@ -1681,6 +1683,20 @@ mod tests {
         let image = cleared(&image, [2.0, 1.0, 10.0, 10.0]).unwrap();
         let alphas: Vec<u8> = (image.data.unwrap().chunks(4)).map(|t| t[3]).collect();
         assert_eq!(alphas, [9, 9, 9, 9, 9, 9, 0, 0, 9, 9, 0, 0]);
+    }
+
+    /// AA's ammunition, whose layout runs far below the resource bar.
+    #[test]
+    fn a_step_into_bounds_is_cut_to_them_unless_it_says_not() {
+        let down = |top, height| Bounds {
+            top: Edge::Start(top),
+            bottom: Edge::Past(height),
+            ..Bounds::default()
+        };
+        let (bar, cell) = (down(520.0, 25.0), down(5.0, 77.0));
+        let bottom = |chain: &[Step]| reach(chain).bottom;
+        assert_eq!(bottom(&[Step::Into(bar), Step::Into(cell)]), 545.0);
+        assert_eq!(bottom(&[Step::Uncut(bar), Step::Uncut(cell)]), 602.0);
     }
 
     #[test]

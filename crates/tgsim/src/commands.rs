@@ -121,8 +121,8 @@ impl World {
             Command::Deliver {
                 building,
                 ref template,
-                to,
-            } => self.may_deliver(player, building, template, to).map(drop),
+                ..
+            } => self.may_deliver(player, building, template).map(drop),
             Command::DeliverFrom {
                 organization,
                 ref template,
@@ -547,11 +547,10 @@ impl World {
             | Command::Flare {
                 aimed: FlareAim::Place(to),
                 ..
-            } => on_map(to),
+            }
+            | Command::Deliver { to, .. } => on_map(to),
             Command::Rally { at, .. } => at.as_ref().is_none_or(on_map),
-            Command::Deliver { to, .. }
-            | Command::DeliverFrom { to, .. }
-            | Command::Operate { at: to, .. } => finite(to),
+            Command::DeliverFrom { to, .. } | Command::Operate { at: to, .. } => finite(to),
             Command::Unpack { at, facing, .. } | Command::Build { at, facing, .. } => {
                 finite(at) && finite(facing)
             }
@@ -1051,7 +1050,7 @@ impl World {
         to: Option<[f32; 2]>,
     ) -> Result<(), Refused> {
         let organization = match to {
-            Some(to) => self.may_deliver(player, building, template, to)?,
+            Some(_) => self.may_deliver(player, building, template)?,
             None => self.may_commission(player, building, template)?,
         };
         let paid = self.cost(building, organization);

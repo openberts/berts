@@ -1,13 +1,13 @@
 //! Reading each object type. Each layout lists the fields present in
-//! version 10.1.0.0; `[old: ...]` marks how 10.0.1.0 and 4.2.2.0 differ,
-//! `[4.2.2.0: ...]` how 4.2.2.0 differs further.
+//! version 10.1.0.0; `[old: ...]` marks how 10.0.1.0 and both 4.2 versions
+//! differ, `[4.2: ...]` how the 4.2 ones differ further.
 //!
 //! ```text
-//! named      string name, refs extra data [4.2.2.0: ref to the first of a
+//! named      string name, refs extra data [4.2: ref to the first of a
 //!            list], ref controller
 //! scene      named, u16 flags, f32 translation[3], f32 rotation[9] (rows),
-//!            f32 scale, [4.2.2.0: f32 velocity[3]], refs properties,
-//!            ref collision [4.2.2.0: bool + bounding volume instead]
+//!            f32 scale, [4.2: f32 velocity[3]], refs properties,
+//!            ref collision [4.2: bool + bounding volume instead]
 //! bounding volume  u32 kind, then 0: f32 centre[3], radius; 1: f32
 //!            centre[3], axes[3][3], extents[3]; 2: f32 centre[3],
 //!            axis[3], extent, radius; 4: u32 n + bounding volumes;
@@ -16,15 +16,15 @@
 //!   NiBillboardNode adds u16 mode [old: nothing]
 //! NiTriShape, NiTriStrips
 //!            scene, ref data, ref skin, bool has shader (+ string, i32)
-//!            [4.2.2.0: no shader]
+//!            [4.2: no shader]
 //! geometry   u16 vertices, u8 keep, u8 compress [old: neither],
 //!            bool + f32 positions[n][3],
 //!            u16 flags (low 6 bits: UV sets; 0x1000: tangents)
-//!            [4.2.2.0: none],
+//!            [4.2: none],
 //!            bool + f32 normals[n][3] (+ tangents, bitangents [old: never]),
 //!            f32 bound centre[3], radius, bool + f32 colours[n][4],
-//!            [4.2.2.0: u16 UV sets], f32 uv[sets][n][2],
-//!            u16 consistency [4.2.2.0: none]
+//!            [4.2: u16 UV sets], f32 uv[sets][n][2],
+//!            u16 consistency [4.2: none]
 //! NiTriShapeData   geometry, u16 triangles, u32 points, bool + u16 triangles[t][3]
 //!                  [old: no bool],
 //!                  u16 groups, per group u16 n + u16[n]
@@ -36,7 +36,7 @@
 //! NiTexturingProperty  named, [old: u16 flags], u32 apply mode, u32 slot count, then per slot
 //!                  bool + slot: base, dark, detail, gloss, glow, bump (+ f32 6),
 //!                  decals 0-3 (only while the count allows), then u32 n +
-//!                  per shader map bool + slot + u32 id [4.2.2.0: no shader
+//!                  per shader map bool + slot + u32 id [4.2: no shader
 //!                  maps]
 //! NiSourceTexture  named, u8 external, string file, ref pixel data,
 //!                  u32 layout, u32 mipmaps, u32 alpha, u8 static
@@ -54,15 +54,16 @@
 //! NiStencilProperty named, [old: u16 flags], u8 enabled, u32 function, reference, mask,
 //!                  fail, z fail, pass, draw mode
 //! NiSpecularProperty named, u16 flags
-//! extra data       string name [4.2.2.0: ref next], then String: string
-//!                  [4.2.2.0: u32 size first]; Integer: u32; Boolean: u8;
+//! extra data       string name [4.2: ref next], then String: string
+//!                  [4.2: u32 size first]; Integer: u32; Boolean: u8;
 //!                  Binary: u32 n + bytes; Strings: u32 n + strings
 //! NiCamera         scene, u16 flags, f32 frustum[6], bool orthographic
 //!                  [old: neither the flags nor the bool],
 //!                  f32 viewport[4], f32 lod, ref scene, u32 2 unused
-//! NiTextKeyExtraData string name [4.2.2.0: ref next, u32 unused], u32 n,
+//! NiTextKeyExtraData string name [4.2: ref next, u32 unused], u32 n,
 //!                  per key f32 time + string
-//! NiControllerSequence  string name, string accumulation root, ref text
+//! NiControllerSequence [4.2: NiSequence]
+//!                  string name, string accumulation root, ref text
 //!                  keys, u32 n, per block string target + ref controller
 //! controller       ref next, u16 flags [old: only bits 0-3 its own],
 //!                  f32 frequency, phase, start, stop, ref target
@@ -79,6 +80,13 @@
 //!                  controller, bool shader map, u32 slot, u32 operation,
 //!                  ref data
 //! NiFlipController controller, u32 slot, f32 time, f32 delta, refs textures
+//! NiUVController   controller, u16 unused, ref data
+//! NiUVData         four float key groups
+//! NiGeomMorpherController
+//!                  controller, u16 flags [old: none], ref data, u8 unused
+//! NiMorphData      u32 shapes, u32 vertices, u8 unused, per shape u32 n,
+//!                  u32 kind (even if n is 0), float keys[n] as in a key
+//!                  group, f32 positions[vertices][3]
 //! NiKeyframeData   u32 n + rotation keys (u32 kind; kind 4: f32 order and
 //!                  three float key groups; else f32 time + quaternion[4]
 //!                  (+ three TCB floats for kind 3)), vector key group,
@@ -100,7 +108,7 @@
 //!                  lengths[strips], bool + u16 strip points or, without
 //!                  strips, triangles[t][3] [old: none of these three
 //!                  bools], bool + u8 bone indices[v][w]
-//! NiDitherProperty named, u16 flags
+//! NiDitherProperty, NiShadeProperty  named, u16 flags
 //! NiAmbientLight, NiPointLight
 //!                  scene, refs affected nodes [old: none], f32 dimmer,
 //!                  ambient[3], diffuse[3], specular[3] (+ attenuation[3]
@@ -113,7 +121,7 @@
 //! NiParticlesData, NiRotatingParticlesData, NiParticleMeshesData, NiPSysData
 //!                  geometry, bool + f32 radii[n] [old: f32 radius],
 //!                  u16 active, bool + f32 sizes[n], bool + f32
-//!                  rotations[n][4] [4.2.2.0: none, but NiRotatingParticlesData
+//!                  rotations[n][4] [4.2: none, but NiRotatingParticlesData
 //!                  ends with them]; NiParticleMeshesData adds ref node,
 //!                  NiPSysData particle info[n], u16 added, u16 added base
 //! NiParticleSystemController
@@ -161,7 +169,8 @@
 //!                  ref manager, ref next, ref object, then f32 width,
 //!                  height, x axis[3], y axis[3]; f32 radius
 //! NiPSysEmitterCtlr, NiPSysModifierActiveCtlr, NiPSysEmitterSpeedCtlr,
-//! NiPSysEmitterInitialRadiusCtlr
+//! NiPSysEmitterInitialRadiusCtlr, NiPSysEmitterDeclinationCtlr,
+//! NiPSysEmitterLifeSpanCtlr
 //!                  controller, string modifier, ref data
 //! NiPSysUpdateCtlr controller
 //! NiPSysEmitterCtlrData  float key group, bool keys
@@ -190,7 +199,7 @@ impl Object {
             "NiStencilProperty" => Object::Stencil(stencil(r)?),
             "NiZBufferProperty" => Object::ZBuffer(z_buffer(r)?),
             "NiVertexColorProperty" => Object::VertexColor(vertex_color(r)?),
-            "NiSpecularProperty" | "NiDitherProperty" => {
+            "NiSpecularProperty" | "NiDitherProperty" | "NiShadeProperty" => {
                 flags_property(r)?;
                 other()
             }
@@ -216,7 +225,7 @@ impl Object {
             })?),
             "NiCamera" => Object::Camera(camera(r)?),
             "NiTextKeyExtraData" => Object::TextKeys(text_keys(r)?),
-            "NiControllerSequence" => Object::Sequence(sequence(r)?),
+            "NiControllerSequence" | "NiSequence" => Object::Sequence(sequence(r)?),
             "NiKeyframeController" => {
                 Object::Controller(data_controller(r, ControllerKind::Keyframe)?)
             }
@@ -242,6 +251,18 @@ impl Object {
             "NiPathController" => Object::Controller(path_controller(r)?),
             "NiTextureTransformController" => Object::Controller(texture_controller(r)?),
             "NiFlipController" => Object::Controller(flip_controller(r)?),
+            "NiUVController" => Object::Controller(uv_controller(r)?),
+            "NiUVData" => {
+                for _ in 0..4 {
+                    key_group::<f32>(r)?;
+                }
+                other()
+            }
+            "NiGeomMorpherController" => Object::Controller(morph_controller(r)?),
+            "NiMorphData" => {
+                morph_data(r)?;
+                other()
+            }
             "NiPosData" => Object::Positions(key_group(r)?),
             "NiColorData" => Object::Colors(key_group(r)?),
             "NiVisData" => Object::Visibility(bool_keys(r)?),
@@ -409,6 +430,9 @@ impl Object {
             }
             "NiPSysEmitterSpeedCtlr" => {
                 Object::Controller(particle_controller(r, ParticleDrive::EmitterSpeed)?)
+            }
+            "NiPSysEmitterDeclinationCtlr" | "NiPSysEmitterLifeSpanCtlr" => {
+                Object::Controller(unread_particle_controller(r)?)
             }
             "NiPSysEmitterCtlrData" => Object::EmitterKeys(emitter_keys(r)?),
             _ => return Ok(None),
@@ -836,6 +860,35 @@ fn flip_controller(r: &mut Reader) -> Result<Controller> {
     Ok(c)
 }
 
+fn uv_controller(r: &mut Reader) -> Result<Controller> {
+    let c = time_controller(r)?;
+    r.u16()?;
+    r.reference()?;
+    Ok(c)
+}
+
+fn morph_controller(r: &mut Reader) -> Result<Controller> {
+    let c = flagged_controller(r)?;
+    r.u8()?;
+    Ok(c)
+}
+
+fn morph_data(r: &mut Reader) -> Result<()> {
+    let shapes = r.u32()?;
+    let vertices = r.u32()? as usize;
+    r.u8()?;
+    for _ in 0..shapes {
+        let n = r.u32()? as usize;
+        // Stored even without keys, unlike a key group's.
+        let kind = r.u32()?;
+        if n > 0 {
+            keys::<f32>(r, n, interpolation(kind)?, true)?;
+        }
+        r.float_array::<3>(vertices)?;
+    }
+    Ok(())
+}
+
 fn particle_system(r: &mut Reader) -> Result<ParticleSystem> {
     Ok(ParticleSystem {
         shape: shape(r)?,
@@ -910,6 +963,14 @@ fn particle_controller(r: &mut Reader, drives: ParticleDrive) -> Result<Controll
         data: r.reference()?,
         ..c
     })
+}
+
+/// A controller of a particle system's modifier whose keys go unused.
+fn unread_particle_controller(r: &mut Reader) -> Result<Controller> {
+    let c = time_controller(r)?;
+    r.string()?; // modifier
+    r.reference()?;
+    Ok(c)
 }
 
 fn emitter_keys(r: &mut Reader) -> Result<EmitterKeys> {
@@ -1127,7 +1188,7 @@ fn named(r: &mut Reader) -> Result<(String, Vec<Ref>, Ref)> {
     Ok((name, extra_data, r.reference()?))
 }
 
-/// The name of an extra data object; empty in 4.2.2.0.
+/// The name of an extra data object; empty in 4.2.
 fn extra_data_name(r: &mut Reader) -> Result<String> {
     if r.netimmerse() {
         r.reference()?;

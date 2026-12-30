@@ -78,14 +78,11 @@ impl Offer<'_> {
         let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
         let mut things = Vec::new();
         if !o.lone() {
-            things.push(weighed(&o.template, unpacks, true));
+            things.push(weighed(&o.template, None, true));
         }
+        // Only an organization of one truck unpacks, so it's this one.
         for m in &o.members {
-            things.push(weighed(
-                &m.template,
-                unpacks.filter(|_| o.lone()),
-                m.speed > 0.0,
-            ));
+            things.push(weighed(&m.template, unpacks, m.speed > 0.0));
         }
         liking::worth(ego, picture, picture.player, parts, &things)
     }
@@ -449,13 +446,13 @@ struct Made<'w> {
 }
 
 /// The goals of `made`, best first, that fit the side's limits along with
-/// those kept before them, or that make room by disbanding something.
+/// those kept before them, or that make room by disbanding something
+/// ([computer-players#max-goals-per-think]).
+///
+/// [computer-players#max-goals-per-think]: ../../../../docs/spec/computer-players.toml
 fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
     let world = picture.world;
-    let fits = |changes: &[Change]| {
-        let (_, after) = world.preview_all(picture.player, changes);
-        after.limits.iter().all(|l| l.used <= l.provided)
-    };
+    let after = |changes: &[Change]| world.preview_all(picture.player, changes).1;
     let mut kept: Vec<Change> = Vec::new();
     let mut held: Vec<usize> = Vec::new();
     let settled = world.sites_left() == (false, false);
@@ -471,10 +468,10 @@ fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
         let mut goal = goal.clone();
         let recruit =
             Change::Commission(crate::Target::Building(offer.building), &offer.organization);
-        let mut with = kept.clone();
-        with.push(recruit);
-        if fits(&with) {
-            kept = with;
+        let needs = world.commission_ledger(&offer.organization).upkeep;
+        let before = after(&kept);
+        if before.lacks_room(&needs).is_none() {
+            kept.push(recruit);
             out.push(goal);
             continue;
         }
@@ -497,8 +494,12 @@ fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
             .filter(|&(value, _)| value <= most)
             .filter(|&(_, r)| {
                 let mut with = kept.clone();
-                with.extend([Change::Disband(r), recruit]);
-                fits(&with)
+                with.push(Change::Disband(r));
+                // What it frees counts, not whether the recruit then fits.
+                (before.limits.iter().zip(&after(&with).limits)).all(|(before, after)| {
+                    let needed = needs.get(before.consumed.as_str());
+                    needed <= 0.0 || after.room() - before.room() >= needed
+                })
             })
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((_, r)) = replaced else {
@@ -877,10 +878,9 @@ fn unguarded(zones: &[([f32; 2], f32)], placed: &Obstacle) -> bool {
     })
 }
 
-/// How far apart the points tried for a building whose placement shape
-/// is `shape` are: its radius, or its smaller half-side, and at least a
-/// tile.
-fn placement_step(shape: &tgdata::Shape) -> f32 {
+/// How far apart the points tried for something whose placement shape is
+/// `shape` are: its radius, or its smaller half-side, and at least a tile.
+pub(super) fn placement_step(shape: &tgdata::Shape) -> f32 {
     let size = match *shape {
         tgdata::Shape::Circle { radius } => radius,
         tgdata::Shape::Rect { width, height } => width.min(height) / 2.0,
@@ -890,9 +890,8 @@ fn placement_step(shape: &tgdata::Shape) -> f32 {
 }
 
 /// A spot in `region` where `fits`: the first that does of points in
-/// rings round its centre, `step` apart and reaching three quarters of the
-/// widest region patch, from a ring and angle drawn at random, trying
-/// twice (`computer-players#spot-rings`).
+/// rings round its centre, `step` apart, from a ring and angle drawn at
+/// random, trying twice (`computer-players#spot-rings`).
 pub(super) fn find_spot(
     planner: &mut Planner,
     world: &crate::World,
@@ -902,11 +901,12 @@ pub(super) fn find_spot(
 ) -> Option<[f32; 2]> {
     let centre = world.regions.regions.get(region)?.centre;
     let width = world.pathing.widest_patch() as f32;
-    let rings = (0.75 * width / step).ceil() as usize;
+    // The centre is one of them.
+    let rings = ((0.75 * width / step).ceil() as usize).max(1);
     for _ in 0..2 {
-        let first = crate::pick_index(planner.chance(), rings + 1).expect("one or more");
+        let first = crate::pick_index(planner.chance(), rings).expect("one or more");
         let angle = planner.chance() * std::f32::consts::TAU;
-        for k in (first..=rings).chain(0..first) {
+        for k in (first..rings).chain(0..first) {
             let points = (6 * k).max(1);
             for i in 0..points {
                 let a = angle + i as f32 / points as f32 * std::f32::consts::TAU;
@@ -974,20 +974,11 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     if c.construct_in_all_regions {
         by_region.extend(0..world.regions.regions.len());
     }
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        let template = &building.template;
-        let recruits = world.rules.recruit_lists.contains_key(template);
-        let researches = world.rules.research_lists.contains_key(template);
-        let city = world.settlement_of(b).is_some();
-        let defended = (c.construct_to_defend_recruiters && recruits)
-            || (c.construct_to_defend_research && researches)
-            || (c.construct_to_defend_cities && city);
-        if !defended {
-            continue;
-        }
-        by_region.extend(picture.region(building.position));
-    }
+    by_region.extend(
+        (0..world.buildings.len())
+            .filter(|&b| to_defend(c, picture, b))
+            .filter_map(|b| picture.region(world.buildings[b].position)),
+    );
     let explored = explored(picture);
     by_region.retain(|&region| explored[region]);
     let purse = Purse::new(&ego, picture);
@@ -1210,6 +1201,25 @@ fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> 
         + liking::excess(ego, picture, &picture.world.economy_of(template).upkeep)
 }
 
+/// Whether the building at `b` gives its region something to defend
+/// ([computer-players#construct-region-things]).
+///
+/// [computer-players#construct-region-things]: ../../../../docs/spec/computer-players.toml
+fn to_defend(c: &tgdata::sai::Construction, picture: &Picture, b: usize) -> bool {
+    let world = picture.world;
+    let building = &world.buildings[b];
+    if building.owner != picture.player || building.gone() || world.stood_as(b).is_some() {
+        return false;
+    }
+    let template = &building.template;
+    let recruits = world.rules.recruit_lists.contains_key(template);
+    let researches = world.rules.research_lists.contains_key(template);
+    let works = building.standing() && !building.busy();
+    (c.construct_to_defend_cities && building.zone.is_some())
+        || (works && c.construct_to_defend_recruiters && recruits)
+        || (works && c.construct_to_defend_research && researches)
+}
+
 /// Each city centre standing, with its zone.
 pub(super) fn city_zones(world: &crate::World) -> Vec<(usize, std::sync::Arc<tgmap::Zone>)> {
     (world.buildings.iter().enumerate())
@@ -1329,12 +1339,10 @@ mod tests {
         ego
     }
 
-    /// What `p` makes of recruiting `organization` at building 0.
-    fn weighed(p: &mut Planner, w: &World, organization: &tgmap::Organization) -> f32 {
-        let ego = p.held_ego();
-        let picture = super::Picture::new(w, 1, &mut Vec::new());
+    /// `organization` as building 0 offers it.
+    fn offer<'w>(w: &World, organization: &'w tgmap::Organization) -> Offer<'w> {
         let template = &organization.template;
-        let offer = Offer {
+        Offer {
             building: 0,
             template,
             cost: w.cost(0, organization),
@@ -1342,9 +1350,44 @@ mod tests {
             organization: std::borrow::Cow::Borrowed(organization),
             carried: super::Carried::Out,
             command: testing::commission(0, template.as_str()),
+        }
+    }
+
+    /// What `p` makes of recruiting `organization` at building 0.
+    fn weighed(p: &mut Planner, w: &World, organization: &tgmap::Organization) -> f32 {
+        let ego = p.held_ego();
+        let picture = super::Picture::new(w, 1, &mut Vec::new());
+        let asked = Asked::Specific(&organization.template);
+        super::candidate(p, &ego, &picture, &offer(w, organization), &asked, 0.0)
+    }
+
+    // computer-players#spot-rings
+    #[test]
+    fn spots_are_tried_in_rings_a_step_apart_counting_the_centre() {
+        let mut w = testing::open_ground();
+        let centre = [40.0, 40.0];
+        let region = tgmap::Region {
+            centre,
+            neighbours: Vec::new(),
+            island: None,
         };
-        let asked = Asked::Specific(template);
-        super::candidate(p, &ego, &picture, &offer, &asked, 0.0)
+        let regions = tgmap::Regions::laid_out(&w.pathing, vec![region]);
+        w.regions = std::sync::Arc::new(regions);
+        let reach = 0.75 * w.pathing.widest_patch() as f32;
+        for step in [2.0, 4.0, reach * 2.0] {
+            let tried = std::cell::RefCell::new(std::collections::BTreeMap::new());
+            let found = super::find_spot(&mut planner(vec![mood()]), &w, 0, step, |at| {
+                let ring = crate::distance(at, centre) / step;
+                assert!((ring - ring.round()).abs() < 0.01, "{ring}");
+                *tried.borrow_mut().entry(ring.round() as usize).or_insert(0) += 1;
+                false
+            });
+            assert_eq!(found, None);
+            // All of them are tried twice over.
+            let rings = (reach / step).ceil() as usize;
+            let expected = (0..rings).map(|k| (k, 2 * (6 * k).max(1)));
+            assert_eq!(tried.into_inner(), expected.collect(), "{step}");
+        }
     }
 
     // computer-players#recruit-regiment-worth, computer-players#owned-count
@@ -1423,6 +1466,42 @@ mod tests {
         w.rules.packing.insert("house".into(), testing::packs());
         assert_eq!(owned(&w, Some("truck"), None), 2);
         assert_eq!(owned(&w, None, Some("hq")), 1);
+    }
+
+    // computer-players#thing-worth
+    #[test]
+    fn a_regiments_truck_or_what_it_unpacks_into_counts_once() {
+        let ego = mood();
+        let parts = super::liking::Parts::ECONOMIC;
+        // What a truck bringing 12 money is worth in a regiment and alone,
+        // to recruit and once owned, unpacking into a depot bringing `depot`.
+        let worths = |depot: f32| {
+            ["regiment_hq", "truck"].map(|template| {
+                let mut w = testing::economy();
+                let brings = tgdata::Economy {
+                    production: testing::amounts(&[("money", depot)]),
+                    ..Default::default()
+                };
+                w.rules.economies.insert("depot".into(), brings);
+                let mut hq = testing::truck();
+                hq.template = template.into();
+                hq.owner = 1;
+                hq.place([30.0, 30.0], [0.0, 1.0]);
+                let r = w.add_organization(&hq);
+                let picture = super::Picture::new(&w, 1, &mut Vec::new());
+                let owned = super::liking::things(&picture, crate::Piece::Organization(r));
+                let owned = super::liking::worth(&ego, &picture, 1, parts, &owned);
+                (offer(&w, &hq).worth(&ego, &picture, parts), owned)
+            })
+        };
+        let [poor, even, rich] = [0.0, 12.0, 50.0].map(worths);
+        for [regiment, lone] in [poor, even, rich] {
+            assert_eq!(regiment, lone);
+            assert_eq!(regiment.0, regiment.1);
+        }
+        // The better of the two, whichever that is.
+        assert!(poor[0].0 > 0.0);
+        assert!(rich[0].0 > poor[0].0);
     }
 
     // computer-players#owned-count

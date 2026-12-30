@@ -279,7 +279,7 @@ fn brings(ego: &Ego, world: &World, balance: &crate::Balance, one: &One) -> f32 
 fn component_value(ego: &Ego, world: &World, one: &One) -> f32 {
     let has = |component: &Id| match *component == "settlement" {
         true => one.settlement,
-        false => (world.rules.components.get(one.template)).is_some_and(|c| c.contains(component)),
+        false => world.rules.gives_component(one.template, component.clone()),
     };
     (ego.goal_engine.actor_value.component_value.iter())
         .filter(|v| !(v.new_construction_only && one.standing))
@@ -499,7 +499,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
             if !lone {
                 out.push(One {
                     template: &o.template,
-                    unpacks,
+                    unpacks: None,
                     at: Some(world.centre(r)),
                     mobile: true,
                     reach: 0.0,
@@ -508,9 +508,10 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                     own: vec![piece],
                 });
             }
+            // Only an organization of one truck unpacks, so it's this one.
             for u in survivors {
                 out.push(One {
-                    unpacks: unpacks.filter(|_| lone),
+                    unpacks,
                     ..unit(world, u)
                 });
             }

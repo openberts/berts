@@ -1140,6 +1140,9 @@ fn plays(app: &mut App) {
                     .chain(),
                 (
                     messages::list.after(messages::offer).after(displays::Keys),
+                    transfer::cap
+                        .before(fields::type_in)
+                        .run_if(resource_exists::<Sim>),
                     transfer::follow_typing,
                 ),
                 chat::keys

@@ -231,6 +231,21 @@ enum Riddance {
     Disband(usize),
 }
 
+/// How it could be rid of its building at `b` now, if it could: by selling
+/// it, or where that's barred, as under siege, by disbanding the HQ regiment
+/// it stands as ([buildings#disband-or-sell-button]).
+///
+/// [buildings#disband-or-sell-button]: ../../../../docs/spec/buildings.toml
+fn building_riddance(picture: &Picture, b: usize) -> Option<Riddance> {
+    let (world, player) = (picture.world, picture.player);
+    if world.may_sell(player, b).is_ok() {
+        return Some(Riddance::Sell(b));
+    }
+    (world.hq_unpacked_as(b))
+        .filter(|&r| world.computer_may_order(r) && world.may_disband(player, r).is_ok())
+        .map(Riddance::Disband)
+}
+
 /// A goal for each of its things it could sell or disband now, which
 /// it carries out only once what the thing's worth to it, or to the
 /// enemy, outweighs keeping it.
@@ -239,20 +254,15 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.held_ego();
     let d = &ego.goal_engine.destroy;
     let trouble = in_trouble(picture, d);
-    let sold = (picture.buildings.iter().copied())
-        .filter(|&b| world.may_sell(picture.player, b).is_ok())
+    let buildings = (picture.buildings.iter().copied())
         // It never razes a settlement's centre (`computer-players#destroy-goal`).
         .filter(|&b| world.settlement_of(b).is_none())
-        .map(Riddance::Sell);
-    let disbanded = (picture.organizations.iter().copied())
+        .filter_map(|b| Some((Piece::Building(b), building_riddance(picture, b)?)));
+    let organizations = (picture.organizations.iter().copied())
         .filter(|&r| world.may_disband(picture.player, r).is_ok())
-        .map(Riddance::Disband);
+        .map(|r| (Piece::Organization(r), Riddance::Disband(r)));
     let mut out = Vec::new();
-    for riddance in sold.chain(disbanded).collect::<Vec<_>>() {
-        let piece = match riddance {
-            Riddance::Sell(b) => Piece::Building(b),
-            Riddance::Disband(r) => Piece::Organization(r),
-        };
+    for (piece, riddance) in buildings.chain(organizations).collect::<Vec<_>>() {
         let cv = combat_value(world, piece);
         let things = liking::things(picture, piece);
         let worth = liking::worth(&ego, picture, picture.player, Parts::ALL, &things);

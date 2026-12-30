@@ -44,7 +44,16 @@ const BADGE_MARK: f32 = 28.0;
 const BADGE_COLOUR: Color = Color::srgb(0.141, 0.161, 0.184);
 /// Where the version starts beside it, as AA lays it out. K2 has it in the
 /// corner, where the badge goes.
-const VERSION_AT: Vec2 = Vec2::new(130.0, 743.0);
+const VERSION_LEFT: f32 = 130.0;
+
+/// The shadow under the badge, like the one in the picture of the
+/// publisher's logo. It's in shares of the badge so as to scale with it.
+fn badge_shadow() -> BoxShadow {
+    let across = |pixels: f32| percent(pixels / BADGE.width() * 100.0);
+    let down = |pixels: f32| percent(pixels / BADGE.height() * 100.0);
+    let colour = Color::BLACK.with_alpha(0.5);
+    BoxShadow::new(colour, px(0), down(5.6), across(2.0), across(1.65))
+}
 
 /// A column's layout file and panel.
 fn laid_out(page: MenuPage) -> (&'static str, &'static str) {
@@ -209,15 +218,22 @@ fn backing(
         let at = part.bounds.place(label.bounds(Rect::SCREEN));
         let words = format!("Version {version}");
         let at = Laid {
-            at: Some(VERSION_AT),
+            at: Some(Vec2::new(VERSION_LEFT, BADGE.top)),
+            height: Some(BADGE.height()),
             ..Laid::over(at, Vec2::ZERO)
         };
-        laid::label(commands, stage, at, part, words, kit);
+        let version = laid::label(commands, stage, at, part, words, kit);
+        // Level with the badge's middle.
+        commands.entity(version).insert(Node {
+            align_items: AlignItems::Center,
+            ..default()
+        });
     }
     commands.spawn((
         Laid::over(BADGE, Vec2::ZERO),
         Node::default(),
         BackgroundColor(BADGE_COLOUR),
+        badge_shadow(),
         Pickable::IGNORE,
         ChildOf(stage),
     ));
