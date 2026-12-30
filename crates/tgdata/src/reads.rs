@@ -67,6 +67,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ),
         ("iconstandin", vec![read::<defs::IconStandIn>()]),
         ("kingdomcolor", vec![read::<defs::KingdomColor>()]),
+        ("debriefinginterface", vec![read::<defs::Interface>()]),
         ("mainmenuinterface", vec![read::<defs::Interface>()]),
         ("messagetypeicon", vec![read::<defs::MessageTypeIcon>()]),
         (
