@@ -276,6 +276,7 @@ text = '''
 - The command is the text an interface button or key runs (`ActorCommand move`, `ActorDataSelectCommand regiment_rus_infantry`, `FormationChange 0 1`, `MessageLogToggle`, `UseFactionAbility 0`). It must match the listened text whole, ignoring case.
 - A listened-for command is sent to every machine as an order before it's heard, so it's heard in the first trigger pass after that order is carried out. It still runs as usual.
 - A formation button's command is `FormationChange <formation number> 1`, run only when its press gives an order ([object display](object-display.toml#formation-press-command)); a flash target's `%i` ([commands](commands.toml#flash-targets)) is never what's heard.
+- Kohan II's company editor and favourites bar have commands of their own: [editor-commands](recruiting.toml#editor-commands), [favourite-click](recruiting.toml#favourite-click).
 '''
 
 [[topic.rule]]

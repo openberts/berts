@@ -260,7 +260,7 @@ quirk = '''With more builders than places but no more ordinary units, the down a
 [[topic.rule]]
 id = "editor-candidate-look"
 tags = ["code", "data"]
-text = '''A candidate shows the unit's icon with the player's colour in it, as [a favourite's](#favourite-icon) does, and greyed as [one not offered](#favourite-disabled) is when the unit isn't. A greyed one's frame still lights and presses. Nothing marks the unit already placed, and the "targeted" border in the data is never shown.'''
+text = '''A candidate shows the unit's icon with the player's colour in it, as [a favourite's](#favourite-icon) does, and greyed as [one not offered](#favourite-disabled) is when the unit isn't. A greyed one's frame still lights and presses. Nothing marks the unit already placed. The "targeted" border in the data is for a trigger's [flash](commands.toml#flash-editor-candidates) only.'''
 
 [[topic.rule]]
 id = "editor-place-unit"
@@ -280,6 +280,17 @@ What's placed shows at the right of the position's panel; an empty position show
 id = "editor-clear"
 tags = ["code", "data"]
 text = '''The clear button empties its position. It shows for positions that aren't `required`, whether or not they hold anything (the flank and supports), and never for the front or captain. Right-clicking a placed unit's picture empties its position too, the captain's included, but not a locked one's. A left click on the picture does nothing.'''
+
+[[topic.rule]]
+id = "editor-commands"
+tags = ["code", "data"]
+text = '''
+The commands a map [hears](triggers.toml#event-script-heard) from presses in the editor:
+- Placing a unit: `DefinitionElementSet <unit> <position>`, with the unit's template id (`DefinitionElementSet swordsman 0`). Every click on an offered candidate is one, even on the unit already placed; a click on a greyed one isn't. Clicking a candidate is the only way to place a unit by itself. Units that come in with a favourite, or with the template a front-line choice brings, aren't heard.
+- Emptying a position: `DefinitionElementClear <position>`, for the clear button and for a right click on the placed picture.
+
+A position's number is its place among the layout's `[Slot]` blocks, from 0, not its panel's place on screen. `company_standard`: front 0, flank 1, supports 2 and 3, captain 4. `horde_standard` and the engineer and settler layouts: front 0, the second group 1, captain 2. `company_siege`: front 0, flank 1.
+'''
 
 [[topic.rule]]
 id = "front-line-template"
@@ -355,6 +366,7 @@ Clicking an offered favourite, or pressing its key (1 to 9 then 0 for the first 
 - The menu closes even when the order is then refused, for the unit limit ([kohan-ii-no-queue](#kohan-ii-no-queue)) or for gold ([recruit-cost](#recruit-cost)). When both fall short, only the limit's message is given.
 - If the settlement has come under siege since the menu opened, the click does nothing, with no message, and the menu stays open.
 - While the company editor is open, a click loads the favourite into the editor instead, offered or not. An empty slot puts the editor back to the design it starts from for Custom Company.
+- To a map that [listens](triggers.toml#event-script-heard) or [flashes](commands.toml#flash-targets), the press is `RecruitFavorite <n>`, whichever of these it does, with slots numbered from 0: `RecruitFavorite 7` is the eighth. A right click is `FavoriteRightClick <n>`.
 '''
 
 [[topic.rule]]

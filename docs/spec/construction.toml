@@ -208,13 +208,28 @@ only = ["k2"]
 checked = ["k2"]
 text = '''
 A finished settlement centre founds its settlement, and the company that finished it goes in to stay: the one whose unit did the last use of work, unless it already has a home. It drops its orders and goes in as a company of the centre's own would ([company-goes-back](settlements.toml#company-goes-back)), each unit leaving the map as it gets there, and that's the end of it. The village doesn't gain workers by it, as its own are there from the start ([denizen-inventory](settlements.toml#denizen-inventory)). Other companies that helped stay out.
-- From the moment the centre is finished no player commands the company ([uncommanded-things](selection.toml#uncommanded-things)).
+- From the moment the centre is finished no player commands the company, though it can still be selected ([uncommanded-things](selection.toml#uncommanded-things)). What else can befall it on the way: [settlers-on-the-way](#settlers-on-the-way).
 - Until its last unit is in, it's still a company of its side's: it pays its whole upkeep, uses its unit limit and [keeps its side alive](outcome.toml#what-keeps-side-alive). All of that ends as the last goes in.
 - None of them dies by it ([leaving-without-dying](combat.toml#leaving-without-dying)), so they're nowhere counted or announced as lost. To a trigger's [`actor_is_dead`](triggers.toml#actor-is-dead) each unit is dead once it's in, and the company once the last is.
 - A hero leading it goes back to the pool, as on being [detached](companies.toml#detaching).
 
 A Haroun village grows by itself, so no company finished it, and the pilgrims stay on the map, free to found another.
 '''
+
+[[topic.rule]]
+id = "settlers-on-the-way"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+A company [going in to the centre it finished](#settlement-founded) isn't easily stopped:
+- A trigger's order still reaches it; once that's done it goes on in.
+- Attacked, it walks on without fighting back, and doesn't rout ([home-companies-steady](morale.toml#home-companies-steady)). Any killed on the way die, though like other uncommanded things they aren't announced or counted as lost ([what-counts](messages.toml#what-counts)); the rest go in.
+- If the centre is sold, those still outside vanish where they stand, as [workers who lose their building](settlements.toml#home-lost) do. If it's destroyed they go on to the wreck and into it, and any still outside once the wreck has gone vanish.
+- If the centre changes side, captured, given away or by a trigger, they don't change with it, nor turn on it as its own workers would. They stay their old side's, walk on and go in all the same, and are gone.
+- A match saved meanwhile keeps all this: loaded, they go on in. The save has the company's home (`mind_base` `target`), its joining ([join-target](saved-state.toml#join-target)) and its [uncommanded mark](saved-games.toml#load-uncommanded).
+'''
+quirk = '''Settlers walking into a centre the enemy has just taken look like an oversight: a building's own workers are told of a change of side, and these, which the building never sent out, are missed. They were evidently meant to stay out, or to change side with it.'''
 
 [[topic]]
 title = "Building and repairing work"
