@@ -148,8 +148,6 @@ pub(super) struct Goal {
 /// How a fighting goal's units are sent to its place.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Approach {
-    /// Taking on every enemy they come across on the way.
-    Attack,
     /// A plain move.
     Move,
     /// Onto the thing there, attacking it if they can.
@@ -164,11 +162,6 @@ impl Approach {
     /// The order sending the organization at `r` to `to`.
     pub fn order(self, r: usize, to: [f32; 2]) -> Command {
         match self {
-            Approach::Attack => Command::Attack {
-                organization: r,
-                to,
-                facing: None,
-            },
             Approach::Move => Command::Move {
                 organization: r,
                 to,
