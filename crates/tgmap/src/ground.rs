@@ -241,74 +241,80 @@ pub struct Tilt {
     pub height: f32,
     /// Unit length, along the ground ahead.
     pub forward: [f32; 3],
-    /// Unit length; not quite square to `forward` where the ground bends.
+    /// Unit length and square to `forward`.
     pub up: [f32; 3],
 }
 
 impl Ground {
     /// How an object at `position` facing `facing`, a unit vector, rests on
-    /// the ground under `footprint`: on a plane through the ground at the
-    /// footprint's corners and centre, raised to clear all of them so it
-    /// doesn't sink into a hill, and never below the ground at its centre.
+    /// the ground under `footprint` ([terrain#conform-to-terrain]). A footprint
+    /// with no size stays upright.
+    ///
+    /// [terrain#conform-to-terrain]: ../../../docs/spec/terrain.toml
     pub fn tilt(&self, position: [f32; 2], facing: [f32; 2], footprint: Shape) -> Tilt {
-        let [x, y] = position;
-        let [fx, fy] = facing;
-        let ground = |right: f32, ahead: f32| {
-            let [x, y] = crate::from_local(position, facing, [right, ahead]);
-            [x, y, self.height_at([x, y])]
+        let centre = self.height_at(position);
+        let [ahead_x, ahead_y] = facing;
+        let (half_width, half_length) = match footprint {
+            Shape::Rect { width, height } if width > 0.0 && height > 0.0 => {
+                (width / 2.0, height / 2.0)
+            }
+            Shape::Circle { radius } if radius > 0.0 => (radius, radius),
+            _ => {
+                return Tilt {
+                    height: centre,
+                    forward: [ahead_x, ahead_y, 0.0],
+                    up: [0.0, 0.0, 1.0],
+                };
+            }
         };
-        let (half_w, half_h) = match footprint {
-            Shape::Point => (0.0, 0.0),
-            Shape::Circle { radius } => (radius, radius),
-            Shape::Rect { width, height } => (width / 2.0, height / 2.0),
+        // From here on in the footprint's own axes: across to its right,
+        // along its facing, and up.
+        let ground = |across: f32, along: f32| {
+            let [x, y] = position;
+            self.height_at([
+                x + ahead_y * across + ahead_x * along,
+                y - ahead_x * across + ahead_y * along,
+            ])
         };
-        let back_left = ground(-half_w, -half_h);
-        let back_right = ground(half_w, -half_h);
-        let front_right = ground(half_w, half_h);
-        let front_left = ground(-half_w, half_h);
-        let centre = ground(0.0, 0.0);
-        // One normal for each side's triangle with the centre, averaged.
-        let left = cross(sub(centre, back_left), sub(front_left, centre));
-        let right = cross(sub(front_right, back_right), sub(centre, front_right));
-        let up = normalize(add(normalize(left), normalize(right)));
-        if up[2] <= 0.0 {
-            return Tilt {
-                height: centre[2],
-                forward: [fx, fy, 0.0],
-                up: [0.0, 0.0, 1.0],
-            };
-        }
-        let lift = [back_left, back_right, front_right, front_left]
-            .iter()
-            .fold(dot(up, centre), |d, &c| d.max(dot(up, c)));
-        let plane = |px: f32, py: f32| (lift - up[0] * px - up[1] * py) / up[2];
-        let height = plane(x, y).max(centre[2]);
+        // Each half is a triangle on one side's two corners and the centre,
+        // so it climbs along as its side does, and across from the middle
+        // of that side to the centre.
+        let half = |side: f32| {
+            let back = ground(side * half_width, -half_length);
+            let front = ground(side * half_width, half_length);
+            let along = (front - back) / (2.0 * half_length);
+            let across = side * ((front + back) / 2.0 - centre) / half_width;
+            let normal = normalize([-across, -along, 1.0]);
+            (normal, back, front)
+        };
+        let (left, back_left, front_left) = half(-1.0);
+        let (right, back_right, front_right) = half(1.0);
+        let [lean, pitch, rise] = normalize(std::array::from_fn(|i| left[i] + right[i]));
+        // The plane that way up, through the centre, falls this far short of
+        // the sample furthest above it.
+        let (across, along) = (-lean / rise * half_width, -pitch / rise * half_length);
+        let height = [
+            back_left + across + along,
+            front_left + across - along,
+            back_right - across + along,
+            front_right - across - along,
+        ]
+        .into_iter()
+        .fold(centre, f32::max);
         Tilt {
             height,
-            forward: normalize([fx, fy, plane(x + fx, y + fy) - height]),
-            up,
+            forward: normalize([ahead_x, ahead_y, -pitch / rise]),
+            up: [
+                ahead_y * lean + ahead_x * pitch,
+                -ahead_x * lean + ahead_y * pitch,
+                rise,
+            ],
         }
     }
 }
 
-fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 /// Zero for a vector too short to have a direction.

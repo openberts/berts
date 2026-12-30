@@ -2577,9 +2577,8 @@ types:
       - id: version
         type: u4
         valid:
-          min: 4
+          min: 6
           max: 9
-        doc: Earlier versions are undecoded.
       - id: stage
         type: u4
         doc: The stage of the ability under way, 0 to 5; 3 when idle.
@@ -2595,9 +2594,6 @@ types:
       - id: current_ability
         type: s4
         doc: The index of the ability under way; -1 for none.
-      - id: old_abilities
-        type: u4s
-        if: version < 5
       - id: stage_start
         type: f4
         doc: When the current stage began.
@@ -2614,19 +2610,16 @@ types:
         doc: The index of the turret the ability uses; -1 for none.
       - id: use_kind
         type: u4
-        if: version >= 6
         doc: |
           How the ability under way was started: 1 an ordinary use, 3 a
           bombardment or a commander's own ability; 0 until the actor first
           uses one, as in every map.
       - id: num_abilities
         type: u4
-        if: version >= 5
       - id: abilities
         type: ability
         repeat: expr
         repeat-expr: num_abilities
-        if: version >= 5
       - id: turrets_turning
         type: u1
         if: version >= 7
@@ -3088,30 +3081,13 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: has_rally_point
         type: u1
-        if: version >= 1
       - id: rally_point
         type: vec2
-        if: version >= 1 and has_rally_point != 0
+        if: has_rally_point != 0
         doc: Where new recruits head.
-      - id: num_entries
-        type: u4
-        if: version >= 1 and version <= 2
-      - id: entries
-        type: recruit_entry
-        repeat: expr
-        repeat-expr: num_entries
-        if: version >= 1 and version <= 2
-        doc: Read and ignored by the game, as are the two fields after them.
-      - id: old_value
-        type: u4
-        if: version >= 1 and version <= 2
-      - id: old_flag
-        type: u1
-        if: version == 2
   recruit_entry:
     seq:
       - id: template
