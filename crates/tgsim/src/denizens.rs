@@ -12,7 +12,7 @@ use crate::delivery::spot;
 use crate::hash::{digest, digest_enum};
 use crate::morale::Mind;
 use crate::summons::{REGIMENT_RINGS, ring_step, rings};
-use crate::{EXACT_REACH, Order, Piece, Target, World, bounding_radius, heading};
+use crate::{EXACT_REACH, Order, Piece, State, Target, World, bounding_radius, heading};
 
 /// What a company that came out of the building its members live in goes
 /// by.
@@ -25,6 +25,12 @@ pub struct Housed {
     ///
     /// [settlements#home-lost]: ../../../docs/spec/settlements.toml
     pub belongs: bool,
+    /// Whether it only goes in, as the company that founded a settlement
+    /// does, whoever has its home by then
+    /// ([construction#settlers-on-the-way]).
+    ///
+    /// [construction#settlers-on-the-way]: ../../../docs/spec/construction.toml
+    settling: bool,
     /// The id of the building it was last given to work on.
     job: Option<u32>,
     pub(crate) way: Way,
@@ -44,6 +50,7 @@ pub(crate) enum Way {
 digest!(Housed {
     home,
     belongs,
+    settling,
     job,
     way
 });
@@ -56,6 +63,7 @@ impl Housed {
         Housed {
             home,
             belongs: true,
+            settling: false,
             job: None,
             way: Way::Out,
         }
@@ -498,12 +506,12 @@ impl World {
         }
     }
 
-    /// The companies out of the building whose id is `home` that belong to
-    /// it, by index into [`World::organizations`].
+    /// The companies out of the building whose id is `home` that it sent out
+    /// and that belong to it, by index into [`World::organizations`].
     pub(crate) fn out_of(&self, home: u32) -> impl Iterator<Item = usize> + '_ {
         (0..self.organizations.len()).filter(move |&r| {
             let housed = self.organizations[r].housed;
-            housed.is_some_and(|h| h.belongs && h.home == home) && !self.destroyed(r)
+            housed.is_some_and(|h| h.belongs && !h.settling && h.home == home) && !self.destroyed(r)
         })
     }
 
@@ -619,7 +627,12 @@ impl World {
             return;
         }
         let idle = housed.way != Way::Out || self.nothing_to_do(r);
-        let home = (self.building_by_id(housed.home)).filter(|&b| !self.buildings[b].gone());
+        // A settler goes on to the wreck.
+        let there = |b: &usize| {
+            let building = &self.buildings[*b];
+            !building.gone() || housed.settling && matches!(building.state, State::Destroyed(_))
+        };
+        let home = self.building_by_id(housed.home).filter(there);
         let Some(b) = home else {
             if idle {
                 self.vanish(r);
@@ -636,7 +649,9 @@ impl World {
             }
             return;
         }
-        if housed.belongs && self.fights_for(r, b) {
+        if housed.settling {
+            // It has only to get there.
+        } else if housed.belongs && self.fights_for(r, b) {
             self.keep_militia(r, b, housed);
         } else if housed.belongs {
             self.give_job(r, b, housed);
@@ -730,6 +745,46 @@ impl World {
         }
     }
 
+    /// Has the company at `r` leave off what it's doing and go inside the
+    /// building at `b` for good, no longer anyone's to command, unless it
+    /// has a home already
+    /// ([construction#settlement-founded]).
+    ///
+    /// [construction#settlement-founded]: ../../../docs/spec/construction.toml
+    pub(crate) fn settle_in(&mut self, r: usize, b: usize) {
+        if self.organizations[r].housed.is_some() {
+            return;
+        }
+        self.order_stop(r);
+        let home = Housed {
+            settling: true,
+            ..Housed::out_of(self.buildings[b].id)
+        };
+        let organization = &mut self.organizations[r];
+        (organization.housed, organization.uncommanded) = (Some(home), true);
+        self.send_home(r, b);
+    }
+
+    /// The thing id of the building the company at `r` is going inside for
+    /// good, if it is.
+    pub fn settling_in(&self, r: usize) -> Option<u32> {
+        let housed = self.organizations[r].housed.filter(|h| h.settling)?;
+        Some(housed.home)
+    }
+
+    /// Has each company a save had going inside a building for good carry
+    /// on, unless it's one of the building's own.
+    pub(crate) fn resume_settling(&mut self, settling: &std::collections::HashMap<u32, u32>) {
+        for r in 0..self.organizations.len() {
+            let organization = &self.organizations[r];
+            let home = settling.get(&organization.id);
+            let b = home.and_then(|&home| self.building_by_id(home));
+            if let Some(b) = b.filter(|_| organization.uncommanded) {
+                self.settle_in(r, b);
+            }
+        }
+    }
+
     /// Has each member of the company at `r` go inside the building at `b`
     /// as it reaches it, or stops short of it.
     fn walk_in(&mut self, r: usize, b: usize) {
@@ -745,7 +800,7 @@ impl World {
     /// Takes the unit at `u` off the map and into the building at `b`,
     /// to its own place with the health it has. One that's lost its place
     /// mends the most wounded inside of its kind by its own health instead
-    /// ([settlements#home-lost]).
+    /// ([settlements#home-lost]), unless it's a settler's.
     ///
     /// [settlements#home-lost]: ../../../docs/spec/settlements.toml
     fn go_inside(&mut self, u: usize, b: usize) {
@@ -755,7 +810,9 @@ impl World {
         let works = self.works(template, &self.units[u].template);
         let own = hangar.iter().position(|p| p.outside == Some(u));
         let worst = || self.most_wounded(template, hangar, works);
-        if let Some(i) = own.or_else(worst) {
+        let organization = &self.organizations[self.units[u].organization];
+        let settling = organization.housed.is_some_and(|h| h.settling);
+        if let Some(i) = own.or_else(worst).filter(|_| !settling) {
             let place = &mut self.buildings[b].airbase.hangar[i];
             let had = if own.is_some() { 0.0 } else { place.health };
             (place.outside, place.health) = (None, (had + health).min(1.0));

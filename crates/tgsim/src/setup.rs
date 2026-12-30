@@ -106,6 +106,7 @@ impl World {
         world.resume_boats(&map.afloat);
         world.resume_sorties(&map.aloft, &map.sorties, &map.stocks);
         world.resume_lairs(&map.lairs);
+        world.resume_settling(&map.settling);
         world
     }
 

@@ -225,7 +225,7 @@ When a thing is destroyed, by any cause (shot down, out of supply, disbanded), t
 [[topic.rule]]
 id = "what-counts"
 tags = ["code"]
-text = '''Only some things count: regiments, buildings, and units that stand on their own because they pack or unpack (trucks), put out units, or carry others. A company inside a regiment never gets a line of its own; its regiment does, when the regiment goes. Projectiles never do.'''
+text = '''Only some things count: regiments, buildings, and units that stand on their own because they pack or unpack (trucks), put out units, or carry others. A company inside a regiment never gets a line of its own; its regiment does, when the regiment goes. Projectiles never do, nor does anything [no player commands](selection.toml#uncommanded-things) other than a transport, such as a company of workers or militia.'''
 
 [[topic.rule]]
 id = "unowned-things"

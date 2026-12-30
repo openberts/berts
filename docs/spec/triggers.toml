@@ -246,8 +246,16 @@ In every form a death is heard by one pass only (the next, or the rest of the pa
 
 [[topic.rule]]
 id = "kingdom-begins-construction"
-tags = ["code"]
-text = '''`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side. `mi_actor_data_any` matches any template. The template must be the site's own, exactly. There's no event thing.'''
+tags = ["code", "data"]
+text = '''
+`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side, or one of its buildings began an upgrade to that template. `mi_actor_data_any` matches any template. The template must be the site's own, or the one being upgraded to, exactly. There's no event thing.
+
+Upgrades (Kohan II only, as no AA building has any):
+- One is heard as its order is carried out and paid for ([upgrade-order](buildings.toml#upgrade-order)), before any work is done on it. An order that's dropped or can't be paid for isn't heard.
+- The template is the new building's: a village going to town is heard as `human_center_town`, never as `human_center_village`. Tutorial 1's third objective waits for this.
+- It's the same for every building that upgrades (centres, structures, outposts, mines), whether a player or a computer player ordered it, and for wall pieces, which are heard as their upgrade is started.
+- Every order is heard: one cancelled and given again is heard again. The cancelling isn't heard, and nor is the new building taking the old one's place, which is a [finish](#kingdom-finishes-construction) only.
+'''
 
 [[topic.rule]]
 id = "kingdom-finishes-construction"
@@ -268,6 +276,7 @@ text = '''
 - The command is the text an interface button or key runs (`ActorCommand move`, `ActorDataSelectCommand regiment_rus_infantry`, `FormationChange 0 1`, `MessageLogToggle`, `UseFactionAbility 0`). It must match the listened text whole, ignoring case.
 - A listened-for command is sent to every machine as an order before it's heard, so it's heard in the first trigger pass after that order is carried out. It still runs as usual.
 - A formation button's command is `FormationChange <formation number> 1`, run only when its press gives an order ([object display](object-display.toml#formation-press-command)); a flash target's `%i` ([commands](commands.toml#flash-targets)) is never what's heard.
+- Kohan II's company editor and favourites bar have commands of their own: [editor-commands](recruiting.toml#editor-commands), [favourite-click](recruiting.toml#favourite-click).
 '''
 
 [[topic.rule]]
@@ -586,7 +595,7 @@ text = '''Where a condition names a thing that doesn't exist (gone, or never mad
 [[topic.rule]]
 id = "actor-is-dead"
 tags = ["code"]
-text = '''`actor_is_dead` (`ma_actor`): true once the thing is dying (from the moment it dies, while its body lies there) or is no longer on the map. A parameter naming nothing (a name nobody bears, an id that's gone) also counts as dead.'''
+text = '''`actor_is_dead` (`ma_actor`): true once the thing is dying (from the moment it dies, while its body lies there) or is no longer on the map, even if it [left without dying](combat.toml#leaving-without-dying). A parameter naming nothing (a name nobody bears, an id that's gone) also counts as dead.'''
 
 [[topic.rule]]
 id = "actor-owned-by-kingdom"

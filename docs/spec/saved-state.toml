@@ -387,6 +387,12 @@ tags = ["code"]
 text = '''`mind_base` `denizen_jobs` is a set of flags for what a building's denizens are sent out to do (defend the building, sally, an air mission); 0 for every actor that isn't a denizen. Which flag is which is open.'''
 
 [[topic.rule]]
+id = "mind-home"
+tags = ["code"]
+checked = ["k2"]
+text = '''`mind_base` `target` is the actor's home, the building it came from or is to go into, by thing id; 0 for none.'''
+
+[[topic.rule]]
 id = "attack-target"
 tags = ["code"]
 text = '''`mind_base` `attack_target` (version 1 on) is the actor an organization was ordered to attack, 0 for none.'''

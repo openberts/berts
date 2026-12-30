@@ -119,7 +119,8 @@ What differs for them:
 - they rank in the third kind, below everything players command, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them;
 - selected, they show no command buttons, and an order from their owner isn't taken: with others selected too, the others take it. A computer player never puts one to a goal;
 - a team command aimed at one is refused ([team commands](team-commands.toml#thing-clicked));
-- some of the score's counts leave them out ([scoring](scoring.toml#what-a-thing-counts-as)).
+- some of the score's counts leave them out ([scoring](scoring.toml#what-a-thing-counts-as));
+- their destruction posts no line, unless they're a transport ([messages](messages.toml#what-counts)).
 
 Nothing else about them differs. Anyone who sees one can click or box it, and it stays selected while it's `targetable`, as any thing does; it shows its focus mark, health bar, name and panel as usual; enemies can target and attack it as its other properties allow; and a trigger's orders still reach it.
 '''

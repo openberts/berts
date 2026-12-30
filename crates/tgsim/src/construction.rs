@@ -747,7 +747,7 @@ impl World {
                 if let Some(gain) = gained(!building.gone(), was, building.health) {
                     self.note_heal(t, gain, by);
                 }
-                if !self.finish_full(b) && was < most - FULL {
+                if !self.finish_full(b, by) && was < most - FULL {
                     let building = &self.buildings[b];
                     // `construction#repair-complete`: nothing for a settlement's.
                     if building.health >= most - FULL && !self.in_settlement(b) {
@@ -761,23 +761,24 @@ impl World {
                 if !ring.is_empty() {
                     self.share_ring_health(b);
                     for o in ring {
-                        self.finish_full(o);
+                        self.finish_full(o, by);
                     }
                 }
             }
         }
     }
 
-    /// Finishes the site at `b`. Its owner's told, unless it's a wall piece
+    /// Finishes the site at `b`, which `by` did the last of the work on.
+    /// Its owner's told, unless it's a wall piece
     /// ([construction#finishing]).
     ///
     /// [construction#finishing]: ../../../docs/spec/construction.toml
-    pub(crate) fn finish_site(&mut self, b: usize) {
+    pub(crate) fn finish_site(&mut self, b: usize, by: Option<Target>) {
         let building = &mut self.buildings[b];
         building.constructing = false;
         let (player, template) = (building.owner, building.template.clone());
         let wall = self.rules.zones.wall_pieces.contains(&template);
-        self.found_settlement(b);
+        self.found_settlement(b, by);
         self.score_built(b);
         self.happen(Happening::Finished { player, template });
         if !wall {

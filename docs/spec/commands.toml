@@ -409,7 +409,16 @@ The flash lands on the button found, wherever it is. For the commands the shippe
 - `UseFactionAbility <n>`: the ability floater's button for the general's ability n (from 0, in the order the general's `[Faction]` block lists them).
 - `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n in the display showing now, the regiment display or the group display ([object display](object-display.toml#formation-buttons)). Only the display put up for the current selection can be flashed: a display that isn't showing is out of reach, even if its button showed formation n earlier, so the two never both flash and the last to have shown it doesn't matter. With neither showing (nothing selected, or a lone thing that isn't a regiment), the effect fails.
 - `ShowFloater <n>`: a floater's show/hide toggle, 0 Kohan II's Heroes menu's, 1 the group strip's, 2 AA's ability floater's.
+- `RecruitFavorite <n>` (Kohan II): that slot of the [favourites bar](recruiting.toml#favourite-click), empty or not. Only while the Recruit menu is open: with it closed the effect fails.
 '''
+
+[[topic.rule]]
+id = "flash-editor-candidates"
+tags = ["code", "data", "guess"]
+only = ["k2"]
+checked = ["k2"]
+text = '''`DefinitionElementSet <unit> <position>` ([editor-commands](recruiting.toml#editor-commands)) succeeds while the company editor is open and that unit is showing, offered, among that position's candidates, and fails otherwise (the editor closed, the unit scrolled out of sight or greyed). But the button that flashes isn't that unit's. It's always the same place, whichever unit and position are named: the last place for builders in the second support's panel. No stock company has a unit there, so nothing is seen to flash.'''
+quirk = '''The game finds the right button, then flashes by name, and all the editor's candidate buttons share one name. Tutorial 2 flashes `swordsman 0`, `pikeman 1` and `warmage 2` as its tutor speaks of them, so the border was evidently meant for the unit named.'''
 
 [[topic.rule]]
 id = "formation-numbers"
@@ -875,3 +884,8 @@ asked = 2026-11-10
 q = '''Does a defeated ally still make the Team Commands button show, or does a defeated side leave the match's list of sides?'''
 by = "analysis"
 asked = 2026-11-22
+
+[[open]]
+q = '''Does a candidate in Kohan II's company editor really not flash in Tutorial 2 ([flash-editor-candidates](#flash-editor-candidates))? Read from the code only; which one button flashes instead depends on the order the game made them in.'''
+by = "analysis"
+asked = 2026-12-30

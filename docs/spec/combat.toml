@@ -1514,7 +1514,9 @@ Things that leave without dying, all at once (at the end of the part of the tick
 - a building sold;
 - a captain a hero replaces, and a hero detached from its company (Kohan II, [companies](companies.toml));
 - a transport that has delivered, on reaching the place it leaves from ([deliveries](deliveries.toml));
-- a thing that has gone into another (a unit entering the building it's returning to, say).
+- a thing that has gone into another (a unit entering the building it's returning to, say), and its regiment once the last of its units is in.
+
+None of them counts as destroyed (the disbanded regiment itself does): no destroyed or lost line is posted, no side counts a loss or a kill, and no trigger hears `actor_destroys_actor`.
 '''
 
 [[topic.rule]]

@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use tgdata::Id;
 use tgmap::{Claim, Newcomer, Obstacle, Tile, Zones, same_spot};
 
-use crate::World;
 use crate::geometry::bounding_radius;
+use crate::{Target, World};
 use tgmap::pathing::CELL_SIZE;
 
 impl World {
@@ -254,11 +254,12 @@ impl World {
             .position(|p| p.standing() && p.marker.as_ref().is_some_and(|m| m.under == Some(id)))
     }
 
-    /// Founds the settlement of the centre at `b`, now it's finished
+    /// Founds the settlement of the centre at `b`, now it's finished, and
+    /// has the company that `by`, who finished it, is one of go in to stay
     /// ([construction#settlement-founded]).
     ///
     /// [construction#settlement-founded]: ../../../docs/spec/construction.toml
-    pub(crate) fn found_settlement(&mut self, b: usize) {
+    pub(crate) fn found_settlement(&mut self, b: usize, by: Option<Target>) {
         let building = &self.buildings[b];
         let Some(template) = self.rules.zones.centres.get(&building.template).cloned() else {
             return;
@@ -269,6 +270,9 @@ impl World {
         let settlement = tgmap::Settlement::new(id, template, owner, centre, rules);
         self.settlements.push(settlement);
         self.give_layout(self.settlements.len() - 1);
+        if let Some(Target::Unit(u)) = by {
+            self.settle_in(self.units[u].organization, b);
+        }
     }
 }
 
@@ -417,6 +421,56 @@ pub(crate) mod tests {
         assert_eq!(w.settlements.len(), 1);
         // The settlers stay out, free to found another.
         assert!(w.organizations[0].housed.is_none() && !w.destroyed(0));
+    }
+
+    #[test]
+    fn the_company_that_finishes_a_centre_goes_inside_for_good() {
+        // `construction#settlement-founded`
+        let mut w = settlers();
+        start(&mut w, AT);
+        run_until(&mut w, 200.0, |w| !w.buildings[0].constructing);
+        assert_eq!(w.settlements.len(), 1);
+        assert!(w.organizations[0].housed.is_some() && !w.destroyed(0));
+        assert!(!w.commands(1, 0));
+        run_until(&mut w, 60.0, |w| w.destroyed(0));
+        assert!(w.destroyed(0) && !w.buildings[0].gone());
+        // Those who took no part stay out.
+        assert!(!w.destroyed(1));
+    }
+
+    #[test]
+    fn settlers_go_into_a_centre_that_changes_side_and_stay_their_own_sides() {
+        // `construction#settlers-on-the-way`
+        for captured in [true, false] {
+            let mut w = settlers();
+            start(&mut w, AT);
+            run_until(&mut w, 200.0, |w| !w.buildings[0].constructing);
+            if captured {
+                w.turn_out(0);
+            } else {
+                w.go_over(0, 2);
+            }
+            w.buildings[0].owner = 2;
+            assert_eq!(w.organizations[0].owner, 1);
+            run_until(&mut w, 60.0, |w| w.destroyed(0));
+            assert!(w.destroyed(0) && w.organizations[0].owner == 1);
+        }
+    }
+
+    #[test]
+    fn settlers_saved_on_their_way_in_go_on_in_once_loaded() {
+        // `construction#settlers-on-the-way`
+        let mut w = settlers();
+        start(&mut w, AT);
+        run_until(&mut w, 200.0, |w| !w.buildings[0].constructing);
+        let saved = (w.organizations[0].id, w.settling_in(0).unwrap());
+        assert_eq!(w.settling_in(1), None);
+        // As it loads, before its home is put back.
+        w.organizations[0].housed = None;
+        w.order_stop(0);
+        w.resume_settling(&std::collections::HashMap::from([saved]));
+        run_until(&mut w, 60.0, |w| w.destroyed(0));
+        assert!(w.destroyed(0));
     }
 
     #[test]
