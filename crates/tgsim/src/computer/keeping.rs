@@ -142,7 +142,11 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 }
 
 /// A goal for each damaged building of its side or an ally's, sites
-/// still going up among them, for one of its builders to repair.
+/// still going up among them, for one of its builders to repair. One of a
+/// settlement's takes nobody, the settlement seeing to it
+/// ([computer-players#repair-settlement-part]).
+///
+/// [computer-players#repair-settlement-part]: ../../../../docs/spec/computer-players.toml
 fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     let ego = planner.held_ego();
@@ -167,9 +171,12 @@ fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Repair(b),
             priority,
             cost: 0.0,
-            work: Work::Repair {
-                piece,
-                at: building.position,
+            work: match world.in_settlement(b) {
+                true => Work::Orders(Vec::new()),
+                false => Work::Repair {
+                    piece,
+                    at: building.position,
+                },
             },
         });
     }
@@ -234,6 +241,8 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let trouble = in_trouble(picture, d);
     let sold = (picture.buildings.iter().copied())
         .filter(|&b| world.may_sell(picture.player, b).is_ok())
+        // It never razes a settlement's centre (`computer-players#destroy-goal`).
+        .filter(|&b| world.settlement_of(b).is_none())
         .map(Riddance::Sell);
     let disbanded = (picture.organizations.iter().copied())
         .filter(|&r| world.may_disband(picture.player, r).is_ok())
@@ -257,7 +266,11 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             economic += sale(planner, picture, d, b, cv);
         }
         let denial = denial(planner, picture, d, riddance, piece, cv);
-        let priority = d.base_priority + planner.fuzz(d.fuzzy_factor) + economic + denial;
+        let room = match riddance {
+            Riddance::Sell(b) => planner.structures.clearing(world, b),
+            Riddance::Disband(_) => 0.0,
+        };
+        let priority = d.base_priority + planner.fuzz(d.fuzzy_factor) + economic + denial + room;
         let work = match riddance {
             Riddance::Sell(b) => Work::Order(Command::Sell { building: b }),
             Riddance::Disband(r) => Work::Order(Command::Disband { organization: r }),

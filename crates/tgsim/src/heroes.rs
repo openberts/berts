@@ -455,7 +455,7 @@ pub(crate) mod tests {
     /// The village of [`village`](crate::companies::tests::village), in
     /// supply, its companies' members able to fight, and player 1 holding
     /// the hero Andyr, who heals at a tenth of its health a second.
-    fn led() -> World {
+    pub(crate) fn led() -> World {
         let mut w = crate::companies::tests::village();
         let supply = crate::testing::supply(30.0, false, 0.0);
         (w.rules.supplies).insert(Id::from("village"), supply);

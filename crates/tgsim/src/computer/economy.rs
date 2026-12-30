@@ -1,6 +1,7 @@
 //! The goals that build a side up: recruiting, research, unpacking its
 //! trucks, attaching companies to headquarters and putting up buildings.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use tgdata::Id;
@@ -14,6 +15,7 @@ use super::liking;
 use super::money::{self, Purse};
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
+use crate::designs::Design;
 use crate::economy::Change;
 use crate::{Command, Piece, Refused, Researchable, Seen};
 
@@ -41,10 +43,11 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 }
 
 /// Something one of its buildings could recruit now.
+#[derive(Clone)]
 struct Offer<'w> {
     building: usize,
     template: &'w Id,
-    organization: &'w tgmap::Organization,
+    organization: Cow<'w, tgmap::Organization>,
     cost: f32,
     combat_value: f32,
     carried: Carried,
@@ -57,7 +60,7 @@ impl Offer<'_> {
     /// Its templates, whose properties are its own: the organization's and
     /// its members', but not what it unpacks into.
     fn templates(&self) -> Vec<&Id> {
-        let o = self.organization;
+        let o = &self.organization;
         let mut out = vec![&o.template];
         for m in &o.members {
             if !o.lone() {
@@ -71,7 +74,7 @@ impl Offer<'_> {
     /// its organization's own template and each of its members, a single
     /// unit as just the one.
     fn worth(&self, ego: &Ego, picture: &Picture, parts: liking::Parts) -> f32 {
-        let o = self.organization;
+        let o = &self.organization;
         let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
         let one = |template, unpacks, mobile| liking::One {
             template,
@@ -80,6 +83,7 @@ impl Offer<'_> {
             mobile,
             reach: 0.0,
             standing: false,
+            settlement: false,
             own: Vec::new(),
         };
         let mut things = Vec::new();
@@ -146,21 +150,101 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
             let Some(organization) = world.rules.raisable.get(template) else {
                 continue;
             };
-            let combat_value = (organization.members.iter())
-                .map(|m| world.template_value(&m.template))
-                .sum();
             out.push(Offer {
                 building: b,
                 template,
-                organization,
                 cost: world.cost(b, organization),
-                combat_value,
+                organization: Cow::Borrowed(organization),
+                combat_value: strength_of(world, organization),
                 carried,
                 command,
             });
         }
     }
     out
+}
+
+/// The combat value of `organization`'s members, unhurt.
+fn strength_of(world: &crate::World, organization: &tgmap::Organization) -> f32 {
+    (organization.members.iter())
+        .map(|m| world.template_value(&m.template))
+        .sum()
+}
+
+/// `offer`, asked for as `asked`, with its company's open slots filled from
+/// what the settlement it's recruited at offers, or `None` if one that has
+/// to be can't be ([computer-players#recruit-empty-slots]).
+///
+/// [computer-players#recruit-empty-slots]: ../../../../docs/spec/computer-players.toml
+fn filled<'w>(
+    planner: &mut Planner,
+    ego: &Ego,
+    picture: &Picture<'w>,
+    offer: &Offer<'w>,
+    asked: &Asked,
+) -> Option<Offer<'w>> {
+    let world = picture.world;
+    let blueprint = world.rules.blueprints.get(offer.template);
+    let (&Command::Recruit { settlement, .. }, Some(blueprint)) = (&offer.command, blueprint)
+    else {
+        return Some(offer.clone());
+    };
+    let least = ego.goal_engine.recruiting.empty_slot_value;
+    let layout = blueprint.layout();
+    let mut design = Design {
+        template: Some(offer.template.clone()),
+        units: blueprint.units().to_vec(),
+    };
+    for slot in 0..layout.kinds.len() {
+        if layout.locked[slot] {
+            continue;
+        }
+        let mut best: Option<(f32, Id)> = None;
+        for unit in world.candidates(picture.player, settlement, &layout.kinds[slot]) {
+            if !(world.unit_offered(picture.player, offer.building, &unit)).1 {
+                continue;
+            }
+            design.units[slot] = Some(unit.clone());
+            let recruiting = &ego.goal_engine.recruiting;
+            let liked = recruiting.preference(design.units.iter().flatten(), &unit);
+            let Some(alone) = alone(world, offer, &unit) else {
+                continue;
+            };
+            let score = candidate(planner, ego, picture, &alone, asked, liked);
+            if score > least && best.as_ref().is_none_or(|(b, _)| score > *b) {
+                best = Some((score, unit));
+            }
+        }
+        design.units[slot] = best.map(|(_, unit)| unit);
+        if design.units[slot].is_none() && (layout.required[slot] || least < 0.0) {
+            return None;
+        }
+    }
+    let organization = world.design(settlement, &design)?;
+    Some(Offer {
+        cost: world.cost(offer.building, &organization),
+        combat_value: strength_of(world, &organization),
+        organization: Cow::Owned(organization),
+        command: world.recruit_order(settlement, &design)?,
+        ..offer.clone()
+    })
+}
+
+/// A single `unit` as `offer`'s building would recruit it.
+fn alone<'w>(world: &'w crate::World, offer: &Offer<'w>, unit: &Id) -> Option<Offer<'w>> {
+    let (template, raised) = world.rules.raisable.get_key_value(unit)?;
+    let organization = tgmap::Organization {
+        template: template.clone(),
+        members: vec![world.lone_member(unit)?],
+        ..raised.clone()
+    };
+    Some(Offer {
+        template,
+        cost: world.cost(offer.building, &organization),
+        combat_value: strength_of(world, &organization),
+        organization: Cow::Owned(organization),
+        ..offer.clone()
+    })
 }
 
 /// Its buildings that could queue something now, as a person would see
@@ -257,7 +341,7 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
         loop {
             let mut best: Option<(f32, &Offer)> = None;
             for offer in &offers {
-                if !settling && money::settles(world, offer.organization) {
+                if !settling && money::settles(world, &offer.organization) {
                     continue;
                 }
                 let templates = offer.templates();
@@ -266,7 +350,7 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
                 if !fits || picked.get(offer.template).copied().unwrap_or(0) >= most {
                     continue;
                 }
-                let score = candidate(planner, &ego, picture, offer, &asked);
+                let score = candidate(planner, &ego, picture, offer, &asked, 0.0);
                 if score > 0.0 && best.is_none_or(|(b, _)| score > b) {
                     best = Some((score, offer));
                 }
@@ -285,12 +369,16 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
                 })
                 .max_by(|a, b| a.0.total_cmp(&b.0))
                 .expect("it has an offer");
+            let Some(chosen) = filled(planner, &ego, picture, chosen, &asked) else {
+                break;
+            };
             // One with nowhere to be dropped isn't recruited this think.
-            let Some((command, risk)) = delivered(planner, picture, chosen) else {
+            let Some((command, risk)) = delivered(planner, picture, &chosen) else {
                 break;
             };
             // Its worth is weighed again, with a new random amount.
-            let worth = candidate(planner, &ego, picture, offer, &asked);
+            let worth = candidate(planner, &ego, picture, &chosen, &asked, 0.0);
+            strength += chosen.combat_value;
             made.push(Made {
                 goal: Goal {
                     key,
@@ -301,7 +389,6 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
                 offer: chosen,
                 military,
             });
-            strength += offer.combat_value;
             if !military || strength >= MILITARY_REQUEST {
                 break;
             }
@@ -312,7 +399,7 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
     }
     made.sort_by(|a, b| b.goal.priority.total_cmp(&a.goal.priority));
     made.truncate(recruiting.max_goals_per_think as usize);
-    within_limits(&ego, picture, made)
+    within_limits(&ego, picture, &made)
 }
 
 /// How much the building at `b` draws it to recruit there: more for each of
@@ -352,16 +439,16 @@ fn request_priority(ego: &Ego, picture: &Picture, request: &RecruitRequest, thin
 }
 
 /// A recruit goal made, with what it recruits.
-struct Made<'o> {
+struct Made<'w> {
     goal: Goal,
-    offer: &'o Offer<'o>,
+    offer: Offer<'w>,
     /// Whether it was made for fighting strength.
     military: bool,
 }
 
 /// The goals of `made`, best first, that fit the side's limits along with
 /// those kept before them, or that make room by disbanding something.
-fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
+fn within_limits(ego: &Ego, picture: &Picture, made: &[Made]) -> Vec<Goal> {
     let world = picture.world;
     let fits = |changes: &[Change]| {
         let (_, after) = world.preview_all(picture.player, changes);
@@ -374,13 +461,14 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
         !(picture.organizations.iter()).any(|&r| money::are_settlers(world, r));
     let mut out = Vec::new();
     for Made {
-        mut goal,
+        goal,
         offer,
         military,
     } in made
     {
+        let mut goal = goal.clone();
         let recruit =
-            Change::Commission(crate::Target::Building(offer.building), offer.organization);
+            Change::Commission(crate::Target::Building(offer.building), &offer.organization);
         let mut with = kept.clone();
         with.push(recruit);
         if fits(&with) {
@@ -393,7 +481,7 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
         // ([computer-players#disbanding-for-settlers]).
         //
         // [computer-players#disbanding-for-settlers]: ../../../../docs/spec/computer-players.toml
-        let first = !military && wants_settlers && money::settles(world, offer.organization);
+        let first = !military && wants_settlers && money::settles(world, &offer.organization);
         if !military && !first {
             continue;
         }
@@ -434,7 +522,7 @@ fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
 /// ([computer-players#disbanding-to-make-room]).
 ///
 /// [computer-players#disbanding-to-make-room]: ../../../../docs/spec/computer-players.toml
-fn full_strength(world: &crate::World, r: usize) -> f32 {
+pub(super) fn full_strength(world: &crate::World, r: usize) -> f32 {
     let o = &world.organizations[r];
     let named = || {
         let template = world.rules.raisable.get(&o.template)?;
@@ -535,13 +623,15 @@ fn hq_with_room(picture: &Picture, offer: &Offer) -> bool {
         .any(|h| world.free_places(h) > 0)
 }
 
-/// What recruiting `offer` is worth as an answer to `asked`.
+/// What recruiting `offer` is worth as an answer to `asked`, with `liked`
+/// for how it suits what it's to go with.
 fn candidate(
     planner: &mut Planner,
     ego: &Ego,
     picture: &Picture,
     offer: &Offer,
     asked: &Asked,
+    liked: f32,
 ) -> f32 {
     let r = &ego.goal_engine.recruiting;
     let world = picture.world;
@@ -551,7 +641,7 @@ fn candidate(
         false => (r.support_cv_multiplier, r.support_cv_ratio_multiplier),
     };
     let cv = offer.combat_value;
-    let mut score = cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
+    let mut score = liked + cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
     score += offer.worth(ego, picture, liking::Parts::ECONOMIC) * r.economic_value_multiplier;
     score += liking::priority(ego, picture, &offer.templates(), false);
     // The economy's preview counts ammo and oil the side would run short
@@ -559,7 +649,7 @@ fn candidate(
     let now = picture.money_rate();
     let (_, after) = world.preview(
         picture.player,
-        Change::Commission(crate::Target::Building(offer.building), offer.organization),
+        Change::Commission(crate::Target::Building(offer.building), &offer.organization),
     );
     let after = after.net.get(crate::economy::money(&world.rules.economy));
     if after < r.insufficient_income_level {
@@ -573,6 +663,8 @@ fn candidate(
         _ => {}
     }
     if score > 0.0 {
+        let upkeep = world.commission_ledger(&offer.organization).upkeep;
+        score += liking::excess(ego, picture, &upkeep);
         score += planner.fuzz(r.candidate_fuzziness);
     }
     score * learnt(planner, ego, picture, offer)
@@ -583,7 +675,7 @@ fn candidate(
 fn learnt(planner: &Planner, ego: &Ego, picture: &Picture, offer: &Offer) -> f32 {
     let world = picture.world;
     let factor = |kind: &Id| (planner.learning).recruit_factor(kind, world.time, &ego.learning);
-    let o = offer.organization;
+    let o = &offer.organization;
     if o.lone() {
         return o.members.first().map_or(1.0, |m| factor(&m.template));
     }
@@ -1058,7 +1150,8 @@ fn spot_for(
 fn buildable(ego: &Ego, picture: &Picture, has: &[usize]) -> Vec<Id> {
     let world = picture.world;
     let mut all: Vec<Id> = Vec::new();
-    let offered = (offers(ego, picture).into_iter())
+    let offers = offers(ego, picture);
+    let offered = (offers.iter())
         .flat_map(|o| o.organization.members.iter())
         .flat_map(|m| m.fighter.iter().flat_map(|f| f.builds.iter().cloned()));
     for template in has.iter().flat_map(|&r| world.buildable(r)).chain(offered) {
@@ -1085,6 +1178,7 @@ fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> 
     };
     liking::worth(ego, picture, picture.player, parts, &[one])
         + liking::priority(ego, picture, &[template], false)
+        + liking::excess(ego, picture, &picture.world.economy_of(template).upkeep)
 }
 
 /// Each city centre standing, with its zone.

@@ -123,6 +123,8 @@ pub(super) struct Picture<'w> {
     pub side_centre: Option<[f32; 2]>,
     /// How many notes it has of enemy things leaving each region.
     pub departed: Vec<usize>,
+    /// Where the markers nothing stands on are, by region.
+    pub free_markers: Vec<Vec<[f32; 2]>>,
     /// Which units the side sees, by index into [`World::units`].
     pub seen_units: Vec<bool>,
     /// Region-to-region travel, worked out as it's asked for, and that over
@@ -190,6 +192,13 @@ impl<'w> Picture<'w> {
         picture.owned_static = owned_static;
         picture.allied = allied;
         picture.allied_static = allied_static;
+        for prop in &world.props {
+            let free = prop.marker.as_ref().is_some_and(|m| m.under.is_none());
+            let region = picture.region(prop.position);
+            if let Some(region) = region.filter(|_| free && prop.standing()) {
+                picture.free_markers[region].push(prop.position);
+            }
+        }
         picture.know(memory);
         picture
     }
@@ -228,6 +237,7 @@ impl<'w> Picture<'w> {
             balance: world.balance(player),
             side_centre: None,
             departed: vec![0; regions],
+            free_markers: vec![Vec::new(); regions],
             seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),
@@ -285,11 +295,16 @@ impl<'w> Picture<'w> {
                 spread(&mut self.allied, &travel, value, reach, reach, weakening);
             }
         }
-        // A city's buildings spread from its centre.
+        // A city's or settlement's buildings spread from its centre.
         let mut centres = HashMap::new();
         for (c, centre) in world.buildings.iter().enumerate() {
             if centre.zone.is_some() && !centre.gone() {
                 centres.extend(centre.members.iter().map(|&id| (id, c)));
+            }
+        }
+        for (s, settlement) in world.settlements.iter().enumerate() {
+            if let Some(c) = world.centre_there(s) {
+                centres.extend(settlement.town().map(|id| (id, c)));
             }
         }
         for b in 0..world.buildings.len() {
@@ -379,6 +394,17 @@ impl<'w> Picture<'w> {
         let out = cache.entry(side);
         out.or_insert_with(|| self.world.balance(side).into())
             .clone()
+    }
+
+    /// What `weigh` comes to with its side's economy at `balance` instead.
+    pub fn as_though<T>(&self, balance: crate::Balance, weigh: impl FnOnce() -> T) -> T {
+        let own = self.balance_of(self.player);
+        self.balances
+            .borrow_mut()
+            .insert(self.player, balance.into());
+        let out = weigh();
+        self.balances.borrow_mut().insert(self.player, own);
+        out
     }
 
     /// Travel from region `from` over land only, which strength spreads

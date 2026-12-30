@@ -451,6 +451,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         blueprints,
         settlement_units: game.settlement_units(),
         starting_layouts: game.starting_layouts(),
+        components: game.component_names(),
         airlifts,
         sealifts: game.sealifts(),
         transports: game.transports(),

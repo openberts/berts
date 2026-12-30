@@ -23,13 +23,49 @@ pub(super) struct Memory {
     /// Each one's layout, moved on by the places looked for in it. The
     /// match's own copy is only moved on by orders.
     layouts: HashMap<u32, Layout>,
+    /// What making room is worth in each that needs it this think.
+    room: HashMap<u32, Room>,
+}
+
+/// What making room in a settlement for the first item its template lacks
+/// adds to the goals that would.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Room {
+    /// To each of its centre's upgrades.
+    pub upgrade: f32,
+    /// To getting rid of each thing the template doesn't list.
+    pub clear: f32,
 }
 
 impl Memory {
     /// The template the settlement of id `id` follows.
-    #[cfg(test)]
     pub fn followed(&self, id: u32) -> Option<&SettlementTemplate> {
         self.templates.get(&id)
+    }
+
+    /// What making room in the settlement at `s` is worth, if it needs it.
+    pub fn room(&self, world: &World, s: usize) -> Option<Room> {
+        self.room.get(&world.settlements[s].id).copied()
+    }
+
+    /// What getting rid of the building at `b` gains for the room it makes
+    /// in its settlement ([computer-players#settlement-needs-room]).
+    ///
+    /// [computer-players#settlement-needs-room]: ../../../../docs/spec/computer-players.toml
+    pub fn clearing(&self, world: &World, b: usize) -> f32 {
+        let Some(s) = world.home_settlement(b) else {
+            return 0.0;
+        };
+        let template = &world.buildings[b].template;
+        let zones = &world.rules.zones;
+        let centre = world.centre_of(s);
+        let upgrading = centre.is_some_and(|c| world.buildings[c].upgrading.is_some());
+        let kept = (self.followed(world.settlements[s].id))
+            .is_none_or(|t| items(t).any(|(_, item)| zones.becomes(template, item)));
+        match self.room(world, s) {
+            Some(room) if !kept && !upgrading && centre != Some(b) => room.clear,
+            _ => 0.0,
+        }
     }
 }
 
@@ -41,7 +77,7 @@ fn settlements(picture: &Picture) -> Vec<usize> {
 }
 
 /// The structures the settlement at `s` has, sites included.
-fn had(world: &World, s: usize) -> Vec<&Id> {
+pub(super) fn had(world: &World, s: usize) -> Vec<&Id> {
     (world.structures_of(s).into_iter())
         .map(|b| &world.buildings[b].template)
         .collect()
@@ -107,6 +143,33 @@ pub(super) fn give_out(planner: &mut Planner, picture: &Picture) {
         );
         planner.structures.templates.insert(id, template);
     }
+    planner.structures.room = (settlements(picture).into_iter())
+        .filter_map(|s| {
+            let id = world.settlements[s].id;
+            let room = needs_room(world, s, planner.structures.followed(id)?)?;
+            Some((id, room))
+        })
+        .collect();
+}
+
+/// What making room in the settlement at `s`, which follows `template`, is
+/// worth, if it needs it
+/// ([computer-players#settlement-needs-room]).
+///
+/// [computer-players#settlement-needs-room]: ../../../../docs/spec/computer-players.toml
+fn needs_room(world: &World, s: usize, template: &SettlementTemplate) -> Option<Room> {
+    if world.has_places(s) {
+        return None;
+    }
+    let zones = &world.rules.zones;
+    let has = had(world, s);
+    let (item, id) = items(template).find(|(_, item)| !has_item(zones, &has, item))?;
+    let centre = &world.buildings[world.centre_of(s)?].template;
+    let leads = has.iter().any(|t| zones.becomes(t, id)) || zones.becomes(centre, id);
+    (!leads).then_some(Room {
+        upgrade: item.upgrade_settlement_priority,
+        clear: item.destroy_mismatch_priority,
+    })
 }
 
 /// The template the settlement at `s` counts as having, going by those
@@ -186,7 +249,12 @@ fn has_item(zones: &ZoneRules, has: &[&Id], item: &Id) -> bool {
 /// ([computer-players#structure-priority]).
 ///
 /// [computer-players#structure-priority]: ../../../../docs/spec/computer-players.toml
-fn bonus(zones: &ZoneRules, template: &SettlementTemplate, has: &[&Id], structure: &Id) -> f32 {
+pub(super) fn bonus(
+    zones: &ZoneRules,
+    template: &SettlementTemplate,
+    has: &[&Id],
+    structure: &Id,
+) -> f32 {
     let found = items(template)
         .filter(|(_, item)| !has_item(zones, has, item))
         .enumerate()
@@ -233,6 +301,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let follows = planner.structures.templates.get(&id);
             let priority = liking::worth(&ego, picture, picture.player, parts, &[one])
                 + liking::priority(&ego, picture, &[&template], false)
+                + liking::excess(&ego, picture, &world.economy_of(&template).upkeep)
                 + economy::defence_bonus(&ego, picture, &cities, &template, at)
                 + follows.map_or(0.0, |t| bonus(&world.rules.zones, t, &has, &template));
             // Nor is one whose worth has no value built.

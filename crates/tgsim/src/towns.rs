@@ -22,8 +22,14 @@ impl World {
     /// Whether the building at `b` is a settlement's centre, or one of its
     /// structures or wall pieces.
     pub(crate) fn in_settlement(&self, b: usize) -> bool {
+        self.home_settlement(b).is_some()
+    }
+
+    /// The settlement the building at `b` is of, as its centre, a structure
+    /// or a wall piece, by index into [`World::settlements`].
+    pub(crate) fn home_settlement(&self, b: usize) -> Option<usize> {
         let id = self.buildings[b].id;
-        (self.settlements.iter()).any(|s| s.centre == id || s.town().any(|t| t == id))
+        (self.settlements.iter()).position(|s| s.centre == id || s.town().any(|t| t == id))
     }
 
     /// The structures of the settlement at `settlement` on the map, sites
@@ -34,6 +40,25 @@ impl World {
             .filter(|(_, b)| !b.gone() && ids.contains(&b.id))
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// The centre, structures and wall pieces of the settlement at
+    /// `settlement` on the map, sites included, by index into
+    /// [`World::buildings`].
+    pub(crate) fn parts_of(&self, settlement: usize) -> impl Iterator<Item = usize> + '_ {
+        let s = &self.settlements[settlement];
+        (self.buildings.iter().enumerate())
+            .filter(|(_, b)| !b.gone() && (s.centre == b.id || s.town().any(|t| t == b.id)))
+            .map(|(b, _)| b)
+    }
+
+    /// The combat value of the settlement at `settlement` as it stands and
+    /// in full: its centre's, structures' and wall pieces', stock included.
+    pub(crate) fn settlement_value(&self, settlement: usize) -> (f32, f32) {
+        self.parts_of(settlement)
+            .map(crate::Target::Building)
+            .map(|t| (self.current_target_value(t), self.full_target_value(t)))
+            .fold((0.0, 0.0), |(now, full), (n, f)| (now + n, full + f))
     }
 
     /// The centre of the settlement at `settlement`, by index into

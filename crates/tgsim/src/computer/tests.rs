@@ -1353,15 +1353,15 @@ fn a_fight_is_worth_more_with_the_strength_it_wants() {
         given: 0.0,
         allied: 0.0,
     };
-    assert_eq!(wanted.factor(50.0), 0.25);
-    assert_eq!(wanted.factor(100.0), 1.0);
-    assert_eq!(wanted.factor(175.0), 2.5);
-    assert_eq!(wanted.factor(1000.0), 4.0);
+    assert_eq!(wanted.factor(50.0, 1.0), 0.25);
+    assert_eq!(wanted.factor(100.0, 1.0), 1.0);
+    assert_eq!(wanted.factor(175.0, 1.0), 2.5);
+    assert_eq!(wanted.factor(1000.0, 1.0), 4.0);
     let helped = Wanted {
         given: 50.0,
         ..wanted
     };
-    assert_eq!(helped.factor(50.0), 1.0);
+    assert_eq!(helped.factor(50.0, 1.0), 1.0);
 }
 
 #[test]
@@ -1374,9 +1374,9 @@ fn allies_strength_adds_to_a_fights_worth_but_never_fills_it() {
         given: 0.0,
         allied: 100.0,
     };
-    assert_eq!(wanted.factor(0.0), 1.0);
-    assert_eq!(wanted.factor(100.0), 3.0);
-    assert_eq!(wanted.factor(200.0), 4.0);
+    assert_eq!(wanted.factor(0.0, 1.0), 1.0);
+    assert_eq!(wanted.factor(100.0, 1.0), 3.0);
+    assert_eq!(wanted.factor(200.0, 1.0), 4.0);
     assert!(wanted.short(99.0) && !wanted.short(100.0));
     // Allies alone with enough: its own units add nothing, yet it still
     // wants them.
@@ -1384,7 +1384,7 @@ fn allies_strength_adds_to_a_fights_worth_but_never_fills_it() {
         allied: 400.0,
         ..wanted
     };
-    assert_eq!(crowded.factor(0.0), crowded.factor(200.0));
+    assert_eq!(crowded.factor(0.0, 1.0), crowded.factor(200.0, 1.0));
     assert!(crowded.short(0.0));
     // Its own buildings do fill it.
     let held = Wanted {
@@ -1473,6 +1473,7 @@ fn fight(region: usize, attack: bool, priority: f32, w: &World) -> super::planne
             region,
             to: w.regions.regions[region].centre,
             attack,
+            walled: false,
             approach: match attack {
                 true => super::planner::Approach::Attack,
                 false => super::planner::Approach::Move,
@@ -1556,6 +1557,79 @@ fn an_attack_is_worth_less_the_more_sides_its_units_come_from() {
     assert!(near(worth([on, west], true, &[0]), 600.0));
     // A defence is as good from every side.
     assert!(near(worth([east, west], false, &[0, 1]), 1000.0));
+}
+
+// computer-players#mixed-forces
+#[test]
+fn a_goals_own_strength_counts_for_more_the_more_mixed_its_units_are() {
+    let element = |property: &str, max_percent| tgdata::sai::MixElement {
+        property: Some(property.into()),
+        max_percent,
+        max_multiplier: 1.25,
+    };
+    let mut ego = mood();
+    let combat = &mut ego.goal_engine.combat;
+    combat.combined_arms_general = tgdata::sai::CombinedArms {
+        base_multiplier: 0.8,
+        element: vec![element("melee", 0.4), element("ranged", 0.4)],
+    };
+    combat.combined_arms_walls = combat.combined_arms_general.clone();
+    (combat.combined_arms_walls.element).push(element("siege", 0.2));
+    ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+    // `melee` of the strength is a swordsman's and the rest an archer's, or
+    // a catapult's.
+    let factor = |melee: f32, other: &str, walled: bool, allied: f32, set: &[usize]| {
+        let mut w = two_riflemen();
+        for (r, name) in ["sword", other].into_iter().enumerate() {
+            let u = w.organizations[r].units[0];
+            w.units[u].template = name.into();
+            rate(&mut w, name, 50.0);
+        }
+        for (name, property) in [("sword", "melee"), ("bow", "ranged"), ("catapult", "siege")] {
+            w.rules.kinds.insert(name.into(), kind(&[property]));
+        }
+        let most = w.current_value(0);
+        for (r, share) in [melee, 1.0 - melee].into_iter().enumerate() {
+            let u = w.organizations[r].units[0];
+            w.units[u].health *= share.max(1e-6);
+        }
+        let mut goal = fight(0, walled, 1.0, &w);
+        let Work::Force {
+            strength,
+            walled: at_walls,
+            to,
+            ..
+        } = &mut goal.work
+        else {
+            unreachable!()
+        };
+        *at_walls = walled;
+        // All from one side.
+        *to = [w.pathing.size() * 50.0, w.units[0].position[1]];
+        *strength = Wanted {
+            target: 100.0 * most,
+            enough: 200.0 * most,
+            exponent: 1.0,
+            over: 1.0,
+            given: 0.0,
+            allied: allied * most,
+        };
+        let p = planner(vec![ego.clone()]);
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        let set: Vec<Member> = set.iter().map(|&r| Member::Organization(r)).collect();
+        let worth = super::choosing::worth_with(&p, &picture, vec![goal], 0, &set);
+        (worth * 100_000.0).round() / 1000.0
+    };
+    let both = &[0, 1];
+    assert_eq!(factor(0.5, "bow", false, 0.0, both), 1.25);
+    assert_eq!(factor(1.0, "bow", false, 0.0, &[0]), 1.0);
+    assert_eq!(factor(0.8, "bow", false, 0.0, both), 1.125);
+    // Its allies' strength isn't multiplied.
+    assert_eq!(factor(0.5, "bow", false, 1.0, both), 2.25);
+    // Siege units count for more only at walls.
+    assert_eq!(factor(0.8, "catapult", false, 0.0, both), 1.0);
+    assert_eq!(factor(0.8, "catapult", true, 0.0, both), 1.25);
 }
 
 #[test]
@@ -3385,7 +3459,7 @@ fn a_regions_fight_counts_its_allies_strength_and_a_things_none() {
     let wanted = |attack: bool, thing: bool, count_static_cv: bool| {
         let mut ego = mood();
         ego.goal_engine.defensive_cv.count_static_cv = count_static_cv;
-        let w = super::fighting::wanted(&ego, &p, region, attack, thing);
+        let w = super::fighting::wanted(&ego, &p, region, attack, thing, 0.0);
         (w.given, w.allied)
     };
     assert_eq!(wanted(true, false, true), (0.0, mobile));
@@ -3400,7 +3474,7 @@ fn a_regions_fight_counts_its_allies_strength_and_a_things_none() {
     let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
     let fixed = p.allied_static[region];
     assert!(fixed > 0.0);
-    let allied = |attack| super::fighting::wanted(&mood(), &p, region, attack, false).allied;
+    let allied = |attack| super::fighting::wanted(&mood(), &p, region, attack, false, 0.0).allied;
     assert_eq!((allied(true), allied(false)), (0.0, fixed));
 }
 
@@ -4135,7 +4209,11 @@ fn a_defence_counts_for_more_the_stronger_the_enemy_up_to_a_limit() {
 /// what the house is worth to it as a defence where `own` strength of its
 /// side's meets `enemy`, `left` enemy things having gone.
 fn defended_depot(depot: [f32; 2], own: f32, enemy: f32, left: usize) -> (f32, f32) {
-    let mut w = depot_at(depot);
+    defended(depot_at(depot), own, enemy, left)
+}
+
+/// The same of `w`, from [`depot_at`].
+fn defended(mut w: World, own: f32, enemy: f32, left: usize) -> (f32, f32) {
     rate(&mut w, "house", 50.0);
     w.buildings[0].fighter.notice = Some(20.0);
     let ego = mood();
@@ -4167,6 +4245,27 @@ fn a_defence_is_worth_what_it_covers_of_its_own() {
     // Nothing where the enemy is weak, or for what stands further off.
     assert!(defended_depot([30.0, 20.0], 100.0, 10.0, 0).0.abs() < 1e-3);
     assert!(defended_depot([60.0, 60.0], 100.0, 100.0, 0).0.abs() < 1e-3);
+}
+
+// computer-players#static-military-worth
+#[test]
+fn a_defence_gains_by_each_free_marker_in_its_region_but_its_own() {
+    // The depot's out of its reach.
+    let mut w = depot_at([60.0, 60.0]);
+    let house = w.buildings[0].position;
+    let far = w.pathing.size() - 1.0;
+    let region = |at| w.regions.at(at);
+    let elsewhere = region([far, far]) != region(house);
+    mark(&mut w, 900, [house[0], house[1] + 40.0]);
+    mark(&mut w, 901, house);
+    mark(&mut w, 902, [far, far]);
+    let markers = if elsewhere { 1.0 } else { 2.0 };
+    let gains = |w: &World, enemy| defended(w.clone(), 100.0, enemy, 0).0;
+    assert!((gains(&w, 100.0) - 200.0 * markers).abs() < 1e-2);
+    assert!((gains(&w, 200.0) - 800.0 * markers).abs() < 1e-2);
+    assert!(gains(&w, 10.0).abs() < 1e-2);
+    w.props[0].marker.as_mut().unwrap().under = Some(99);
+    assert!((gains(&w, 100.0) - 200.0 * (markers - 1.0)).abs() < 1e-2);
 }
 
 #[test]
@@ -4247,6 +4346,7 @@ fn an_attack_with_no_value_leaves_those_near_it_to_gain_units() {
             region: 1,
             to: w.centre(1),
             attack: true,
+            walled: false,
             approach: super::planner::Approach::Attack,
             strength: super::fighting::wanted(
                 &mood(),
@@ -4254,6 +4354,7 @@ fn an_attack_with_no_value_leaves_those_near_it_to_gain_units() {
                 1,
                 true,
                 false,
+                0.0,
             ),
         },
     };
@@ -8072,6 +8173,7 @@ fn template(id: &str, items: &[&str]) -> tgdata::sai::SettlementTemplate {
                 build_later_item_priority: 50.0,
                 build_next_item_precursor_priority: 10.0,
                 build_later_item_precursor_priority: 5.0,
+                ..Default::default()
             })
             .collect(),
         ..Default::default()
@@ -8117,6 +8219,59 @@ fn its_settlement_puts_up_what_its_template_lists_the_next_first() {
     // A smithy only leads to a forge.
     assert_eq!(built(&["forge", "shrine"]), ["shrine", "smithy"]);
     assert_eq!(built(&["mill"]), [""; 0]);
+}
+
+// computer-players#mixed-forces
+#[test]
+fn an_attack_on_any_of_a_settlement_with_places_for_walls_is_one_at_walls() {
+    let walled = |w: &World, side: u32| {
+        let p = &mut planner(vec![mood()]);
+        let picture = super::picture::Picture::new(w, side, &mut Vec::new());
+        let goals = super::fighting::goals(p, &picture);
+        let attacks = goals.iter().filter_map(|g| match (&g.key, &g.work) {
+            (Key::Attack(_), &Work::Force { walled, .. }) => Some(walled),
+            _ => None,
+        });
+        attacks.collect::<Vec<_>>()
+    };
+    let mut w = town();
+    w.sides = testing::at_war();
+    let plan = w.rules.zones.plans.get_mut(&"settlement".into()).unwrap();
+    let places = std::mem::take(&mut plan.places);
+    let open = walled(&w, 2);
+    assert!(!open.is_empty() && !open.contains(&true), "{open:?}");
+    let plan = w.rules.zones.plans.get_mut(&"settlement".into()).unwrap();
+    plan.places = places;
+    assert!(!plan.places.is_empty());
+    assert!(!walled(&w, 2).contains(&false));
+}
+
+// computer-players#repair-settlement-part
+#[test]
+fn a_settlement_sees_to_its_own_buildings_repairs() {
+    let mut w = damaged_house(0.5);
+    let house = w.buildings.len() - 1;
+    let goals = |w: &World| {
+        let mut p = planner(vec![repairs_houses()]);
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let goals = super::keeping::goals(&mut p, &picture);
+        let repair = goals.into_iter().find(|g| g.key == Key::Repair(house));
+        let worth =
+            super::choosing::worth_with(&p, &picture, vec![repair.clone().unwrap()], 0, &[]);
+        (repair.unwrap().priority, worth)
+    };
+    let (priority, worth) = goals(&w);
+    assert!(priority > 0.0 && worth == 0.0);
+    let settlement = tgmap::Settlement::new(
+        1,
+        "settlement".into(),
+        1,
+        w.buildings[house].id,
+        &w.rules.zones,
+    );
+    w.settlements.push(settlement);
+    assert_eq!(goals(&w), (priority, priority));
+    assert!(repairs(&planner(vec![repairs_houses()]).thought(&w, 1)).is_empty());
 }
 
 // computer-players#structure-goal
@@ -8319,4 +8474,515 @@ fn a_goal_the_reserve_puts_out_of_reach_is_passed_over() {
     assert!(p.carried_out(&Key::Research("radar".into())));
     assert!(!orders.contains(&Command::Stop { organization: 0 }));
     assert!(builds(&orders), "{orders:?}");
+}
+
+/// What `ego` makes of `one` for player 1, scaled as it stands.
+fn worth_of(ego: &Ego, w: &World, one: super::liking::One) -> f32 {
+    let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+    let parts = super::liking::Parts::ECONOMIC;
+    super::liking::worth(ego, &picture, 1, parts, &[one])
+}
+
+// computer-players#component-values
+#[test]
+fn things_count_for_the_components_they_have() {
+    let mut w = town();
+    let has = |c: &str| std::iter::once(Id::from(c)).collect();
+    w.rules.components.insert("mill".into(), has("Denizen"));
+    w.rules.components.insert("shrine".into(), has("Builder"));
+    let mut ego = mood();
+    ego.goal_engine.actor_value.scaling_mult = 1.0;
+    let worth = |ego: &Ego, template: &str, stands: bool| {
+        let id = Id::from(template);
+        let one = super::liking::to_build(&w, &id, None);
+        worth_of(
+            ego,
+            &w,
+            super::liking::One {
+                standing: stands,
+                settlement: one.settlement && !stands,
+                ..one
+            },
+        )
+    };
+    let plain = ego.clone();
+    let value = |component: &str, value, new_construction_only| tgdata::sai::ComponentValue {
+        component_ids: Some(component.into()),
+        value,
+        new_construction_only,
+    };
+    ego.goal_engine.actor_value.component_value = vec![
+        value("SETTLEMENT", 200.0, false),
+        value("BUILDER", 40.0, false),
+        value("DENIZEN", 100.0, true),
+    ];
+    let gain = |t: &str, stands| worth(&ego, t, stands) - worth(&plain, t, stands);
+    assert_eq!([gain("hall", false), gain("hall", true)], [200.0, 0.0]);
+    assert_eq!([gain("mill", false), gain("mill", true)], [100.0, 0.0]);
+    assert_eq!([gain("shrine", false), gain("shrine", true)], [40.0, 40.0]);
+}
+
+// computer-players#wall-strength
+#[test]
+fn an_attack_on_a_settlement_wants_more_by_its_level_and_how_whole_it_is() {
+    let hall = crate::denizens::tests::HALL;
+    let wants = |w: &World, value: f32| {
+        let mut ego = mood();
+        let strength = &mut ego.goal_engine.combat.wall_strength;
+        strength.settlement_level = vec![tgdata::sai::LevelStrength { level: 0, value }];
+        ego.goal_engine.offensive_cv.min_cv_to_assign = 0.0;
+        let p = &mut planner(vec![ego]);
+        let picture = super::picture::Picture::new(w, 2, &mut Vec::new());
+        let goals = super::fighting::goals(p, &picture);
+        goals.iter().find_map(|g| match (&g.key, &g.work) {
+            (Key::Attack(_), Work::Force { strength, .. }) => Some(strength.target),
+            _ => None,
+        })
+    };
+    let mut w = town();
+    w.sides = testing::at_war();
+    w.rules.airfields.clear();
+    let added = |w: &World| wants(w, 60.0).unwrap() - wants(w, 0.0).unwrap();
+    // It has no combat value to be a share of.
+    assert_eq!(added(&w), 0.0);
+    rate(&mut w, "hall", 50.0);
+    assert!((added(&w) - 60.0).abs() < 0.01, "{}", added(&w));
+    w.buildings[hall].health = w.buildings[hall].max_health() / 2.0;
+    assert!((added(&w) - 30.0).abs() < 0.01, "{}", added(&w));
+}
+
+// computer-players#economic-excess
+#[test]
+fn plenty_of_every_resource_left_over_adds_a_bonus_for_each() {
+    let kinds = ["stone", "wood", "iron", "mana", "unit_limit_provided"];
+    let mut w = town();
+    let kept = w.rules.economy.resources[0].clone();
+    w.rules.economy.resources = (kinds.iter())
+        .map(|&k| tgdata::ResourceKind {
+            id: k.into(),
+            role: tgdata::ResourceRole::Upkeep,
+            ..kept.clone()
+        })
+        .collect();
+    let mut ego = mood();
+    ego.goal_engine.economic_excess = [(5.0, 10.0), (10.0, 20.0), (15.0, 50.0)]
+        .map(|(quantity, bonus)| tgdata::sai::EconomicExcess { quantity, bonus })
+        .to_vec();
+    let bonus = |wood: f32, uses: f32| {
+        let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        for (kind, amount) in kinds.iter().zip([12.0, wood, 20.0, 5.0, 40.0]) {
+            picture.balance.net.set(kind, amount);
+        }
+        super::liking::excess(&ego, &picture, &testing::amounts(&[("wood", uses)]))
+    };
+    assert_eq!(bonus(6.0, 0.0), 140.0);
+    assert_eq!(bonus(4.0, 0.0), 0.0);
+    // Less what it uses itself.
+    assert_eq!(bonus(6.0, 2.0), 0.0);
+    assert_eq!(bonus(12.0, 2.0), 150.0);
+}
+
+// computer-players#kohan-ii-differences
+#[test]
+fn early_on_it_attacks_only_camps_while_they_hold_the_last_sites() {
+    let mut w = town();
+    w.sides = testing::at_war();
+    w.add_buildings(&[testing::building_of("den", 90, 1, [20.0, 60.0])]);
+    let den = w.buildings.len() - 1;
+    mark(&mut w, 900, [20.0, 60.0]);
+    w.props.last_mut().unwrap().marker.as_mut().unwrap().under = Some(90);
+    let hall = crate::denizens::tests::HALL;
+    let mut ego = mood();
+    ego.goal_engine.combat.attack_camps_only_priority_multiplier = 0.25;
+    let of = |w: &World, ego: &Ego, b| {
+        let picture = super::picture::Picture::new(w, 2, &mut Vec::new());
+        super::fighting::camps_first(ego, &picture, crate::Piece::Building(b))
+    };
+    assert_eq!([of(&w, &ego, hall), of(&w, &ego, den)], [0.25, 1.0]);
+    let mut later = w.clone();
+    later.time = 901.0;
+    assert_eq!(of(&later, &ego, hall), 1.0);
+    // Nor while a site's free.
+    let mut free = w.clone();
+    mark(&mut free, 901, [60.0, 60.0]);
+    assert_eq!(of(&free, &ego, hall), 1.0);
+    ego.goal_engine
+        .combat
+        .attack_camps_only_until_num_settlements = 0;
+    assert_eq!(of(&w, &ego, hall), 1.0);
+}
+
+/// [`crate::upgrades::tests::full`] in halves of the map.
+fn full_town() -> World {
+    let mut w = crate::upgrades::tests::full();
+    let forms = [
+        ("hall", &["hall", "castle"][..]),
+        ("mill", &["mill", "foundry", "press"]),
+    ];
+    for (from, into) in forms {
+        let into = into.iter().map(|&i| Id::from(i)).collect();
+        w.rules.zones.forms.insert(from.into(), into);
+    }
+    halves(&mut w);
+    w
+}
+
+/// Its upgrade goals in `w` with `ego`, each with its priority.
+fn upgrades(w: &World, ego: &Ego) -> Vec<(usize, String, f32)> {
+    let p = &mut planner(vec![ego.clone()]);
+    let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+    super::structures::give_out(p, &picture);
+    (super::upgrading::goals(p, &picture).into_iter())
+        .filter_map(|g| match g.key {
+            Key::Upgrade(b, template) => Some((b, template.to_string(), g.priority)),
+            _ => None,
+        })
+        .collect()
+}
+
+// computer-players#upgrade-goal, computer-players#upgrade-priority
+#[test]
+fn it_upgrades_a_building_for_what_that_gains_over_it_as_it_is() {
+    use crate::denizens::tests::{HALL, MILL};
+    let w = full_town();
+    let mut ego = mood();
+    assert_eq!(upgrades(&w, &ego), []);
+    likes(&mut ego, "foundry", 100.0);
+    likes(&mut ego, "castle", 30.0);
+    let gained = [(HALL, "castle", 30.0), (MILL, "foundry", 100.0)];
+    let gained = gained.map(|(b, t, p)| (b, t.to_owned(), p));
+    let mut found = upgrades(&w, &ego);
+    found.sort_by_key(|&(b, ..)| b != HALL);
+    assert_eq!(found, gained);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
+    let order = |b, t: &str| crate::upgrades::tests::upgrade(b, t);
+    assert!(orders.contains(&order(MILL, "foundry")), "{orders:?}");
+    assert!(orders.contains(&order(HALL, "castle")), "{orders:?}");
+    // What it likes about the mill is lost with it.
+    likes(&mut ego, "mill", 60.0);
+    assert!(upgrades(&w, &ego).contains(&(MILL, "foundry".into(), 40.0)));
+    // Not one it couldn't order, or save up for.
+    let mut barred = w.clone();
+    barred.sides.players[0].barred.push("foundry".into());
+    assert!(upgrades(&barred, &ego).iter().all(|(b, ..)| *b == HALL));
+    let mut poor = w.clone();
+    poor.set_stockpile(1, 0.0);
+    assert_eq!(upgrades(&poor, &ego), []);
+}
+
+// computer-players#upgrade-priority
+#[test]
+fn its_settlements_template_adds_to_an_upgrade_as_to_a_structure() {
+    let w = full_town();
+    let mut ego = mood();
+    ego.settlement_templates = vec![template("plan", &["foundry", "press"])];
+    let priorities: Vec<f32> = upgrades(&w, &ego).into_iter().map(|u| u.2).collect();
+    assert_eq!(priorities, [100.0, 50.0]);
+}
+
+/// A mood whose one settlement template lists a smithy, making room for
+/// which is worth `upgrade` and `clear`.
+fn makes_room(upgrade: f32, clear: f32) -> Ego {
+    let mut ego = mood();
+    let mut plan = template("plan", &["shrine", "smithy"]);
+    plan.build[1].upgrade_settlement_priority = upgrade;
+    plan.build[1].destroy_mismatch_priority = clear;
+    ego.settlement_templates = vec![plan];
+    ego.goal_engine.destroy.base_priority = 0.0;
+    ego.goal_engine.destroy.fuzzy_factor = 0.0;
+    ego
+}
+
+// computer-players#settlement-needs-room
+#[test]
+fn a_full_settlement_makes_room_for_what_its_template_lacks() {
+    use crate::denizens::tests::{HALL, MILL};
+    let w = full_town();
+    let clears = |w: &World, ego: &Ego| {
+        let p = &mut planner(vec![ego.clone()]);
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        super::structures::give_out(p, &picture);
+        (0..w.buildings.len())
+            .filter(|&b| p.structures.clearing(w, b) > 0.0)
+            .collect::<Vec<_>>()
+    };
+    let ego = makes_room(70.0, 40.0);
+    assert_eq!(upgrades(&w, &ego), [(HALL, "castle".into(), 70.0)]);
+    // The shrine's listed.
+    let cleared = clears(&w, &ego);
+    assert!(!cleared.contains(&HALL) && cleared.contains(&MILL));
+    assert!(!cleared.contains(&(w.buildings.len() - 1)));
+    // Nothing's cleared while the centre's on its way to making room.
+    let mut under_way = w.clone();
+    let order = crate::upgrades::tests::upgrade(HALL, "castle");
+    under_way.apply(1, order).unwrap();
+    assert_eq!(clears(&under_way, &ego), [0usize; 0]);
+    // With a place free it needs none, nor if something becomes it.
+    let mut free = w.clone();
+    free.settlements[0].structures.pop();
+    assert_eq!(clears(&free, &ego), [0usize; 0]);
+    let mut leads = w.clone();
+    let into = vec!["mill".into(), "smithy".into()];
+    leads.rules.zones.forms.insert("mill".into(), into);
+    assert_eq!(clears(&leads, &ego), [0usize; 0]);
+}
+
+// computer-players#room-made-once
+#[test]
+fn only_one_thing_makes_room_a_think() {
+    use crate::denizens::tests::{HALL, MILL};
+    let w = full_town();
+    let given = |ego: &Ego| {
+        let mut orders = planner(vec![ego.clone()]).thought(&w, 1);
+        orders.retain(|o| matches!(o, Command::Upgrade { .. } | Command::Sell { .. }));
+        orders
+    };
+    let castle = crate::upgrades::tests::upgrade(HALL, "castle");
+    let mut ego = makes_room(70.0, 40.0);
+    assert_eq!(given(&ego), std::slice::from_ref(&castle));
+    // One worth giving anyway still is.
+    likes(&mut ego, "foundry", 10.0);
+    let foundry = crate::upgrades::tests::upgrade(MILL, "foundry");
+    assert_eq!(given(&ego), [castle, foundry]);
+}
+
+/// [`crate::companies::tests::drawing_board`], its pikemen and dragoons
+/// rated, in halves of the map.
+fn drawing_board() -> World {
+    let mut w = crate::companies::tests::drawing_board();
+    for unit in ["pikeman", "dragoon"] {
+        rate(&mut w, unit, 50.0);
+    }
+    halves(&mut w);
+    w
+}
+
+/// Has `ego`'s `unit` like having `other` in its company by `priority`.
+fn prefers(ego: &mut Ego, unit: &str, other: &str, priority: f32) {
+    let recruiting = &mut ego.goal_engine.recruiting;
+    (recruiting.recruit_preference).push(tgdata::sai::RecruitPreference {
+        unit_ids: Some(unit.into()),
+        r#match: vec![tgdata::sai::PreferredUnit {
+            unit_ids: Some(other.into()),
+            priority,
+        }],
+    });
+}
+
+/// The unit in each slot of the company it recruits, its hero apart.
+fn drawn_up(w: &World, ego: &Ego) -> Option<(Vec<String>, Option<String>)> {
+    let orders = planner(vec![ego.clone()]).thought(w, 1);
+    orders.into_iter().find_map(|o| match o {
+        Command::Recruit { design, hero, .. } => {
+            let name = |u: Option<Id>| u.map_or(String::new(), |u| u.to_string());
+            let units = design.unwrap().into_iter().map(name).collect();
+            Some((units, hero.map(|h| h.to_string())))
+        }
+        _ => None,
+    })
+}
+
+// computer-players#recruit-empty-slots, computer-players#recruit-preference
+#[test]
+fn it_fills_a_companys_slots_with_what_suits_the_rest_best() {
+    let w = drawing_board();
+    let mut ego = mood();
+    likes(&mut ego, "banneret", 20.0);
+    let units = |ego: &Ego| drawn_up(&w, ego).map(|(units, _)| units.join(" "));
+    assert_eq!(units(&ego).unwrap(), "pikeman dragoon banneret");
+    // The captain gives way to one the rest like more.
+    let mut captains = ego.clone();
+    prefers(&mut captains, "dragoon", "captain", 30.0);
+    assert_eq!(units(&captains).unwrap(), "pikeman dragoon captain");
+    // One's own entries for the others count for nothing.
+    let mut own = ego.clone();
+    prefers(&mut own, "captain", "dragoon", 30.0);
+    assert_eq!(units(&own).unwrap(), "pikeman dragoon banneret");
+    // A slot can be left empty but where that's ruled out or one's needed.
+    let mut alone = ego.clone();
+    prefers(&mut alone, "pikeman", "dragoon", -1000.0);
+    assert_eq!(units(&alone).unwrap(), "pikeman  banneret");
+    alone.goal_engine.recruiting.empty_slot_value = -1.0;
+    assert_eq!(units(&alone), None);
+    let mut leaderless = ego;
+    for captain in ["captain", "banneret"] {
+        prefers(&mut leaderless, "pikeman", captain, -1000.0);
+    }
+    assert_eq!(units(&leaderless), None);
+}
+
+// computer-players#recruit-empty-slots
+#[test]
+fn it_recruits_a_company_with_a_hero_to_lead_it() {
+    let mut w = drawing_board();
+    let andyr = Id::from("andyr");
+    let mut alone = w.rules.raisable[&Id::from("captain")].clone();
+    alone.template = andyr.clone();
+    alone.members[0].template = andyr.clone();
+    w.rules.raisable.insert(andyr.clone(), alone);
+    let kind = w.rules.kinds[&Id::from("captain")].clone();
+    w.rules.kinds.insert(andyr.clone(), kind);
+    w.rules.heroes = vec![tgdata::Hero {
+        id: andyr.clone(),
+        random: true,
+        group: None,
+    }];
+    w.gain_hero(1, &andyr);
+    let mut ego = mood();
+    likes(&mut ego, "andyr", 50.0);
+    likes(&mut ego, "captain", 20.0);
+    let (units, hero) = drawn_up(&w, &ego).unwrap();
+    assert_eq!((units[2].as_str(), hero.as_deref()), ("", Some("andyr")));
+    for order in planner(vec![ego]).thought(&w, 1) {
+        w.apply(1, order).unwrap();
+    }
+    assert_eq!(w.led_by(0).unwrap().hero, andyr);
+}
+
+/// [`crate::heroes::tests::led`] in halves of the map, its pikemen rated,
+/// with `n` companies in supply, each with all its members.
+fn companies_for_heroes(n: usize) -> World {
+    let mut w = crate::heroes::tests::led();
+    rate(&mut w, "pikeman", 50.0);
+    halves(&mut w);
+    let company = w.rules.raisable[&Id::from("company_pikeman")].clone();
+    for _ in 0..n {
+        let r = w.add_organization(&company);
+        w.organizations[r].in_supply = true;
+    }
+    w
+}
+
+/// The one hero order `ego` gives in `w`, as the hero and its company.
+fn hero_given(w: &World, ego: &Ego) -> Option<(String, usize)> {
+    let orders = planner(vec![ego.clone()]).thought(w, 1);
+    let mut given = orders.into_iter().filter_map(|o| match o {
+        Command::AttachHero { organization, hero } => Some((hero.to_string(), organization)),
+        _ => None,
+    });
+    let first = given.next();
+    assert_eq!(given.next(), None);
+    first
+}
+
+fn designed(w: &mut World, r: usize, flank: &str) {
+    let units = ["pikeman", flank, "captain"].map(|u| Some(Id::from(u)));
+    w.organizations[r].design = Some(units.to_vec());
+}
+
+// computer-players#hero-goals, computer-players#hero-choice
+#[test]
+fn a_hero_is_given_the_company_that_suits_them_best() {
+    let andyr = |r| Some(("andyr".to_owned(), r));
+    let mut w = companies_for_heroes(2);
+    designed(&mut w, 0, "dragoon");
+    designed(&mut w, 1, "archer");
+    let mut ego = mood();
+    prefers(&mut ego, "archer", "andyr", 25.0);
+    assert_eq!(hero_given(&w, &ego), andyr(1));
+    // They wait for a company much better than those that can take them.
+    let strength = super::economy::full_strength(&w, 0) * 2.0;
+    w.organizations[1].in_supply = false;
+    assert_eq!(hero_given(&w, &ego), andyr(0));
+    ego.goal_engine.heroes.wait_for_out_of_supply_mult = 0.9;
+    assert_eq!(hero_given(&w, &ego), None);
+    // Leading one, they leave it only for one enough better.
+    w.organizations[1].in_supply = true;
+    w.apply(
+        1,
+        Command::AttachHero {
+            organization: 0,
+            hero: "andyr".into(),
+        },
+    )
+    .unwrap();
+    ego.goal_engine.heroes.move_hero_mult = 1.0 + 20.0 / strength;
+    assert_eq!(hero_given(&w, &ego), andyr(1));
+    ego.goal_engine.heroes.move_hero_mult = 1.0 + 30.0 / strength;
+    assert_eq!(hero_given(&w, &ego), None);
+}
+
+// computer-players#one-hero-a-think
+#[test]
+fn a_second_hero_takes_over_only_with_a_company_that_scores_more() {
+    let mut w = companies_for_heroes(2);
+    let arossa = Id::from("arossa");
+    let mut alone = w.rules.raisable[&Id::from("andyr")].clone();
+    alone.template = arossa.clone();
+    alone.members[0].template = arossa.clone();
+    w.rules.raisable.insert(arossa.clone(), alone);
+    w.rules.heroes.push(tgdata::Hero {
+        id: arossa.clone(),
+        random: true,
+        group: None,
+    });
+    w.gain_hero(1, &arossa);
+    let ego = mood();
+    assert_eq!(hero_given(&w, &ego).unwrap().0, "andyr");
+    designed(&mut w, 1, "archer");
+    let mut liked = ego;
+    prefers(&mut liked, "archer", "arossa", 25.0);
+    assert_eq!(hero_given(&w, &liked), Some(("arossa".into(), 1)));
+}
+
+// computer-players#settlement-counted-whole
+#[test]
+fn a_settlement_is_one_thing_to_attack_and_defend_worth_all_its_parts() {
+    use crate::denizens::tests::{HALL, MILL};
+    let mut w = town();
+    w.sides = testing::at_war();
+    let hall = w.buildings[HALL].position;
+    let mut ego = mood();
+    ego.goal_engine.actor_value.scaling_mult = 1.0;
+    ego.goal_engine.actor_value.component_value = vec![tgdata::sai::ComponentValue {
+        component_ids: Some("SETTLEMENT".into()),
+        value: 200.0,
+        new_construction_only: false,
+    }];
+    let worths = |ego: &Ego| {
+        let picture = super::picture::Picture::new(&w, 2, &mut Vec::new());
+        let of = |b| super::fighting::target_worth(ego, &picture, crate::Piece::Building(b));
+        let far = super::liking::distance_factor(ego, &w, picture.side_centre, hall);
+        (of(HALL), of(MILL), far)
+    };
+    let (whole, mill, far) = worths(&ego);
+    // What liking its parts adds is no part of it.
+    likes(&mut ego, "hall", 1000.0);
+    likes(&mut ego, "mill", 500.0);
+    assert_eq!(worths(&ego).0, whole);
+    assert!(whole >= 200.0 * far, "{whole} {mill}");
+    likes(&mut ego, "settlement", 30.0);
+    assert!((worths(&ego).0 - whole - 30.0).abs() < 0.01);
+    // Though it likes the mill more, the settlement's what it goes for.
+    let targets = |player: u32, defends: bool| {
+        let p = &mut planner(vec![ego.clone()]);
+        let picture = super::picture::Picture::new(&w, player, &mut Vec::new());
+        (super::fighting::goals(p, &picture).into_iter())
+            .filter_map(|g| match (g.key, g.work) {
+                (Key::Attack(_), Work::Force { approach, .. }) if !defends => Some(approach),
+                (Key::Defend(_), Work::Force { approach, .. }) if defends => Some(approach),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let centre = crate::Piece::Building(HALL);
+    use super::planner::Approach;
+    assert_eq!(targets(2, false), [Approach::Onto(centre)]);
+    assert_eq!(targets(1, true), [Approach::GuardPiece(centre)]);
+}
+
+// computer-players#destroy-goal
+#[test]
+fn it_never_razes_a_settlements_centre() {
+    use crate::denizens::tests::HALL;
+    let mut w = full_town();
+    for sold in ["hall", "mill"] {
+        w.rules.sellable.insert(sold.into());
+    }
+    let mut ego = mood();
+    ego.goal_engine.destroy.base_priority = 1000.0;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    let sells = |b| orders.contains(&Command::Sell { building: b });
+    assert!((0..w.buildings.len()).any(sells), "{orders:?}");
+    assert!(!sells(HALL), "{orders:?}");
 }

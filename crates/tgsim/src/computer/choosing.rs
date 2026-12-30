@@ -9,7 +9,7 @@ use super::fighting::Told;
 use super::money::Purse;
 use super::picture::{self, Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
-use super::{air, economy, fighting, giving, liking, route};
+use super::{air, economy, fighting, giving, liking, route, upgrading};
 use crate::{Command, Order, Piece, Refused, Shelled, World};
 
 /// How near an attack's target a unit gives it no direction to come from.
@@ -251,6 +251,9 @@ struct Board<'a> {
 struct Facts {
     /// What its strength counts for in a fight.
     strength: f32,
+    /// How much of that has the property of each element the mood lists,
+    /// for forces in general and then for those sent at walls.
+    mixed: [Vec<f32>; 2],
     builder: bool,
     region: Option<usize>,
     /// Where it stands.
@@ -608,7 +611,8 @@ impl<'a> Board<'a> {
                     _ => 1.0,
                 };
                 let bonus = if on(busy) > 0 { *bonus } else { 0.0 };
-                let curve = strength.map_or(1.0, |s| s.factor(self.combat(g, set)));
+                let mix = strength.map_or(1.0, |_| self.mix(set, false));
+                let curve = strength.map_or(1.0, |s| s.factor(self.combat(g, set), mix));
                 self.liked(g, set, travelling, (goal.priority * factor + bonus) * curve)
             }
             // Its worth grows with the strength of its bombarders
@@ -649,6 +653,7 @@ impl<'a> Board<'a> {
             Work::Force {
                 strength,
                 attack,
+                walled,
                 to,
                 ..
             } => {
@@ -664,7 +669,7 @@ impl<'a> Board<'a> {
                     true => self.congruency(set, *to),
                     false => 1.0,
                 };
-                let curve = strength.factor(on);
+                let curve = strength.factor(on, self.mix(set, *walled));
                 self.liked(
                     g,
                     set,
@@ -694,6 +699,28 @@ impl<'a> Board<'a> {
         }
         let together = libm::hypotf(sum[0], sum[1]) / set.len().max(1) as f32;
         least + (1.0 - least) * libm::powf(together, combat.congruency_power)
+    }
+
+    /// What a goal's own strength is multiplied by for how mixed the units
+    /// `set` on it are, by the mood's list for settlements that may be
+    /// `walled` or its general one ([computer-players#mixed-forces]).
+    ///
+    /// [computer-players#mixed-forces]: ../../../../docs/spec/computer-players.toml
+    fn mix(&self, set: &[Member], walled: bool) -> f32 {
+        let combat = &self.planner.ego().goal_engine.combat;
+        let arms = combined_arms(combat)[walled as usize];
+        let all = self.strength_of(set);
+        let shares = arms.element.iter().enumerate().map(|(i, e)| {
+            let with: f32 = (set.iter())
+                .map(|r| self.units[self.slot[r]].mixed[walled as usize][i])
+                .sum();
+            let share = if all > 0.0 { with / all } else { 0.0 };
+            match share >= e.max_percent {
+                true => e.max_multiplier,
+                false => 1.0 + (e.max_multiplier - 1.0) * share / e.max_percent,
+            }
+        });
+        arms.base_multiplier * shares.product::<f32>()
     }
 
     /// The strength of the units `set` in a fight.
@@ -1550,6 +1577,7 @@ impl<'a> Board<'a> {
         let mut works = HashMap::new();
         let mut recover = Vec::new();
         let mut told = HashMap::new();
+        let mut made = upgrading::Made::default();
         let mut left = self.purse.stockpile;
         // Whether it's saving for a goal, so pays for none below it.
         let mut saving = false;
@@ -1655,7 +1683,12 @@ impl<'a> Board<'a> {
                 });
             }
             told.extend(self.told(g, &back));
-            let (given, sent_at) = self.orders_for(g, explore, &back);
+            let (mut given, sent_at) = self.orders_for(g, explore, &back);
+            if !given.is_empty()
+                && made.already(self.planner, picture.world, &goal.key, self.stored[g])
+            {
+                given.clear();
+            }
             log::debug!(
                 "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders, recovering {:?}",
                 picture.player,
@@ -2021,35 +2054,69 @@ fn fights_near(
     (0..goals.len()).filter(|&h| near(&goals[h])).collect()
 }
 
+/// The mood's lists of what mixes of units add, in general and at walls.
+fn combined_arms(combat: &tgdata::sai::Combat) -> [&tgdata::sai::CombinedArms; 2] {
+    [&combat.combined_arms_general, &combat.combined_arms_walls]
+}
+
 /// What the strength of the organization at `r` counts for in a fight,
 /// little if it's a builder.
 pub(super) fn strength(world: &World, combat: &tgdata::sai::Combat, r: usize) -> f32 {
-    let share = match world.buildable(r).is_empty() {
+    combat_value(world, Piece::Organization(r)) * builder_share(world, combat, r)
+}
+
+/// The share of its strength the organization at `r` counts for in a fight.
+fn builder_share(world: &World, combat: &tgdata::sai::Combat, r: usize) -> f32 {
+    match world.buildable(r).is_empty() {
         true => 1.0,
         false => combat.penalty_to_builder_cv,
-    };
-    combat_value(world, Piece::Organization(r)) * share
+    }
+}
+
+/// How much of the strength of the organization at `r` is of members with
+/// the property of each of `arms`' elements.
+fn mixed(
+    world: &World,
+    combat: &tgdata::sai::Combat,
+    arms: &tgdata::sai::CombinedArms,
+    r: usize,
+) -> Vec<f32> {
+    let share = builder_share(world, combat, r);
+    (arms.element.iter())
+        .map(|e| {
+            let of = |u: &usize| {
+                (e.property.as_ref())
+                    .is_some_and(|p| liking::has(world, &world.units[*u].template, p))
+            };
+            let value = |u| world.current_target_value(crate::Target::Unit(u));
+            world.survivors(r).filter(of).map(value).sum::<f32>() * share
+        })
+        .collect()
 }
 
 /// What each of `all` brings to a goal.
 fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member]) -> Vec<Facts> {
     let world = picture.world;
+    let none = || combined_arms(combat).map(|arms| vec![0.0; arms.element.len()]);
     (all.iter())
         .map(|&m| match m {
             Member::Organization(r) => Facts {
                 strength: strength(world, combat, r),
+                mixed: combined_arms(combat).map(|arms| mixed(world, combat, arms, r)),
                 builder: !world.buildable(r).is_empty(),
                 region: picture.region_of(r),
                 at: world.centre(r),
             },
             Member::Plane { base, berth } => Facts {
                 strength: 0.0,
+                mixed: none(),
                 builder: false,
                 region: picture.region(air::plane_at(world, base, berth)),
                 at: air::plane_at(world, base, berth),
             },
             Member::Building(b) => Facts {
                 strength: 0.0,
+                mixed: none(),
                 builder: false,
                 region: picture.region(world.buildings[b].position),
                 at: world.buildings[b].position,

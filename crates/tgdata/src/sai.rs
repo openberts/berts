@@ -134,6 +134,10 @@ pub struct BuildItem {
     pub build_later_item_priority: f32,
     pub build_next_item_precursor_priority: f32,
     pub build_later_item_precursor_priority: f32,
+    /// What getting rid of something it doesn't list, or upgrading its
+    /// centre, gains when that's what it takes to have room for this.
+    pub destroy_mismatch_priority: f32,
+    pub upgrade_settlement_priority: f32,
 }
 
 /// How far it weighs each thing's strength as felt round the map.
@@ -233,6 +237,7 @@ pub struct GoalEngine {
     pub general_settings: GeneralSettings,
     pub goal_priority: Vec<GoalPriority>,
     pub resource_management: ResourceManagement,
+    pub economic_excess: Vec<EconomicExcess>,
     pub actor_value: ActorValue,
     pub offensive_cv: Strength,
     #[default(Strength {
@@ -262,6 +267,7 @@ pub struct GoalEngine {
     pub recover: Recover,
     pub recruiting: Recruiting,
     pub attach: Attach,
+    pub heroes: Heroes,
     pub research: Research,
     pub general_powers: GeneralPowers,
     pub team_commands: TeamCommands,
@@ -487,6 +493,25 @@ impl ResourceNeed {
     }
 }
 
+/// What a thing it might make gains for each resource there'd still be
+/// this much of.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct EconomicExcess {
+    pub quantity: f32,
+    pub bonus: f32,
+}
+
+/// What things with a component are worth for having it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ComponentValue {
+    pub component_ids: Option<Id>,
+    pub value: f32,
+    /// Whether only what's yet to be built counts it.
+    pub new_construction_only: bool,
+}
+
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct ActorValue {
@@ -519,12 +544,16 @@ pub struct ActorValue {
     pub military_value_enemy_traffic_value: f32,
     #[default(200.0)]
     pub military_value_bottleneck_value: f32,
+    /// What it gains for each marker in its region nothing stands on.
+    #[default(200.0)]
+    pub military_value_marker_value: f32,
     /// What a thing's worth is scaled by at the side's centre's farthest
     /// from it and at the centre itself, as a share of the map's diagonal.
     #[default(0.01)]
     pub distance_mult_min: f32,
     #[default(1.0)]
     pub distance_mult_max: f32,
+    pub component_value: Vec<ComponentValue>,
 }
 
 /// How much strength an attack or defence wants.
@@ -591,10 +620,67 @@ pub struct Combat {
     /// The power its units' share of one direction is raised to.
     #[default(3.0)]
     pub congruency_power: f32,
+    /// What a mix of units makes of a goal's strength: in general, and
+    /// for an attack on a settlement with places for walls.
+    pub combined_arms_general: CombinedArms,
+    pub combined_arms_walls: CombinedArms,
+    pub wall_strength: WallStrength,
+    /// What attacks on anything but camps on settlement sites are
+    /// multiplied by, until when, and with fewer settlements than how many.
+    #[default(900.0)]
+    pub attack_camps_only_until_time: f32,
+    #[default(2)]
+    pub attack_camps_only_until_num_settlements: usize,
+    pub attack_camps_only_priority_multiplier: f32,
     pub defend_priority: DefendPriority,
     pub teamwork: Teamwork,
     pub air_attacks: AirAttacks,
     pub bombardement: Bombardement,
+}
+
+/// How much strength a settlement counts for beyond its things' own, by its
+/// level.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct WallStrength {
+    pub settlement_level: Vec<LevelStrength>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct LevelStrength {
+    pub level: usize,
+    pub value: f32,
+}
+
+impl WallStrength {
+    /// What a settlement at `level` counts for: that level's entry, or the
+    /// nearest lower one's.
+    pub fn at(&self, level: usize) -> f32 {
+        (self.settlement_level.iter())
+            .filter(|l| l.level <= level)
+            .max_by_key(|l| l.level)
+            .map_or(0.0, |l| l.value)
+    }
+}
+
+/// What a mix of units makes of their strength together.
+#[derive(SmartDefault, Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CombinedArms {
+    #[default(1.0)]
+    pub base_multiplier: f32,
+    pub element: Vec<MixElement>,
+}
+
+/// What units with a property add to a mix, up to a share of its strength.
+#[derive(SmartDefault, Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MixElement {
+    pub property: Option<Id>,
+    pub max_percent: f32,
+    #[default(1.0)]
+    pub max_multiplier: f32,
 }
 
 /// How it weighs its allies' fights.
@@ -1104,6 +1190,57 @@ pub struct Recruiting {
     pub landing_location_friendly_buildings_distance_modifier: f32,
     pub specific_recruit_request: Vec<RecruitRequest>,
     pub specific_building_bonus: Vec<BuildingBonus>,
+    pub recruit_preference: Vec<RecruitPreference>,
+    /// What a unit has to be worth more than to fill a company's slot that
+    /// can be left empty; below 0, none is.
+    pub empty_slot_value: f32,
+}
+
+/// How much a unit likes having others in its company.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct RecruitPreference {
+    pub unit_ids: Option<Id>,
+    pub r#match: Vec<PreferredUnit>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PreferredUnit {
+    pub unit_ids: Option<Id>,
+    pub priority: f32,
+}
+
+impl Recruiting {
+    /// What companies with `units` in their slots make of having `unit`,
+    /// by those units' own entries.
+    pub fn preference<'a>(&self, units: impl IntoIterator<Item = &'a Id>, unit: &Id) -> f32 {
+        let likes = |has: &Id| {
+            (self.recruit_preference.iter())
+                .filter(|p| p.unit_ids.as_ref() == Some(has))
+                .flat_map(|p| &p.r#match)
+                .filter(|m| m.unit_ids.as_ref() == Some(unit))
+                .map(|m| m.priority)
+                .sum::<f32>()
+        };
+        units.into_iter().map(likes).sum()
+    }
+}
+
+/// How it chooses companies for its heroes to lead.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Heroes {
+    pub base_priority: f32,
+    #[default(2.0)]
+    pub organization_cv_mult: f32,
+    /// How far a company that can't take a hero now has to outdo the best
+    /// that can for the hero to wait for it.
+    #[default(1.2)]
+    pub wait_for_out_of_supply_mult: f32,
+    /// How far another company has to outdo a hero's own for it to move.
+    #[default(1.1)]
+    pub move_hero_mult: f32,
 }
 
 /// What a structure of a settlement's adds to the settlement's draw as a
@@ -1477,6 +1614,39 @@ fn moods(block: &SaiBlock, egos: &[Ego], id: &Id) -> Vec<Ego> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settlements_walls_count_by_the_nearest_level_listed_below() {
+        let listed = |levels: &[(usize, f32)]| WallStrength {
+            settlement_level: (levels.iter())
+                .map(|&(level, value)| LevelStrength { level, value })
+                .collect(),
+        };
+        let strength = listed(&[(3, 180.0), (1, 100.0)]);
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|l| strength.at(l)),
+            [0.0, 100.0, 100.0, 180.0, 180.0]
+        );
+    }
+
+    #[test]
+    fn a_preference_is_only_that_of_the_units_already_there() {
+        // computer-players#recruit-preference
+        let recruiting = Recruiting {
+            recruit_preference: vec![RecruitPreference {
+                unit_ids: Some("archer".into()),
+                r#match: vec![PreferredUnit {
+                    unit_ids: Some("cleric".into()),
+                    priority: 25.0,
+                }],
+            }],
+            ..Recruiting::default()
+        };
+        let [archer, cleric] = ["archer", "cleric"].map(Id::from);
+        assert_eq!(recruiting.preference([&archer], &cleric), 25.0);
+        assert_eq!(recruiting.preference([&archer, &archer], &cleric), 50.0);
+        assert_eq!(recruiting.preference([&cleric], &archer), 0.0);
+    }
 
     /// A template, a mood built on it, and a profile in another file.
     fn files() -> Vec<(String, std::sync::Arc<tgi::Parsed>)> {

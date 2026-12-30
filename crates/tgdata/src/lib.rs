@@ -1574,6 +1574,18 @@ impl GameData {
         })
     }
 
+    /// The names of the components each template gives its things, such as
+    /// `Builder`, by template.
+    pub fn component_names(&self) -> HashMap<Id, HashSet<Id>> {
+        let names = &tgck::map::COMPONENTS;
+        (self.template_components().iter())
+            .map(|(template, bits)| {
+                let has = (names.iter().enumerate()).filter(|(bit, _)| bits >> bit & 1 != 0);
+                (template.clone(), has.map(|(_, &n)| Id::from(n)).collect())
+            })
+            .collect()
+    }
+
     /// The templates `has` holds of, including the ids the game has since
     /// renamed.
     pub(crate) fn templates_where(&self, has: impl Fn(&defs::Thing) -> bool) -> HashSet<Id> {
