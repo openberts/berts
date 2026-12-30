@@ -279,7 +279,7 @@ fn brings(ego: &Ego, world: &World, balance: &crate::Balance, one: &One) -> f32 
 fn component_value(ego: &Ego, world: &World, one: &One) -> f32 {
     let has = |component: &Id| match *component == "settlement" {
         true => one.settlement,
-        false => (world.rules.components.get(one.template)).is_some_and(|c| c.contains(component)),
+        false => world.rules.gives_component(one.template, component.clone()),
     };
     (ego.goal_engine.actor_value.component_value.iter())
         .filter(|v| !(v.new_construction_only && one.standing))

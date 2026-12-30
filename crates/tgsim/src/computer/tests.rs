@@ -6121,6 +6121,133 @@ fn a_bombarder_on_an_attack_is_given_the_nearest_enemy_with_strength_however_far
     assert_eq!(react(&w, Key::Attack(0)), []);
 }
 
+/// Has `template`'s things have `component`.
+fn give_component(w: &mut World, template: &str, component: &str) {
+    let names = [Id::from(component)].into();
+    w.rules.components.insert(template.into(), names);
+}
+
+/// Player 1's bombarder on an attack goal, with player 2's airfield near it,
+/// worth 50 itself, and an enemy regiment further off.
+fn gun_by_an_airfield() -> World {
+    let mut w = strips(&[1, 2, 2], &[(3, 5.0), (0, 5.0), (3, 50.0)]);
+    let gun = tgdata::Weapon {
+        bombard: true,
+        ..testing::rifle(50.0, 10.0)
+    };
+    w.units[0].fighter.as_mut().unwrap().weapons = vec![gun];
+    w.add_buildings(&[testing::building_of("airfield", 90, 2, [40.0, 5.0])]);
+    rate(&mut w, "airfield", 50.0);
+    w.buildings[0].airbase.hangar = vec![crate::airfields::Berth {
+        template: "soldier".into(),
+        health: 1.0,
+        out: None,
+        outside: None,
+    }];
+    w
+}
+
+// computer-players#bombarder-stock-targets
+#[test]
+fn a_bombarder_goes_for_what_an_enemy_has_out_instead_of_what_houses_it() {
+    let mut w = gun_by_an_airfield();
+    let given = |w: &World| match reacts(&mut serving(&[0], Key::Attack(0)), w)[..] {
+        [Command::Pursue { enemy, .. }] => enemy,
+        ref orders => panic!("{orders:?}"),
+    };
+    let airfield = Piece::Building(0);
+    assert_eq!(given(&w), airfield);
+    give_component(&mut w, "airfield", "Denizen");
+    assert_eq!(given(&w), Piece::Organization(1));
+    // One standing in a regiment, as a Division HQ does, counts as that.
+    let mut hq = w.clone();
+    let regiment = testing::organization(91, "hq", 2, testing::member(92, [40.0, 5.0], 0.0));
+    hq.buildings[0].organization = Some(Box::new(regiment));
+    assert_eq!(given(&hq), airfield);
+    // One that's out counts wherever it is, and with no strength.
+    w.buildings[0].airbase.hangar[0].outside = Some(2);
+    w.units[2].template = "unarmed".into();
+    assert_eq!(given(&w), Piece::Organization(2));
+    // One of its own side's, out when the airfield was taken, doesn't.
+    let mut taken = w.clone();
+    taken.organizations[2].owner = 1;
+    assert_eq!(given(&taken), Piece::Organization(1));
+    // It's kept to, and not ordered again.
+    let mut p = serving(&[0], Key::Attack(0));
+    assert_eq!(reacts(&mut p, &w).len(), 1);
+    assert_eq!(reacts(&mut p, &w), []);
+    // With nothing else, the airfield will do.
+    for u in [1, 2] {
+        w.units[u].died = Some(0.0);
+    }
+    assert_eq!(given(&w), airfield);
+}
+
+// computer-players#targets-ignore-fog
+#[test]
+fn a_building_that_cant_be_targeted_takes_no_unit() {
+    let mut w = strips(&[1, 2], &[(0, 5.0), (3, 20.0)]);
+    w.add_buildings(&[testing::building(90, 2, [8.0, 25.0])]);
+    let react = |w: &World| reacts(&mut serving(&[0], Key::Attack(0)), w);
+    assert_eq!(react(&w).len(), 1);
+    let mut hidden = w.clone();
+    hidden.buildings[0].fighter.targetable = false;
+    assert_eq!(react(&hidden), []);
+    // A city's centre is no exception.
+    w.buildings[0].fighter.flags.push(Id::from("invulnerable"));
+    assert_eq!(react(&w), []);
+    w.buildings[0].zone = Some(10.0);
+    assert_eq!(react(&w), []);
+}
+
+// computer-players#candidate-regiment-flags
+#[test]
+fn a_regiment_takes_its_turn_though_its_unit_is_invulnerable_but_a_lone_unit_doesnt() {
+    let mut w = strips(&[1, 2, 2], &[(0, 5.0), (0, 20.0), (0, 40.0)]);
+    // Nothing the rifles can be used on.
+    w.units[2].fighter.as_mut().unwrap().flags = ["tank", "invulnerable"].map(Id::from).into();
+    let react = |w: &World| reacts(&mut serving(&[0], Key::Attack(0)), w);
+    // The last made goes first, and none can attack it.
+    assert!(!w.lone(2));
+    assert_eq!(react(&w), []);
+    w.organizations[2].template = w.units[2].template.clone();
+    assert!(w.lone(2));
+    assert_eq!(react(&w), [testing::pursue(0, 1)]);
+}
+
+// computer-players#region-attack-target
+#[test]
+fn a_region_isnt_attacked_for_a_building_that_cant_be_unless_its_a_citys() {
+    let house = testing::building(50, 2, [10.0, 30.0]);
+    let mut w = testing::with_buildings(testing::skirmish(), &[house]);
+    w.units[1].died = Some(0.0);
+    rated_halves(&mut w);
+    let onto = Command::MoveOnto {
+        organization: 0,
+        piece: Piece::Building(0),
+    };
+    let attacked = |w: &World| {
+        let mut ego = mood();
+        likes(&mut ego, "house", 500.0);
+        ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
+        planner(vec![ego]).thought(w, 1).contains(&onto)
+    };
+    w.buildings[0].fighter.destructible = true;
+    assert!(attacked(&w));
+    let changes: [fn(&mut tgdata::Fighter); 3] = [
+        |f| f.targetable = false,
+        |f| f.destructible = false,
+        |f| f.flags.push(Id::from("invulnerable")),
+    ];
+    for change in changes {
+        let mut w = w.clone();
+        change(&mut w.buildings[0].fighter);
+        assert!(!attacked(&w));
+        give_component(&mut w, "house", "City");
+        assert!(attacked(&w));
+    }
+}
+
 // computer-players#city-candidates
 #[test]
 fn units_are_moved_onto_a_citys_buildings() {
