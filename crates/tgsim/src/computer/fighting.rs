@@ -400,7 +400,9 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        if !liking::stands_alone(picture.world, known.piece) {
+        if !liking::stands_alone(picture.world, known.piece)
+            || !targeting::regions_target(picture.world, known.piece)
+        {
             continue;
         }
         let worth = target_worth(ego, picture, known.piece);
