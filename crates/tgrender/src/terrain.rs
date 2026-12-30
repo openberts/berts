@@ -86,7 +86,7 @@ impl Prepared {
             let material = GroundMaterial {
                 base: StandardMaterial {
                     perceptual_roughness: 1.0,
-                    reflectance: 0.1,
+                    reflectance: 0.0,
                     ..default()
                 },
                 extension: Blend {

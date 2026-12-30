@@ -44,6 +44,7 @@ objects! {
     Alpha(Alpha),
     Stencil(Stencil),
     ZBuffer(ZBuffer),
+    Specular(Specular),
     VertexColor(VertexColor),
     ExtraData(ExtraData),
     Controller(Controller) => by_hand,
@@ -395,6 +396,18 @@ impl ZBuffer {
     /// only does if it tests.
     pub fn write(&self) -> bool {
         self.flags & 3 == 3
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Specular {
+    pub flags: u16,
+}
+
+impl Specular {
+    /// Whether the shape has a highlight.
+    pub fn on(&self) -> bool {
+        self.flags & 1 != 0
     }
 }
 

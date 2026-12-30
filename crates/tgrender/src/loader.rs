@@ -16,6 +16,7 @@ use tgdata::{GameData, View};
 
 use crate::cache::cached;
 use crate::glow::{Glow, GlowMaterial};
+use crate::highlight::Highlight;
 use crate::lit::{Lit, LitMaterial, ambient_factor, lit_base};
 use crate::models::{Animation, ModelAssets, Part, PartMaterial, motion, painting, uv_transform};
 use crate::particles::{self, Blend, Frames, Look, System};
@@ -170,7 +171,7 @@ impl<'a> Loader<'a, '_> {
                 None => s.av.transform,
             };
             let props = &shape.properties;
-            if let Some(mut part) = self.part(g, props, &transform) {
+            if let Some(mut part) = self.part(g, props, &transform, s.skin.is_some()) {
                 part.team = team::marked(nif, &s.av);
                 part.animation = painting(nif, props).map(Arc::new);
                 meshes.push((part, i));
@@ -180,12 +181,13 @@ impl<'a> Loader<'a, '_> {
     }
 
     /// A mesh and its material, with `props` the properties in effect for
-    /// it, nearest first.
+    /// it, nearest first, and `skinned` whether bones hold it.
     fn part(
         &mut self,
         g: &nif::Geometry,
         props: &[nif::Ref],
         transform: &nif::Transform,
+        skinned: bool,
     ) -> Option<Part> {
         let nif = self.nif;
         let texturing = nif.property::<nif::Texturing>(props);
@@ -251,7 +253,8 @@ impl<'a> Loader<'a, '_> {
             double_sided,
             cull_mode: (!double_sided).then_some(Face::Back),
             perceptual_roughness: 0.9,
-            reflectance: 0.2,
+            // Its highlight, if it has one, is `highlight.rs`'s.
+            reflectance: 0.0,
             ..default()
         };
         let coloured = mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR);
@@ -269,20 +272,25 @@ impl<'a> Loader<'a, '_> {
             AlphaMode::Multiply => Glow::new(ambient, nif::BlendFactor::One),
             _ => None,
         };
+        // Only what the lights reach shines, and skins never do
+        // ([lighting](../../../docs/spec/lighting.toml#highlight-shapes)).
+        let highlight = Highlight::of(material, nif.property::<nif::Specular>(props))
+            .filter(|_| !unlit && !skinned);
+        let shines = highlight.is_some();
+        let highlight = highlight.unwrap_or_default();
         let materials = &mut self.assets.materials;
         let material = match glow {
             Some(glow) => PartMaterial::Glow(materials.glow.add(GlowMaterial {
-                // Without highlights, as the game draws them.
                 base: StandardMaterial {
-                    reflectance: 0.0,
                     perceptual_roughness: 1.0,
                     ..standard
                 },
-                extension: glow,
+                extension: glow.shining(highlight),
             })),
             _ => PartMaterial::Lit(materials.lit.add(LitMaterial {
                 base: standard,
                 extension: Lit {
+                    highlight,
                     writes_depth: alpha_mode == AlphaMode::Blend && writes_depth,
                     ..Lit::new(ambient)
                 },
@@ -297,6 +305,7 @@ impl<'a> Loader<'a, '_> {
                 AlphaMode::Blend | AlphaMode::Add | AlphaMode::Multiply
             ),
             team: false,
+            shines,
         })
     }
 
@@ -369,7 +378,7 @@ impl<'a> Loader<'a, '_> {
                     }
                     (None, painting) => (placed.transform, painting),
                 };
-            if let Some(mut part) = self.part(g, props, &mesh_transform) {
+            if let Some(mut part) = self.part(g, props, &mesh_transform, false) {
                 part.animation = animation.map(Arc::new);
                 part.team = team::marked(nif, &placed.shape.av);
                 parts.push(part);

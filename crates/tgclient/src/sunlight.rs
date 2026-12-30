@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use tgdata::GameData;
+use tgrender::SpecularColour;
 use tgsim::Colours;
 
 use crate::{Loaded, Sim};
@@ -29,6 +30,12 @@ impl Sunlight {
     }
 }
 
+/// The match's sun, not the menu's backdrop's.
+type SunOfMatch = (
+    With<tgrender::light::MapSun>,
+    Without<crate::backdrop::Backdrop>,
+);
+
 /// `colours` with all their light multiplied `by` a dimmer, or none at all
 /// for one too low to light anything.
 fn dimmed(colours: Colours, by: f32) -> Colours {
@@ -51,13 +58,7 @@ pub(crate) fn follow(
     fixed: Res<Time<Fixed>>,
     mut ambient: ResMut<GlobalAmbientLight>,
     // The menu's backdrop has a sun of its own, still up as the match starts.
-    mut lights: Query<
-        &mut DirectionalLight,
-        (
-            With<tgrender::light::MapSun>,
-            Without<crate::backdrop::Backdrop>,
-        ),
-    >,
+    mut lights: Query<(&mut DirectionalLight, &mut SpecularColour), SunOfMatch>,
 ) {
     let now = sim.time_at(fixed.overstep_fraction());
     let mut sun = loaded.map.sun.clone();
@@ -77,9 +78,9 @@ pub(crate) fn follow(
     }
     // Night effects go by the sun's colours, not by how it's dimmed.
     let by = dimmer * if paused { sunlight.paused } else { 1.0 };
-    let [diffuse, ambient_color, _] = dimmed(shown, by);
-    for mut light in &mut lights {
-        tgrender::light::color_lights(&mut light, &mut ambient, diffuse, ambient_color);
+    for (mut light, mut specular) in &mut lights {
+        let colours = dimmed(shown, by);
+        tgrender::light::color_lights(&mut light, &mut specular, &mut ambient, colours);
     }
 }
 

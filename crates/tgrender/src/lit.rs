@@ -16,6 +16,8 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
+use crate::highlight::Highlight;
+
 pub type LitMaterial = ExtendedMaterial<StandardMaterial, Lit>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -25,6 +27,8 @@ pub struct Lit {
     /// material's own, so the fog of war doesn't dim it (w).
     #[uniform(100)]
     pub ambient: Vec4,
+    #[uniform(101)]
+    pub highlight: Highlight,
     /// Whether it writes depth even though it blends with what's behind
     /// it, so it still hides its own farther parts.
     pub writes_depth: bool,
@@ -34,6 +38,7 @@ impl Lit {
     pub fn new(ambient: Vec4) -> Self {
         Lit {
             ambient,
+            highlight: Highlight::default(),
             writes_depth: false,
         }
     }

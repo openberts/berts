@@ -26,6 +26,28 @@ fn texel(base: vec3<f32>, in: VertexOutput) -> vec3<f32> {
     return select(vec3(1.0), base / max(plain, least), plain > least);
 }
 
+// highlight.rs's.
+struct Highlight {
+    material: vec4<f32>,
+    light: vec4<f32>,
+    towards: vec4<f32>,
+}
+
+// The light a shape shines with, which its texture doesn't tint
+// (docs/spec/lighting.toml#highlight-brightness).
+fn shine(input: PbrInput, highlight: Highlight, instance: u32) -> vec3<f32> {
+    let towards = highlight.towards.xyz;
+    let halfway = towards + normalize(view.world_position - input.world_position.xyz);
+    let facing = dot(input.N, normalize(halfway));
+    if all(highlight.material.rgb * highlight.light.rgb == vec3(0.0))
+        || dot(input.N, towards) <= 0.0 || facing <= 0.0 {
+        return vec3(0.0);
+    }
+    let shade = 1.0 - f32(get_tag(instance)) / 255.0;
+    let colour = highlight.material.rgb * shade * highlight.light.rgb;
+    return saturate(colour * pow(facing, highlight.material.w));
+}
+
 // `ambient` is Lit::ambient, `texel` what the light is seen in.
 fn light(input: PbrInput, ambient: vec4<f32>, texel: vec3<f32>, instance: u32) -> vec4<f32> {
     let base = input.material.base_color;

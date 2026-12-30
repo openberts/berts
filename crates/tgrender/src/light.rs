@@ -7,6 +7,7 @@ use tgck::map::Sun;
 use tgmap::Ground;
 
 use crate::camera::RtsCamera;
+use crate::highlight::SpecularColour;
 use crate::space::{in_world, world};
 use crate::stored;
 
@@ -128,8 +129,14 @@ pub(crate) fn spawn(
             shadow_maps_enabled: shadows,
             ..default()
         };
-        color_lights(&mut directional, &mut ambient, sun.diffuse, sun.ambient);
-        Some(commands.spawn((directional, facing, map_sun)).id())
+        let mut specular = SpecularColour::default();
+        let colours = [sun.diffuse, sun.ambient, sun.specular];
+        color_lights(&mut directional, &mut specular, &mut ambient, colours);
+        Some(
+            commands
+                .spawn((directional, specular, facing, map_sun))
+                .id(),
+        )
     });
     commands.insert_resource(ambient);
     lights
@@ -140,8 +147,8 @@ pub(crate) fn light_unit() -> f32 {
     1.0 / Exposure::default().exposure()
 }
 
-/// Gives the sun and ambient lights a sun's `diffuse` and `ambient` colours,
-/// keeping each sun light's share of the light.
+/// Gives the sun and ambient lights a sun's diffuse, ambient and specular
+/// colours, keeping each sun light's share of the light.
 ///
 /// The game lights like Direct3D's fixed pipeline: texture * (ambient +
 /// diffuse * N.L), clamped. Undoing the exposure and Lambert's 1/pi in Bevy's
@@ -149,11 +156,12 @@ pub(crate) fn light_unit() -> f32 {
 /// material takes ambient light undamped, as models' lit materials do.
 pub fn color_lights(
     directional: &mut DirectionalLight,
+    highlights: &mut SpecularColour,
     ambient: &mut GlobalAmbientLight,
-    diffuse: [f32; 3],
-    ambient_color: [f32; 3],
+    [diffuse, ambient_color, specular]: [[f32; 3]; 3],
 ) {
     directional.color = stored::rgb(diffuse);
+    highlights.0 = specular;
     ambient.color = stored::rgb(ambient_color);
     ambient.brightness = light_unit();
 }

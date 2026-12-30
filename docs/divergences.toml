@@ -279,6 +279,15 @@ why = '''One view's light can't be kept to some of its shapes.'''
 see = ["crates/tgrender/src/portrait.rs"]
 
 [[group.divergence]]
+id = "light-per-pixel"
+title = "Light at each pixel"
+kind = "presentation"
+plays-out = "same"
+rules = ["lighting#light-cap", "lighting#skinned-model-light", "lighting#highlight-brightness"]
+text = '''The light on a model, its cap and its highlight are worked out at each pixel, where the original works them out at each corner of a triangle and blends between them. Highlights and shading on large triangles come out smoother.'''
+see = ["crates/tgrender/src/lighting.wesl"]
+
+[[group.divergence]]
 id = "dimming"
 title = "Dimming"
 kind = "presentation"

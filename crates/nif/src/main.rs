@@ -128,12 +128,13 @@ fn describe(o: &Object) -> String {
         Object::SourceTexture(t) => format!("texture {:?} pixels {:?}", t.file, t.pixels),
         Object::Pixels(p) => format!("pixels format {} levels {:?}", p.format, p.mipmaps),
         Object::Material(m) => format!(
-            "material ambient {:?} diffuse {:?} emissive {:?} alpha {}",
-            m.ambient, m.diffuse, m.emissive, m.alpha
+            "material ambient {:?} diffuse {:?} specular {:?} glossiness {} emissive {:?} alpha {}",
+            m.ambient, m.diffuse, m.specular, m.glossiness, m.emissive, m.alpha
         ),
         Object::Alpha(a) => format!("alpha flags {:#06x} threshold {}", a.flags, a.threshold),
         Object::Stencil(s) => format!("stencil draw mode {}", s.draw_mode),
         Object::ZBuffer(z) => format!("z-buffer flags {:#06x} function {}", z.flags, z.function),
+        Object::Specular(s) => format!("specular flags {:#06x}", s.flags),
         Object::VertexColor(v) => format!(
             "vertex colour mode {} lighting {}",
             v.vertex_mode, v.lighting

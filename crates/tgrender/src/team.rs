@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
+use crate::highlight::Highlight;
 use crate::models::Animated;
 
 pub type TeamMaterial = ExtendedMaterial<StandardMaterial, Team>;
@@ -19,6 +20,8 @@ pub struct Team {
     /// As [`crate::lit::Lit::ambient`].
     #[uniform(101)]
     pub ambient: Vec4,
+    #[uniform(102)]
+    pub highlight: Highlight,
 }
 
 impl Team {
@@ -26,6 +29,7 @@ impl Team {
         Team {
             colour: Vec4::new(r, g, b, 1.0),
             ambient: ambient.extend(0.0),
+            highlight: Highlight::default(),
         }
     }
 }

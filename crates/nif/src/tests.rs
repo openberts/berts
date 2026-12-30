@@ -1645,6 +1645,7 @@ fn places_older_particles_at_their_parent() {
     assert_eq!(particles.shape.av.name, "Blizzard");
     assert_eq!(placed.transform.translation, [0.0, 0.0, 2.0]);
     assert_eq!(placed.properties, [Some(4)]);
+    assert!(!nif.property::<Specular>(&placed.properties).unwrap().on());
     assert_eq!(placed.path, [0, 1, 2]);
 
     let below = nif.shapes_below(Some(5));

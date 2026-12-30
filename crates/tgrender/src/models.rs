@@ -21,6 +21,7 @@ use tgmap::{Ground, Player, owner};
 use crate::MapObject;
 use crate::cache::cached;
 use crate::glow::GlowMaterial;
+use crate::highlight::Shines;
 use crate::lit::LitMaterial;
 use crate::loader::{Loader, Skin, Textures, parse_nif};
 use crate::measures::Measures;
@@ -103,13 +104,15 @@ pub(crate) struct Part {
     pub blended: bool,
     /// Its owner's colour shows where its texture is see-through.
     pub team: bool,
+    /// It has a highlight, which changes with the light on each copy of it.
+    pub shines: bool,
 }
 
 impl Part {
-    /// Whether its animation changes its material, so each copy of it
-    /// needs one of its own.
+    /// Whether its animation or the light changes its material, so each copy
+    /// of it needs one of its own.
     pub(crate) fn paints(&self) -> bool {
-        self.animation.as_ref().is_some_and(|a| a.paints())
+        self.shines || self.animation.as_ref().is_some_and(|a| a.paints())
     }
 
     /// Makes `entity` draw it in `material`.
@@ -118,6 +121,9 @@ impl Part {
         material.insert(entity);
         if self.blended {
             entity.insert(NotShadowCaster);
+        }
+        if self.shines {
+            entity.insert(Shines);
         }
     }
 }
@@ -1471,8 +1477,8 @@ impl Models {
         Some(painted)
     }
 
-    /// A part's material as [`Self::paint`] gives it, copied if the part's
-    /// animation changes it.
+    /// A part's material as [`Self::paint`] gives it, copied if the part
+    /// [changes it](Part::paints).
     fn own_paint(
         &mut self,
         assets: &mut ModelAssets,
@@ -1523,6 +1529,7 @@ impl Models {
             base: base.base.clone(),
             extension: Team {
                 ambient: base.extension.ambient,
+                highlight: base.extension.highlight,
                 ..Team::new(colour, Vec3::ONE)
             },
         });
