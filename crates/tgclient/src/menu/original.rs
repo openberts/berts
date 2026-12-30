@@ -12,7 +12,7 @@ use tgdata::widgets::Rect;
 use super::{Column, MARK, MenuPage, PageLink, Part};
 use crate::background::{self, Background};
 use crate::components::Described;
-use crate::drawn::{self, Drawn};
+use crate::drawn::{self, Drawn, Picture};
 use crate::hud::original::Pictures;
 use crate::hud::original::laid::{self, Drawer, Kit, Laid, Stage};
 use crate::hud::original::lettering::Letters;
@@ -245,7 +245,8 @@ fn backing(
 pub(super) fn spawn(
     mut commands: Commands,
     page: Res<State<MenuPage>>,
-    stage: Single<Entity, With<Stage>>,
+    // Not the one a question's drawn on.
+    stage: Single<Entity, (With<Stage>, Without<Picture>)>,
     controls: Single<Entity, (With<Column>, Without<Drawn>)>,
     described: Described,
     parts: Query<&Part>,

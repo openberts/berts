@@ -16,6 +16,7 @@ use tgrender::textures;
 use super::Pictures;
 use super::lettering::{LayoutScale, Letters, PLAIN};
 use crate::Screen;
+use crate::hud::Hud;
 
 /// The least a row of a list is.
 pub(crate) const ROW: f32 = 20.0;
@@ -49,6 +50,14 @@ impl Plugin for LaidPlugin {
                 .before(bevy::ui::UiSystems::Prepare)
                 .run_if(on_one)
                 .run_if(any_with_component::<Stage>),
+        )
+        .add_systems(
+            PostUpdate,
+            super::confirm::draw_over_menu
+                .before(crate::confirm::Draw)
+                .before(fit_stage)
+                .run_if(on_one)
+                .run_if(resource_exists_and_equals(Hud::Original)),
         )
         .add_systems(
             Update,

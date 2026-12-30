@@ -1,9 +1,11 @@
-//! Questions and notices asked over the match as the original draws them,
-//! from its layout's `GameMessageBox`: the tiled box sized to the question
-//! and centred on the screen, the question's lines, and a row of the
-//! layout's buttons. What's asked, and what each answer does, is the
-//! [`Asking`](crate::confirm::Asking) both interfaces share;
-//! the box is laid out as [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
+//! Questions and notices as the original draws them, from its layouts' box
+//! for the match or for the menus
+//! ([message-boxes](../../../../docs/spec/message-boxes.toml#which)): the
+//! tiled box sized to the question and centred on the screen, the
+//! question's lines, and a row of the layout's buttons. What's asked, and
+//! what each answer does, is the [`Asking`](crate::confirm::Asking) both
+//! interfaces share; the box is laid out as
+//! [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
 
 use bevy::prelude::*;
 use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
@@ -17,6 +19,8 @@ use crate::drawn::{self, Drawn, Picture};
 use crate::ui::Surface;
 
 const WIDGET: &str = "GameMessageBox";
+const MENU_FILE: &str = "UI/Shared/message_box.tgi";
+const MENU_WIDGET: &str = "SharedMessageBox";
 const LABEL: &str = "MessageBoxLabel";
 const BUTTON: &str = "MessageBoxButton";
 const BUTTON_LABEL: &str = "MessageBoxButtonLabel";
@@ -139,8 +143,8 @@ fn over(word: &str, width: f32, measure: impl Fn(&str) -> f32) -> Option<usize> 
     )
 }
 
-/// What the box is drawn from, read from its layout as the interface goes
-/// up.
+/// What the box is drawn from, read from its layout: the match's as the
+/// interface goes up.
 #[derive(Resource)]
 pub(super) struct Look {
     sizes: Sizes,
@@ -149,53 +153,92 @@ pub(super) struct Look {
     button: Option<Widget>,
 }
 
-pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
-    let widgets = loaded.game.game_widgets();
-    // Without the box in its layout, questions keep our look.
-    let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
-        return;
-    };
-    let pair = |key: &str, or: Vec2| {
-        let value = widget.fields.value(key);
-        let mut parts = value.into_iter().flat_map(|v| v.split(','));
-        let mut next = || parts.next().and_then(|p| p.trim().parse().ok());
-        match (next(), next()) {
-            (Some(x), Some(y)) => Vec2::new(x, y),
-            _ => or,
-        }
-    };
-    let number = |key: &str, or: f32| widget.fields.number(key).unwrap_or(or);
-    let button = widget.child(BUTTON).cloned();
-    let button_size = (button.as_ref())
-        .map(|b| b.bounds(Rect::SCREEN))
-        .map_or(STOCK.button, |at| Vec2::new(at.width(), at.height()));
-    commands.insert_resource(Look {
-        sizes: Sizes {
-            border: number("border_size", STOCK.border),
-            spacing: number("widget_spacing", STOCK.spacing),
-            min: pair("minimum_size", STOCK.min),
-            max: pair("maximum_size", STOCK.max),
-            button: button_size,
-        },
-        frame: widget.view.clone(),
-        label: widget.child(LABEL).and_then(|l| l.label_part().cloned()),
-        button,
-    });
+impl Look {
+    /// The box called `name` among `widgets`, if it's there.
+    fn of(widgets: &[Widget], name: &str) -> Option<Look> {
+        let widget = widgets.iter().find(|w| w.name == name)?;
+        let pair = |key: &str, or: Vec2| {
+            let value = widget.fields.value(key);
+            let mut parts = value.into_iter().flat_map(|v| v.split(','));
+            let mut next = || parts.next().and_then(|p| p.trim().parse().ok());
+            match (next(), next()) {
+                (Some(x), Some(y)) => Vec2::new(x, y),
+                _ => or,
+            }
+        };
+        let number = |key: &str, or: f32| widget.fields.number(key).unwrap_or(or);
+        let button = widget.child(BUTTON).cloned();
+        let button_size = (button.as_ref())
+            .map(|b| b.bounds(Rect::SCREEN))
+            .map_or(STOCK.button, |at| Vec2::new(at.width(), at.height()));
+        Some(Look {
+            sizes: Sizes {
+                border: number("border_size", STOCK.border),
+                spacing: number("widget_spacing", STOCK.spacing),
+                min: pair("minimum_size", STOCK.min),
+                max: pair("maximum_size", STOCK.max),
+                button: button_size,
+            },
+            frame: widget.view.clone(),
+            label: widget.child(LABEL).and_then(|l| l.label_part().cloned()),
+            button,
+        })
+    }
 }
 
-/// Draws each question that's up and not drawn yet in the original's
-/// look, its buttons pressing its answers.
+pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
+    // Without the box in its layout, questions keep our look.
+    if let Some(look) = Look::of(&loaded.game.game_widgets(), WIDGET) {
+        commands.insert_resource(look);
+    }
+}
+
+/// A question that's up and not drawn yet.
+type Undrawn<'w, 's> = Query<'w, 's, (Entity, &'static Asking), Without<Drawn>>;
+
+/// Draws each question that's up over the match and not drawn yet in the
+/// original's look.
 pub(super) fn draw(
-    mut commands: Commands,
+    commands: Commands,
     look: Res<Look>,
-    mut drawing: Drawing,
-    questions: Query<(Entity, &Asking), Without<Drawn>>,
+    drawing: Drawing,
+    questions: Undrawn,
+    bodies: Query<&Children>,
+    described: Described,
+) {
+    if !questions.is_empty() {
+        draw_in(&look, commands, drawing, questions, bodies, described);
+    }
+}
+
+/// [`draw`], over a menu, whose box is read as it's needed.
+pub(super) fn draw_over_menu(
+    commands: Commands,
+    data: Option<Res<crate::Data>>,
+    drawing: Drawing,
+    questions: Undrawn,
     bodies: Query<&Children>,
     described: Described,
 ) {
     if questions.is_empty() {
         return;
     }
+    let look = data.and_then(|data| Look::of(&data.0.menu_widgets(MENU_FILE), MENU_WIDGET));
+    if let Some(look) = look {
+        draw_in(&look, commands, drawing, questions, bodies, described);
+    }
+}
+
+/// Draws `questions` as `look` has them, their buttons pressing their
+/// answers.
+fn draw_in(
+    look: &Look,
+    mut commands: Commands,
+    mut drawing: Drawing,
+    questions: Undrawn,
+    bodies: Query<&Children>,
+    described: Described,
+) {
     drawing.draw(|kit| {
         for (root, question) in &questions {
             // What has more in it than words and answers, such as a field
@@ -204,7 +247,7 @@ pub(super) fn draw(
                 continue;
             }
             let offered = described.controls(root);
-            boxed(&mut commands, root, &question.words, &offered, &look, kit);
+            boxed(&mut commands, root, &question.words, &offered, look, kit);
             // Nothing's drawn behind the box.
             commands.entity(root).insert((Drawn, Surface::Clear));
         }
@@ -271,9 +314,10 @@ fn boxed(
             Some(font) => lines(words, area, |l| kit.letters.measure(font, l).0),
             None => vec![],
         };
+        let label = justified(label, words.len());
         let words = words.join("\n");
         let text_at = Laid::over(within(placed.text), Vec2::ZERO);
-        laid::label(commands, stage, text_at, label, words, kit);
+        laid::label(commands, stage, text_at, &label, words, kit);
     }
     let Some(button) = &look.button else {
         return;
@@ -306,6 +350,17 @@ fn boxed(
             commands.entity(holder).insert(Pickable::IGNORE);
         }
     }
+}
+
+/// `label` as a question of `lines` lines is set: one line is centred
+/// whatever the label's own justify
+/// ([message-boxes](../../../../docs/spec/message-boxes.toml#text-place)).
+fn justified(label: &ViewElement, lines: usize) -> ViewElement {
+    let mut label = label.clone();
+    if lines == 1 {
+        label.justify = Some("CENTER".into());
+    }
+    label
 }
 
 /// Forgets the box's layout as the original's interface comes down.
@@ -365,5 +420,80 @@ mod tests {
             ["x", "abcdefgh", "ij y"]
         );
         assert_eq!(lines("ab", 0.5, measure), ["a", "b"]);
+    }
+
+    /// The menus' box, its words set to the left, with a button.
+    const BOX: &str = "[Template ViewElement]\n{\n\tstring when = null\n\tstring L = 0\n}\n\
+        [Template LabelVE Inherit=ViewElement]\n{\n\ttype = LABEL\n\tstring text = NULL\n}\n\
+        [Template Widget]\n{\n\tmax_child_count = 5\n\t[View Template=ViewElement]\n}\n\
+        [Template LabelWidget Inherit=Widget]\n{\n\ttype = LABEL\n\t[Label Template=LabelVE]\n}\n\
+        [SharedMessageBox Template=Widget]\n{\n\tborder_size = 36\n\
+        \t[MessageBoxLabel Template=LabelWidget]\n\t{\n\t\t[Label]\n\t\tjustify = LEFT\n\t}\n\
+        \t[MessageBoxButton Template=Widget]\n\t{\n\t\t[View]\n\t\t{\n\t\t\tR = +150\n\t\t\tB = +37\n\t\t}\n\
+        \t\t[MessageBoxButtonLabel Template=LabelWidget]\n\t}\n}\n";
+
+    /// Runs `with` on a made-up game's data that holds the menus' [`BOX`].
+    fn with_box(name: &str, with: impl FnOnce(crate::Data)) {
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let autoexec = "adddepot data/\n";
+        for (path, text) in [
+            ("Data.rwd", ""),
+            ("startup/autoexec.txt", autoexec),
+            (&format!("data/{MENU_FILE}"), BOX),
+        ] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), text).unwrap();
+        }
+        let game = tgdata::GameData::open(&dir).unwrap();
+        with(crate::Data(std::sync::Arc::new(game)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_question_over_a_menu_is_drawn_from_the_menus_box() {
+        with_box("menu-question", |data| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(data)
+                .init_resource::<Assets<Image>>()
+                .init_resource::<Assets<bevy::text::Font>>()
+                .add_systems(Update, draw_over_menu);
+            let ask = |app: &mut App| {
+                let words = crate::confirm::Words::default();
+                let mut commands = app.world_mut().commands();
+                let screen = crate::Screen::MainMenu;
+                let nothing = crate::confirm::nothing;
+                let asked =
+                    crate::confirm::confirm(&mut commands, &words, screen, "Quit?", nothing);
+                app.world_mut().flush();
+                asked
+            };
+            let asked = ask(&mut app);
+            // One with a field in it is left for our look to draw.
+            let typed = ask(&mut app);
+            app.world_mut().spawn(ChildOf(typed.dialog()));
+            app.update();
+            let world = app.world_mut();
+            assert!(world.entity(asked.root()).contains::<Drawn>());
+            assert!(!world.entity(typed.root()).contains::<Drawn>());
+            let mut texts = world.query::<&Text>();
+            assert!(texts.iter(world).any(|t| t.0 == "Quit?"));
+            let mut buttons = world.query::<&crate::drawn::Draws>();
+            assert_eq!(buttons.iter(world).count(), 2);
+        });
+    }
+
+    #[test]
+    fn a_one_line_question_is_centred_whatever_its_label_says() {
+        with_box("one-line", |data| {
+            let look = Look::of(&data.0.menu_widgets(MENU_FILE), MENU_WIDGET).unwrap();
+            assert_eq!(look.sizes.border, 36.0);
+            assert_eq!(look.sizes.button, Vec2::new(150.0, 37.0));
+            let label = look.label.unwrap();
+            assert_eq!(label.justify.as_deref(), Some("LEFT"));
+            assert_eq!(justified(&label, 1).justify.as_deref(), Some("CENTER"));
+            assert_eq!(justified(&label, 2), label);
+        });
     }
 }
