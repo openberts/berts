@@ -932,6 +932,9 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let a = &ego.goal_engine.attach;
     let mut out = Vec::new();
     for r in world.detached(picture.player) {
+        if !world.computer_may_order(r) {
+            continue;
+        }
         if !a.attach_when_engaged && !world.organizations[r].engaged.is_empty() {
             continue;
         }
