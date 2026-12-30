@@ -124,6 +124,8 @@ pub(crate) struct Hit {
     on_user: bool,
     /// A property it gives what it lands on, for so many seconds.
     gives: Option<(Id, f32)>,
+    /// The health and the morale it gives back to what it lands on.
+    helps: [f32; 2],
     /// The side what it lands on was on as the hit was made, if a shot
     /// made it.
     was: Option<u32>,
@@ -183,6 +185,7 @@ impl Hit {
             additive: false,
             on_user: false,
             gives: None,
+            helps: [0.0; 2],
             was: None,
         }
     }
@@ -333,7 +336,16 @@ fn effect_does(
         Does::Main(d) => (damage(d, f, ground, scale, blow), 0.0, Some(d.kind.clone())),
         Does::Add(d) => (added(d, f, ground), 0.0, Some(d.kind.clone())),
         Does::Morale(amount) => (0.0, amount * scale, None),
-        Does::Give { .. } => (0.0, 0.0, None),
+        Does::Give { .. } | Does::Heal(_) | Does::Hearten(_) => (0.0, 0.0, None),
+    }
+}
+
+/// The health and the morale `effect` gives back to what it reaches.
+fn helps(effect: &WeaponHit) -> [f32; 2] {
+    match effect.does {
+        Does::Heal(health) => [health, 0.0],
+        Does::Hearten(morale) => [0.0, morale],
+        _ => [0.0; 2],
     }
 }
 
@@ -810,7 +822,7 @@ impl World {
         if pick.rating == Rating::Wait {
             let most = WAIT_SECONDS;
             self.units[u].busy = self.time + self.recharged_in(u, pick.weapon, most);
-            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon);
+            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon, t);
             return;
         }
         let using = self.use_of(u, pick.weapon, ShotAt::Thing(t));
@@ -1494,6 +1506,13 @@ impl World {
                 let kind = self.rules.enchantment_types.get(property).cloned();
                 self.bestow(target.into(), hit.by, property, *seconds, kind.as_ref());
             }
+            let [health, morale] = hit.helps.map(|h| if takes { h } else { 0.0 });
+            if health > 0.0 {
+                self.heal(target, health, hit.from);
+            }
+            if let Target::Unit(u) = target {
+                self.gain_morale(self.units[u].organization, morale);
+            }
             if self.strike_down(hit, follows)
                 && let Target::Unit(u) = target
             {
@@ -2030,7 +2049,7 @@ impl World {
 
     /// Whether `weapon` fires on what `t` is, wherever it stands.
     pub(crate) fn can_target(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
-        t != s && self.matches(s, &weapon.targets, t)
+        (t != s || weapon.targets.for_friends()) && self.matches(s, &weapon.targets, t)
     }
 
     /// Whether `t` is still there to fire on and has the target types
@@ -2070,6 +2089,7 @@ impl World {
                 additive: matches!(h.does, Does::Add(_)),
                 on_user: true,
                 gives: given(h),
+                helps: helps(h),
                 ..Hit::strike(from, amount, by, kind)
             });
         }
@@ -2172,6 +2192,7 @@ impl World {
                     morale,
                     additive: matches!(h.does, Does::Add(_)),
                     gives: given(h),
+                    helps: helps(h),
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, amount, by, kind)
                 });

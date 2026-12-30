@@ -208,6 +208,9 @@ pub struct Weapon {
     /// It's an enchanting ability: one that waits while its target holds
     /// any property it gives, and is refused on it.
     pub enchanting: bool,
+    /// It's a healing ability: one scored by the health it would give
+    /// back, and refused on what's at full health.
+    pub healing: bool,
     pub choice: Choice,
     pub shown: WeaponShown,
 }
@@ -337,6 +340,10 @@ pub enum Does {
     Add(Damage),
     /// Morale taken from the organization of the unit it reaches.
     Morale(f32),
+    /// Morale given to the organization of the unit it reaches.
+    Hearten(f32),
+    /// Health given back.
+    Heal(f32),
     /// A property given what it reaches for `seconds`, as a saboteur's
     /// sabotage is.
     Give { property: Id, seconds: f32 },
@@ -430,6 +437,18 @@ impl Targets {
             }
         }
         out
+    }
+
+    /// Whether it asks for things of type `name`.
+    pub fn requires(&self, name: &str) -> bool {
+        self.required.contains(&Id::from(name))
+    }
+
+    /// Whether it asks for a friend of its user's, or its user itself.
+    pub fn for_friends(&self) -> bool {
+        ["friend", "own", "self", "same_organization"]
+            .iter()
+            .any(|n| self.requires(n))
     }
 
     pub fn allow<'a>(&self, mut flags: impl Iterator<Item = &'a Id> + Clone) -> bool {
@@ -869,7 +888,9 @@ pub(crate) fn fighter(
             .filter(|e| is(&e.kind, "HEAL"))
             .map(|e| (Targets::of(e.targets.as_deref()), e.amount.unwrap_or(0.0)))
             .collect();
-        if let (false, Some(range)) = (heals.is_empty(), d.range) {
+        // One flagged as a heal is chosen in a fight as a weapon is.
+        let works = !heals.is_empty() && !d.has(|f| f.heal);
+        if let (true, Some(range)) = (works, d.range) {
             let lasts = choice(a, animations).lasts;
             fighter.repairs.push(Repair {
                 range,
@@ -971,6 +992,7 @@ fn weapon(
         vorpal: d.has(|f| f.vorpal),
         spell: d.has(|f| f.spell),
         enchanting: d.has(|f| f.enchantment),
+        healing: d.has(|f| f.heal),
         choice,
         shown: WeaponShown {
             icon: d.icon.as_deref().and_then(crate::ui_path),
@@ -1031,6 +1053,10 @@ fn weapon_hits(effects: &[defs::Effect]) -> Vec<WeaponHit> {
             Does::Add(Damage::of(e)?)
         } else if is(&e.kind, "MORALE_LOSS") {
             Does::Morale(e.amount?)
+        } else if is(&e.kind, "MORALE_GAIN") {
+            Does::Hearten(e.amount?)
+        } else if is(&e.kind, "HEAL") {
+            Does::Heal(e.amount?)
         } else {
             return None;
         };
@@ -1582,6 +1608,33 @@ mod tests {
         found.sort_by_key(|a| a.as_str().to_lowercase());
         let found: Vec<_> = found.iter().map(Id::as_str).collect();
         assert_eq!(found, ["airstrike", "heal", "Shell"]);
+    }
+
+    #[test]
+    fn abilities_use_the_definitions_they_name() {
+        let parsed = tgi::parse(
+            "[Template Spell]\n{\n\trange = 16\n\t[Flags]\n\tspell = true\n}\n\
+             [Unit]\n{\n\tIDS = wizard\n\t[BodyComponent]\n\thealth = 50\n\
+             \t[PerformerComponent]\n\t{\n\
+             \t\t[Ability]\n\t\t{\n\t\t\tability_IDS = Heal\n\t\t}\n\
+             \t\t[Ability]\n\t\t{\n\t\t\tability_IDS = missing\n\t\t}\n\t}\n}\n\
+             [AbilityDefinition Template=Spell]\n{\n\tIDS = heal\n\ttargets = +friend\n\
+             \t[Flags]\n\theal = true\n\t[Effect]\n\t{\n\t\ttype = HEAL\n\t\tamount = 30\n\t}\n\
+             \t[Effect]\n\t{\n\t\ttype = MORALE_GAIN\n\t\tamount = 2\n\t}\n}\n",
+        );
+        let definitions = crate::Definitions::new(&[("units/test.tgi".to_string(), parsed)]);
+        let wizard = fighter(&definitions.things[0].thing, &definitions.properties).unwrap();
+        let [heal] = &wizard.weapons[..] else {
+            panic!("{:?}", wizard.weapons);
+        };
+        // Its own id, as others are made from the same template.
+        assert_eq!(heal.definition, Some(Id::from("heal")));
+        assert_eq!((heal.range, heal.spell, heal.healing), (16.0, true, true));
+        assert!(heal.targets.for_friends());
+        let does: Vec<_> = heal.hits.iter().map(|h| h.does.clone()).collect();
+        assert_eq!(does, [Does::Heal(30.0), Does::Hearten(2.0)]);
+        // It's no repair, which works only on orders.
+        assert!(wizard.repairs.is_empty());
     }
 
     #[test]

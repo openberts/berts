@@ -109,14 +109,19 @@ impl World {
 
     /// Whether `t` is below its most health.
     pub(crate) fn damaged(&self, t: Target) -> bool {
+        let there = match t {
+            Target::Unit(u) => self.units[u].alive(),
+            Target::Building(b) => !self.buildings[b].gone(),
+        };
+        let (health, most) = self.health_of(t);
+        there && health < most - FULL
+    }
+
+    /// `t`'s health and the most it can have.
+    pub(crate) fn health_of(&self, t: Target) -> (f32, f32) {
         match t {
-            Target::Unit(u) => {
-                self.units[u].alive() && self.units[u].health < self.max_health(u) - FULL
-            }
-            Target::Building(b) => {
-                !self.buildings[b].gone()
-                    && self.buildings[b].health < self.building_max_health(b) - FULL
-            }
+            Target::Unit(u) => (self.units[u].health, self.max_health(u)),
+            Target::Building(b) => (self.buildings[b].health, self.building_max_health(b)),
         }
     }
 

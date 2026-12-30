@@ -182,16 +182,31 @@ impl World {
         })
     }
 
-    /// Whether `t` would refuse `weapon` as an enchanting ability: it
-    /// already holds one of the properties it gives.
+    /// Whether `t` would refuse `weapon`: as an enchanting ability, for
+    /// already holding one of the properties it gives, or as a healing one,
+    /// for being at full health.
     pub(crate) fn nothing_to_give(&self, weapon: &Weapon, t: Target) -> bool {
         let holds = |p: &Id| match t {
             Target::Unit(v) => self.unit_holds(v, p),
             Target::Building(b) => self.building_holds(b, p),
         };
-        weapon.enchanting
+        let enchanted = weapon.enchanting
             && (weapon.hits.iter())
-                .any(|h| matches!(&h.does, Does::Give { property, .. } if holds(property)))
+                .any(|h| matches!(&h.does, Does::Give { property, .. } if holds(property)));
+        enchanted || weapon.healing && !self.damaged(t)
+    }
+
+    /// Of `weapon`'s heal, the share that would land on `t`, and the share
+    /// of its most health `t` is short of, if it's a healing ability.
+    fn wants_heal(&self, weapon: &Weapon, t: Target) -> Option<(f32, f32)> {
+        let amount = (weapon.hits.iter()).find_map(|h| match h.does {
+            Does::Heal(amount) => Some(amount),
+            _ => None,
+        });
+        let amount = amount.filter(|&a| weapon.healing && a > 0.0)?;
+        let (health, most) = self.health_of(t);
+        let missing = (most - health).max(0.0);
+        Some((missing.min(amount) / amount, missing / most.max(1e-6)))
     }
 
     /// Whether another unit of the unit at `u`'s regiment is in the middle
@@ -242,7 +257,17 @@ impl World {
             false => rating,
         };
         let own = choice.priority * as_if.of(&choice.weight) + as_if.of(&choice.bonus);
-        let score = own + rating.of(&fighter.bonus);
+        let mut score = own + rating.of(&fighter.bonus);
+        // The most wounded first, by what a heal would do for each
+        // ([combat#heal-scoring]).
+        //
+        // [combat#heal-scoring]: ../../../docs/spec/combat.toml
+        if let Some((lands, missing)) = t.and_then(|t| self.wants_heal(weapon, t)) {
+            if rating != Rating::Wait {
+                score *= lands;
+            }
+            score += self.rules.heal_bonus * missing;
+        }
         let main = weapon.main_damage().next();
         match (
             fighter.check_resistance,
@@ -272,6 +297,7 @@ impl World {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let fighter = self.units[u].fighter.as_ref()?;
         let mut best: Option<Pick> = None;
+        let mut all_fighting = None;
         for (w, weapon) in fighter.weapons.iter().enumerate() {
             if !self.has(u, weapon) {
                 continue;
@@ -280,6 +306,16 @@ impl World {
             let Some(rating) = self.rate(u, w, range, t) else {
                 continue;
             };
+            // One for a friend isn't waited on while there's fighting to
+            // be done ([combat#friends-as-targets]).
+            //
+            // [combat#friends-as-targets]: ../../../docs/spec/combat.toml
+            if rating == Rating::Wait
+                && weapon.targets.requires("friend")
+                && *all_fighting.get_or_insert_with(|| self.all_attacking(u))
+            {
+                continue;
+            }
             let pick = Pick {
                 weapon: w,
                 range,
@@ -308,6 +344,19 @@ impl World {
             }
         }
         best
+    }
+
+    /// Whether every unit of the unit at `u`'s regiment is attacking an
+    /// enemy.
+    fn all_attacking(&self, u: usize) -> bool {
+        let r = self.units[u].organization;
+        self.survivors(r).all(|v| {
+            (self.units[v].target).is_some_and(|t| {
+                self.fighter(t).is_some()
+                    && self.units[v].attacking(t)
+                    && self.hostile(r, self.piece(t))
+            })
+        })
     }
 
     /// The most the unit at `u`'s weapon `w` can score, however it rates,
@@ -344,9 +393,10 @@ impl World {
 
     /// Whether the unit at `u`, waiting on its weapon `w`, picks its target
     /// afresh at its next decision: another of its weapons can score more
-    /// than `w` can.
-    pub(crate) fn afresh_after_wait(&self, u: usize, w: usize) -> bool {
-        self.bettered(u, w, self.best_score(u, w))
+    /// than `w` can, or it's waiting only for `t` to have a use for `w`.
+    pub(crate) fn afresh_after_wait(&self, u: usize, w: usize, t: Target) -> bool {
+        let refused = || self.nothing_to_give(&self.weapons(Target::Unit(u))[w], t);
+        self.bettered(u, w, self.best_score(u, w)) || self.ready(u, w) && refused()
     }
 
     /// What `t` adds to its best weapon's score for the unit at `u`: more
@@ -526,14 +576,15 @@ impl World {
             None => self.targets().filter(|&t| near(t)).collect(),
         };
         let targetable = |t: Target| self.fighter(t).is_some_and(|f| f.targetable);
-        let candidates =
-            (candidates.into_iter()).filter(|&t| targetable(t) && self.hostile(r, self.piece(t)));
+        let candidates = (candidates.into_iter()).filter(|&t| targetable(t) && reachable(t));
+        let (candidates, others): (Vec<Target>, Vec<Target>) =
+            candidates.partition(|&t| self.hostile(r, self.piece(t)));
         // The lowest tier is only ever kept, never taken up afresh.
         let current = |t: Target| {
             unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
         };
         let mut best: Option<(Target, Pick, (u8, f32, f32))> = None;
-        for t in candidates.filter(|&t| reachable(t) && !self.passes_over_wall(r, t)) {
+        for t in (candidates.into_iter()).filter(|&t| !self.passes_over_wall(r, t)) {
             let tier = self.tier(u, t);
             if tier < 2 && !current(t) {
                 continue;
@@ -554,7 +605,50 @@ impl World {
                 best = Some((t, pick, rank));
             }
         }
-        best.map(|(t, pick, _)| (t, pick))
+        let enemy = best.map(|(t, pick, (_, score, off))| ((t, pick), (score, off)));
+        let friend = self.best_friend(u, &ranges, &others, rng);
+        // Tiers don't count between them ([combat#friends-as-targets]).
+        //
+        // [combat#friends-as-targets]: ../../../docs/spec/combat.toml
+        let taken = match (enemy, friend) {
+            (Some(e), Some(f)) if f.1 > e.1 => Some(f),
+            (enemy, friend) => enemy.or(friend),
+        };
+        taken.map(|(on, _)| on)
+    }
+
+    /// The best friend among `near` for the unit at `u`, its weapons
+    /// reaching `ranges`, to use one on, itself included, with how it
+    /// ranks: its score, then how near it is.
+    fn best_friend(
+        &self,
+        u: usize,
+        ranges: &[f32],
+        near: &[Target],
+        rng: &mut u32,
+    ) -> Option<((Target, Pick), (f32, f32))> {
+        let unit = &self.units[u];
+        let owner = self.organizations[unit.organization].owner;
+        let helps = (unit.fighter.iter())
+            .flat_map(|f| &f.weapons)
+            .any(|w| w.targets.for_friends() && self.has(u, w));
+        if !helps {
+            return None;
+        }
+        let mut best: Option<((Target, Pick), (f32, f32))> = None;
+        for &t in near {
+            if !self.sides.friendly(owner, self.owner(t)) {
+                continue;
+            }
+            let Some(pick) = self.choose(u, ranges, t, rng) else {
+                continue;
+            };
+            let rank = (pick.score, -distance(unit.position, self.position(t)));
+            if best.as_ref().is_none_or(|(_, was)| rank > *was) {
+                best = Some(((t, pick), rank));
+            }
+        }
+        best
     }
 
     /// What the unit at `u`, standing alone outside any regiment, takes on:
@@ -1156,6 +1250,108 @@ mod tests {
         }
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+    }
+
+    /// A healing spell of 50 with the figures of K2's instant spells, for
+    /// its user's own company.
+    fn heal() -> Weapon {
+        Weapon {
+            targets: tgdata::Targets {
+                required: vec![Id::from("same_organization"), Id::from("friend")],
+                excluded: Vec::new(),
+            },
+            hits: vec![
+                tgdata::WeaponHit {
+                    targets: Default::default(),
+                    on_user: false,
+                    does: tgdata::Does::Heal(50.0),
+                },
+                tgdata::WeaponHit {
+                    targets: Default::default(),
+                    on_user: false,
+                    does: tgdata::Does::Hearten(2.0),
+                },
+            ],
+            healing: true,
+            recharge: 6.0,
+            choice: choice(40.0, [1.0, 1.0, 0.0], [0.0, 1.0, 5.0]),
+            ..rifle(16.0, 0.0)
+        }
+    }
+
+    #[test]
+    fn a_heal_scores_by_what_of_it_would_land_and_how_wounded_its_target_is() {
+        let mut w = pair_against_two();
+        w.units[0].fighter_mut().weapons = vec![heal()];
+        let mate = Target::Unit(1);
+        // Nothing to heal, so it waits.
+        assert_eq!(w.rate(0, 0, 16.0, mate), Some(Rating::Wait));
+        w.units[1].health = 75.0;
+        assert_eq!(w.rate(0, 0, 16.0, mate), Some(Rating::UseNow));
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} for {b}");
+        // Half of it would land, on one short of a quarter of its health.
+        near(w.score(0, 0, Rating::UseNow, mate), 41.0 * 0.5 + 0.9 * 0.25);
+        near(
+            w.score(0, 0, Rating::MoveIntoRange, mate),
+            40.0 * 0.5 + 0.9 * 0.25,
+        );
+        near(w.score(0, 0, Rating::Wait, mate), 5.0 + 0.9 * 0.25);
+        // All of it lands on either of these: the more wounded wants it more.
+        w.units[1].health = 40.0;
+        let less = w.score(0, 0, Rating::UseNow, mate);
+        w.units[1].health = 10.0;
+        near(w.score(0, 0, Rating::UseNow, mate), 41.0 + 0.9 * 0.9);
+        assert!(w.score(0, 0, Rating::UseNow, mate) > less);
+        // An enemy is no patient.
+        assert_eq!(w.rate(0, 0, 16.0, Target::Unit(2)), None);
+    }
+
+    #[test]
+    fn healers_heal_their_own_company_in_a_fight_themselves_included() {
+        for patient in [0, 1] {
+            let mut w = pair_against_two();
+            w.units[0].fighter_mut().weapons.push(heal());
+            w.units[0].fired_ago = vec![f32::INFINITY; 2];
+            for u in 2..w.units.len() {
+                w.units[u].fighter_mut().weapons = Vec::new();
+            }
+            let r = w.units[0].organization;
+            (w.organizations[r].morale_max, w.organizations[r].morale) = (20.0, 10.0);
+            w.units[patient].health = 20.0;
+            // Standing idle, it heals no one.
+            assert!(w.decide_attack(0, &mut 1).is_none());
+            for _ in 0..32 {
+                w.tick();
+            }
+            let health = w.units[patient].health;
+            assert!((health - 70.0).abs() < 1.0, "{patient}: {health}");
+            assert!(w.organizations[r].morale >= 12.0);
+            // Being healed by a friend starts no fight with it.
+            assert!(
+                (w.organizations[r].engaged.iter()).all(|&e| w.hostile(r, e)),
+                "{:?}",
+                w.organizations[r].engaged
+            );
+        }
+    }
+
+    #[test]
+    fn a_healer_fights_on_rather_than_wait_while_all_its_company_fights() {
+        let mut w = pair_against_two();
+        w.units[0].fighter_mut().weapons = vec![heal()];
+        w.units[1].health = 20.0;
+        w.units[0].fired_ago = vec![0.0];
+        let ranges = w.ranges(0);
+        let mate = Target::Unit(1);
+        let waits = |w: &crate::World| w.choose(0, &ranges, mate, &mut 1).map(|p| p.rating);
+        assert_eq!(waits(&w), Some(Rating::Wait));
+        w.units[0].target = Some(Target::Unit(2));
+        assert_eq!(waits(&w), Some(Rating::Wait));
+        w.units[1].target = Some(Target::Unit(2));
+        assert_eq!(waits(&w), None);
+        // One it can use at once it still does.
+        w.units[0].fired_ago = vec![f32::INFINITY];
+        assert_eq!(waits(&w), Some(Rating::UseNow));
     }
 
     /// Player 1's pair of riflemen reaching 30 at 9,10 and 11,10, and

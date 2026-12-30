@@ -494,7 +494,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         tick, denizen_siege_rate, dispatched_seconds, lair_tries, marker_reveal_padding, film_speed, gravity, catchup_speed, reattach_seconds, teleport_seconds, unreachable_seconds,
         banner_catchup_floor, group_zone_range_min, group_speed_minimum, group_supply_zone_buffer,
         move_fail_seconds, leg_reach,
-        recruit_search_step, siege_seconds, wall_cost, siege_distance, siege_refresh_seconds, kill_credit_seconds, attacker_bonus,
+        recruit_search_step, siege_seconds, wall_cost, siege_distance, siege_refresh_seconds, kill_credit_seconds, attacker_bonus, heal_bonus,
         trigger_flare_priority, attack_target_first, engage_reaction, candidates_kept,
         pursuit_reach, reveal_attacker, capture_health, restore_health,
     );

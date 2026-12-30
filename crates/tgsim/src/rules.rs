@@ -182,6 +182,9 @@ pub struct Rules {
     pub kill_credit_seconds: f32,
     /// Added to a target's score for a unit it's attacking.
     pub attacker_bonus: f32,
+    /// Added to a healing ability's score, times the share of its most
+    /// health its target is short of.
+    pub heal_bonus: f32,
     /// The priority a computer player gives a flare a trigger placed for
     /// its side.
     pub trigger_flare_priority: f32,
@@ -526,6 +529,7 @@ impl Default for Rules {
             siege_refresh_seconds: 2.0,
             kill_credit_seconds: 2.0,
             attacker_bonus: 0.5,
+            heal_bonus: 0.9,
             trigger_flare_priority: 20000.0,
             attack_target_first: true,
             pursuit_reach: 0.6,

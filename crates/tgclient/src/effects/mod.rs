@@ -2037,6 +2037,7 @@ mod tests {
             vorpal: false,
             spell: false,
             enchanting: false,
+            healing: false,
             choice: Default::default(),
             shown: Default::default(),
         }
