@@ -6,7 +6,8 @@
 //! An animation (`.kf`) file is laid out the same, with a sequence as its
 //! root.
 //! Nearly all of the game's models are version 10.1.0.0, a few 10.0.1.0 or
-//! NetImmerse 4.2.2.0; all are laid out little-endian:
+//! NetImmerse 4.2.2.0 or 4.2.1.0, which are laid out alike; all are
+//! little-endian:
 //!
 //! ```text
 //! header   text line "Gamebryo File Format, Version 10.1.0.0\n",
@@ -14,8 +15,8 @@
 //!          u32 object count,
 //!          u16 type count, type names (u32 length + bytes),
 //!          u16 type index per object, u32 group count + u32 groups
-//!          [4.2.2.0: no user version and nothing after the count]
-//! objects  per object: u32 zero [4.2.2.0: its type name], then its fields;
+//!          [4.2: no user version and nothing after the count]
+//! objects  per object: u32 zero [4.2: its type name], then its fields;
 //!          no sizes are stored, so every type before the last one read
 //!          must be understood
 //! footer   u32 root count, i32 roots (object indices; -1 = none)
@@ -36,6 +37,7 @@ pub use objects::*;
 const VERSION: u32 = 0x0A01_0000;
 const OLD_VERSION: u32 = 0x0A00_0100;
 const NETIMMERSE_VERSION: u32 = 0x0402_0200;
+const OLD_NETIMMERSE_VERSION: u32 = 0x0402_0100;
 
 /// The bits of an object's type index that pick its type. The top bit is no
 /// part of the index, and none of the game's files set it.
@@ -108,7 +110,14 @@ impl Nif {
         }
         let mut r = Reader::new(&bytes[line_end + 1..]);
         r.version = r.u32()?;
-        if ![VERSION, OLD_VERSION, NETIMMERSE_VERSION].contains(&r.version) {
+        if ![
+            VERSION,
+            OLD_VERSION,
+            NETIMMERSE_VERSION,
+            OLD_NETIMMERSE_VERSION,
+        ]
+        .contains(&r.version)
+        {
             return Err(Error::UnsupportedVersion { version: r.version });
         }
         if !r.old() {
@@ -131,7 +140,7 @@ impl Nif {
         let mut incomplete = None;
         let mut index = index.into_iter();
         for i in 0..count {
-            // 4.2.2.0 has no index; its objects start with their type name.
+            // 4.2 has no index; its objects start with their type name.
             let name = match index.next() {
                 None => r.string()?,
                 Some(t) => {
@@ -519,13 +528,13 @@ impl<'a> Reader<'a> {
             version: VERSION,
         }
     }
-    /// Whether this is a 10.0.1.0 or 4.2.2.0 file.
+    /// Whether this is a 10.0.1.0 or 4.2 file.
     fn old(&self) -> bool {
         self.version < VERSION
     }
-    /// Whether this is a 4.2.2.0 file.
+    /// Whether this is a 4.2 file.
     fn netimmerse(&self) -> bool {
-        self.version == NETIMMERSE_VERSION
+        self.version <= NETIMMERSE_VERSION
     }
     fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         self.ensure(n)?;
