@@ -633,6 +633,25 @@ impl World {
         }
     }
 
+    /// `command`, made up a while ago, as it's to be given now: without the
+    /// organizations it's to that have gone since, and none at all with
+    /// none of them left or if what it's on has gone.
+    pub(crate) fn less_gone(&self, command: Command) -> Option<Command> {
+        let gone = |piece: Piece| !self.piece_exists(piece) || self.left(piece);
+        if let Command::Group { orders, selection } = command {
+            let orders: Vec<Command> = (orders.into_iter())
+                .filter_map(|o| self.less_gone(o))
+                .collect();
+            return (!orders.is_empty()).then_some(Command::Group { orders, selection });
+        }
+        let to = command.organization().map(Piece::Organization);
+        let on = match command {
+            Command::AirAttack { on, .. } | Command::Operate { on, .. } => on,
+            _ => crate::groups::order_piece(&command),
+        };
+        (!to.is_some_and(gone) && !on.is_some_and(gone)).then_some(command)
+    }
+
     /// Whether the organization at `r` shells what it's ordered to attack:
     /// a unit standing alone, or a regiment with a locked bombarding slot,
     /// while some unit of it can bombard.

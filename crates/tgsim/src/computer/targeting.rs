@@ -67,14 +67,14 @@ pub(super) fn pursuits(
         }
         let Share { chosen, left, .. } = share;
         for (r, piece) in chosen {
-            orders.extend(set_on(planner, world, player, r, piece));
+            orders.extend(set_on(planner, world, r, piece));
         }
         for r in left {
             planner.fighting.tell(r, Told::Orders);
             let there = world.regions.at(world.centre(r)) == Some(place.region);
             let moving = (world.survivors(r)).any(|u| world.units[u].moving());
             let to = place.approach.order(r, place.to);
-            orders.extend((!there && !moving && world.check(player, &to).is_ok()).then_some(to));
+            orders.extend((!there && !moving).then_some(to));
         }
         // One whose target is gone has only its goal's orders to go by
         // ([computer-players#recover-orders-counted]).
@@ -180,13 +180,7 @@ fn can_attack(world: &World, r: usize, piece: Piece) -> bool {
 /// its target already ([computer-players#same-target]).
 ///
 /// [computer-players#same-target]: ../../../../docs/spec/computer-players.toml
-fn set_on(
-    planner: &mut Planner,
-    world: &World,
-    player: u32,
-    r: usize,
-    piece: Piece,
-) -> Option<Command> {
+fn set_on(planner: &mut Planner, world: &World, r: usize, piece: Piece) -> Option<Command> {
     if planner.fighting.target(r) == Some(piece) {
         return None;
     }
@@ -201,8 +195,6 @@ fn set_on(
             unit: None,
         },
     };
-    // Refused now, it's to be tried again at the next think.
-    world.check(player, &order).ok()?;
     planner.fighting.tell(r, Told::Target(Some(piece)));
     Some(order)
 }

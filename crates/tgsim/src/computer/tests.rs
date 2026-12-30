@@ -3313,9 +3313,10 @@ fn only_an_explore_flare_has_a_truck_explore() {
     let mut p = planner(vec![ego]);
     let orders = p.thought(&w, 1);
     assert_eq!(p.served(truck), Some(&Key::Explore(0)));
-    // The goal holds it, but it doesn't take the order.
-    let explore = |c: &Command| matches!(c, Command::Explore { .. });
-    assert!(!orders.iter().any(explore), "{orders:?}");
+    // The goal holds it, but it refuses the order once that goes out.
+    let explore = |c: &&Command| matches!(c, Command::Explore { .. });
+    let order = orders.iter().find(explore).unwrap();
+    assert!(w.check(1, order).is_err());
 }
 
 // computer-players#explore-region-candidates
@@ -5840,7 +5841,7 @@ fn a_defence_gives_fighting_units_targets_only_with_no_free_one_left_over() {
     assert_eq!(orders, [testing::pursue(2, 3)]);
 }
 
-// computer-players#same-target
+// computer-players#same-target, computer-players#order-at-send
 #[test]
 fn a_unit_given_the_target_it_had_gets_no_order_until_it_has_none() {
     let w = strips(&[1, 2], &[(0, 5.0), (0, 20.0)]);
@@ -5848,12 +5849,14 @@ fn a_unit_given_the_target_it_had_gets_no_order_until_it_has_none() {
     let pursue = [testing::pursue(0, 1)];
     assert_eq!(reacts(&mut p, &w), pursue);
     assert_eq!(reacts(&mut p, &w), []);
-    // An order refused isn't one it had.
+    // One it would refuse now is given all the same, since it may not by
+    // the time the order goes out.
     let mut deaf = w.clone();
     deaf.units[0].aloft = true;
+    assert!(deaf.check(1, &pursue[0]).is_err());
     let mut q = serving(&[0], Key::Attack(0));
-    assert_eq!(reacts(&mut q, &deaf), []);
-    assert_eq!(reacts(&mut q, &w), pursue);
+    assert_eq!(reacts(&mut q, &deaf), pursue);
+    assert_eq!(reacts(&mut q, &w), []);
     // Its goal's planning orders, or another goal, take it away.
     p.fighting.tell(0, Told::Orders);
     assert_eq!(reacts(&mut p, &w), pursue);
@@ -7468,8 +7471,9 @@ fn a_bombarded_regiment_that_cant_move_goes_over_to_its_recover_goal() {
     let orders = super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
     assert!(p.fighting.retreating(ours));
-    // Unpacking, it takes no orders.
-    assert!(!runs(&orders, ours), "{orders:?}");
+    // Unpacking, it refuses them once they go out.
+    let run = orders.iter().find(|c| c.organization() == Some(ours));
+    assert!(w.check(1, run.unwrap()).is_err(), "{orders:?}");
 }
 
 /// A Division HQ of player 1's standing unpacked, its building serving an

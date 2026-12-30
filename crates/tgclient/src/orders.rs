@@ -858,7 +858,7 @@ impl Orders {
             pacing.think(computer.as_mut(), world, player, now);
         }
         // What's waiting goes whatever's become of its side.
-        for (player, command) in pacing.due(now) {
+        for (player, command) in pacing.due(world, now) {
             orders.push(Action::Order { player, command });
         }
         for order in orders {

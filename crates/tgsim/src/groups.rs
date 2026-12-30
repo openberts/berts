@@ -137,7 +137,7 @@ fn order_to(command: &Command) -> Option<[f32; 2]> {
 }
 
 /// The thing `command` is on, if any.
-fn order_piece(command: &Command) -> Option<Piece> {
+pub(crate) fn order_piece(command: &Command) -> Option<Piece> {
     match *command {
         Command::MoveOnto { piece, .. }
         | Command::GuardPiece { piece, .. }

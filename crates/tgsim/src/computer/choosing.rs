@@ -1414,8 +1414,12 @@ impl<'a> Board<'a> {
     }
 
     /// The orders that carry out goal `g`, an explore goal's at `explore`,
-    /// those the match would take, and what it sends an air attack on, if
-    /// it does. Those it sends `back` to recover are given theirs apart.
+    /// and what it sends an air attack on, if it does. Whether the match
+    /// takes them is left until they go out
+    /// ([computer-players#order-at-send]). Those it sends `back` to recover
+    /// are given theirs apart.
+    ///
+    /// [computer-players#order-at-send]: ../../../../docs/spec/computer-players.toml
     fn orders_for(
         &self,
         g: usize,
@@ -1455,13 +1459,6 @@ impl<'a> Board<'a> {
                 let goes_on = |r: &usize| busy.contains(r) && !self.planner.fighting.holds(*r);
                 if !going.iter().all(goes_on) {
                     given.extend(going.iter().filter_map(|&r| order.to_organization(r)));
-                }
-                // As a group, those that can't take it move there instead,
-                // so long as one can.
-                if given.iter().any(|c| world.check(picture.player, c).is_ok()) {
-                    given.retain(|c| world.stand_in(picture.player, c.clone()).is_some());
-                } else {
-                    given.clear();
                 }
                 return (as_one(given), None);
             }
@@ -1551,9 +1548,6 @@ impl<'a> Board<'a> {
                 }
             }
         }
-        // Orders the match would refuse, such as to a unit routing, are
-        // left out.
-        given.retain(|c| world.check(picture.player, c).is_ok());
         (as_one(given), sent_at)
     }
 
