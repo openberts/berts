@@ -55,6 +55,14 @@ impl Plugin for LaidPlugin {
         )
         .add_systems(
             PostUpdate,
+            super::confirm::draw_over_menu
+                .before(crate::confirm::Draw)
+                .before(fit_stage)
+                .run_if(on_one)
+                .run_if(resource_exists_and_equals(Hud::Original)),
+        )
+        .add_systems(
+            PostUpdate,
             super::file_dialog::draw_over_menu
                 .before(crate::saves::Draw)
                 .before(fit_stage)
