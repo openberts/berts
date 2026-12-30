@@ -694,9 +694,12 @@ impl World {
         {
             return;
         }
-        // Still on a target it's fighting, a new one doesn't hold it up.
-        let was_fighting = (self.units[u].target)
-            .is_some_and(|t| self.fighter(t).is_some() && self.engaged_with(r, t));
+        // Still on a target it's fighting, or a friend it's helping in the
+        // fight, a new one doesn't hold it up.
+        let was_fighting = (self.units[u].target).is_some_and(|t| {
+            self.fighter(t).is_some()
+                && (self.engaged_with(r, t) || !self.hostile(r, self.piece(t)))
+        });
         if !self.lone(r) {
             self.list_candidates(r);
         }

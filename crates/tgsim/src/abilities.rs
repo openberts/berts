@@ -1342,6 +1342,27 @@ mod tests {
     }
 
     #[test]
+    fn a_healer_goes_back_to_the_fight_without_a_pause() {
+        // `combat#engage-reaction-time`
+        let mut w = pair_against_two();
+        // One it would rather use than wait to heal.
+        w.units[0].fighter_mut().weapons[0].choice = choice(40.0, [1.0, 1.0, 0.0], [0.0, 1.0, 5.0]);
+        w.units[0].fighter_mut().weapons.push(heal());
+        w.units[0].fired_ago = vec![f32::INFINITY, 0.0];
+        for _ in 0..8 {
+            w.tick();
+        }
+        assert!(matches!(w.units[0].target, Some(Target::Unit(2 | 3))));
+        w.rules.engage_reaction = 1000.0;
+        (w.units[0].target, w.units[0].using) = (Some(Target::Unit(1)), None);
+        (w.units[0].busy, w.units[0].afresh) = (0.0, true);
+        w.units[0].fired_ago = vec![f32::INFINITY, 0.0];
+        w.tick();
+        assert!(matches!(w.units[0].target, Some(Target::Unit(2 | 3))));
+        assert!(w.units[0].busy < w.time + 100.0, "{}", w.units[0].busy);
+    }
+
+    #[test]
     fn an_area_heal_passes_over_the_unhurt_and_gives_what_its_users_add() {
         let mut w = pair_against_two();
         let r = w.units[0].organization;
