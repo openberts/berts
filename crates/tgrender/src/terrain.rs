@@ -279,7 +279,7 @@ fn blended(side: usize, order: &[(Rank, u32)], sets: usize) -> Image {
                 };
                 return (0, vec![alone]);
             }
-            let layers = blend::layers(own, |east, north| {
+            let layers = blend::layers(|east, north| {
                 let x = (k % side).checked_add_signed(east as isize)?;
                 let y = (k / side).checked_add_signed(north as isize)?;
                 (x < side && y < side).then(|| order[y * side + x])

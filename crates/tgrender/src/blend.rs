@@ -188,24 +188,18 @@ pub(crate) struct Layer<T> {
     pub mask: Option<Mask>,
 }
 
-/// What a tile of terrain `own` shows, lowest first
-/// ([terrain-blending#layers]), `T` ordering terrains by priority and
-/// `neighbour` giving the terrain of the tile so far east and north, if
-/// it's on the map.
+/// What a tile shows, lowest first ([terrain-blending#layers]), `T`
+/// ordering terrains by priority and `tile` giving the terrain of the tile
+/// so far east and north of it, itself included, if it's on the map.
 ///
 /// [terrain-blending#layers]: ../../../docs/spec/terrain-blending.toml
-pub(crate) fn layers<T: Ord + Copy>(
-    own: T,
-    neighbour: impl Fn(i8, i8) -> Option<T>,
-) -> Vec<Layer<T>> {
+pub(crate) fn layers<T: Ord + Copy>(tile: impl Fn(i8, i8) -> Option<T>) -> Vec<Layer<T>> {
     let parts: [T; 9] = std::array::from_fn(|i| {
         let (east, north) = offset(i as u8 + 1);
-        // For an edge or the middle some of these are the same tile.
-        [(east, 0), (0, north), (east, north)]
-            .into_iter()
-            .filter(|&at| at != (0, 0))
-            .filter_map(|(east, north)| neighbour(east, north))
-            .fold(own, T::min)
+        // The four tiles round a corner; two of them, twice, for an edge.
+        let round = [0, east].into_iter().flat_map(|e| [(e, 0), (e, north)]);
+        let lowest = round.filter_map(|(e, n)| tile(e, n)).min();
+        lowest.expect("the tile itself is on the map")
     });
     let mut terrains = parts.to_vec();
     terrains.sort_unstable();
@@ -322,7 +316,7 @@ mod tests {
             let tile = rows[(1 - north) as usize].as_bytes()[(1 + east) as usize];
             (tile != b'.').then_some(tile as char)
         };
-        let layers = layers(at(0, 0).unwrap(), at);
+        let layers = layers(at);
         let name = |l: &Layer<char>| match l.mask {
             Some(m) => {
                 let flipped = if m.flipped { " flipped" } else { "" };
@@ -363,10 +357,13 @@ mod tests {
         for i in 0..4_usize.pow(8) {
             let at = |east: i8, north: i8| {
                 let part = (4 + east + 3 * north) as u32;
+                if part == 4 {
+                    return Some(3);
+                }
                 let n = part - (part > 4) as u32;
                 Some(i / 4_usize.pow(n) % 4)
             };
-            let layers = layers(3, at);
+            let layers = layers(at);
             assert!(layers[1..].iter().all(|l| l.mask.is_some()), "{i}");
         }
     }
