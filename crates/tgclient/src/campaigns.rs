@@ -68,6 +68,8 @@ pub(crate) struct Campaigns {
     pub(crate) difficulties: Vec<(Id, String)>,
     /// What a campaign starts at.
     pub(crate) default: Id,
+    /// What a cutscene's name is drawn in, complete or not.
+    pub(crate) cutscene_colour: [f32; 3],
     /// Where progress and saves are kept in the user folder.
     pub(crate) folder: Option<tgdata::CampaignFolder>,
 }
@@ -90,6 +92,7 @@ impl Campaigns {
             list: game.campaigns(),
             difficulties,
             default,
+            cutscene_colour: game.cutscene_colour().unwrap_or([0.0, 1.0, 0.0]),
             folder: game.campaign_folder(),
         }
     }
@@ -133,6 +136,13 @@ pub(crate) struct Picked {
 pub(crate) struct Playing {
     pub(crate) campaign: usize,
     pub(crate) mission: usize,
+    /// Whether it was chosen to be seen again, so nothing follows it.
+    pub(crate) replay: bool,
+    /// Whether its map is a scene that plays itself
+    /// ([campaigns#cutscene-ends]).
+    ///
+    /// [campaigns#cutscene-ends]: ../../../docs/spec/campaigns.toml
+    pub(crate) scene: bool,
 }
 
 /// The missions of `campaign` the screen lists, by place: all but those
@@ -194,6 +204,17 @@ struct MissionChoice(usize);
 
 #[derive(Component)]
 struct DifficultyChoice(Id);
+
+/// The button that plays the mission picked, and what it says of one not
+/// yet complete and of one that is.
+#[derive(Component)]
+struct PlayButton([String; 2]);
+
+impl PlayButton {
+    fn says(&self, state: u32) -> &str {
+        &self.0[usize::from(state == COMPLETE)]
+    }
+}
 
 /// Whether the list of difficulties is open.
 #[derive(Resource, Default, PartialEq)]
@@ -355,10 +376,16 @@ fn spawn(
         ))
         .id();
     if let Some(c) = campaigns.list.get(picked.campaign) {
-        let [done, undone] = [c.complete_colour, c.incomplete_colour].map(Color::srgb_from_array);
+        let colours = [
+            c.complete_colour,
+            c.incomplete_colour,
+            campaigns.cutscene_colour,
+        ];
+        let [done, undone, cutscene] = colours.map(Color::srgb_from_array);
         for i in listed(&progress, c) {
             let m = &c.missions[i];
             let colour = match progress.state(&c.id, i) {
+                _ if matches!(m.kind, MissionKind::Cutscene(_)) => cutscene,
                 COMPLETE => done,
                 _ => undone,
             };
@@ -443,14 +470,16 @@ fn spawn(
             },
         ))
         .id();
-    if picked.mission.is_some() {
-        commands.spawn_button(
-            right,
+    let chosen = campaigns.list.get(picked.campaign).zip(picked.mission);
+    if let Some((c, mission)) = chosen {
+        let button = PlayButton([
             said("choose_campaign_Client_View_text", "Play"),
-            Font::Large,
-            "campaign.play",
-            ask_play,
-        );
+            said("choose_campaign_Client_View_text_2", "Replay"),
+        ]);
+        let says = button.says(progress.state(&c.id, mission)).to_string();
+        commands
+            .spawn_button(right, says, Font::Large, "campaign.play", ask_play)
+            .insert(button);
     }
     if campaigns.folder.is_some() {
         commands.spawn_button(
@@ -493,6 +522,8 @@ fn choose_mission(
     campaigns: Res<Campaigns>,
     mut progress: ResMut<Progress>,
     mut picked: ResMut<Picked>,
+    play: Query<(&PlayButton, &Children)>,
+    mut texts: Query<&mut Text>,
 ) {
     let Ok((_, &MissionChoice(i), _)) = choices.get(activate.entity) else {
         return;
@@ -505,6 +536,15 @@ fn choose_mission(
     if let Some(c) = campaigns.list.get(picked.campaign) {
         // Where the screen opens next time, which nothing on it shows.
         progress.bypass_change_detection().select(&c.id, i);
+        let state = progress.state(&c.id, i);
+        for (button, children) in &play {
+            let mut words = texts.iter_many_mut(children);
+            while let Some(mut words) = words.fetch_next() {
+                if let Ok(words) = &mut words {
+                    words.set_if_neq(Text::new(button.says(state)));
+                }
+            }
+        }
     }
     for (entity, _, mut chosen) in &mut choices {
         chosen.set_if_neq(crate::ui::Chosen(entity == activate.entity));
@@ -644,9 +684,8 @@ fn play_picked(world: &mut World) {
     play(world, picked.campaign, mission, replay);
 }
 
-/// Plays mission `mission` of campaign `campaign`. A video counts as
-/// watched once it ends; then, unless `replay`ed, the mission after it is
-/// played, or else it's back to the campaign screen.
+/// Plays mission `mission` of campaign `campaign`. A video or a cutscene
+/// is complete once it ends, and [`follow`] says what's next.
 pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: bool) {
     let campaigns = world.resource::<Campaigns>();
     let Some(c) = campaigns.list.get(campaign).cloned() else {
@@ -669,12 +708,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             let id = c.id.clone();
             crate::video::play(world, video, false, move |world| {
                 world.resource_mut::<Progress>().completed(&id, at);
-                match replay {
-                    true => world
-                        .resource_mut::<NextState<Screen>>()
-                        .set_if_different(Screen::Campaign),
-                    false => play(world, campaign, at + 1, false),
-                }
+                follow(world, campaign, at, replay);
             });
             return;
         }
@@ -711,7 +745,18 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             .collect(),
         ..Default::default()
     };
-    launch(world, campaign, at, brief, person, setup);
+    launch(world, campaign, at, replay, brief, person, setup);
+}
+
+/// Goes on from a video or cutscene that's ended: to the mission after it,
+/// or back to the campaign screen if it was `replay`ed or was the last.
+pub(crate) fn follow(world: &mut World, campaign: usize, mission: usize, replay: bool) {
+    match replay {
+        true => world
+            .resource_mut::<NextState<Screen>>()
+            .set_if_different(Screen::Campaign),
+        false => play(world, campaign, mission + 1, false),
+    }
 }
 
 /// Loads mission `mission` of campaign `campaign` from `setup`, through
@@ -720,14 +765,15 @@ fn launch(
     world: &mut World,
     campaign: usize,
     mission: usize,
+    replay: bool,
     brief: tgmap::Brief,
     person: Option<u32>,
     setup: tghost::Setup,
 ) {
     let campaigns = world.resource::<Campaigns>();
-    let pictures = (campaigns.list.get(campaign))
-        .and_then(|c| c.missions.get(mission))
-        .and_then(|m| m.loading_pictures.clone());
+    let played = (campaigns.list.get(campaign)).and_then(|c| c.missions.get(mission));
+    let pictures = played.and_then(|m| m.loading_pictures.clone());
+    let scene = played.is_some_and(|m| matches!(m.kind, MissionKind::Cutscene(_)));
     if let Some(c) = campaigns.list.get(campaign).map(|c| c.id.clone()) {
         world.resource_mut::<Progress>().select(&c, mission);
     }
@@ -742,7 +788,12 @@ fn launch(
         joined: None,
         setup,
     });
-    world.insert_resource(Playing { campaign, mission });
+    world.insert_resource(Playing {
+        campaign,
+        mission,
+        replay,
+        scene,
+    });
     world
         .resource_mut::<NextState<Screen>>()
         .set(Screen::Loading);
@@ -798,6 +849,12 @@ mod tests {
             incomplete_colour: [1.0; 3],
             missions: vec![mission; missions],
         }
+    }
+
+    #[test]
+    fn a_complete_mission_is_replayed() {
+        let button = PlayButton(["Play".into(), "Replay".into()]);
+        assert_eq!([OPEN, COMPLETE].map(|s| button.says(s)), ["Play", "Replay"]);
     }
 
     #[test]

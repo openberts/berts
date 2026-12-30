@@ -307,7 +307,7 @@ fn toggle(
     mut focus: ResMut<Focus>,
     mut boxes: Query<&mut Visibility, With<SelectionBox>>,
     sim: Option<Res<Sim>>,
-    local: Option<Res<Local>>,
+    (local, playing): (Option<Res<Local>>, Option<Res<crate::campaigns::Playing>>),
     opposed: Option<Res<crate::leaving::PeopleOpposed>>,
     editor: Option<Res<crate::company_editor::Editor>>,
 ) {
@@ -317,10 +317,13 @@ fn toggle(
         return;
     }
     // While a scripted scene plays, Escape hurries it on or stops
-    // hurrying it, and the menu doesn't open.
+    // hurrying it, and the menu doesn't open. A mission that is a scene, it
+    // ends.
     let film = sim.as_ref().is_some_and(|s| s.0.triggers.cutscene);
     if film && !menu.open {
-        if escape {
+        if escape && playing.is_some_and(|p| p.scene) {
+            commands.run_system_cached(crate::leaving::leave_match);
+        } else if escape {
             let skip = !orders.skipping();
             orders.into_inner().act(Action::Skip(skip));
         }
@@ -708,6 +711,31 @@ mod tests {
         assert!(open(&app) && paused(&app));
         escape(&mut app);
         assert!(!open(&app) && !paused(&app));
+    }
+
+    #[test]
+    fn escape_hurries_a_scene_on_but_ends_a_mission_that_is_one() {
+        let left = |scene| {
+            let mut app = app();
+            let mut sim = crate::orders::testing::fresh();
+            sim.triggers.cutscene = true;
+            app.insert_resource(Sim(sim))
+                .insert_resource(Local(Some(1)))
+                .insert_resource(crate::campaigns::Playing {
+                    campaign: 0,
+                    mission: 0,
+                    replay: false,
+                    scene,
+                });
+            escape(&mut app);
+            assert!(!open(&app));
+            let skipping = app.world().resource::<Orders>().skipping();
+            app.update();
+            let screen = app.world().resource::<State<Screen>>();
+            (*screen.get() != Screen::Match, skipping)
+        };
+        assert_eq!(left(false), (false, true));
+        assert_eq!(left(true), (true, false));
     }
 
     #[test]
