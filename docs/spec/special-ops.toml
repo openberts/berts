@@ -314,6 +314,8 @@ An `EnchantmentImmunityModifier` for a type, held by a thing:
 - stops new properties of that type reaching it from a side that isn't its own or an ally (enemy or neutral); its own side's and allies' still land;
 - when the immunity arrives, removes at once any properties of that type the thing holds that came from such a side, their effects and visuals with them;
 - blocks only properties: morale loss and damage from the same operation still apply.
+
+In Kohan II one whose `enchantment_type` is `NULL` keeps off properties of every type: all its buildings have one, and so do a few monsters and heroes (the fire dragon, Abaddon).
 '''
 
 [[topic.rule]]
@@ -596,7 +598,7 @@ text = '''What's summoned belongs to the side that used the operation. It costs 
 [[topic.rule]]
 id = "summon-placement"
 tags = ["code"]
-text = '''It's placed at the operation's [centre](#operation-centre), facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing.'''
+text = '''It's placed at the operation's [centre](#operation-centre), facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing. What a Kohan II unit's spell summons appears [by the caster](combat.toml#spell-summon-place) instead.'''
 
 [[topic.rule]]
 id = "ethereal-placement"
