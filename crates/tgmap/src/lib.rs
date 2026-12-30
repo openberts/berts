@@ -31,7 +31,7 @@ mod zones;
 pub use areas::{Area, AreaShape};
 pub use buildings::Building;
 pub use cameras::Camera;
-pub use ground::{Ground, Tilt};
+pub use ground::{Ground, Tilt, tile_roll};
 pub use obstacle::Obstacle;
 pub use orders::{Carried, Orders, put_joining, put_settling, put_unloading};
 pub use outline::Outline;

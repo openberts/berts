@@ -1,10 +1,6 @@
-// Ground shader: blends up to four terrain layers per tile through
-// transition masks, then lights the result like a StandardMaterial.
-//
-// Per vertex (the same on all four corners of a tile):
-//   color  terrain type of each layer, lowest first
-//   uv_b   mask of layers 1 and 2 (x = m1 + 512 * m2) and of layer 3 (y)
-//   uv     position within the tile, v = 0 on the north edge
+// Ground shader: draws each tile's terrains over one another through
+// transition masks, then lights the result like a StandardMaterial. blend.rs
+// says what the textures hold.
 
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
@@ -14,6 +10,7 @@ import bevy_pbr::render::{
 
 struct Layers {
     repeats: array<vec4<f32>, 256>,
+    // The map's size (x), its fade (y) and a tile's size (z).
     edge: vec4<f32>,
     // Share of the sun's ambient (x) and diffuse (y) light reflected.
     light: vec4<f32>,
@@ -26,14 +23,52 @@ struct Layers {
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var masks_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var fog: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var fog_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var tiles: texture_2d_array<u32>;
 
-fn terrain(kind: u32, ground: vec2<f32>) -> vec3<f32> {
-    let uv = vec2(ground.x, -ground.y) / layers.repeats[kind].xy;
-    return textureSample(textures, textures_sampler, uv, kind).rgb;
+// `across` and `up` are how `ground` changes from pixel to pixel, taken
+// where every pixel does, as sampling in a loop can't work them out.
+fn terrain(kind: u32, ground: vec2<f32>, across: vec2<f32>, up: vec2<f32>) -> vec3<f32> {
+    let scale = vec2(1.0, -1.0) / layers.repeats[kind].xy;
+    return textureSampleGrad(
+        textures, textures_sampler, ground * scale, kind, across * scale, up * scale,
+    ).rgb;
 }
 
-fn mask(index: u32, uv: vec2<f32>) -> f32 {
-    return textureSample(masks, masks_sampler, uv, index).r;
+// A mask's alpha `at` so far east and north of the tile's middle, from
+// -0.5 to 0.5, undoing how it's laid: its turns, then its flip.
+fn mask(index: u32, laid: u32, at: vec2<f32>) -> f32 {
+    var p = at;
+    for (var i = 0u; i < laid % 4u; i++) {
+        p = vec2(-p.y, p.x);
+    }
+    if laid >= 4u {
+        p.y = -p.y;
+    }
+    return textureSampleLevel(masks, masks_sampler, vec2(0.5 + p.x, 0.5 - p.y), index, 0.0).a;
+}
+
+// The terrains of the tile at `ground`, each over those before it.
+fn blended(ground: vec2<f32>) -> vec3<f32> {
+    let across = dpdx(ground);
+    let up = dpdy(ground);
+    let last = vec2<f32>(textureDimensions(tiles)) - 1.0;
+    let tile = clamp(floor(ground / layers.edge.z), vec2(0.0), last);
+    let at = ground / layers.edge.z - tile - 0.5;
+
+    var color = vec3(0.0);
+    for (var i = 0u; i < textureNumLayers(tiles); i++) {
+        let layer = textureLoad(tiles, vec2<u32>(tile), i, 0);
+        if layer.w == 0u {
+            break;
+        }
+        let over = terrain(layer.x, ground, across, up);
+        if i == 0u {
+            color = over;
+        } else {
+            color = mix(color, over, mask(layer.y, layer.z, at));
+        }
+    }
+    return color;
 }
 
 // 1 inside the map, falling to 0 at its edge; matches terrain.rs.
@@ -61,14 +96,7 @@ fn fragment(
 
     // Game space: x east, y north.
     let ground = vec2(in.world_position.x, -in.world_position.z);
-    let kinds = vec4<u32>(round(in.color));
-    let packed = vec2<u32>(round(in.uv_b));
-    let m = vec3<u32>(packed.x % 512u, packed.x / 512u, packed.y);
-
-    var c = terrain(kinds.x, ground);
-    c = mix(c, terrain(kinds.y, ground), mask(m.x, in.uv));
-    c = mix(c, terrain(kinds.z, ground), mask(m.y, in.uv));
-    c = mix(c, terrain(kinds.w, ground), mask(m.z, in.uv));
+    let c = blended(ground);
     // ambient × a + diffuse × d is d × (ambient × a / d + diffuse).
     pbr_input.material.base_color = vec4(c * layers.light.y, 1.0);
     pbr_input.diffuse_occlusion = vec3(layers.light.x / max(layers.light.y, 1e-4));

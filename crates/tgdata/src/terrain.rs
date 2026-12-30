@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{GameData, Id, Name, Scoped, add_renames, defs, logged, not_null, scoped};
+use crate::{GameData, Id, Name, Scoped, add_renames, defs, not_null, scoped};
 use crate::{is, listed};
 
 /// What a property a terrain gives does.
@@ -325,26 +325,42 @@ impl GameData {
         out
     }
 
-    /// The transition masks of the first transition set, keyed by the
-    /// digits in their file names.
-    pub fn transition_masks(&self) -> Vec<(String, Vec<u8>)> {
-        const DIR: &str = "Terrain/Transitions/";
-        let file = format!("{DIR}transition_sets.tgi");
-        let Some(prefix) = self.parsed(&file).and_then(|parsed| {
-            let set = parsed.root.blocks_of("TransitionSet").next()?;
-            let set: defs::TransitionSet = logged(&file, set, crate::reads::decode(set, None))?;
-            set.path_prefix.map(|p| format!("{DIR}{p}"))
-        }) else {
-            return Vec::new();
-        };
-        let lower = prefix.to_ascii_lowercase();
-        self.entry_names(|n| n.len() > lower.len() && n.starts_with(&lower))
-            .into_iter()
-            .filter_map(|n| {
-                let digits = n[prefix.len()..].split('.').next()?.to_string();
-                Some((digits, self.read(&n)?))
-            })
-            .collect()
+    /// The start of the paths of the masks in each transition set `biome`
+    /// lists, in its order, or in the data's first set if it lists none.
+    pub fn transition_sets(&self, biome: &str) -> Vec<String> {
+        let biome = Id::from(biome);
+        let listed = (self.read_all::<defs::Biome>(
+            |n| n.starts_with("terrain/") || n.starts_with("templates/"),
+            "Biome",
+        ))
+        .into_iter()
+        .find(|b| b.ids.as_ref() == Some(&biome))
+        .map_or_else(Vec::new, |b| b.transition_set);
+        let sets = self.read_all::<defs::TransitionSet>(
+            |n| n.starts_with("terrain/transitions/") || n.starts_with("templates/"),
+            "TransitionSet",
+        );
+        mask_prefixes(&listed, &sets)
+    }
+}
+
+fn mask_prefixes(listed: &[defs::BiomeTransitionSet], sets: &[defs::TransitionSet]) -> Vec<String> {
+    let prefix = |set: &defs::TransitionSet| {
+        let prefix = set.path_prefix.as_ref()?;
+        Some(format!("Terrain/Transitions/{prefix}"))
+    };
+    let found: Vec<String> = (listed.iter())
+        .filter_map(|l| {
+            let set = sets.iter().find(|s| s.ids.is_some() && s.ids == l.set_ids);
+            if set.is_none() {
+                log::warn!("no transition set {:?}", l.set_ids);
+            }
+            prefix(set?)
+        })
+        .collect();
+    match found.is_empty() {
+        true => sets.iter().find_map(prefix).into_iter().collect(),
+        false => found,
     }
 }
 
@@ -423,6 +439,27 @@ mod tests {
             "Units/USA/USATruck/Arctic/USATruckBase.dds"
         );
         assert_eq!(in_subfolder("Base.dds", "Desert"), "Desert/Base.dds");
+    }
+
+    #[test]
+    fn biomes_list_the_transition_sets_they_use() {
+        let sets = crate::tests::read_all::<defs::TransitionSet>(
+            "[Template TransitionSet]\n{\n\tstring IDS\n\tstring path_prefix\n}\n\
+             [TransitionSet template=TransitionSet]\n{\n\tIDS = one\n\tpath_prefix = A/Trans-\n}\n\
+             [TransitionSet template=TransitionSet]\n{\n\tIDS = two\n\tpath_prefix = B/Trans-\n}\n",
+            "TransitionSet",
+        );
+        let biomes = crate::tests::read_all::<defs::Biome>(
+            "[Template Biome]\n{\n\tstring IDS\n\t[list TransitionSet]\n\tstring set_IDS\n}\n\
+             [Biome template=Biome]\n{\n\tIDS = arctic\n\
+             \t[TransitionSet]\n\tset_IDS = two\n\t[TransitionSet]\n\tset_IDS = one\n}\n\
+             [Biome template=Biome]\n{\n\tIDS = desert\n}\n",
+            "Biome",
+        );
+        let prefixes = |i: usize| mask_prefixes(&biomes[i].transition_set, &sets);
+        let [one, two] = ["A", "B"].map(|s| format!("Terrain/Transitions/{s}/Trans-"));
+        assert_eq!(prefixes(0), [two, one.clone()]);
+        assert_eq!(prefixes(1), [one]);
     }
 
     #[test]

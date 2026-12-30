@@ -1,10 +1,11 @@
-//! Soft edges between terrain types. Each of a tile's edges and corners
-//! takes the lowest terrain among the tiles that meet there, and the tile
-//! itself is the centre. The lowest terrain in those nine cells is drawn
-//! whole, then each higher one through an alpha mask chosen by which edges
-//! and corners hold exactly that terrain.
+//! The ground's material, and how terrains blend where they meet
+//! ([terrain-blending]).
+//!
+//! [terrain-blending]: ../../../docs/spec/terrain-blending.toml
 
-use bevy::image::{CompressedImageFormats, ImageSampler};
+use std::sync::LazyLock;
+
+use bevy::image::ImageSampler;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType, TextureFormat};
@@ -14,19 +15,49 @@ use crate::textures;
 
 pub type GroundMaterial = ExtendedMaterial<StandardMaterial, Blend>;
 
-/// Most terrain layers one tile blends; tiles touching more drop the lowest.
-pub(crate) const MAX_LAYERS: usize = 4;
-/// Most terrain types one map can use.
-pub(crate) const MAX_TYPES: usize = 256;
+/// The most terrains a map's ground can have; matches `blend.wesl`.
+pub(crate) const MAX_TERRAINS: usize = 256;
 
-/// Side of a mask, in pixels.
-const MASK_SIZE: usize = 32;
-/// Mask array layer that is fully transparent, for unused layers.
-pub(crate) const EMPTY_MASK: u32 = 256;
-
-/// Keypad digits of the eight neighbours, in bit order. The masks are named
-/// after the keypad: 7 8 9 is the north row, 5 the tile itself.
-const DIGITS: [u8; 8] = [1, 2, 3, 4, 6, 7, 8, 9];
+/// The masks a transition set has, by the parts of a tile each covers
+/// ([terrain-blending#mask-files]). Every other pattern is one of these
+/// turned or flipped.
+///
+/// [terrain-blending#mask-files]: ../../../docs/spec/terrain-blending.toml
+pub(crate) const MASKS: [&str; 33] = [
+    "5",
+    "15",
+    "25",
+    "125",
+    "1235",
+    "245",
+    "1245",
+    "345",
+    "2345",
+    "12345",
+    "456",
+    "1456",
+    "2456",
+    "12456",
+    "123456",
+    "357",
+    "2357",
+    "23457",
+    "123457",
+    "2567",
+    "23567",
+    "14567",
+    "24567",
+    "124567",
+    "34567",
+    "234567",
+    "1234567",
+    "24568",
+    "124568",
+    "1234568",
+    "2345678",
+    "12345678",
+    "123456789",
+];
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Blend {
@@ -35,6 +66,7 @@ pub struct Blend {
     #[texture(101, dimension = "2d_array")]
     #[sampler(102)]
     pub textures: Handle<Image>,
+    /// The alpha of each of [`MASKS`], a transition set after another.
     #[texture(103, dimension = "2d_array")]
     #[sampler(104)]
     pub masks: Handle<Image>,
@@ -43,14 +75,17 @@ pub struct Blend {
     #[texture(105)]
     #[sampler(106)]
     pub fog: Handle<Image>,
+    /// What each tile shows, as [`tile_image`] makes it.
+    #[texture(107, dimension = "2d_array", sample_type = "u_int")]
+    pub tiles: Handle<Image>,
 }
 
 #[derive(ShaderType, Debug, Clone)]
 pub struct Layers {
-    /// Texture repeat of each terrain type, in world units (xy).
-    pub repeats: [Vec4; MAX_TYPES],
-    /// The map's size (x) and how far in from its edge it fades to black (y),
-    /// in world units; no fade if y is 0.
+    /// Size of one repeat of each terrain's texture (xy), in world units.
+    pub repeats: [Vec4; MAX_TERRAINS],
+    /// The map's size (x), how far in from its edge it fades to black (y),
+    /// no fade if 0, and a tile's size (z), in world units.
     pub edge: Vec4,
     /// How much of the sun's ambient (x) and diffuse (y) light the ground
     /// reflects.
@@ -63,82 +98,180 @@ impl MaterialExtension for Blend {
     }
 }
 
-/// Bit in a neighbour pattern for the neighbour at offset (dx, dy), y north.
-pub fn bit(dx: i32, dy: i32) -> u8 {
-    let digit = (5 + dx + 3 * dy) as u8;
-    1 << DIGITS
-        .iter()
-        .position(|&d| d == digit)
-        .expect("not the centre")
+/// A set of a tile's nine parts, numbered as on a number pad with north at
+/// the top: part 1 is the lowest bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Parts(u16);
+
+impl Parts {
+    const MIDDLE: u8 = 5;
+    /// Each edge with the corners at its ends.
+    const EDGES: [(u8, [u8; 2]); 4] = [(2, [1, 3]), (4, [1, 7]), (6, [3, 9]), (8, [7, 9])];
+
+    fn has(self, part: u8) -> bool {
+        self.0 >> (part - 1) & 1 == 1
+    }
+
+    fn with(self, part: u8) -> Self {
+        Parts(self.0 | 1 << (part - 1))
+    }
+
+    /// From digits, as in the name of a mask's file.
+    fn named(digits: &str) -> Self {
+        digits
+            .bytes()
+            .fold(Self::default(), |p, d| p.with(d - b'0'))
+    }
+
+    /// Where these parts end up when each moves from `(east, north)` of the
+    /// middle to where `to` says.
+    fn moved(self, to: impl Fn(i8, i8) -> (i8, i8)) -> Self {
+        (1..=9)
+            .filter(|&p| self.has(p))
+            .fold(Self::default(), |moved, p| {
+                let (east, north) = offset(p);
+                let (east, north) = to(east, north);
+                moved.with((5 + east + 3 * north) as u8)
+            })
+    }
 }
 
-/// Builds the array of 257 masks, one per neighbour pattern plus an empty
-/// one, from the set's files. Patterns without a file of their own turn or
-/// mirror the first file, in pattern order, that one reaches: turns first,
-/// then a north-south flip and its turns, then an east-west flip and its
-/// turns. The rest, which [`fill_sides`] never produces, use the empty
-/// pattern's mask.
-pub(crate) fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
-    let mut bases: Vec<(u8, Vec<u8>)> = files
-        .iter()
-        .filter_map(|(digits, bytes)| {
-            let pattern = pattern(digits)?;
-            Some((pattern, decode_alpha(bytes, &format!("{digits}.tga"))?))
-        })
-        .collect();
-    bases.sort_by_key(|(p, _)| *p);
-    let masks = derive(&bases);
-    if masks.iter().all(Option::is_none) {
-        warn!("no terrain transition masks");
-        return None;
-    }
-    // No other mask turns or mirrors into the centre's alone.
-    let fallback = masks[0].clone().unwrap_or_else(|| {
-        warn!("no terrain transition mask for a tile alone");
-        vec![0; MASK_SIZE * MASK_SIZE]
-    });
-
-    let mut data = Vec::with_capacity(MASK_SIZE * MASK_SIZE * (EMPTY_MASK as usize + 1));
-    for mask in masks {
-        data.extend_from_slice(mask.as_ref().unwrap_or(&fallback));
-    }
-    data.extend(std::iter::repeat_n(0, MASK_SIZE * MASK_SIZE));
-
-    let size = UVec2::splat(MASK_SIZE as u32);
-    let mut image = textures::image_2d(size, EMPTY_MASK + 1, data, TextureFormat::R8Unorm);
-    // Clamped at the edges, as Bevy's default address mode is, so a mask
-    // doesn't wrap into its opposite edge.
-    image.sampler = ImageSampler::linear();
-    Some(image)
+/// How far east and north of the middle a part is.
+fn offset(part: u8) -> (i8, i8) {
+    let i = part as i8 - 1;
+    (i % 3 - 1, i / 3 - 1)
 }
 
-/// Completes a side that has both its corners but not its middle, the
-/// only shapes the mask set doesn't cover.
-pub(crate) fn fill_sides(p: u8) -> u8 {
-    let mut p = p;
-    for (a, mid, b) in [
-        ((-1, -1), (0, -1), (1, -1)),
-        ((-1, -1), (-1, 0), (-1, 1)),
-        ((1, -1), (1, 0), (1, 1)),
-        ((-1, 1), (0, 1), (1, 1)),
-    ] {
-        let has = |p: u8, (dx, dy): (i32, i32)| p & bit(dx, dy) != 0;
-        if has(p, a) && has(p, b) {
-            p |= bit(mid.0, mid.1);
+/// One of [`MASKS`], and how it's laid on a tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mask {
+    /// Its place in [`MASKS`].
+    file: u8,
+    /// North and south are swapped, before it's turned.
+    flipped: bool,
+    /// Quarter turns clockwise.
+    turns: u8,
+}
+
+/// The mask for a pattern ([terrain-blending#mask-choice]).
+///
+/// [terrain-blending#mask-choice]: ../../../docs/spec/terrain-blending.toml
+fn mask(pattern: Parts) -> Option<Mask> {
+    static BY_PATTERN: LazyLock<[Option<Mask>; 512]> = LazyLock::new(|| {
+        let mut found = [None; 512];
+        for (file, digits) in (0..).zip(MASKS) {
+            for flipped in [false, true] {
+                let mut parts = Parts::named(digits);
+                if flipped {
+                    parts = parts.moved(|east, north| (east, -north));
+                }
+                for turns in 0..4 {
+                    found[parts.0 as usize].get_or_insert(Mask {
+                        file,
+                        flipped,
+                        turns,
+                    });
+                    parts = parts.moved(|east, north| (north, -east));
+                }
+            }
         }
-    }
-    p
+        found
+    });
+    BY_PATTERN[pattern.0 as usize]
 }
 
-/// A mask array with every mask empty, for when the masks are missing.
-pub(crate) fn empty_masks() -> Image {
-    let layers = EMPTY_MASK + 1;
-    textures::image_2d(
-        UVec2::ONE,
-        layers,
-        vec![0; layers as usize],
-        TextureFormat::R8Unorm,
+/// A terrain a tile shows, and the mask it's drawn through; none for the
+/// lowest, which covers the tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Layer<T> {
+    pub terrain: T,
+    pub mask: Option<Mask>,
+}
+
+/// What a tile of terrain `own` shows, lowest first
+/// ([terrain-blending#layers]), `T` ordering terrains by priority and
+/// `neighbour` giving the terrain of the tile so far east and north, if
+/// it's on the map.
+///
+/// [terrain-blending#layers]: ../../../docs/spec/terrain-blending.toml
+pub(crate) fn layers<T: Ord + Copy>(
+    own: T,
+    neighbour: impl Fn(i8, i8) -> Option<T>,
+) -> Vec<Layer<T>> {
+    let parts: [T; 9] = std::array::from_fn(|i| {
+        let (east, north) = offset(i as u8 + 1);
+        // For an edge or the middle some of these are the same tile.
+        [(east, 0), (0, north), (east, north)]
+            .into_iter()
+            .filter(|&at| at != (0, 0))
+            .filter_map(|(east, north)| neighbour(east, north))
+            .fold(own, T::min)
+    });
+    let mut terrains = parts.to_vec();
+    terrains.sort_unstable();
+    terrains.dedup();
+    let masked = |terrain: T| {
+        let corners_and_edges = (1..=9)
+            .filter(|&p| parts[p as usize - 1] == terrain)
+            .fold(Parts::default(), Parts::with);
+        let pattern = Parts::EDGES
+            .into_iter()
+            .filter(|(_, ends)| ends.iter().all(|&c| corners_and_edges.has(c)))
+            .fold(corners_and_edges.with(Parts::MIDDLE), |p, (edge, _)| {
+                p.with(edge)
+            });
+        mask(pattern)
+    };
+    (terrains.iter().enumerate())
+        .map(|(i, &terrain)| Layer {
+            terrain,
+            mask: (i > 0).then(|| masked(terrain)).flatten(),
+        })
+        .collect()
+}
+
+/// Which of a biome's `sets` transition sets the tile with row-major index
+/// `k` takes its masks from ([terrain-blending#mask-set]).
+///
+/// [terrain-blending#mask-set]: ../../../docs/spec/terrain-blending.toml
+pub(crate) fn mask_set(k: usize, sets: usize) -> usize {
+    tgmap::tile_roll(k) as usize % sets
+}
+
+/// What every tile shows, for the shader: a texel a tile, row-major from
+/// the south-west corner, and an array layer for each terrain drawn, lowest
+/// first. A texel holds the terrain, its mask's layer in [`Blend::masks`],
+/// how that's laid (quarter turns, plus 4 if flipped), and whether there's
+/// anything to draw. `tiles` gives each tile's transition set and layers.
+pub(crate) fn tile_image(side: usize, tiles: &[(usize, Vec<Layer<u32>>)]) -> Image {
+    let depth = tiles.iter().map(|(_, l)| l.len()).max().unwrap_or(1);
+    let texels = (0..depth).flat_map(|d| {
+        tiles.iter().flat_map(move |(set, layers)| {
+            let Some(layer) = layers.get(d) else {
+                return [0; 4];
+            };
+            let (mask, laid) = layer.mask.map_or((0, 0), |m| {
+                let file = set * MASKS.len() + m.file as usize;
+                (file as u16, m.turns as u16 + 4 * m.flipped as u16)
+            });
+            [layer.terrain as u16, mask, laid, 1]
+        })
+    });
+    textures::array_image(
+        texels.flat_map(u16::to_ne_bytes).collect(),
+        UVec2::splat(side as u32),
+        1,
+        TextureFormat::Rgba16Uint,
+        depth as u32,
     )
+}
+
+/// Stacks mask images for [`Blend::masks`].
+pub(crate) fn mask_image(masks: Vec<Image>) -> Image {
+    let mut image = textures::texture_array(masks);
+    // A mask covers exactly one tile, so its edges don't wrap.
+    image.sampler = ImageSampler::linear();
+    image
 }
 
 /// A fog of `side` texels a side, blended between tiles, from how brightly
@@ -153,167 +286,97 @@ pub fn fog_image(side: usize, light: Vec<u8>) -> Image {
     image
 }
 
-/// Neighbour pattern of a mask name like `12345`.
-fn pattern(digits: &str) -> Option<u8> {
-    let mut p = 0;
-    for c in digits.chars() {
-        let d = c.to_digit(10)? as u8;
-        if d != 5 {
-            p |= 1 << DIGITS.iter().position(|&x| x == d)?;
-        }
-    }
-    Some(p)
-}
-
-fn decode_alpha(bytes: &[u8], name: &str) -> Option<Vec<u8>> {
-    let image = textures::decode(bytes, name, CompressedImageFormats::NONE, false)?;
-    let image = textures::rgba8(image)?;
-    if image.width() as usize != MASK_SIZE || image.height() as usize != MASK_SIZE {
-        warn!("transition {name}: not {MASK_SIZE}x{MASK_SIZE}");
-        return None;
-    }
-    Some(image.data?.chunks(4).map(|px| px[3]).collect())
-}
-
-/// Cell (column, row) of each pattern bit, row 0 north.
-fn cell(bit: usize) -> (usize, usize) {
-    let d = DIGITS[bit] as usize - 1;
-    (d % 3, 2 - d / 3)
-}
-
-fn from_cells(f: impl Fn(usize, usize) -> (usize, usize), p: u8) -> u8 {
-    (0..8)
-        .filter(|&b| p & (1 << b) != 0)
-        .map(|b| {
-            let (c, r) = cell(b);
-            let (c, r) = f(c, r);
-            1 << (0..8).find(|&b| cell(b) == (c, r)).unwrap()
-        })
-        .fold(0, |a, b| a | b)
-}
-
-/// A quarter turn clockwise, as seen from above.
-fn rotate(p: u8) -> u8 {
-    from_cells(|c, r| (2 - r, c), p)
-}
-
-/// East-west mirror image.
-fn mirror(p: u8) -> u8 {
-    from_cells(|c, r| (2 - c, r), p)
-}
-
-/// North-south mirror image.
-fn flip(p: u8) -> u8 {
-    from_cells(|c, r| (c, 2 - r), p)
-}
-
-fn rotate_pixels(m: &[u8]) -> Vec<u8> {
-    let n = MASK_SIZE;
-    (0..n * n)
-        .map(|i| {
-            let (y, x) = (i / n, i % n);
-            m[(n - 1 - x) * n + y]
-        })
-        .collect()
-}
-
-fn mirror_pixels(m: &[u8]) -> Vec<u8> {
-    let n = MASK_SIZE;
-    (0..n * n).map(|i| m[i / n * n + n - 1 - i % n]).collect()
-}
-
-fn flip_pixels(m: &[u8]) -> Vec<u8> {
-    let n = MASK_SIZE;
-    (0..n * n).map(|i| m[(n - 1 - i / n) * n + i % n]).collect()
-}
-
-/// The mask of every pattern that `bases` reach by turning or mirroring.
-fn derive(bases: &[(u8, Vec<u8>)]) -> Vec<Option<Vec<u8>>> {
-    type Masks = Vec<Option<Vec<u8>>>;
-    /// Sets `p`'s mask unless it has one, saying whether it was set.
-    fn add(out: &mut Masks, p: u8, m: Vec<u8>) -> bool {
-        let new = out[p as usize].is_none();
-        if new {
-            out[p as usize] = Some(m);
-        }
-        new
-    }
-    fn turns(out: &mut Masks, mut p: u8, m: &[u8]) {
-        let mut m = m.to_vec();
-        for _ in 0..3 {
-            (p, m) = (rotate(p), rotate_pixels(&m));
-            add(out, p, m.clone());
-        }
-    }
-
-    let mut out: Masks = vec![None; 256];
-    for (p, m) in bases {
-        out[*p as usize] = Some(m.clone());
-    }
-    for (p, m) in bases {
-        turns(&mut out, *p, m);
-        for (q, n) in [(flip(*p), flip_pixels(m)), (mirror(*p), mirror_pixels(m))] {
-            if add(&mut out, q, n.clone()) {
-                turns(&mut out, q, &n);
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const SPEC: &str = include_str!("../../../docs/spec/terrain-blending.toml");
+
     #[test]
-    fn symmetries() {
-        // South neighbour turns to west, then north; mirroring swaps east and west.
-        assert_eq!(rotate(bit(0, -1)), bit(-1, 0));
-        assert_eq!(rotate(rotate(bit(0, -1))), bit(0, 1));
-        assert_eq!(mirror(bit(1, 1)), bit(-1, 1));
-        assert_eq!(pattern("25"), Some(bit(0, -1)));
-        assert_eq!(pattern("123456789"), Some(0xff));
-        for p in 0..=255u8 {
-            assert_eq!(rotate(rotate(rotate(rotate(p)))), p);
-            assert_eq!(mirror(mirror(p)), p);
-            assert_eq!(flip(flip(p)), p);
+    fn masks_are_chosen_as_the_table_says() {
+        // `terrain-blending#mask-table`
+        let rows = SPEC
+            .lines()
+            .filter(|l| l.starts_with("| ") && l.as_bytes()[2].is_ascii_digit());
+        let mut patterns = 0;
+        for (file, row) in (0..).zip(rows) {
+            let cells: Vec<&str> = row.trim_matches('|').split('|').map(str::trim).collect();
+            assert_eq!(cells[0], MASKS[file as usize]);
+            for (i, cell) in (0..).zip(&cells).filter(|(_, c)| !c.is_empty()) {
+                let expected = Mask {
+                    file,
+                    flipped: i >= 4,
+                    turns: i % 4,
+                };
+                assert_eq!(mask(Parts::named(cell)), Some(expected), "{cell}");
+                patterns += 1;
+            }
+        }
+        assert_eq!(patterns, 161);
+        assert_eq!((0..512).filter_map(|p| mask(Parts(p))).count(), 161);
+    }
+
+    /// The layers of the middle of three rows of tiles, north first.
+    fn shown(rows: [&str; 3]) -> String {
+        let at = |east: i8, north: i8| {
+            let tile = rows[(1 - north) as usize].as_bytes()[(1 + east) as usize];
+            (tile != b'.').then_some(tile as char)
+        };
+        let layers = layers(at(0, 0).unwrap(), at);
+        let name = |l: &Layer<char>| match l.mask {
+            Some(m) => {
+                let flipped = if m.flipped { " flipped" } else { "" };
+                let file = MASKS[m.file as usize];
+                format!("{} {file}{flipped} {}", l.terrain, m.turns as u32 * 90)
+            }
+            None => l.terrain.to_string(),
+        };
+        layers.iter().map(name).collect::<Vec<_>>().join(", ")
+    }
+
+    #[test]
+    fn tiles_show_the_terrains_that_meet_there() {
+        // `terrain-blending#worked-tiles`
+        for (tiles, expected) in [
+            (["aaa", "aba", "aaa"], "a, b 5 0"),
+            (["aba", "aab", "aaa"], "a"),
+            (["abb", "abb", "abb"], "a, b 123456 270"),
+            (["abb", "bbb", "bbb"], "a, b 12345678 270"),
+            (["bba", "bbb", "abb"], "a, b 2345678 0"),
+            (["bcc", "bcc", "aaa"], "a, b 125 90, c 1245 180"),
+            (["cca", "ccc", "bcb"], "a, b 1235 0, c 124568 90"),
+            (["...", ".ba", ".aa"], "a, b 1245 90"),
+        ] {
+            assert_eq!(shown(tiles), expected, "{tiles:?}");
         }
     }
 
-    /// The digits of the shipped transition set's files.
-    const SHIPPED: &str = "5 15 25 125 245 345 456 1235 1245 1456 2345 2357 2456 2567 \
-        12345 12456 14567 23457 23567 24567 24568 34567 123456 123457 124567 \
-        124568 234567 1234567 1234568 2345678 12345678 123456789 357";
+    #[test]
+    fn every_terrain_that_meets_is_drawn() {
+        // `terrain-blending#layers`
+        assert_eq!(shown(["aeb", "fif", "cgd"]).split(", ").count(), 8);
+    }
 
     #[test]
-    fn shipped_masks_cover_every_filled_pattern() {
-        let bases: Vec<(u8, Vec<u8>)> = SHIPPED
-            .split_whitespace()
-            .map(|d| (pattern(d).unwrap(), vec![0; MASK_SIZE * MASK_SIZE]))
-            .collect();
-        let masks = derive(&bases);
-        for p in 0..=255u8 {
-            assert!(masks[fill_sides(p) as usize].is_some(), "{p:#04x}");
+    fn every_pattern_of_neighbours_has_a_mask() {
+        // Three terrains below the tile's own, or its own, all round.
+        for i in 0..4_usize.pow(8) {
+            let at = |east: i8, north: i8| {
+                let part = (4 + east + 3 * north) as u32;
+                let n = part - (part > 4) as u32;
+                Some(i / 4_usize.pow(n) % 4)
+            };
+            let layers = layers(3, at);
+            assert!(layers[1..].iter().all(|l| l.mask.is_some()), "{i}");
         }
     }
 
     #[test]
-    fn derived_masks_turn_with_their_pattern() {
-        // A south edge mask, opaque at the middle of its bottom row only.
-        let n = MASK_SIZE;
-        let mut south = vec![0; n * n];
-        south[(n - 1) * n + n / 2] = 255;
-        let masks = derive(&[(bit(0, -1), south)]);
-        let west = masks[bit(-1, 0) as usize].as_ref().unwrap();
-        assert_eq!(west[n / 2 * n], 255);
-        let north = masks[bit(0, 1) as usize].as_ref().unwrap();
-        assert_eq!(north[n / 2 - 1], 255);
-    }
-
-    #[test]
-    fn sides_with_both_corners_fill_in() {
-        let sw_se = bit(-1, -1) | bit(1, -1);
-        assert_eq!(fill_sides(sw_se), sw_se | bit(0, -1));
-        assert_eq!(fill_sides(bit(-1, -1)), bit(-1, -1));
+    fn tiles_vary_which_transition_set_they_use() {
+        // `terrain-blending#mask-set`
+        assert_eq!(mask_set(0, 2), 1);
+        assert_eq!(mask_set(1, 2), 1);
+        assert_eq!(mask_set(3 * 256 + 7, 2), 0);
+        assert_eq!(mask_set(3 * 256 + 7, 1), 0);
     }
 }
