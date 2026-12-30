@@ -55,6 +55,8 @@ pub(crate) struct AmountControl;
 /// for its amount, and for stepping that up and down.
 #[derive(Component, Clone, Copy)]
 pub(crate) struct NumberBox {
+    /// Whose stockpile the amount can't go past.
+    capped_by: u32,
     pub amount: Entity,
     pub more: Entity,
     pub less: Entity,
@@ -102,7 +104,7 @@ pub(crate) fn open(
         let step =
             move |_: On<Activate>, mut fields: Query<&mut Field, With<Amount>>, sim: Res<Sim>| {
                 for mut field in &mut fields {
-                    let cap = sim.0.stockpile(capped_by).floor() as i64;
+                    let cap = cap_of(&sim, capped_by);
                     field.text = stepped(&field.text, by, cap).to_string();
                     field.selected = false;
                 }
@@ -112,7 +114,12 @@ pub(crate) fn open(
             .observe(step)
             .id()
     });
-    (commands.entity(asked.root())).insert(NumberBox { amount, more, less });
+    (commands.entity(asked.root())).insert(NumberBox {
+        capped_by,
+        amount,
+        more,
+        less,
+    });
     let ok = move |_: On<Activate>,
                    fields: Query<&Field, With<Amount>>,
                    mut orders: ResMut<Orders>,
@@ -195,6 +202,27 @@ fn press_amount(_: On<Activate>, mut commands: Commands, amounts: Query<Entity, 
     }
 }
 
+/// Keeps the most that can be typed to what's in the stockpile that caps
+/// it.
+pub(crate) fn cap(
+    boxes: Query<&NumberBox>,
+    mut amounts: Query<(&Draws, &mut Field), With<Amount>>,
+    sim: Res<Sim>,
+) {
+    for (draws, mut field) in &mut amounts {
+        let number = boxes.iter().find(|number| number.amount == draws.0);
+        let most = number.map(|number| cap_of(&sim, number.capped_by));
+        if field.most != most {
+            field.most = most;
+        }
+    }
+}
+
+/// The most of `player`'s that can be given.
+fn cap_of(sim: &Sim, player: u32) -> i64 {
+    sim.0.stockpile(player).floor() as i64
+}
+
 /// Has the amount's control say what's typed.
 pub(crate) fn follow_typing(
     amounts: Query<&Field, (With<Amount>, Changed<Field>)>,
@@ -246,7 +274,7 @@ mod tests {
             .insert_resource(orders)
             .insert_resource(Sim(world))
             .insert_resource(Page::Team(Target::Side(2)))
-            .add_systems(Update, follow_typing);
+            .add_systems(Update, (cap, follow_typing));
         let words = Words {
             title: "Resource Amount".into(),
             step: 25,
@@ -311,6 +339,25 @@ mod tests {
         assert_eq!(asked(&mut app), [Action::Order { player: 1, command }]);
         assert_eq!(*app.world().resource::<Page>(), Page::Orders);
         assert!(!up(&mut app));
+    }
+
+    #[test]
+    fn typing_is_capped_by_the_stockpile_as_it_stands() {
+        let most = |app: &mut App| {
+            app.update();
+            let world = app.world_mut();
+            let mut fields = world.query_filtered::<&Field, With<Amount>>();
+            fields.single(world).unwrap().most
+        };
+        let mut giving = app(Way::Give);
+        assert_eq!(most(&mut giving), Some(60));
+        giving
+            .world_mut()
+            .resource_mut::<Sim>()
+            .0
+            .set_stockpile(1, 45.9);
+        assert_eq!(most(&mut giving), Some(45));
+        assert_eq!(most(&mut app(Way::Request)), Some(400));
     }
 
     #[test]
