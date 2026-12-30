@@ -346,7 +346,7 @@ text = '''A regiment whose truck has unpacked is still a regiment on the map, wi
 id = "stock-counted-with-home"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''A building's or carrier's stock of units counts in its own value ([stock-value](combat.toml#stock-value)) whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. The exception is where it goes by who is fighting whom, in the look before retreating ([retreat](#retreat)) and in what's already engaging a target ([reaction-targets](#reaction-targets)): there one that's out and in the fight counts itself, and again in its building's value if the building is in it too.'''
+text = '''A building's or carrier's stock of units counts in its own value ([stock-value](combat.toml#stock-value)) whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. There are two exceptions. A bombarder choosing its target looks at the units that are out instead of their home ([bombarder-stock-targets](#bombarder-stock-targets)). The other is where it goes by who is fighting whom, in the look before retreating ([retreat](#retreat)) and in what's already engaging a target ([reaction-targets](#reaction-targets)): there one that's out and in the fight counts itself, and again in its building's value if the building is in it too.'''
 
 [[topic.rule]]
 id = "settlement-counted-whole"
@@ -1830,8 +1830,26 @@ under = "Fighting"
 
 [[topic.rule]]
 id = "region-attack-target"
-tags = ["code"]
-text = '''A region's attack goal targets the most valuable enemy thing it knows of there: a unit or building it can see, or one it remembers seeing. A thing counts if its side is at war with the computer player's, it's alive and it can be attacked; a value (worth + `[ActorPriority]`, [attack-priority](#attack-priority)) below 0.0001 counts as 0.0001, so even one it would rather leave alone is a target when there's nothing better. Its units are each given a move onto the target ([move onto an enemy](combat.toml#move-onto-enemy)), which becomes an attack for those that can attack it; a remembered target, having no thing to aim at, gives a plain move to the region's centre. A target that has died by the time orders are given is picked afresh, and with nothing left to attack in the region no orders go out.'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+A region's attack goal targets the most valuable enemy thing it knows of there. A thing counts if its side is at war with the computer player's, it's alive, its side sees or remembers it ([region-attack-remembered](#region-attack-remembered)), and either:
+- it has a `[CityComponent]`, whatever its other flags: a city centre or a city's bank, factory or refinery, though none can be destroyed, and the `invulnerable` ammo bunker, oil refinery, oil tanks and campaign airfields too;
+- or it's `targetable`, isn't `invulnerable`, and isn't marked `destructible = false` in its `[BodyComponent]`. So a village block or farm without a `[CityComponent]` is never one. In Kohan II a settlement passes without being `targetable` ([settlement-counted-whole](#settlement-counted-whole)).
+
+A regiment goes by its own template's flags, never its members' ([candidate-regiment-flags](#candidate-regiment-flags)), so a Secret Agent's is a target while it's seen. Whether any weapon could be used on the thing isn't asked.
+
+A value (worth + `[ActorPriority]`, [attack-priority](#attack-priority)) below 0.0001 counts as 0.0001, so even one it would rather leave alone is a target when there's nothing better. Its units are each given a move onto the target ([move onto an enemy](combat.toml#move-onto-enemy)), which becomes an attack for those that can attack it. A target that has died by the time orders are given is picked afresh, and with nothing left to attack in the region no orders go out.
+'''
+
+[[topic.rule]]
+id = "region-attack-remembered"
+tags = ["code", "data"]
+text = '''
+What a remembered building ([fog](fog.toml#remembered-things)) is as a region's target depends on whether its kind can be packed up, that is, whether some truck unpacks into it (HQs, corps, depots, AA's own airfields):
+- one that can't be is a target as if it were seen, as it really is now: the units are sent onto the building itself, and one destroyed since isn't a target;
+- one that can be counts only as the picture of it, by the kind, owner and spot remembered, even if it has since been packed up or destroyed. With no thing to aim at, the units are given a plain move to the region's centre.
+'''
 
 [[topic.rule]]
 id = "region-attack-city-target"
@@ -1849,7 +1867,7 @@ text = '''When the target is a settlement ([settlement-counted-whole](#settlemen
 [[topic.rule]]
 id = "attack-priority"
 tags = ["code"]
-text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), at least 0.0001 ([region-attack-target](#region-attack-target)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions of it, a flare on a place counting from that place's region and one on a thing from the region the thing is in. Flares add only where it knows something to attack in the goal's own region: a flare where it knows no enemy raises the attack goals of nearby regions that have targets and makes none of its own. A flare changes only the priority, never where units go: still at the region's target (its centre for a remembered one).'''
+text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), at least 0.0001 ([region-attack-target](#region-attack-target)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions of it, a flare on a place counting from that place's region and one on a thing from the region the thing is in. Flares add only where it knows something to attack in the goal's own region: a flare where it knows no enemy raises the attack goals of nearby regions that have targets and makes none of its own. A flare changes only the priority, never where units go: still at the region's target.'''
 
 [[topic.rule]]
 id = "thing-attack-goal"
@@ -2101,7 +2119,7 @@ text = '''
 An attack goal's worth is multiplied by `congruency_min_multiplier` + (1 − `congruency_min_multiplier`) × congruency^`congruency_power` (0.6 and 3 in AA), which is less the more its units would come at the target from different sides:
 
 - Each unit of the set gives one direction: the unit-length vector, on the map's plane, from where the unit (a regiment as a whole) stands to the target point. Every unit counts once, whatever its strength or size. A unit 0.0001 or less from the target point gives a zero vector, but still counts as a unit.
-- The target point is the goal's target thing where it stands now; for a region's goal with no thing to aim at (a remembered target), the region's centre.
+- The target point is the goal's target thing where it stands now; for a region's goal with no thing to aim at ([region-attack-remembered](#region-attack-remembered)), the region's centre.
 - Congruency is the length of the sum of those vectors ÷ the number of units. That is the template's average of each direction's dot product with the average direction, the average direction being made unit length first. It runs from 0 to 1 and is never negative.
 - With no units, or when the vectors sum to exactly zero (a lone unit standing on the target, two units exactly opposite), the multiplier is `congruency_min_multiplier` outright.
 '''
@@ -2212,7 +2230,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "planning-moves-only"
 tags = ["code"]
-text = '''For attack and defend goals, planning gives no attack orders. It moves units onto the target, or to a remembered target's region centre, and to defend it gives guard orders ([region-defend-orders](#region-defend-orders)). The fighting is done by reacting and by the units' own engagement ([combat](combat.toml#engagement)).'''
+text = '''For attack and defend goals, planning gives no attack orders. It moves units onto the target, or to the region's centre when there's no thing to aim at ([region-attack-remembered](#region-attack-remembered)), and to defend it gives guard orders ([region-defend-orders](#region-defend-orders)). The fighting is done by reacting and by the units' own engagement ([combat](combat.toml#engagement)).'''
 
 [[topic.rule]]
 id = "buildings-taken-by-fighting"
@@ -2367,7 +2385,7 @@ The candidates' order is the same for attack goals, defend goals and escorts:
 [[topic.rule]]
 id = "city-candidates"
 tags = ["code", "data"]
-text = '''An enemy's city centre is a candidate like any other, for every goal that shares out targets, and so are the enemy's other buildings of a city (blocks, banks, factories, refineries). They have no combat value, so each takes one unit beyond those already sent at it, and none while anything with combat value is engaging it. The order is a move onto the building, as planning gives at an attack goal's target ([region-attack-target](#region-attack-target)), not to its centre as a place. Any unit with a weapon that can be used on buildings counts as able to attack one, though regiments never fire on a city's buildings ([combat](combat.toml#city-not-engaged)).'''
+text = '''An enemy's city centre is a candidate like any other, for every goal that shares out targets, and so are the enemy's other buildings of a city (blocks, banks, factories, refineries), unless `invulnerable`. They have no combat value, so each takes one unit beyond those already sent at it, and none while anything with combat value is engaging it. The order is a move onto the building, as planning gives at an attack goal's target ([region-attack-target](#region-attack-target)), not to its centre as a place. Any unit with a weapon that can be used on buildings counts as able to attack one, though regiments never fire on a city's buildings ([combat](combat.toml#city-not-engaged)).'''
 
 [[topic.rule]]
 id = "defend-goal-targets"
@@ -2394,7 +2412,7 @@ On an attack goal, whether on a region or a thing:
 - the thing then takes its turn among the candidates too, if it's one. What its first turn gave it doesn't count there, only what was already engaging it;
 - being weaker than the candidates doesn't hold it back, as it does a defend goal.
 
-The thing a region's goal is to attack is the one planning last chose ([region-attack-target](#region-attack-target)); reacting never picks another. It comes first wherever it is, seen or not, even once it has left the region. There's no first turn, and the candidates alone share the units, when it's dead, gone or no longer an enemy's, when planning had only a remembered target, or when it's a city's centre or another of a city's buildings, which is then only a candidate like the rest ([city-candidates](#city-candidates)). The same goes for a thing's goal, except that once the thing is dead the goal's units are given nothing.
+The thing a region's goal is to attack is the one planning last chose ([region-attack-target](#region-attack-target)); reacting never picks another. It comes first wherever it is, seen or not, even once it has left the region. There's no first turn, and the candidates alone share the units, when it's dead, gone or no longer an enemy's, when planning had only a picture to go by ([region-attack-remembered](#region-attack-remembered)), or when it's a city's centre or another of a city's buildings, which is then only a candidate like the rest ([city-candidates](#city-candidates)). The same goes for a thing's goal, except that once the thing is dead the goal's units are given nothing.
 
 Its other units are given nothing: those fighting or being fought, those further off, and those left over once the targets are shared out. An attack goal never orders a unit to its region at a reacting think, whether or not the unit had a target before and whether or not it's on its way there. Each goes on with its last order: planning's move, an attack, or a recover order. Only planning sends it to the target again ([planning-moves-only](#planning-moves-only)).
 '''
@@ -2403,7 +2421,18 @@ quirk = '''An attack on a city was evidently meant to take on the enemies occupy
 [[topic.rule]]
 id = "bombarder-targets"
 tags = ["code"]
-text = '''A bombarder ([bombarders](#bombarders)) on an attack goal that's neither fighting nor being fought is given a target however far off it is, as long as a way leads from its region to the goal's and there are any candidates ([attack-goal-targets](#attack-goal-targets)). It isn't shared out by strength: it's ordered to attack the candidate nearest to itself that has combat value. A building with a garrison isn't counted itself, but any units of its garrison that are out are. With none, it's the thing the goal is to attack, where that would come first for the goal's other units, or else the nearest candidate of any kind. As elsewhere, there's no new order when that's the target it already had ([same-target](#same-target)).'''
+text = '''A bombarder ([bombarders](#bombarders)) on an attack goal that's neither fighting nor being fought is given a target however far off it is, as long as a way leads from its region to the goal's and there are any candidates ([attack-goal-targets](#attack-goal-targets)). It isn't shared out by strength: it's ordered to attack the candidate nearest to itself that has combat value. Buildings and ships that house units compete through what they have out instead ([bombarder-stock-targets](#bombarder-stock-targets)). With nothing found so, it's the thing the goal is to attack, where that would come first for the goal's other units, or else the nearest candidate of any kind, one that houses units included. Whether it can attack its target isn't asked. As elsewhere, there's no new order when that's the target it already had ([same-target](#same-target)).'''
+
+[[topic.rule]]
+id = "bombarder-stock-targets"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+In a bombarder's search for the nearest candidate with combat value ([bombarder-targets](#bombarder-targets)), a candidate with a `[DenizenComponent]` never counts itself, whatever its combat value and whether or not it has any stock (`[Inventory]`), in or out. In AA those are airfields and carriers, and also corps and water transports, which have no stock. An unpacked division HQ isn't one: it stands in a regiment, which is the candidate and counts by its own combat value.
+
+In its place count the units of its stock that are out and alive: planes in flight, Kohan II's militia and workers. Each competes by its own distance from the bombarder, a company as one, with or without combat value, and wherever it is: it needn't be near the goal or pass the tests for a candidate. They're looked at only here; for everything else they aren't candidates of their own ([stock-counted-with-home](#stock-counted-with-home)).
+'''
+quirk = '''A corps is passed over even for something further off, though it's armed and has no units to send out, and a howitzer can be ordered to attack a bomber in flight. The rule was evidently meant for a building whose only strength is the units it sends out to fight on the ground.'''
 
 [[topic.rule]]
 id = "same-target"
@@ -2420,8 +2449,16 @@ So a unit sent to recover on its priority and then given the enemy it was attack
 [[topic.rule]]
 id = "targets-ignore-fog"
 tags = ["code"]
-text = '''The candidates are the enemy units and buildings within `attack_distance` (2) regions of the goal's region that are alive, can be targeted, aren't invulnerable and aren't inside something. A regiment is one candidate, not its members. The steps from region to region keep to the goal's region's own island or body of water, so for a goal on land a ship at sea isn't a candidate, however near. They aren't limited to what its side sees: an enemy counts seen or not, and units are told to attack it all the same. What a unit then does with an attack order on a thing it can't see is the attack order's business ([combat](combat.toml)).'''
+checked = ["aa", "k2"]
+text = '''The candidates are the enemy units and buildings within `attack_distance` (2) regions of the goal's region that are alive, `targetable`, not `invulnerable` and not inside something. A `[CityComponent]` makes no exception here, as it does for a region's target ([region-attack-target](#region-attack-target)): the ammo bunker is never a candidate, an ordinary city centre is. A regiment is one candidate, judged as a whole ([candidate-regiment-flags](#candidate-regiment-flags)). In Kohan II neither a settlement nor any part of it is one. The steps from region to region keep to the goal's region's own island or body of water, so for a goal on land a ship at sea isn't a candidate, however near. They aren't limited to what its side sees: an enemy counts seen or not, and units are told to attack it all the same. What a unit then does with an attack order on a thing it can't see is the attack order's business ([combat](combat.toml)).'''
 quirk = '''A 2005 paper by two of the developers says the computer player was deliberately told how strong unseen enemies are, but was never meant to attack a thing it can't see.'''
+
+[[topic.rule]]
+id = "candidate-regiment-flags"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''Whether a regiment is `targetable` or `invulnerable` is asked of its own template's `[Flags]`, never of its members': stock regiments are all `targetable` and none is `invulnerable`, so no member, nor all of them together, rules one out. So an enemy Secret Agent's regiment is a candidate, though the agent in it is `invulnerable`, and takes its turn. As no unit can attack it, a turn in which it wants one goes through all the units still to be placed and ends the round ([reaction-targets](#reaction-targets)).'''
+quirk = '''A Secret Agent near a goal can leave all the goal's units without targets. The flag was evidently meant to keep it from being targeted at all.'''
 
 [[topic.rule]]
 id = "answering-bombardment"
