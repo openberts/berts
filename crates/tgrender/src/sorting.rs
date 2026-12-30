@@ -11,7 +11,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_phase::{SortedRenderPhase, ViewRangefinder3d, ViewSortedRenderPhases};
 use bevy::render::sync_world::MainEntity;
-use bevy::render::view::ExtractedView;
+use bevy::render::view::{ExtractedView, RetainedViewEntity};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 /// How many slices the depth a camera sees is cut into.
@@ -58,16 +58,24 @@ struct Sorted {
     cameras: HashMap<MainEntity, Slices>,
 }
 
+/// Where each mesh came in the order each view last drew them in.
+#[derive(Resource, Default)]
+struct Order(HashMap<RetainedViewEntity, HashMap<MainEntity, usize>>);
+
 pub(crate) fn plugin(app: &mut App) {
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render
             .init_resource::<Sorted>()
+            .init_resource::<Order>()
             .add_systems(ExtractSchedule, extract)
             .add_systems(
                 Render,
-                // Before Bevy puts them in order.
-                sort.after(RenderSystems::Queue)
-                    .before(RenderSystems::PhaseSort),
+                (
+                    // Before Bevy puts them in order.
+                    sort.after(RenderSystems::Queue)
+                        .before(RenderSystems::PhaseSort),
+                    remember.after(RenderSystems::PhaseSort),
+                ),
             );
     }
 }
@@ -109,7 +117,7 @@ fn extract(mut sorted: ResMut<Sorted>, meshes: Extract<Meshes>, cameras: Extract
 }
 
 fn sort(
-    sorted: Res<Sorted>,
+    (sorted, order): (Res<Sorted>, Res<Order>),
     views: Query<&ExtractedView>,
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
 ) {
@@ -121,8 +129,29 @@ fn sort(
         let Some(phase) = phases.get_mut(&seen) else {
             continue;
         };
+        if let Some(last) = order.0.get(&seen) {
+            as_last_drawn(phase, last);
+        }
         let eye = view.world_from_view.affine();
         by_origin(phase, &sorted.origins, eye, slices);
+    }
+}
+
+/// Puts `phase` back in the order it was `last` drawn in, new meshes last:
+/// taking one out moves another into its place, so those level with each
+/// other would swap.
+fn as_last_drawn(phase: &mut SortedRenderPhase<Transparent3d>, last: &HashMap<MainEntity, usize>) {
+    let came = |e: &MainEntity| last.get(e).copied().unwrap_or(usize::MAX);
+    phase.items.sort_by_key(|(_, e), _| came(e));
+}
+
+/// Keeps the order each view's meshes are drawn in, for [`sort`].
+fn remember(phases: Res<ViewSortedRenderPhases<Transparent3d>>, mut order: ResMut<Order>) {
+    order.0.retain(|view, _| phases.contains_key(view));
+    for (view, phase) in phases.iter() {
+        let last = order.0.entry(*view).or_default();
+        last.clear();
+        last.extend(phase.items.keys().enumerate().map(|(i, (_, e))| (*e, i)));
     }
 }
 
@@ -192,6 +221,17 @@ mod tests {
         let order: Vec<MainEntity> = phase.items.values().map(|i| i.entity.1).collect();
         // The other two are in one slice, so stay as they were.
         assert_eq!(order, [meshes[1], meshes[0], meshes[2]]);
+
+        // Taking the first out and putting it back moves the last into its
+        // place, but not once they're as they were last drawn.
+        let last = order.iter().copied().zip(0..).collect();
+        let key = (Entity::PLACEHOLDER, meshes[1]);
+        let item = phase.items.swap_remove(&key).unwrap();
+        phase.add_retained(item);
+        assert_eq!(phase.items.get_index(0).unwrap().0.1, meshes[2]);
+        as_last_drawn(&mut phase, &last);
+        let again: Vec<MainEntity> = phase.items.keys().map(|k| k.1).collect();
+        assert_eq!(again, order);
     }
 
     #[test]
