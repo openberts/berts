@@ -132,9 +132,13 @@ impl Builder {
     /// Writes the model as version 4.2.2.0, which names each object's type
     /// in front of it instead of in a table.
     fn finish_netimmerse(&self, roots: &[usize]) -> Vec<u8> {
+        self.finish_netimmerse_as(NETIMMERSE_VERSION, roots)
+    }
+
+    fn finish_netimmerse_as(&self, version: u32, roots: &[usize]) -> Vec<u8> {
         let mut out = Bytes::new()
-            .raw(b"NetImmerse File Format, Version 4.2.2.0\n")
-            .u32(NETIMMERSE_VERSION)
+            .raw(b"NetImmerse File Format, Version 4.2\n")
+            .u32(version)
             .u32(self.objects.len() as u32);
         for (t, body) in &self.objects {
             out = out.string(self.types[*t as usize]).raw(&body.0);
@@ -1660,6 +1664,45 @@ fn reads_animation_sequences() {
     let keyframes = nif.get_as::<Keyframes>(ctlr.data).unwrap();
     let t = keyframes.apply(&Transform::IDENTITY, 0.75);
     assert_eq!(t.translation, [1.5, 0.0, 0.0]);
+}
+
+#[test]
+fn reads_netimmerse_sequences() {
+    let mut b = Builder::new();
+    let sequence = Bytes::new()
+        .string("BeastRiderIdle")
+        .string("")
+        .obj(1)
+        .u32(1)
+        .string("Bip02")
+        .obj(2);
+    b.add("NiSequence", sequence);
+    let text = Bytes::new()
+        .no_obj()
+        .u32(0)
+        .u32(1)
+        .floats(&[1.0])
+        .string("end");
+    b.add("NiTextKeyExtraData", text);
+    let ctlr = Bytes::new()
+        .no_obj()
+        .u16(8)
+        .floats(&[1.0, 0.0, 0.0, 1.0])
+        .no_obj()
+        .no_obj();
+    b.add("NiKeyframeController", ctlr);
+
+    for version in [NETIMMERSE_VERSION, OLD_NETIMMERSE_VERSION] {
+        let nif = Nif::parse(&b.finish_netimmerse_as(version, &[0])).unwrap();
+        assert!(nif.incomplete.is_none());
+        let seq = nif.get_as::<Sequence>(nif.roots[0]).unwrap();
+        assert_eq!(seq.name, "BeastRiderIdle");
+        assert_eq!(seq.accumulation_root, "");
+        assert_eq!(seq.blocks[0].target, "Bip02");
+        assert!(nif.get_as::<Controller>(seq.blocks[0].controller).is_some());
+        let text = nif.get_as::<TextKeys>(seq.text_keys).unwrap();
+        assert_eq!(text.keys[0].text, "end");
+    }
 }
 
 #[test]
