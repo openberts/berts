@@ -8,10 +8,10 @@ start.
 
 ## Making a release
 
-1. Set the new version in both games' `Cargo.toml`, run `cargo check` to put it
+1. Set the new version in AA's `Cargo.toml`, run `cargo check` to put it
    in `Cargo.lock` too, and merge that.
 2. Tag the merged commit with the version after a `v`, and push the tag.
-3. The [release workflow](../.github/workflows/release.yml) builds the archives
+3. The [release workflow](../.github/workflows/release.yml) builds AA's archives
    and drafts a release with them. Try one, edit the notes and publish it.
 
 [`tools/package.py`](../tools/package.py) makes the archives. Running the

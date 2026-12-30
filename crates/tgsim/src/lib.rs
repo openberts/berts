@@ -1918,6 +1918,10 @@ pub enum Command {
     /// for one that's detached, else the next after its own, round to the
     /// first again. Refused with none to go to.
     Attach { organization: usize },
+    /// Attaches an organization to the HQ `hq`, by its organization's object
+    /// id, wherever it is. Refused if it's there already, or the HQ has no
+    /// place for it.
+    AttachTo { organization: usize, hq: u32 },
     /// Detaches an organization from its HQ.
     Detach { organization: usize },
     /// Puts `hero`, from its side's pool, in a company's captain's place,

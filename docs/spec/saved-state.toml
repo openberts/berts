@@ -34,6 +34,68 @@ tags = ["code", "data"]
 checked = ["aa", "k2"]
 text = '''`triggers` `unused_strings` (version 5 on) is likewise kept and written back but never read, in both games; it's empty in every shipped map of either.'''
 
+[[topic.rule]]
+id = "screen-overlays"
+tags = ["code"]
+text = '''`sun` `letterbox` and `screen_fade` are the black bars and the fade of the whole screen that scripts turn on and off ([letterbox](triggers.toml#letterbox)): whether each is on, the game time it was last turned on or off at, and the seconds it takes to come or go. A `sun` of version 1 has its times ignored and taken as 0.'''
+
+[[topic.rule]]
+id = "old-values-dropped"
+tags = ["code"]
+text = '''
+Read and ignored, whatever they hold:
+- a trigger's `legacy_string` and `legacy_value`;
+- a `template_tallies` of version 0, all of it: those tallies start empty;
+- `actor_trailer` `old_stance`: the actor takes its template's default stance;
+- `mover` `old` and `old_flag`;
+- a unit's `engage_old`, and a group's `engage_old` and `rout_old`.
+'''
+
+[[topic]]
+title = "Actors"
+
+[[topic.rule]]
+id = "actor-state-numbers"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+An actor's `states` has a bit for each state it's in, numbered from the lowest bit up in this order, the same in both games. The names are those of `Game/actor_states.tgi`, whose own order is different. When an actor has each: [triggers](triggers.toml#actor-has-state).
+
+| Bits | States |
+|---|---|
+| 0–7 | `mind_attacking`, `mind_bombard`, `mind_building`, `mind_chasing`, `mind_engaged`, `mind_exhausted`, `mind_guarding`, `mind_joining` |
+| 8–15 | `mind_moving`, `mind_reattaching`, `mind_regrouping`, `mind_repairing`, `mind_resting`, `mind_retreating`, `mind_routing`, `mind_reforming` |
+| 16–23 | `mind_exploring`, `mind_rampaging`, `mind_razing`, `out_of_supply`, `under_siege`, `construction`, `organization_entrenched`, `dead` |
+| 24–31 | `falling`, `structure_packing`, `structure_unpacking`, `structure_normal`, `structure_researching`, `structure_upgrading`, `structure_razing`, `structure_recruiting` |
+| 32–39 | `active_construction`, `summoning`, `unpacked`, `mind_packing`, `mind_unpacking`, `missing_primary`, `unloading`, `disabled` |
+| 40–41 | `targeted`, `hq_attached` |
+'''
+
+[[topic.rule]]
+id = "actor-relations"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+An `actor_trailer` holds how others stand to the actor, all by thing id:
+- `group`: the group moving it with others. `towing` and `towed_by`: the trailer it tows, and what tows it.
+- `engaged_by`: the regiments engaging it. `approached_by`: the units moving to it. `attacked_by`: those attacking it.
+- `recent_attacks`: who hit it lately, each with the time of its latest hit and how many seconds after that it still counts.
+- `num_deploying`: how many units are being put down onto it or getting off it; while there are any it's in the state `unloading`.
+- `last_engaged_time` (version 15, Kohan II only): the game time the last of `engaged_by` let it go.
+'''
+
+[[topic.rule]]
+id = "summoned-by"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''`actor_trailer` `old` (version 15) is the thing id of the actor that summoned this one, 0 for none.'''
+
+[[topic.rule]]
+id = "body-times"
+tags = ["code"]
+text = '''`body` `death_time` is the game time it died, -1 while it's alive; a stored 0 is taken as -1. `sink_time` is the seconds its remains take to sink, chosen as it dies; they start once the template's `rot_time` has passed. `last_damage_time` is when it last took damage, -999 for never.'''
+
 [[topic]]
 title = "Saved groups"
 
@@ -54,12 +116,31 @@ text = '''`ability` `unused1` is never used: 0 when the ability is made, then on
 [[topic.rule]]
 id = "ability-usable-now"
 tags = ["code", "data"]
-text = '''`ability` `unused2` is whether the actor may use the ability now. An ability that lists `required_properties` is usable only while the actor holds all of them, and one with `required_experience_min` or `required_experience_max` only while the actor's level is within them; the flag is worked out again whenever the actor gains or loses a property or its experience changes. Using an ability whose flag is 0 is refused. 1 in every shipped map, meaning "nothing missing"; a unit saved short of a requirement (a bomber before `tech_napalm`, say) holds 0.'''
+text = '''`ability` `usable` is whether the actor may use the ability now. An ability that lists `required_properties` is usable only while the actor holds all of them, and one with `required_experience_min` or `required_experience_max` only while the actor's level is within them; the flag is worked out again whenever the actor gains or loses a property or its experience changes. Using an ability whose flag is 0 is refused. 1 in every shipped map, meaning "nothing missing"; a unit saved short of a requirement (a bomber before `tech_napalm`, say) holds 0.'''
 
 [[topic.rule]]
 id = "performer-how-started"
 tags = ["code"]
-text = '''`performer` `unknown` (version 6 on) says how the ability under way was started: 1 for an ordinary use, 3 for a bombardment (the unit was ordered to bombard, or the ability is flagged `BOMBARD`). A commander's own abilities are also used as 3. It stays at 0 until the actor first uses an ability. The value travels with the attack into the damage it does (below).'''
+text = '''`performer` `use_kind` says how the ability under way was started: 1 for an ordinary use, 3 for a bombardment (the unit was ordered to bombard, or the ability is flagged `BOMBARD`). A commander's own abilities are also used as 3. It stays at 0 until the actor first uses an ability. The value travels with the attack into the damage it does (below).'''
+
+[[topic.rule]]
+id = "performer-stage"
+tags = ["code", "data"]
+text = '''
+`performer` `stage` is how far the use of an ability has got:
+- 0: turning its turret to the target;
+- 1: begun, but it hasn't taken effect yet;
+- 2: it has taken effect, and its animation is finishing;
+- 3: waiting out the ability's delay after a use. An actor that has never used one is here too, as in every shipped map;
+- 4: finished.
+
+There is no 5. `stage_start` is when the use began, not the stage: recharging counts from it. `stage_length` is how long the use's animation lasts, 0 for none.
+'''
+
+[[topic.rule]]
+id = "performer-turrets"
+tags = ["code"]
+text = '''A `performer_turret` is loaded whole, its `target` included, so a turret goes on following what it was aimed at. `facing` is where it points, `last_facing` where it pointed a tick before, both in radians. A turret saved beyond the number the template has takes the place of the last one it does have.'''
 
 [[topic]]
 title = "Shared properties an actor holds"
@@ -68,22 +149,22 @@ intro = '''A property an actor holds (its `property` record) carries, in file or
 [[topic.rule]]
 id = "property-time-gained"
 tags = ["code"]
-text = '''`unknown`: the game time it was gained, in seconds, as an f4 like the other game times.'''
+text = '''`gained_at`: the game time it was gained, in seconds, as an f4 like the other game times.'''
 
 [[topic.rule]]
 id = "property-source"
 tags = ["code"]
-text = '''`unknown2`: where it came from. Values seen: 1 an ability's effect, 2 granted kingdom-wide (technology and the like), 5 the terrain the unit stands on, 9 the unit's stance; others exist (0, 3, 6, 10).'''
+text = '''`source`: where it came from. Values seen: 1 an ability's effect, 2 granted kingdom-wide (technology and the like), 5 the terrain the unit stands on, 9 the unit's stance; others exist (0, 3, 6, 10).'''
 
 [[topic.rule]]
 id = "property-already-held"
 tags = ["code"]
-text = '''`unknown3`: set when the actor already held that property from the same source: the copy is kept but adds nothing. On load, a property with this clear applies its modifiers; one with it set is dropped if its twin is already there.'''
+text = '''`duplicate`: set when the actor already held that property from the same source: the copy is kept but adds nothing. On load, a property with this clear applies its modifiers; one with it set is dropped if its twin is already there.'''
 
 [[topic.rule]]
 id = "property-from-actor"
 tags = ["code"]
-text = '''`unknown4`: the thing id of the actor it came from, 0 for none. On load, a property that came from another actor is dropped unless it's the kind that passes between actors.'''
+text = '''`from_actor`: the thing id of the actor it came from, 0 for none. On load, a property that came from another actor is dropped unless it's the kind that passes between actors.'''
 
 [[topic.rule]]
 id = "property-second-actor"
@@ -106,7 +187,12 @@ title = "Animation"
 [[topic.rule]]
 id = "character-pending-stance"
 tags = ["code"]
-text = '''`character` `unknown` (version 2 on) is a stance waiting to take effect. When a unit changes stance to one that needs a different set of animations, the change waits for the next animation to start; this holds the stance meanwhile: -1 the template's default stance, another value a stance's index, -2 none (stock).'''
+text = '''`character` `pending_stance` (version 2 on) is a stance waiting to take effect. When a unit changes stance to one that needs a different set of animations, the change waits for the next animation to start; this holds the stance meanwhile: -1 the template's default stance, another value a stance's index, -2 none (stock).'''
+
+[[topic.rule]]
+id = "character-mode"
+tags = ["code"]
+text = '''`character` `mode` is what it's doing: 0 idle, 1 fidgeting, 2 being summoned, 3 dying, 4 dead, 5 playing an animation a trigger gave it.'''
 
 [[topic]]
 title = "Movement"
@@ -116,6 +202,16 @@ id = "mover-speed"
 tags = ["code"]
 text = '''`mover` `speed` is how fast the unit is going now, in distance a second, and `target_speed` the travel speed it's speeding up to ([movement](movement.toml#acceleration)). Loading takes both as written: a unit saved on the move carries on at the speed it had, and goes on gaining `acceleration` a second from there until it reaches `target_speed`; it doesn't set off again from a standstill. Its moves after loading set `target_speed` afresh as usual, but never its `speed` except by accelerating or slowing down. Units on foot, vehicles and ships all move by this one record, so this holds for each alike; a `speed` of 0 written for a moving unit makes it start again from a standstill.'''
 
+[[topic.rule]]
+id = "mover-follow"
+tags = ["code"]
+text = '''`follow` is the thing id of an actor the unit is following, and `follow_distance` how close it keeps to it, never less than it covers in a tick. `turn_instantly` makes it snap to `target_facing` instead of turning to it. `speed_scale` multiplies how far it moves each tick without changing its `speed`; 1 normally.'''
+
+[[topic.rule]]
+id = "mover-fall"
+tags = ["code"]
+text = '''`falling` is set while a unit falls or slides along a set course, as when it leaves a plane ([deliveries](deliveries.toml)). `fall_drag` is the share of its speed it loses a second. With `fall_turns` it faces the way it falls. `fall_direction` is the way it faced as the fall began, then the way it's moving. With `has_landing` the fall ends at `landing`, a point with its height; `landing_offset` is that point less the one the fall began at.'''
+
 [[topic]]
 title = "Damage taken"
 intro = '''The `damage` record is one hit:'''
@@ -123,7 +219,7 @@ intro = '''The `damage` record is one hit:'''
 [[topic.rule]]
 id = "damage-attacker"
 tags = ["code"]
-text = '''`unknown1`: the thing id of the attacker, then the thing id of the one credited with the attack when that's someone else (the commander, for its own abilities), else 0.'''
+text = '''`attacker`: the thing id of the attacker. `credited`: the thing id of the one credited with the attack when that's someone else (the commander, for its own abilities), else 0.'''
 
 [[topic.rule]]
 id = "damage-type"
@@ -133,17 +229,17 @@ text = '''`name`: the damage type.'''
 [[topic.rule]]
 id = "damage-amount-time"
 tags = ["code"]
-text = '''`unknown2`: the damage dealt (f4) and the game time it landed (f4).'''
+text = '''`amount`: the damage dealt. `time`: the game time it landed.'''
 
 [[topic.rule]]
 id = "damage-how-started"
 tags = ["code"]
-text = '''`unknown3_v15` (world versions 15 to 17) is read and ignored. `unknown3` (18 on) is the kind of use that dealt it, as a projectile's reason: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger's. What each changes is in [combat](combat.toml#kinds-of-use).'''
+text = '''`old` (world versions 15 to 17) is read and ignored. `use_kind` (18 on) is the kind of use that dealt it, as a projectile's reason: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger's. What each changes is in [combat](combat.toml#kinds-of-use).'''
 
 [[topic.rule]]
 id = "damage-cause"
 tags = ["code"]
-text = '''`unknown4` (20 on): what dealt it: 4 an ability's main damage, 5 its added damage; other causes give other values.'''
+text = '''`cause` (20 on): what dealt it: 4 an ability's main damage, 5 its added damage; other causes give other values.'''
 
 [[topic]]
 title = "Where the records are kept"
@@ -165,17 +261,17 @@ title = "Regiments"
 [[topic.rule]]
 id = "replacement-health"
 tags = ["code"]
-text = '''`organization` `unknown1` (one per position, version 1 on; stored as f4) is, for a position whose member has been lost, the health its replacement has built up so far. It grows by the member template's `resupply_rate` times its maximum health per second, scaled down by the kingdom's upkeep shortfall; when it reaches full health the member is back. The empty position shows this as its health. It's 0 for filled positions. When a regiment replenishes at all: [supply](supply.toml).'''
+text = '''`organization` `replenished` (one per position, version 1 on) is, for a position whose member has been lost, the health its replacement has built up so far. It grows by the member template's `resupply_rate` times its maximum health per second, scaled down by the kingdom's upkeep shortfall; when it reaches full health the member is back. The empty position shows this as its health. It's 0 for filled positions. When a regiment replenishes at all: [supply](supply.toml).'''
 
 [[topic.rule]]
 id = "regiment-attack-efficiency"
 tags = ["code"]
-text = '''`unknown2` is the regiment's attack efficiency now, the `efficiency` of [combat](combat.toml); it eases over time towards `level`, which is the efficiency its properties set (stock 1).'''
+text = '''`efficiency` is the regiment's attack efficiency now, as in [combat](combat.toml); it eases over time towards `level`, which is the efficiency its properties set (stock 1).'''
 
 [[topic.rule]]
 id = "regiment-aggressive-flags"
 tags = ["code"]
-text = '''`unknown3` is whether its current formation is aggressive, `unknown4` whether the regiment is aggressive now (as in [combat](combat.toml)'s Engagement).'''
+text = '''`formation_aggressive` is whether its current formation is aggressive, `aggressive` whether the regiment is aggressive now (as in [combat](combat.toml)'s Engagement).'''
 
 [[topic.rule]]
 id = "organization-damage"
@@ -198,22 +294,22 @@ title = "Buildings that house denizens"
 [[topic.rule]]
 id = "denizens-sally-escort"
 tags = ["code"]
-text = '''`denizen` `unknown1` is whether its denizens have sallied out: `sally_forth` sets it and `recall` clears it. `unknown2` is whether fighter escort is on: `escort_on` sets it and `escort_off` clears it. Each also decides which command of its pair the player is offered.'''
+text = '''`denizen` `sallied` is whether its denizens have sallied out: `sally_forth` sets it and `recall` clears it. `escort` is whether fighter escort is on: `escort_on` sets it and `escort_off` clears it. Each also decides which command of its pair the player is offered.'''
 
 [[topic.rule]]
 id = "denizen-item-outside"
 tags = ["code"]
-text = '''`denizen_item` `unknown` is the thing id of that denizen while it's out of the building, 0 while it's inside; `health` is the health it keeps while inside, where it heals.'''
+text = '''`denizen_item` `outside` is the thing id of that denizen while it's out of the building, 0 while it's inside; `health` is the health it keeps while inside, where it heals.'''
 
 [[topic.rule]]
 id = "runway-last-takeoff"
 tags = ["code"]
-text = '''`unknown3` is when the last aircraft took off from its runway. It starts at minus the runway's `delay`, so the first can go at once (stock -1 or -0, for a `delay` of 1 or 0).'''
+text = '''`last_takeoff` is when the last aircraft took off from its runway. It starts at minus the runway's `delay`, so the first can go at once (stock -1 or -0, for a `delay` of 1 or 0).'''
 
 [[topic.rule]]
 id = "runway-takeoff-queue"
 tags = ["code"]
-text = '''`ids` are the aircraft waiting their turn to take off, when the runway has a `delay`.'''
+text = '''`waiting` are the aircraft waiting their turn to take off, when the runway has a `delay`.'''
 
 [[topic.rule]]
 id = "sorties-under-way"
@@ -226,12 +322,7 @@ title = "Recruiting"
 [[topic.rule]]
 id = "recruit-rally-point"
 tags = ["code"]
-text = '''`recruit` `unknown1` (present when `has_unknown1` is set) is the rally point, (x, y), where new recruits head.'''
-
-[[topic.rule]]
-id = "recruit-old-entries"
-tags = ["code"]
-text = '''The version 1–2 entries and the `unknown2` and `unknown3` after them are read and thrown away.'''
+text = '''`recruit` `rally_point` (when `has_rally_point` is set) is the rally point, (x, y), where new recruits head.'''
 
 [[topic]]
 title = "Packing"
@@ -240,7 +331,7 @@ title = "Packing"
 id = "packed-health-share"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''`mobile_deployment` `unused` is the share of full health the building had when it packed, which the truck carries for it ([buildings](buildings.toml#health-across-packing)), in both games. It starts at 1, so a truck that never was a building unpacks at full health.'''
+text = '''`mobile_deployment` `health_fraction` is the share of full health the building had when it packed, which the truck carries for it ([buildings](buildings.toml#health-across-packing)), in both games. It starts at 1, so a truck that never was a building unpacks at full health.'''
 
 [[topic]]
 title = "Defensive abilities"
@@ -248,7 +339,7 @@ title = "Defensive abilities"
 [[topic.rule]]
 id = "defender-engaged-targets"
 tags = ["code"]
-text = '''`defender` `unknown` is a list of (thing id, thing id) pairs: for each target its abilities are working on, the target and the organization registered as engaging it (the defender's own regiment, or itself). When an ability changes target the old target is released.'''
+text = '''`defender` `engagements`: for each target its abilities are working on, the target and the organization registered as engaging it (the defender's own regiment, or itself). When an ability changes target the old target is released.'''
 
 [[topic]]
 title = "Research"
@@ -256,7 +347,7 @@ title = "Research"
 [[topic.rule]]
 id = "completed-research"
 tags = ["code"]
-text = '''`research` `unknown` lists the research (shared property ids) completed at that building. An id the template no longer offers is dropped with a warning.'''
+text = '''`research` `completed` lists the research (shared property ids) completed at that building. An id the template no longer offers is dropped with a warning.'''
 
 [[topic]]
 title = "Deliveries"
@@ -324,7 +415,7 @@ text = '''`lair` `unguarded` non-zero stops the lair's workers building its chil
 [[topic.rule]]
 id = "lair-unused"
 tags = ["code"]
-text = '''`unused` is the lair's event timer: the game time its next event is due, or -1 while it isn't running ([settlements](settlements.toml#lair-events)).'''
+text = '''`next_event` is the lair's event timer: the game time its next event is due, or -1 while it isn't running ([settlements](settlements.toml#lair-events)).'''
 
 [[topic]]
 title = "HQs"
@@ -357,7 +448,7 @@ title = "Areas"
 id = "area-things-inside"
 tags = ["code", "data"]
 checked = ["aa", "k2"]
-text = '''`area` `unknown` is the count of a list that follows it: for each thing inside the area, its thing id (u4) and a byte the game uses while checking (0 when saved). The game keeps the list as play goes on, adding any actor with a body or an organization that comes inside (which is what fires an area's "entered" trigger events, once per stay) and dropping those that leave. Same in both games. A map saved from the editor has an empty list, as nothing has moved yet; a saved game can hold entries.'''
+text = '''`area` `inside` lists the things inside the area. `scratch` is a byte the game uses while checking, 0 when saved. The game keeps the list as play goes on, adding any actor with a body or an organization that comes inside (which is what fires an area's "entered" trigger events, once per stay) and dropping those that leave. Same in both games. A map saved from the editor has an empty list, as nothing has moved yet; a saved game can hold entries.'''
 
 [[topic]]
 title = "Construction"
@@ -366,7 +457,7 @@ title = "Construction"
 id = "construction-old-upgrade"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''`construction` `unknown` (version 0 only) is the state of an upgrade under the old upgrading rules. Both values must be 0: a map with either set is refused as it loads, with a warning that the upgrading system changed. Same in both games.'''
+text = '''`construction` `old_upgrade` (version 0 only) is the state of an upgrade under the old upgrading rules. Both values must be 0: a map with either set is refused as it loads, with a warning that the upgrading system changed. Same in both games.'''
 
 [[topic]]
 title = "Layouts"
@@ -375,7 +466,7 @@ title = "Layouts"
 id = "layout-slot-templates"
 tags = ["code", "data"]
 checked = ["aa", "k2"]
-text = '''`layout` `unknown1` is the layout's own id again (an `OrganizationLayout`, such as `herd_ambient_large`), and `unknown2` the element template in each of its slots, in slot order, empty for an empty slot: the same as an organization template's `layout_IDS` and its slots' `element_IDS`. The `id` before them is read first so the right number of slots can be made; a layout whose saved slot count differs from its data stops the map loading ("data changed"). Organizations being delivered, recruited or ordered carry their make-up this way, in both games.'''
+text = '''`layout` `layout` is the layout's own id again (an `OrganizationLayout`, such as `herd_ambient_large`), and `slots` the element template in each of its slots, in slot order, empty for an empty slot: the same as an organization template's `layout_IDS` and its slots' `element_IDS`. The `id` before them is read first so the right number of slots can be made; a layout whose saved slot count differs from its data stops the map loading ("data changed"). Organizations being delivered, recruited or ordered carry their make-up this way, in both games.'''
 
 [[topic]]
 title = "Orders and minds"
@@ -419,7 +510,7 @@ tags = ["code"]
 text = '''
 What a new mind holds before it does anything: every activity 0, every thing id, count, time and flag 0, every point (0, 0), except:
 - a unit's: `aggressiveness` 1; `engage_unused` 3; the `move` block's `facing` (0, -1) and its blocker's direction (0, -1); `unpack_facing` (0, -1);
-- a regiment's: `move_facing` (0, -1); `move_formation` 0; the construct block's facing (0, -1) and its number -1 ([group-construct](#group-construct)); `guard_facing` (0, -1); `explore_unknown3` -10000 and `explore_old` 1 ([explore-place-kind](#explore-place-kind)); `unpack_facing` (0, -1).
+- a regiment's: `move_facing` (0, -1); `move_formation` 0; the construct block's facing (0, -1) and its number -1 ([group-construct](#group-construct)); `guard_facing` (0, -1); `explore_heading_score` -10000 and `explore_kind` 1 ([explore-place-kind](#explore-place-kind)); `unpack_facing` (0, -1).
 
 Zeros in place of these do no harm in a block that isn't in use: each state sets its own values as it starts, and loading starts nothing. The one that changes what a unit does is `aggressiveness`, which a unit outside a regiment acts on at once: 0 is not aggressive.
 '''
@@ -444,7 +535,7 @@ text = '''
 A lone truck, by what it's doing:
 - Unpacking: its list is `uai_unpack`. The `unpack` block holds the activity, the place to unpack at (x, y) and the building's facing (x, y). Until it's within 0.1 of the place, it drives there by its `move` block (activity 1 or 2, `destination` the place, exact arrival). Once there it unpacks, facing as the block says.
 - Moving onto a thing: its list is `uai_move`. The `move` block's `target` is the thing's id, and `destination` is where it last aimed for it.
-- Repairing: its list is `uai_repair`. The `repair` block holds the activity, whether it's still walking there (`repair_unknown1`, [unit-repair-approach](#unit-repair-approach)), the structure's id and the raze flag ([unit-raze](#unit-raze)). While it walks, its `move` block (activity 1 or 2) holds the walk to the structure.
+- Repairing: its list is `uai_repair`. The `repair` block holds the activity, whether it's still walking there (`repair_approaching`, [unit-repair-approach](#unit-repair-approach)), the structure's id and the raze flag ([unit-raze](#unit-raze)). While it walks, its `move` block (activity 1 or 2) holds the walk to the structure.
 - Doing nothing: `uai_sleep`.
 '''
 
@@ -513,43 +604,43 @@ text = '''`engage_after` (version 3 on) is the time before which the unit won't 
 [[topic.rule]]
 id = "unit-pack-check"
 tags = ["code"]
-text = '''`sleep_unknown` (version 9 on): when an idle unit next checks whether to follow its regiment's leader in packing. Every 3 seconds a unit that can pack or unpack unpacks if the leader is unpacked and it isn't, and packs if the leader is packed or packing. Starts at 0.'''
+text = '''`sleep_next_pack_check` (version 9 on): when an idle unit next checks whether to follow its regiment's leader in packing. Every 3 seconds a unit that can pack or unpack unpacks if the leader is unpacked and it isn't, and packs if the leader is packed or packing. Starts at 0.'''
 
 [[topic.rule]]
 id = "unit-path-plans"
 tags = ["code"]
-text = '''`move_unknown1`: how many times the unit has planned its path for this move. On a third failed plan the move is given up. Reset when a move starts, when it reaches the next point of its path, and when a target it follows moves.'''
+text = '''`move_plans`: how many times the unit has planned its path for this move. On a third failed plan the move is given up. Reset when a move starts, when it reaches the next point of its path, and when a target it follows moves.'''
 
 [[topic.rule]]
 id = "unit-move-stage"
 tags = ["code"]
-text = '''`move_stage`: how the unit is getting there. 0: it has just set off and heads straight for the destination without a path; the first time something blocks it, it plans one. 1: it follows a path, its own or one its regiment handed it. 2: something has just blocked it on its path, and it deals with the blocker on its next step (`move_unknown5`, below), then goes back to 1. Every new move starts at 0, or at 1 when the path comes with the order. A 2 in a map older than version 10, which has no blocker saved, loads as 1.'''
+text = '''`move_stage`: how the unit is getting there. 0: it has just set off and heads straight for the destination without a path; the first time something blocks it, it plans one. 1: it follows a path, its own or one its regiment handed it. 2: something has just blocked it on its path, and it deals with the blocker on its next step (`move_blocked`, below), then goes back to 1. Every new move starts at 0, or at 1 when the path comes with the order. A 2 in a map older than version 10, which has no blocker saved, loads as 1.'''
 
 [[topic.rule]]
 id = "unit-planned-destination"
 tags = ["code"]
-text = '''`move_unknown2` (8 bytes): the destination, (x, y), when the path was last planned. A unit moving to another actor plans again once that actor has moved away from this point by more than about 0.38 of the distance to it.'''
+text = '''`move_planned_destination`: the destination, (x, y), when the path was last planned. A unit moving to another actor plans again once that actor has moved away from this point by more than about 0.38 of the distance to it.'''
 
 [[topic.rule]]
 id = "unit-turn-distance"
 tags = ["code"]
-text = '''`move_unknown3` (an f4): how far before each corner of its path the unit starts to turn: its mover's `turn_radius` times the tangent of half the angle between the path's next two legs. The unit steers at a point that far short of the corner. 0 for units that turn instantly, and when only one point is left. How the unit drives the corner is in [movement](movement.toml#corners).'''
+text = '''`move_turn_lead`: how far before each corner of its path the unit starts to turn: its mover's `turn_radius` times the tangent of half the angle between the path's next two legs. The unit steers at a point that far short of the corner. 0 for units that turn instantly, and when only one point is left. How the unit drives the corner is in [movement](movement.toml#corners).'''
 
 [[topic.rule]]
 id = "unit-last-detour"
 tags = ["code"]
-text = '''`move_unknown4` (version 12 on): when the unit last worked a way around something close by; it doesn't do so again within `LowPathingWaitMinimum` (stock 2) seconds.'''
+text = '''`move_last_sidestep` (version 12 on): when the unit last worked a way around something close by; it doesn't do so again within `LowPathingWaitMinimum` (stock 2) seconds.'''
 
 [[topic.rule]]
 id = "unit-last-blocker"
 tags = ["code"]
-text = '''`move_unknown5` (version 10 on, 24 bytes): the last thing that blocked the move: what kind (u4: 0 nothing, 1 impassable ground, 2 an actor or object, 3 the map's edge), the blocker's thing id (u4), the blocked tile's column and row (s4 each), then the direction the unit was moving, (x, y). The unit reacts by its kind: it attacks or steps around an actor in the way, and steers round blocked ground. Empty is all zeros with direction (0, -1).'''
+text = '''`move_blocked` (version 10 on, 24 bytes): the last thing that blocked the move: what kind (u4: 0 nothing, 1 impassable ground, 2 an actor or object, 3 the map's edge), the blocker's thing id (u4), the blocked tile's column and row (s4 each), then the direction the unit was moving, (x, y). The unit reacts by its kind: it attacks or steps around an actor in the way, and steers round blocked ground. Empty is all zeros with direction (0, -1).'''
 
 [[topic.rule]]
 id = "unit-regiment-reattach"
 tags = ["code", "game"]
 text = '''
-`move_unknown6` (version 7 on): when the unit was last keeping up with its regiment while moving. It's the start of the count after which a member strays from its regiment ([movement](movement.toml#stray-move-give-up)): set when the move starts and at every look while the unit is with its regiment, so a moving unit in AA's own saves holds a time within a second or two of the save's.
+`move_kept_up` (version 7 on): when the unit was last keeping up with its regiment while moving. It's the start of the count after which a member strays from its regiment ([movement](movement.toml#stray-move-give-up)): set when the move starts and at every look while the unit is with its regiment, so a moving unit in AA's own saves holds a time within a second or two of the save's.
 
 So a save should write the save's own game time here for every unit whose `move` block is running. An older time, 0 above all, sends any member the regiment doesn't count as with it at its first look after loading straight back to the regiment, dropping what it was doing: a save that wrote 0 had about 20 members of moving and fighting regiments do so on the first tick, where AA's own save of the same map has none.
 '''
@@ -557,27 +648,27 @@ So a save should write the save's own game time here for every unit whose `move`
 [[topic.rule]]
 id = "unit-engage-unknown1"
 tags = ["code"]
-text = '''`engage_unknown1` is 3 for a new unit and is never read or changed otherwise.'''
+text = '''`engage_unused` is 3 for a new unit and is never read or changed otherwise.'''
 
 [[topic.rule]]
 id = "unit-retarget"
 tags = ["code"]
-text = '''`engage_unknown2` is set when the unit must pick a new target in combat: when it starts fighting, when its target is no longer valid, and when something happens that calls for a new choice; the unit then picks and clears it.'''
+text = '''`engage_retarget` is set when the unit must pick a new target in combat: when it starts fighting, when its target is no longer valid, and when something happens that calls for a new choice; the unit then picks and clears it.'''
 
 [[topic.rule]]
 id = "unit-repair-approach"
 tags = ["code"]
-text = '''`repair_unknown1` is set while the unit is still walking to what it's to repair, and cleared when it starts work.'''
+text = '''`repair_approaching` is set while the unit is still walking to what it's to repair, and cleared when it starts work.'''
 
 [[topic.rule]]
 id = "unit-raze"
 tags = ["code"]
-text = '''`repair_unknown2` (version 8 on) is set for a raze order (below): the unit carries on when the target is at full health instead of stopping.'''
+text = '''`repair_raze` (version 8 on) is set for a raze order (below): the unit carries on when the target is at full health instead of stopping.'''
 
 [[topic.rule]]
 id = "unit-bombard-target"
 tags = ["code"]
-text = '''`bombard_unknown` (version 4 on): the display name of the actor it's shelling, empty when shelling a place. Only whether it's empty matters: once the target is gone, it tells shelling a target from shelling a place.'''
+text = '''`bombard_target_name` (version 4 on): the display name of the actor it's shelling, empty when shelling a place. Only whether it's empty matters: once the target is gone, it tells shelling a target from shelling a place.'''
 
 [[topic.rule]]
 id = "unload-next-passenger"
@@ -596,17 +687,17 @@ under = "Orders and minds"
 [[topic.rule]]
 id = "group-forming-places"
 tags = ["code"]
-text = '''`sleep_unknown1` (version 9 on): set while the group is putting its members into their formation places; `sleep_unknown2` (version 9 on) how many times it has sent them (it tries twice). A resting group does this whenever its make-up changes, and when it reforms.'''
+text = '''`sleep_placing` (version 9 on): set while the group is putting its members into their formation places; `sleep_placings` (version 9 on) how many times it has sent them (it tries twice). A resting group does this whenever its make-up changes, and when it reforms.'''
 
 [[topic.rule]]
 id = "group-form-on-leader"
 tags = ["code"]
-text = '''`sleep_unknown3` (version 12 on): when set, the group first moves itself onto its leader and lays the places out around it, rather than around where the group stands. AA never sets it (only clears it), so it matters only if a map holds a 1.'''
+text = '''`sleep_on_leader` (version 12 on): when set, the group first moves itself onto its leader and lays the places out around it, rather than around where the group stands. AA never sets it (only clears it), so it matters only if a map holds a 1.'''
 
 [[topic.rule]]
 id = "rampage-gathering"
 tags = ["code"]
-text = '''`rampage_unknown`: 1 while a rampaging group is gathering in its strays ([rampaging](rampaging.toml#rampage-gathering)), otherwise 0.'''
+text = '''`rampage_gathering`: 1 while a rampaging group is gathering in its strays ([rampaging](rampaging.toml#rampage-gathering)), otherwise 0.'''
 
 [[topic.rule]]
 id = "rampage-saved-states"
@@ -616,48 +707,48 @@ A rampaging group's list of states is `cai_rampage` alone, whatever it's doing a
 - walking a leg: `move` 2, `sleep` and `kill` 0;
 - resting (gathering included): `sleep` 2, `move` and `kill` 0;
 - attacking (an aggressive rampage only): `kill` 2 and `move` 2, `sleep` 0.
-A block left behind is cleared to 0 when the group moves on to the next activity. The state it shows ([triggers](triggers.toml#actor-has-state)) is `mind_resting` while resting, otherwise `mind_rampaging`. While walking, `move_unknown1` holds the group's full speed, and each member's own move holds that speed too ([group-move-speed](#group-move-speed)).
+A block left behind is cleared to 0 when the group moves on to the next activity. The state it shows ([triggers](triggers.toml#actor-has-state)) is `mind_resting` while resting, otherwise `mind_rampaging`. While walking, `move_speed` holds the group's full speed, and each member's own move holds that speed too ([group-move-speed](#group-move-speed)).
 '''
 
 [[topic.rule]]
 id = "group-move-speed"
 tags = ["code"]
-text = '''`move_unknown1` (an f4): the speed the group moves at, at most its full speed; 0 in an order means full speed, and that's what the block then holds. It comes from a move order's speed (below); moves the group makes for itself, a rampage's legs among them, hold its full speed.'''
+text = '''`move_speed`: the speed the group moves at, at most its full speed; 0 in an order means full speed, and that's what the block then holds. It comes from a move order's speed (below); moves the group makes for itself, a rampage's legs among them, hold its full speed.'''
 
 [[topic.rule]]
 id = "group-path-plans"
 tags = ["code"]
-text = '''`move_unknown2`: how many times it has planned its path for this move. After the third plan, once `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move, it gives up ([movement](movement.toml#regiment-arrival)).'''
+text = '''`move_plans`: how many times it has planned its path for this move. After the third plan, once `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move, it gives up ([movement](movement.toml#regiment-arrival)).'''
 
 [[topic.rule]]
 id = "group-bombard-target"
 tags = ["code"]
-text = '''`bombard_unknown` (version 6 on): as for a unit. When the shelled actor is gone, a group that can see its last place gives up; one that can't keeps shelling that place.'''
+text = '''`bombard_target_name` (version 6 on): as for a unit. When the shelled actor is gone, a group that can see its last place gives up; one that can't keeps shelling that place.'''
 
 [[topic.rule]]
 id = "siege-target-city"
 tags = ["code"]
-text = '''`siege_unknown1` (version 4 on): the thing id of the target under siege. `siege_unknown2` (version 4, and 13 on): the thing id of the city that target belongs to. If that city is gone, has no owner, or the target no longer belongs to it, the siege becomes a plain attack.'''
+text = '''`siege_target` (version 4 on): the thing id of the target under siege. `siege_city` (version 4, and 13 on): the thing id of the city that target belongs to. If that city is gone, has no owner, or the target no longer belongs to it, the siege becomes a plain attack.'''
 
 [[topic.rule]]
 id = "chase-target"
 tags = ["code"]
-text = '''`chasing_unknown`: the thing id of the organization it's chasing after that one got out of reach in combat.'''
+text = '''`chasing_target`: the thing id of the organization it's chasing after that one got out of reach in combat.'''
 
 [[topic.rule]]
 id = "group-construct"
 tags = ["code"]
-text = '''`construct_unknown1`: set while the group is still on its way to the building site; it shows as building once there. `construct_unknown2` (version 11 on): the number an order to build carries (its speed value, below, as a whole number), -1 when it carries none; it's handed on with the building made. What the building does with it is open.'''
+text = '''`construct_approaching`: set while the group is still on its way to the building site; it shows as building once there. `construct_value` (version 11 on): the number an order to build carries (its speed value, below, as a whole number), -1 when it carries none; it's handed on with the building made. What the building does with it is open.'''
 
 [[topic.rule]]
 id = "group-repair"
 tags = ["code"]
-text = '''`repair_unknown1`: set while moving to the target; `repair_unknown2`: the thing id of the structure; `repair_unknown3` (version 10 on): set for a raze order. A razing group shows as razing and doesn't stop at full health; otherwise it shows as building (a structure not yet finished) or repairing, and stops once the target is whole.'''
+text = '''`repair_approaching`: set while moving to the target; `repair_target`: the thing id of the structure; `repair_raze` (version 10 on): set for a raze order. A razing group shows as razing and doesn't stop at full health; otherwise it shows as building (a structure not yet finished) or repairing, and stops once the target is whole.'''
 
 [[topic.rule]]
 id = "guard-state"
 tags = ["code"]
-text = '''Guard ([combat](combat.toml), Guard orders). `guard_doing` (`guard_unknown1`): what the guard is doing now: 0 nothing, 1 resting at its post, 2 going to its post, 3 shelling an intruder, 4 attacking one. `guard_sent_back` (`guard_unknown2`): set once it's been sent to its post, cleared when it goes for an intruder, when the post moves, and whenever the guard starts or resumes after a fight. `guard_target` (`guard_unknown3`): the thing id of the actor it guards, 0 when it guards a place. `guard_location`: the post, the ordered point or, for a guarded actor, the point beside it last worked out. `guard_facing`: the facing the order carried, (0, 0) for none. Whether the regiment is guarding at all is its guard state's activity, like any other state's; these values are what it needs to carry on.'''
+text = '''Guard ([combat](combat.toml), Guard orders). `guard_doing`: what the guard is doing now: 0 nothing, 1 resting at its post, 2 going to its post, 3 shelling an intruder, 4 attacking one. `guard_sent_back`: set once it's been sent to its post, cleared when it goes for an intruder, when the post moves, and whenever the guard starts or resumes after a fight. `guard_target`: the thing id of the actor it guards, 0 when it guards a place. `guard_location`: the post, the ordered point or, for a guarded actor, the point beside it last worked out. `guard_facing`: the facing the order carried, (0, 0) for none. Whether the regiment is guarding at all is its guard state's activity, like any other state's; these values are what it needs to carry on.'''
 
 [[topic.rule]]
 id = "group-pending-facing"
@@ -671,12 +762,12 @@ So while a regiment reforms it's almost always (0, 0): a rout or retreat cleared
 [[topic.rule]]
 id = "reform-rout-start"
 tags = ["code"]
-text = '''`reform_unknown`: when reforming began; it ends after `ReformTime` seconds. `rout_unknown`: likewise when a rout began, ending after `RoutingTime`.'''
+text = '''`reform_started`: when reforming began; it ends after `ReformTime` seconds. `rout_started`: likewise when a rout began, ending after `RoutingTime`.'''
 
 [[topic.rule]]
 id = "retreat-start"
 tags = ["code"]
-text = '''`retreat_unknown`: when a retreat began; nothing reads it, and `RetreatingTime` limits nothing.'''
+text = '''`retreat_started`: when a retreat began; nothing reads it, and `RetreatingTime` limits nothing.'''
 
 [[topic.rule]]
 id = "engage-targets"
@@ -708,8 +799,8 @@ Targets 48 to 240 away were all dropped at the first look. So was a city block a
 id = "routs-reforms-on-load"
 tags = ["code"]
 text = '''
-- A routing regiment (`cai_rout` on top) runs by its `move` block. If that block is running, it carries on along its saved route to the saved `destination`; if not, it picks a new place to run to at once, as when a rout starts ([morale](morale.toml#rout-destination)). Either way the rout ends `RoutingTime` after `rout_unknown`. Nothing else of the destination is saved.
-- A reforming regiment (`cai_reform` on top) stays where it is and ends `ReformTime` after `reform_unknown`, or sooner once it has stopped moving, as in [morale](morale.toml#reform-end). If the mind's own `facing` isn't (0, 0) ([group-pending-facing](#group-pending-facing)), it turns to it at its first look, or, when `ReformTime` has already run out, at its first look as an idle regiment; the turn is as on arriving, and neither holds up nor ends the reform.
+- A routing regiment (`cai_rout` on top) runs by its `move` block. If that block is running, it carries on along its saved route to the saved `destination`; if not, it picks a new place to run to at once, as when a rout starts ([morale](morale.toml#rout-destination)). Either way the rout ends `RoutingTime` after `rout_started`. Nothing else of the destination is saved.
+- A reforming regiment (`cai_reform` on top) stays where it is and ends `ReformTime` after `reform_started`, or sooner once it has stopped moving, as in [morale](morale.toml#reform-end). If the mind's own `facing` isn't (0, 0) ([group-pending-facing](#group-pending-facing)), it turns to it at its first look, or, when `ReformTime` has already run out, at its first look as an idle regiment; the turn is as on arriving, and neither holds up nor ends the reform.
 - An exhausted regiment (`cai_exhausted` on top) rests by its `sleep` block (running) until its morale rises above its breakpoint, as in [morale](morale.toml#exhausted-end); nothing else is saved for it.
 - Morale itself is the organization component's value; the mind holds none.
 '''
@@ -717,12 +808,12 @@ text = '''
 [[topic.rule]]
 id = "group-engage-siege-city"
 tags = ["code"]
-text = '''`engage_unknown1` (version 18 on): the city under siege when the fighting broke out during a siege, else 0; cleared when the fighting ends. Nothing reads it.'''
+text = '''`engage_siege_city` (version 18 on): the city under siege when the fighting broke out during a siege, else 0; cleared when the fighting ends. Nothing reads it.'''
 
 [[topic.rule]]
 id = "group-all-engaged"
 tags = ["code"]
-text = '''`engage_all_fighting` (`engage_unknown2`, version 19 on): set while the regiment is engaged and every member is attacking a target the regiment may attack; it's worked out again each time the engagement is checked, and cleared as an engagement starts. While it's set, a member passes over any ability whose `targets` require `friend` (a heal, say) that would rate "wait" ([combat](combat.toml#ability-rating)): it isn't weighed at all, so it can't keep the member waiting while the whole regiment is fighting.'''
+text = '''`engage_all_fighting` (version 19 on): set while the regiment is engaged and every member is attacking a target the regiment may attack; it's worked out again each time the engagement is checked, and cleared as an engagement starts. While it's set, a member passes over any ability whose `targets` require `friend` (a heal, say) that would rate "wait" ([combat](combat.toml#ability-rating)): it isn't weighed at all, so it can't keep the member waiting while the whole regiment is fighting.'''
 
 [[topic.rule]]
 id = "group-joiners"
@@ -737,22 +828,22 @@ text = '''`regroup_activity` is the activity of regrouping (`mind_regrouping`), 
 [[topic.rule]]
 id = "explore-points"
 tags = ["code"]
-text = '''`explore_unknown1` (8 bytes): the point it's exploring around; `explore_unknown2` (8 bytes): the place it's heading for now, both (0, -1) for none. `explore_unknown3` (version 17 on): how good that place was judged (an f4, -10000 for none). `explore_unknown4` (version 17 on): how well its kingdom knows that place: 0 in view, 1 explored, 2 never seen; the less known wins before the better judged.'''
+text = '''`explore_around`: the point it's exploring around; `explore_heading`: the place it's heading for now, both (0, -1) for none. `explore_heading_score` (version 17 on): how good that place was judged (-10000 for none). `explore_heading_known` (version 17 on): how well its kingdom knows that place: 0 in view, 1 explored, 2 never seen; the less known wins before the better judged.'''
 
 [[topic.rule]]
 id = "explore-place-kind"
 tags = ["code"]
-text = '''`explore_old` (version 17 on) isn't ignored, whatever the format doc says: it's what kind of place it picks, 0 somewhere at random near the group, 1 a waypoint or the point it was ordered to. A new group has 1; older maps load as 0.'''
+text = '''`explore_kind` (version 17 on): what kind of place it picks, 0 somewhere at random near the group, 1 a waypoint or the point it was ordered to. A new group has 1; older maps load as 0.'''
 
 [[topic.rule]]
 id = "join-target"
 tags = ["code"]
-text = '''`join_unknown1`: the thing id of the actor it's joining; `join_unknown2`: set once it has arrived. `join_unknown3` (version 7 on): set when what it's joining is a portal, which its members go into one by one; `join_unknown4` (version 7 on): the thing ids of the members already through.'''
+text = '''`join_target`: the thing id of the actor it's joining; `join_arrived`: set once it has arrived. `join_portal` (version 7 on): set when what it's joining is a portal, which its members go into one by one; `join_through` (version 7 on): the thing ids of the members already through.'''
 
 [[topic.rule]]
 id = "unpack-attempts"
 tags = ["code"]
-text = '''`unpack_unknown` (version 16 on): how many times it has told its leader to unpack at the site. On the second failure it gives up and its player is told.'''
+text = '''`unpack_tries` (version 16 on): how many times it has told its leader to unpack at the site. On the second failure it gives up and its player is told.'''
 
 [[topic]]
 title = "Orders"
@@ -762,7 +853,7 @@ under = "Orders and minds"
 id = "order-facing-speed-queue"
 tags = ["code"]
 text = '''
-`command` `unknown1` is three values: a facing, (x, y), to turn to on arrival; a speed (f4), 0 for full speed, never more than the actor's top speed; and whether the order goes on the end of the actor's queue instead of replacing what it's doing (u1, the player's modifier key). The facing counts only with flag 0x8 and the speed only with flag 0x10.
+A `command`'s `facing` is one to turn to on arrival; its `speed` is 0 for full speed, and never more than the actor's top speed; `queued` is whether the order goes on the end of the actor's queue instead of replacing what it's doing (the player's modifier key). The facing counts only with flag 0x8 and the speed only with flag 0x10.
 
 An attack on the ground is a `kill` with flag 0x4 and its `position`, and keeps its facing as a `move` does:
 - Queued, in its entry in `commands` (a group's order, in the group's queue). It's read when the regiment takes the order up.
@@ -772,7 +863,7 @@ An attack on the ground is a `kill` with flag 0x4 and its `position`, and keeps 
 [[topic.rule]]
 id = "order-yes-no"
 tags = ["code"]
-text = '''`unknown2` (version 3 on) is a yes/no whose meaning depends on the order, and counts only with flag 0x200: for `repair` it makes the order a raze; scripts send 1 with `group_behavior_enable`. What it means for other orders is open.'''
+text = '''A command's `option` (version 3 on) is a yes/no whose meaning depends on the order, and counts only with flag 0x200: for `repair` it makes the order a raze; scripts send 1 with `group_behavior_enable`. What it means for other orders is open.'''
 
 [[topic.rule]]
 id = "order-flags"
@@ -805,16 +896,16 @@ by = "analysis"
 asked = 2026-11-08
 
 [[open]]
-q = '''What a building does with the number a build order hands it (a group mind's `construct_unknown2`).'''
+q = '''What a building does with the number a build order hands it (a group mind's `construct_value`).'''
 by = "analysis"
 asked = 2026-11-09
 
 [[open]]
-q = '''What a command's `unknown2` means for orders other than `repair`.'''
+q = '''What a command's `option` means for orders other than `repair`.'''
 by = "analysis"
 asked = 2026-11-09
 
 [[open]]
-q = '''Whether Kohan II reads the three mind values AA never reads (a unit's `engage_unknown1`, a group's `engage_unknown1` and `retreat_unknown`); its minds weren't traced.'''
+q = '''Whether Kohan II reads the three mind values AA never reads (a unit's `engage_unused`, a group's `engage_siege_city` and `retreat_started`); its minds weren't traced.'''
 by = "analysis"
 asked = 2026-11-09

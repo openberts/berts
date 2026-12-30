@@ -72,6 +72,11 @@ tags = ["code"]
 text = '''Knocked-down, trampled and regrowing scenery is saved with the game and comes back in the same state and timing. A map opened in the editor shows all of it standing.'''
 
 [[topic.rule]]
+id = "knocked-down-stages"
+tags = ["code"]
+text = '''A piece's `topple` holds its stage in `state` and the game time that began in `state_time`: 0 standing, 1 trampled, 2 falling, 3 down, 4 bouncing, 5 lying before it regrows, 6 sinking, 7 regrowing. They're not numbered in the order they come: a piece that falls bounces before it's down.'''
+
+[[topic.rule]]
 id = "never-blocking"
 tags = ["code", "data"]
 text = '''Scenery is never `blocking`, so knocking it down changes nothing about where units can go.'''

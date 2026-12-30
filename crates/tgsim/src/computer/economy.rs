@@ -922,19 +922,25 @@ pub(super) fn find_spot(
 }
 
 /// A goal for each detached company that isn't fighting, to attach it to
-/// a headquarters with room.
+/// its side's first headquarters with room, however far
+/// ([computer-players#attach-goal]).
+///
+/// [computer-players#attach-goal]: ../../../../docs/spec/computer-players.toml
 fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let world = picture.world;
     let a = &ego.goal_engine.attach;
     let mut out = Vec::new();
     for r in world.detached(picture.player) {
+        if !world.computer_may_order(r) {
+            continue;
+        }
         if !a.attach_when_engaged && !world.organizations[r].engaged.is_empty() {
             continue;
         }
-        if world.attaches_to(r).is_none() {
+        let Some(hq) = world.first_to_take(r) else {
             continue;
-        }
+        };
         let template = &world.organizations[r].template;
         let priority =
             world.full_value(r) * a.cv_multiplier + liking::priority(ego, picture, template, true);
@@ -942,11 +948,11 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Attach(r),
             priority,
             cost: 0.0,
-            // It leaves the company on whatever goal it serves
-            // ([computer-players#attach-goal]).
-            //
-            // [computer-players#attach-goal]: ../../../../docs/spec/computer-players.toml
-            work: Work::Order(Command::Attach { organization: r }),
+            // It leaves the company on whatever goal it serves.
+            work: Work::Order(Command::AttachTo {
+                organization: r,
+                hq,
+            }),
         });
     }
     out

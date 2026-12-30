@@ -288,6 +288,15 @@ text = '''The light on a model, its cap and its highlight are worked out at each
 see = ["crates/tgrender/src/lighting.wesl"]
 
 [[group.divergence]]
+id = "sort-point-undisplaced"
+title = "Order of see-through things"
+kind = "fix"
+plays-out = "same"
+rules = ["models#sort-point-displaced", "models#particles-sorted"]
+text = '''See-through shapes and particle systems are drawn in the order of their own depths. In the original, whatever was drawn just before them turns and scales the points they're sorted by, so two that overlap can swap as something unrelated comes into view.'''
+see = ["crates/tgrender/src/sorting.rs#sort", "crates/tgrender/src/particles/draw.rs#far_to_near"]
+
+[[group.divergence]]
 id = "dimming"
 title = "Dimming"
 kind = "presentation"

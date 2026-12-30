@@ -5177,10 +5177,63 @@ fn an_attach_goal_leaves_its_company_on_the_goal_it_serves() {
     assert_eq!(goals.len(), 1);
     goals.push(fight(0, false, 1.0, &w));
     let chosen = super::choosing::choose(&p, &picture, goals);
-    let attach = Command::Attach { organization: 1 };
+    let attach = Command::AttachTo {
+        organization: 1,
+        hq: 50,
+    };
     assert!(chosen.orders.contains(&attach), "{:?}", chosen.orders);
     let serving = chosen.serving.get(&Member::Organization(1));
     assert_eq!(serving, Some(&Key::Defend(0)));
+}
+
+// computer-players#thing-control-off
+#[test]
+fn a_detached_company_switched_off_isnt_attached() {
+    let mut w = testing::division();
+    let attaches = |w: &World| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let goals = super::economy::goals(&mut planner(vec![mood()]), &picture);
+        goals.iter().any(|g| g.key == Key::Attach(1))
+    };
+    assert!(attaches(&w));
+    let id = w.organizations[1].id;
+    w.triggers.computer.off_for_things.insert(id);
+    assert!(!attaches(&w));
+}
+
+// computer-players#attach-goal
+#[test]
+fn a_company_attaches_to_the_first_headquarters_with_room_however_far() {
+    let mut w = testing::division();
+    // Nearer than the first.
+    testing::numbered_truck(&mut w, 70, 1, [26.0, 24.0]);
+    let order = |w: &World| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let goals = super::economy::goals(&mut planner(vec![mood()]), &picture);
+        let goal = goals.into_iter().find(|g| g.key == Key::Attach(1));
+        match goal.expect("an attach goal").work {
+            Work::Order(order) => order,
+            _ => panic!("not an order"),
+        }
+    };
+    let to = |hq| Command::AttachTo {
+        organization: 1,
+        hq,
+    };
+    assert_eq!(w.attaches_to(1), Some(70));
+    assert_eq!(order(&w), to(50));
+    w.apply(1, order(&w)).unwrap();
+    assert_eq!(w.organizations[1].hq, Some(50));
+    // The next, once the first is full.
+    w.organizations[1].hq = None;
+    for l in w.rules.logistics.values_mut() {
+        l.attachments = l.attachments.map(|_| 1);
+    }
+    let r = w.add_organization(&testing::raised_company(&mut w.clone(), 1));
+    w.organizations[r].hq = Some(50);
+    assert_eq!(order(&w), to(70));
 }
 
 /// The construct goal `p` makes of `w`, and what it's worth with each of
@@ -7103,6 +7156,52 @@ fn a_marked_regiment_made_up_to_strength_is_unmarked_and_given_its_goals_orders(
     assert!(orders.contains(&explore), "{orders:?}");
 }
 
+// computer-players#thing-control-off
+#[test]
+fn a_marked_regiment_switched_off_then_made_up_gets_no_orders() {
+    let mut w = fogged_allies();
+    let mut p = planner(vec![exploring_mood()]);
+    let mut turns = Turns::default();
+    p.think(&w, 1, &mut turns);
+    assert!(p.serving_of(0).is_some());
+    p.fighting.mark(&w, 0);
+    let id = w.organizations[0].id;
+    w.triggers.computer.off_for_things.insert(id);
+    replaced(&mut w, 0);
+    // Its next reaction, before its next plan.
+    w.time += p.ego().reactive_ai.think_frequency.max(0.1);
+    let batches = p.think(&w, 1, &mut turns);
+    assert_eq!(batches.len(), 1);
+    let ordered = (batches.iter().flat_map(|b| &b.orders)).any(|c| c.organization() == Some(0));
+    assert!(!ordered, "{batches:?}");
+    assert!(!p.fighting.retreating(0));
+}
+
+// computer-players#thing-control-off
+#[test]
+fn a_thing_switched_off_and_on_between_thinks_is_free() {
+    let mut w = fogged_allies();
+    let mut p = planner(vec![exploring_mood()]);
+    let mut turns = Turns::default();
+    p.think(&w, 1, &mut turns);
+    let goal = p.serving_of(0).cloned();
+    assert!(goal.is_some());
+    p.fighting.mark(&w, 0);
+    // Its whole side switched off, it forgets nothing.
+    w.triggers.computer.off_for_sides.insert(1);
+    p.think(&w, 1, &mut turns);
+    assert_eq!(p.serving_of(0).cloned(), goal);
+    assert!(p.fighting.retreating(0));
+    w.triggers.computer.off_for_sides.clear();
+    let id = w.organizations[0].id;
+    w.triggers.computer.off_for_things.insert(id);
+    p.think(&w, 1, &mut turns);
+    w.triggers.computer.off_for_things.clear();
+    p.think(&w, 1, &mut turns);
+    assert_eq!(p.serving_of(0), None);
+    assert!(!p.fighting.retreating(0));
+}
+
 #[test]
 fn a_marked_regiment_made_up_on_an_attack_goal_is_only_unmarked() {
     let (mut w, mut p, ours) = losing_fight(mood());
@@ -7510,6 +7609,30 @@ fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
             assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
         }
     }
+}
+
+// computer-players#thing-control-off
+#[test]
+fn a_recover_order_held_for_a_unit_switched_off_is_dropped() {
+    let ours = 1;
+    let mut w = hurt(1.0);
+    let mut p = planner(vec![locks_on_there()]);
+    let mut goal = fight(0, true, 200.0, &w);
+    let Work::Force { strength, .. } = &mut goal.work else {
+        unreachable!()
+    };
+    strength.target = strength_of(&w, ours);
+    strength.enough = strength.target;
+    attacks_made_up(&mut p, &mut w, goal, &[ours], true);
+    heal(&mut w, ours, 0.2);
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.holds(ours));
+    let id = w.organizations[ours].id;
+    w.triggers.computer.off_for_things.insert(id);
+    let orders = p.thought(&w, 1);
+    let ordered = orders.iter().any(|c| c.organization() == Some(ours));
+    assert!(!ordered, "{orders:?}");
+    assert!(!p.fighting.holds(ours));
 }
 
 /// What the organization at `r` counts for in a fight.
@@ -8325,8 +8448,12 @@ fn a_building_asked_for_is_packed_or_given_whichever_is_worth_more() {
 fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
     use crate::denizens::tests::{HALL, MILL};
     use crate::militia::tests::{enemy, garrison};
-    let sallies = |bombarded: bool, foe_worth: f32, on: bool| {
+    let sallies_when = |bombarded: bool, foe_worth: f32, on: bool, off: bool| {
         let mut w = garrison(4);
+        if off {
+            let id = w.buildings[HALL].id;
+            w.triggers.computer.off_for_things.insert(id);
+        }
         let foe = enemy(&mut w, 25.0);
         for (unit, worth) in [("guard", 50.0), ("pike", 50.0), ("soldier", foe_worth)] {
             rate(&mut w, unit, worth);
@@ -8347,6 +8474,7 @@ fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
         orders.retain(|o| matches!(o, Command::Sally { .. }));
         orders
     };
+    let sallies = |bombarded, foe_worth, on| sallies_when(bombarded, foe_worth, on, false);
     let turned = |on| vec![Command::Sally { building: HALL, on }];
     // Six denizens at 50 are worth 300.
     assert_eq!(sallies(true, 200.0, false), turned(true));
@@ -8355,6 +8483,8 @@ fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
     assert_eq!(sallies(true, 400.0, true), turned(false));
     assert_eq!(sallies(false, 200.0, false), []);
     assert_eq!(sallies(false, 200.0, true), turned(false));
+    // Not with computer control off for it (computer-players#thing-control-off).
+    assert_eq!(sallies_when(true, 200.0, false, true), []);
 }
 
 /// [`crate::markers::tests::settlers`], whose builder builds centres on
