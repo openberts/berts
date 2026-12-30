@@ -499,7 +499,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
             if !lone {
                 out.push(One {
                     template: &o.template,
-                    unpacks,
+                    unpacks: None,
                     at: Some(world.centre(r)),
                     mobile: true,
                     reach: 0.0,
@@ -508,9 +508,10 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                     own: vec![piece],
                 });
             }
+            // Only an organization of one truck unpacks, so it's this one.
             for u in survivors {
                 out.push(One {
-                    unpacks: unpacks.filter(|_| lone),
+                    unpacks,
                     ..unit(world, u)
                 });
             }

@@ -78,14 +78,11 @@ impl Offer<'_> {
         let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
         let mut things = Vec::new();
         if !o.lone() {
-            things.push(weighed(&o.template, unpacks, true));
+            things.push(weighed(&o.template, None, true));
         }
+        // Only an organization of one truck unpacks, so it's this one.
         for m in &o.members {
-            things.push(weighed(
-                &m.template,
-                unpacks.filter(|_| o.lone()),
-                m.speed > 0.0,
-            ));
+            things.push(weighed(&m.template, unpacks, m.speed > 0.0));
         }
         liking::worth(ego, picture, picture.player, parts, &things)
     }
@@ -1332,12 +1329,10 @@ mod tests {
         ego
     }
 
-    /// What `p` makes of recruiting `organization` at building 0.
-    fn weighed(p: &mut Planner, w: &World, organization: &tgmap::Organization) -> f32 {
-        let ego = p.held_ego();
-        let picture = super::Picture::new(w, 1, &mut Vec::new());
+    /// `organization` as building 0 offers it.
+    fn offer<'w>(w: &World, organization: &'w tgmap::Organization) -> Offer<'w> {
         let template = &organization.template;
-        let offer = Offer {
+        Offer {
             building: 0,
             template,
             cost: w.cost(0, organization),
@@ -1345,9 +1340,15 @@ mod tests {
             organization: std::borrow::Cow::Borrowed(organization),
             carried: super::Carried::Out,
             command: testing::commission(0, template.as_str()),
-        };
-        let asked = Asked::Specific(template);
-        super::candidate(p, &ego, &picture, &offer, &asked, 0.0)
+        }
+    }
+
+    /// What `p` makes of recruiting `organization` at building 0.
+    fn weighed(p: &mut Planner, w: &World, organization: &tgmap::Organization) -> f32 {
+        let ego = p.held_ego();
+        let picture = super::Picture::new(w, 1, &mut Vec::new());
+        let asked = Asked::Specific(&organization.template);
+        super::candidate(p, &ego, &picture, &offer(w, organization), &asked, 0.0)
     }
 
     // computer-players#spot-rings
@@ -1455,6 +1456,42 @@ mod tests {
         w.rules.packing.insert("house".into(), testing::packs());
         assert_eq!(owned(&w, Some("truck"), None), 2);
         assert_eq!(owned(&w, None, Some("hq")), 1);
+    }
+
+    // computer-players#thing-worth
+    #[test]
+    fn a_regiments_truck_or_what_it_unpacks_into_counts_once() {
+        let ego = mood();
+        let parts = super::liking::Parts::ECONOMIC;
+        // What a truck bringing 12 money is worth in a regiment and alone,
+        // to recruit and once owned, unpacking into a depot bringing `depot`.
+        let worths = |depot: f32| {
+            ["regiment_hq", "truck"].map(|template| {
+                let mut w = testing::economy();
+                let brings = tgdata::Economy {
+                    production: testing::amounts(&[("money", depot)]),
+                    ..Default::default()
+                };
+                w.rules.economies.insert("depot".into(), brings);
+                let mut hq = testing::truck();
+                hq.template = template.into();
+                hq.owner = 1;
+                hq.place([30.0, 30.0], [0.0, 1.0]);
+                let r = w.add_organization(&hq);
+                let picture = super::Picture::new(&w, 1, &mut Vec::new());
+                let owned = super::liking::things(&picture, crate::Piece::Organization(r));
+                let owned = super::liking::worth(&ego, &picture, 1, parts, &owned);
+                (offer(&w, &hq).worth(&ego, &picture, parts), owned)
+            })
+        };
+        let [poor, even, rich] = [0.0, 12.0, 50.0].map(worths);
+        for [regiment, lone] in [poor, even, rich] {
+            assert_eq!(regiment, lone);
+            assert_eq!(regiment.0, regiment.1);
+        }
+        // The better of the two, whichever that is.
+        assert!(poor[0].0 > 0.0);
+        assert!(rich[0].0 > poor[0].0);
     }
 
     // computer-players#owned-count
