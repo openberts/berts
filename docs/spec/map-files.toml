@@ -1,0 +1,102 @@
+subject = "Map files"
+summary = '''Which map files the game accepts and which it refuses: the archive, its sections, the versions of what's in them, and whether a map has been verified. Layouts are in `docs/formats/` in the public repo, whose field names are used here. What the values in a map mean is in [saved state](saved-state.toml), and what only a saved game holds in [saved games](saved-games.toml).'''
+checked = ["aa", "k2"]
+intro = '''"Refused" means the whole map fails to load.'''
+
+[[topic]]
+title = "The archive"
+
+[[topic.rule]]
+id = "archive-versions"
+tags = ["code", "data"]
+text = '''An archive of version 0, 1 or 2 is read, and a newer one is refused. Every AA map is version 2, as are Kohan II's but for 12 of the old ones in `Maps/Archived`, which are version 0. No shipped map is version 1.'''
+
+[[topic.rule]]
+id = "archive-refused"
+tags = ["code"]
+text = '''A file is refused if it doesn't start with `TGCK`, or if any section has no name, has the name of another (ignoring case), or has data lying outside the file.'''
+
+[[topic.rule]]
+id = "section-flags"
+tags = ["code", "data"]
+text = '''Of a section's flags only the one for compression counts. The other bits, and the word after them, are ignored; in shipped files they hold leftover bytes.'''
+
+[[topic]]
+title = "Sections"
+
+[[topic.rule]]
+id = "sections-by-name"
+tags = ["code"]
+text = '''Sections are found by name, ignoring case, so their order means nothing. One the game doesn't know is never looked at and does no harm.'''
+
+[[topic.rule]]
+id = "sections-required"
+tags = ["code"]
+text = '''
+A map is refused if it lacks any of these: `MAP`, `MAP_HEADER`, `GWORLD`, `RULES`, `TERRAIN`, `HEIGHT_MAP`, `IDMGR`, `KINGDOMS`, `TEAMS`, `TRIGGERS`, `OBJECTIVES`, `RESTRICTION_GROUPS`, `DENIZEN_GROUPS`, `UPDATABLES`, `MISC_DATA`.
+
+These may be missing:
+- `MOUNTAIN_HEIGHT_MAP`: there is no mountain height anywhere;
+- `SUN`: the map has the sun a new map has;
+- `METAGAME`: only the World War II campaign's map has one, and it's looked for only there;
+- `DYNAMIC_THINGS`, `USED_REQUIRED_OBJECTS`, `STATIC_THINGS`, or the `_INDEX` section that goes with any of them: the things it would hold aren't on the map;
+- `MAPSTRINGS`: the map's own text isn't there to look up. A saved game never has one ([saved games](saved-games.toml)).
+
+That's for the world versions of AA's maps and of Kohan II's outside `Maps/Archived` (21 and up). An older map needs only the sections its version had.
+'''
+
+[[topic]]
+title = "Versions"
+
+[[topic.rule]]
+id = "versions-accepted"
+tags = ["code"]
+text = '''Every versioned record in a map is accepted from version 0 up to the newest the game knows, and the map is refused if one is newer. So both games still read maps far older than most they ship.'''
+
+[[topic.rule]]
+id = "versions-by-game"
+tags = ["code"]
+text = '''
+The newest version known is the same in both games for every record but three, where Kohan II's is one higher:
+- `actor`: 14 in AA, 15 in Kohan II, which adds the trailer's last two fields ([summoned-by](saved-state.toml#summoned-by), [actor-relations](saved-state.toml#actor-relations));
+- a kingdom: 20 in AA, 21 in Kohan II, which adds a flag byte;
+- `structure`: 13 in AA, 14 in Kohan II, which adds an optional template id (a flag byte, then the string if it's set).
+
+So AA refuses a map with any of the three at Kohan II's newest.
+'''
+
+[[topic.rule]]
+id = "versions-shipped"
+tags = ["data"]
+text = '''
+World versions in the shipped maps:
+- AA's 81 maps: 21 and 24 to 28, with header versions 4, 6 and 7;
+- Kohan II's 37 maps for skirmishes, the campaign and the tutorial: 25, 26 and 28, with header version 7;
+- the 87 maps in Kohan II's `Maps/Archived`, saved while it was being made: 4 to 19, with header versions 0 to 2.
+'''
+
+[[topic]]
+title = "Verified maps and matches"
+
+[[topic.rule]]
+id = "verification"
+tags = ["code"]
+text = '''`verification` says whether the map has been checked: 0 not yet, 1 repaired, 2 verified. Saving from the editor repairs the map and then checks it, and stores how far that got. A match won't start on a map below 2: it fails with the message `start_mission_map_not_verified` ("Map is not verified"). Loading such a map only gives a warning (`map_load_not_verified`).'''
+
+[[topic.rule]]
+id = "match-progress"
+tags = ["code"]
+text = '''`match_progress` is 0 before a match has started, 1 while it runs, set as it starts, and 2 once it's over. Loaded at 0, scenery that can be knocked down stands again, whatever state it was saved in ([knocked-down-saved](scenery.toml#knocked-down-saved)).'''
+
+[[topic]]
+title = "Kinds of thing"
+
+[[topic.rule]]
+id = "thing-classes"
+tags = ["code", "data"]
+text = '''A thing's `class_id`: 1 a bare thing, whose record is its head alone; 2 plain scenery; 3 an actor; 4 a kingdom; 5 a team; 6 an area; 7 a camera; 8 a group; 9 scenery that can be knocked down. Kingdoms and teams are only ever in sections of their own, never among the map's other things. No shipped map has a bare thing.'''
+
+[[open]]
+q = '''Whether a `file_check` other than 0 stored in a map makes any difference. The game works one out from the map's file when it launches a match.'''
+by = "analysis"
+asked = 2026-12-30

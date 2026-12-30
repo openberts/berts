@@ -307,6 +307,17 @@ tags = ["code", "data"]
 text = '''A parameter's `source` decides where its value comes from; `set` (whether the map author filled it in) makes no difference to the game, which uses the stored value either way. Shipped maps leave `ma_compare` unset at 3, which the game reads as "at least".'''
 
 [[topic.rule]]
+id = "unknown-sources"
+tags = ["code"]
+text = '''
+A map's parameters and elements that the game doesn't recognise, or that have changed since it was saved:
+- A parameter whose source or kind has a name the game doesn't know is kept with no usable source. No value follows it in the file.
+- A parameter with no source at all takes the usual source for its kind. No value follows it either.
+- Three old names are read as newer ones: `mi_actor_data` as `mi_actor_data_named`, `mi_ui_button` as `mi_script_command`, `ma_ui_button` as `ma_script_command`.
+- An element saved with a different number of parameters than its definition has makes the whole map fail to load.
+'''
+
+[[topic.rule]]
 id = "number-parameters"
 tags = ["code"]
 text = '''Numbers (`ma_value` and the like): `mi_int` is the stored whole number, `mi_fixed` the stored decimal, `mi_variable` the current value of the named trigger variable (0 if there's none of that name). Any other source gives 0.'''
