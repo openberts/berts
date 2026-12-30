@@ -17,6 +17,17 @@ tags = ["game", "data"]
 text = '''A widget's `L`, `T`, `R` and `B` are measured within its parent's bounds: a plain number from the parent's left or top edge, `Nr` and `Nb` that far in from its right or bottom edge, `N%` that fraction of its width or height, and `+N` for `R` or `B` that far past `L` or `T`.'''
 
 [[topic.rule]]
+id = "cut-to-parent"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''A widget never reaches outside its parent: whatever its layout puts past any of the parent's four edges is cut off, and a widget wholly outside doesn't show. The cut area is then the widget's area for everything in it, so its children's edges, `Nr`, `Nb` and `N%` included, are measured from the cut edges, and they're cut to them in turn. (`+N` still counts from the widget's own `L` or `T`, before any cut.) Text is the exception: when the top or left of what it's in is cut, as when an item is scrolled partly out of its box, its lines stay where they'd have been uncut, and only what falls outside is lost. It holds for every kind of widget and for the parts of its `[View]`. So a dropdown too wide for the panel around it has its arrow at the panel's edge, as [AA's Difficulty dropdown](campaigns.toml#difficulty-dropdown) does. Only the resource bar's preview (`EconomicImpact`) isn't cut at all.'''
+
+[[topic.rule.example]]
+given = { parent_left = 323, parent_right = 963, widget_L = 0, widget_R = "+652", child_L = 481, child_R = "100%" }
+then = { widget_right = 963, child_left = 804, child_right = 963 }
+note = "AA's Difficulty panel in the mission panel, and the dropdown in it."
+
+[[topic.rule]]
 id = "parent-relative-edges"
 tags = ["game", "data"]
 text = '''So a `b` or `r` value only looks screen-relative when the parent reaches the screen's bottom or right edge, as the control panel does: AA's `ObjectDisplay` at `T = 192b` sits 192 above the control panel's bottom, which is the screen's, at 576; its `GameMiniMap` (`T = 42`) and `ActionButtons` (`T = 108`) count down from the control panel's top at 511.'''
@@ -1027,7 +1038,7 @@ id = "list-box-rows"
 tags = ["code", "game", "data"]
 text = '''
 Rows are `item_height` tall with no gap, the first starting `vertical_item_offset` below the list's top (20 and 10 in the shared lists). How many fit depends on `resize_to_fit`:
-- `true` (the default): the list ignores its layout's `B` and makes itself `num_visible_items` rows tall plus the offset above and below. If its parent is too short for that, it's cut to the parent's bottom edge, and then to as many whole rows as that leaves.
+- `true` (the default): the list ignores its layout's `B` and makes itself `num_visible_items` rows tall plus the offset above and below. If its parent is too short for that, it's [cut to the parent's bottom edge](#cut-to-parent), and then to as many whole rows as that leaves.
 - `false`: the list keeps its layout's height, `num_visible_items` is ignored, and the rows that fit are (height − 2 × `vertical_item_offset`) ÷ `item_height`, rounded down.
 
 At least one row always fits. The scroll bar shows only while there are more rows than fit.

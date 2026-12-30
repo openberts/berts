@@ -114,7 +114,7 @@ text = '''On arrival and on choosing a campaign, the first open mission that isn
 id = "difficulty-dropdown"
 tags = ["code", "game", "data"]
 checked = ["aa", "k2"]
-text = '''Beneath the list, a Difficulty dropdown of the game's difficulty levels ([below](#campaign-difficulty)): AA's at 804, 624, 171 by 20, Kohan II's at 716, 483, 119 by 20. It looks and opens as [every dropdown](interface.toml#dropdowns) does, AA's list opening over the Back button.'''
+text = '''Beneath the list, a Difficulty dropdown of the game's difficulty levels ([below](#campaign-difficulty)): AA's at 804, 624, 159 by 20, Kohan II's at 716, 483, 119 by 20. It looks and opens as [every dropdown](interface.toml#dropdowns) does, AA's list opening over the Back button. AA's layout asks for 171, but the panel it's in is wider than the mission panel around that, and is [cut](interface.toml#cut-to-parent) at the mission panel's right edge, 963: the arrow and the list end there.'''
 
 [[topic.rule]]
 id = "play-replay"
