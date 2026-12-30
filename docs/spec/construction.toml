@@ -207,7 +207,11 @@ tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
 text = '''
-A finished settlement centre founds its settlement, and the company that finished it goes in to stay: the one whose unit did the last use of work, unless it already has a home. It drops its orders, walks to the centre and leaves the map there, and that's the end of it. The village doesn't gain workers by it, as its own are there from the start ([denizen-inventory](settlements.toml#denizen-inventory)). Other companies that helped stay out.
+A finished settlement centre founds its settlement, and the company that finished it goes in to stay: the one whose unit did the last use of work, unless it already has a home. It drops its orders and goes in as a company of the centre's own would ([company-goes-back](settlements.toml#company-goes-back)), each unit leaving the map as it gets there, and that's the end of it. The village doesn't gain workers by it, as its own are there from the start ([denizen-inventory](settlements.toml#denizen-inventory)). Other companies that helped stay out.
+- From the moment the centre is finished no player commands the company ([uncommanded-things](selection.toml#uncommanded-things)).
+- Until its last unit is in, it's still a company of its side's: it pays its whole upkeep, uses its unit limit and [keeps its side alive](outcome.toml#what-keeps-side-alive). All of that ends as the last goes in.
+- None of them dies by it ([leaving-without-dying](combat.toml#leaving-without-dying)), so they're nowhere counted or announced as lost. To a trigger's [`actor_is_dead`](triggers.toml#actor-is-dead) each unit is dead once it's in, and the company once the last is.
+- A hero leading it goes back to the pool, as on being [detached](companies.toml#detaching).
 
 A Haroun village grows by itself, so no company finished it, and the pilgrims stay on the map, free to found another.
 '''
