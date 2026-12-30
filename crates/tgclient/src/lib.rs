@@ -1415,6 +1415,7 @@ mod tests {
             portrait: None,
             computer_name: computer.map(Into::into),
             banner: None,
+            technologies: Vec::new(),
         };
         let mut leaders = Leaders(
             HashMap::from([

@@ -1801,6 +1801,8 @@ pub struct Faction {
     /// The group of the templates that are theirs, e.g.
     /// `group_faction_ceyah`.
     pub placement_group_ids: Option<Id>,
+    /// The properties their side holds, comma-separated.
+    pub properties: Option<String>,
 }
 
 /// A computer player's profile: how it plays, and whose side.

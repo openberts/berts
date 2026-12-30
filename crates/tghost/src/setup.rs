@@ -206,7 +206,15 @@ pub fn start(
         let experience = general.map_or(starting, |g| g.experience);
         world.lead(player, experience, faction.experience_max, ops);
     }
-    // A saved game's sides were given theirs as it began.
+    // A saved game's sides were given what these give as it began.
+    if new_match {
+        for player in tgmap::sides(&map.players) {
+            let faction = factions.get(&player.id);
+            for technology in faction.into_iter().flat_map(|f| &f.technologies) {
+                world.gain(player.id, technology.clone());
+            }
+        }
+    }
     let handicaps = match new_match {
         true => side_handicaps(&map.players, &setup.handicaps, &game.handicaps()),
         false => HashMap::new(),
@@ -780,6 +788,7 @@ mod tests {
             portrait: None,
             computer_name: None,
             banner: None,
+            technologies: Vec::new(),
         };
         let nations = HashMap::from([(12, nation("nation_rus")), (13, nation("nation_usa"))]);
         let factions = HashMap::from([(12, faction("chuikov")), (13, faction("modded"))]);
@@ -904,6 +913,7 @@ mod tests {
             portrait: None,
             computer_name: None,
             banner: None,
+            technologies: Vec::new(),
         };
         let nation = |id: &str, factions: &[&str]| Nation {
             id: Id::from(id),
