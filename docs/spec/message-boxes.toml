@@ -72,8 +72,24 @@ text = '''The text area starts a border in from the box's top left and is the bo
 
 [[topic.rule]]
 id = "number-box"
-tags = ["code"]
-text = '''A box with a number field (Give and Request Resources, [team-commands](team-commands.toml)) puts `MessageBoxNumericEditbox` a spacing below the text, centred across the box.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+A box with a number field (Give and Request Resources, [team-commands](team-commands.toml#resource-amount-dialog)) puts `MessageBoxNumericEditbox` a spacing below the text, centred across the box. Its own `L` and `T` aren't used; the field and the two buttons sit within it where the layout puts them, and may reach below it (AA's field is 49 tall in a number box 36 tall).
+
+| In the number box | AA | Kohan II |
+|---|---|---|
+| Field (left, top, width, height) | 137, 0, 169, 49 | 49, 0, 67, 20 |
+| Amount's top left within the field | 11, 9 | 2, 2 |
+| Amount's right limit, from the field's right | 9 | 0 |
+| "-25" button | 78, 0, 55, 41 | 0, 1, 45, 18 |
+| "+25" button | 308, 0, 55, 41 | 119, 1, 45, 18 |
+| Buttons' words: top, at rest | 10 | 2 |
+| Buttons' words: area while held down (left, top, right, bottom) | 7, 12, 0r, 0b | 4, 4, 2r, 2b |
+
+- The amount is [placed as in any edit box](interface.toml#edit-box-text-place), from the top of its area. AA's field looks right because its picture's frame fills only the upper part of the 49.
+- The buttons' words are centred across the whole button at rest, their line starting at that top. [Held down](interface.toml#pressed-client), they're centred across the pressed area: in AA they move 2 down and 3.5 right (3 pixels at 1024 by 768), in Kohan II 2 down and 1 right.
+'''
 
 [[topic.rule]]
 id = "centred"
