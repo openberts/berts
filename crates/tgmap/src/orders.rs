@@ -514,6 +514,40 @@ pub fn put_joining(mind: &mut Mind, ship: u32, home: bool) -> bool {
     true
 }
 
+/// The thing id of the building a company whose `mind` this is goes into
+/// for good, if it does ([construction#settlers-on-the-way]).
+///
+/// [construction#settlers-on-the-way]: ../../../docs/spec/construction.toml
+pub(crate) fn settling(mind: &Mind) -> Option<u32> {
+    let Mind::Organization(OrganizationMind {
+        base: Some(base),
+        rest: Some(rest),
+        ..
+    }) = mind
+    else {
+        return None;
+    };
+    let joining = rest.join_activity == ACTIVE && rest.join_target == base.target;
+    (joining && base.target != 0).then_some(base.target)
+}
+
+/// Sets a company's `mind` going into the building whose thing id is `home`
+/// for good, on top of what else it does; false, with nothing changed, for
+/// a mind with no company's states.
+pub fn put_settling(mind: &mut Mind, home: u32) -> bool {
+    let Mind::Organization(OrganizationMind {
+        base: Some(base),
+        rest: Some(rest),
+        ..
+    }) = mind
+    else {
+        return false;
+    };
+    base.target = home;
+    (rest.join_activity, rest.join_target) = (ACTIVE, home);
+    true
+}
+
 /// Whether `unit`'s mind is new enough to keep `carried` as its state.
 fn unit_state_fits(unit: &ElementMind, carried: &Carried) -> bool {
     let mut rest = match &unit.rest {
@@ -855,6 +889,17 @@ mod tests {
         (rest.kill_activity, rest.kill_target) = (ACTIVE, 9);
         let read = Orders::of_mind(&Mind::Organization(mind)).unwrap();
         assert_eq!(read.current, Some(Carried::PursueOnto(9)));
+    }
+
+    #[test]
+    fn settlers_name_the_building_they_go_into() {
+        // `construction#settlers-on-the-way`
+        let mut mind = Mind::Organization(OrganizationMind::default());
+        Orders::default().put(&mut mind);
+        assert_eq!(settling(&mind), None);
+        assert!(put_settling(&mut mind, 7));
+        assert_eq!(settling(&mind), Some(7));
+        assert!(!put_settling(&mut unit_mind(), 7));
     }
 
     fn unit_mind() -> Mind {

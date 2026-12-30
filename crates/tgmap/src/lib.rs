@@ -33,7 +33,7 @@ pub use buildings::Building;
 pub use cameras::Camera;
 pub use ground::{Ground, Tilt};
 pub use obstacle::Obstacle;
-pub use orders::{Carried, Orders, put_joining, put_unloading};
+pub use orders::{Carried, Orders, put_joining, put_settling, put_unloading};
 pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
@@ -147,6 +147,9 @@ pub struct Map {
     /// For a saved game, what each organization and lone unit was ordered
     /// to do, by thing id.
     pub orders: HashMap<u32, Orders>,
+    /// For a saved game, the building each company going inside one for
+    /// good goes into, both by thing id.
+    pub settling: HashMap<u32, u32>,
     /// For a saved game, what each organization and unit was in the
     /// middle of beyond its orders, by thing id.
     pub underway: HashMap<u32, Underway>,
@@ -582,6 +585,9 @@ impl Map {
             made.orders = (made.things.iter())
                 .filter_map(|t| Some((t.head.id, Orders::of(t)?)))
                 .collect();
+            made.settling = (made.things.iter())
+                .filter_map(|t| Some((t.head.id, orders::settling(t.actor()?.mind()?)?)))
+                .collect();
             made.underway = (made.things.iter())
                 .flat_map(|t| std::iter::once(t).chain(t.members()))
                 .filter_map(|t| Some((t.head.id, Underway::of(t)?)))
@@ -883,6 +889,7 @@ impl Map {
             lairs: HashMap::new(),
             generals: HashMap::new(),
             orders: HashMap::new(),
+            settling: HashMap::new(),
             underway: HashMap::new(),
         })
     }

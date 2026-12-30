@@ -607,6 +607,9 @@ impl Saving<'_> {
                 world.saved_leader_position(r),
                 world.time,
             );
+            if let Some(home) = world.settling_in(r) {
+                tgmap::put_settling(mind, home);
+            }
         }
         let units: HashMap<u32, usize> =
             (o.units.iter()).map(|&u| (world.units[u].id, u)).collect();

@@ -94,7 +94,10 @@ impl World {
     }
 
     /// Has the building at `b` start becoming one of `template`, for which
-    /// its owner `paid`.
+    /// its owner `paid`, which triggers hear as construction begun
+    /// ([triggers#kingdom-begins-construction]).
+    ///
+    /// [triggers#kingdom-begins-construction]: ../../../docs/spec/triggers.toml
     pub(crate) fn start_upgrade(&mut self, b: usize, template: Id, paid: f32) {
         let Some(health) = self.made_from(&template).map(|made| made.fighter.health) else {
             return;
@@ -105,14 +108,16 @@ impl World {
             building.template,
             building.id
         );
+        let player = building.owner;
         building.upgrading = Some(Upgrading {
-            template,
+            template: template.clone(),
             health,
             paid,
-            by: building.owner,
+            by: player,
         });
         building.health = building.health.min(building.max_health());
-        self.finish_full(b);
+        self.happen(Happening::Begun { player, template });
+        self.finish_full(b, None);
     }
 
     /// What stands for a building or wall piece of `template` once made.
@@ -237,14 +242,14 @@ impl World {
     }
 
     /// Finishes the site or the upgrade at `b` once it's at full health,
-    /// returning whether it did.
-    pub(crate) fn finish_full(&mut self, b: usize) -> bool {
+    /// which `by` brought it to, returning whether it did.
+    pub(crate) fn finish_full(&mut self, b: usize, by: Option<Target>) -> bool {
         let building = &self.buildings[b];
         if building.gone() || building.health < building.max_health() - FULL {
             return false;
         }
         match (building.constructing, &building.upgrading) {
-            (true, _) => self.finish_site(b),
+            (true, _) => self.finish_site(b, by),
             (false, Some(_)) => self.finish_upgrade(b),
             (false, None) => return false,
         }
@@ -259,6 +264,7 @@ pub(crate) mod tests {
     use crate::denizens::tests::{HALL, MILL};
     use crate::structures::tests::building_town;
     use crate::testing::*;
+    use crate::triggers::Happening;
     use crate::{Command, FlareAim, Notice, Piece, Refused, State, Target, World};
 
     /// The town with 500 money, whose hall can become a castle and whose
@@ -391,9 +397,16 @@ pub(crate) mod tests {
             template: "press".into(),
         };
         assert_eq!(w.notices.last(), Some(&poor));
+        // `triggers#kingdom-begins-construction`: heard once it's paid for.
+        let begun = |w: &World| {
+            let press = |h: &&Happening| matches!(h, Happening::Begun { player: 1, template } if template == "press");
+            w.triggers.happened.iter().filter(press).count()
+        };
+        assert_eq!(begun(&w), 0);
         w.set_stockpile(1, 500.0);
         w.apply(1, upgrade(MILL, "press")).unwrap();
         assert_eq!(w.stockpile(1), 400.0);
+        assert_eq!(begun(&w), 1);
     }
 
     #[test]
