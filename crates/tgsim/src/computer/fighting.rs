@@ -620,7 +620,12 @@ fn threat(picture: &Picture, d: &tgdata::sai::DefendPriority, region: usize) -> 
 }
 
 /// A goal for each enemy thing flared for attack, by its allies since it
-/// began or by itself, aimed at the thing where it was last known.
+/// began or by itself, in the region it really stands in
+/// ([computer-players#thing-attack-goal]): units go onto it in sight, and
+/// to the region's centre out of it ([computer-players#planning-moves-only]).
+///
+/// [computer-players#thing-attack-goal]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#planning-moves-only]: ../../../../docs/spec/computer-players.toml
 fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let mut flared: BTreeMap<Piece, Vec<&Heeded>> = BTreeMap::new();
@@ -639,9 +644,12 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
         let known = picture.known.iter().find(|k| k.piece == piece);
         let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece, Parts::TARGET));
-        let to = known.map_or(flares[0].at, |k| k.at);
-        let Some(region) = picture.region(to) else {
+        let Some(region) = picture.region(world.middle(piece)) else {
             continue;
+        };
+        let (to, approach) = match known.is_some_and(|k| k.seen) {
+            true => (world.middle(piece), Approach::Onto(piece)),
+            false => (picture.centre(region), Approach::Move),
         };
         out.push(Goal {
             key: Key::AttackThing(piece),
@@ -652,7 +660,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 to,
                 attack: true,
                 walled: walled(world, piece),
-                approach: Approach::Attack,
+                approach,
                 strength: wanted(ego, picture, region, true, true, walls(ego, world, piece)),
             },
         });

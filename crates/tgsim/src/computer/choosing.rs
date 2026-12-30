@@ -120,7 +120,10 @@ pub(super) struct Recall {
 ///
 /// [computer-players#recover-while-reacting]: ../../../../docs/spec/computer-players.toml
 pub(super) fn recalls(planner: &Planner, picture: &Picture, looking: &HashSet<Key>) -> Vec<Recall> {
-    let (goals, stored) = planner.settled().iter().cloned().unzip();
+    let (mut goals, stored): (Vec<Goal>, _) = planner.settled().iter().cloned().unzip();
+    for goal in &mut goals {
+        follow(picture, goal);
+    }
     let mut board = Board::new(planner, picture, goals);
     // Losses are measured from what the plan stored, and with the strength
     // it left.
@@ -146,6 +149,48 @@ pub(super) fn recalls(planner: &Planner, picture: &Picture, looking: &HashSet<Ke
             })
         })
         .collect()
+}
+
+/// Puts `goal`, if it's a fight over a thing still there, in the region the
+/// thing stands in now ([computer-players#goal-places]).
+///
+/// [computer-players#goal-places]: ../../../../docs/spec/computer-players.toml
+fn follow(picture: &Picture, goal: &mut Goal) {
+    if let (Key::AttackThing(piece) | Key::DefendThing(piece), Work::Force { region, .. }) =
+        (&goal.key, &mut goal.work)
+        && !gone(picture.world, *piece)
+        && let Some(now) = picture.region(picture.world.middle(*piece))
+    {
+        *region = now;
+    }
+}
+
+/// Whether `piece` no longer exists: one unpacked into its building does.
+fn gone(world: &World, piece: Piece) -> bool {
+    match piece {
+        Piece::Organization(r) => world.gone_for_good(r),
+        Piece::Building(b) => world.buildings[b].gone(),
+    }
+}
+
+/// The point the units of an attack goal in `region` come at, `None` for one
+/// on a thing that's gone ([computer-players#attack-congruency],
+/// [computer-players#congruency-scope]).
+///
+/// [computer-players#attack-congruency]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#congruency-scope]: ../../../../docs/spec/computer-players.toml
+fn target_point(
+    picture: &Picture,
+    key: &Key,
+    approach: Approach,
+    region: usize,
+) -> Option<[f32; 2]> {
+    let world = picture.world;
+    match (key, approach) {
+        (&Key::AttackThing(piece), _) => (!gone(world, piece)).then(|| world.middle(piece)),
+        (_, Approach::Onto(piece)) if !gone(world, piece) => Some(world.middle(piece)),
+        _ => Some(picture.centre(region)),
+    }
 }
 
 /// What each of `goals` is worth as a think starts.
@@ -392,11 +437,6 @@ impl<'a> Board<'a> {
         let (planner, picture) = (self.planner, self.picture);
         let mut counted = vec![0.0; self.goals.len()];
         let mut off = counted.clone();
-        // One unpacked into its building is still there.
-        let gone = |piece| match piece {
-            Piece::Organization(r) => picture.world.gone_for_good(r),
-            Piece::Building(b) => picture.world.buildings[b].gone(),
-        };
         let mut idle: BTreeMap<&Key, f32> = BTreeMap::new();
         for &m in &self.all {
             if let Some(key) = planner.served(m)
@@ -417,7 +457,9 @@ impl<'a> Board<'a> {
                         }
                     }
                 }
-                Key::AttackThing(piece) | Key::DefendThing(piece) if !gone(piece) => {
+                Key::AttackThing(piece) | Key::DefendThing(piece)
+                    if !gone(picture.world, piece) =>
+                {
                     let Some(from) = planner.fighting.made_in(key) else {
                         continue;
                     };
@@ -654,7 +696,8 @@ impl<'a> Board<'a> {
                 strength,
                 attack,
                 walled,
-                to,
+                region,
+                approach,
                 ..
             } => {
                 // An attack with no units holds the bonus in full, which
@@ -665,10 +708,10 @@ impl<'a> Board<'a> {
                     true => ego.goal_engine.offensive_cv.no_primary_supply_bonus,
                     false => 0.0,
                 };
-                let congruency = match attack {
-                    true => self.congruency(set, *to),
-                    false => 1.0,
-                };
+                let congruency = (attack
+                    .then(|| target_point(self.picture, &goal.key, *approach, *region)))
+                .flatten()
+                .map_or(1.0, |to| self.congruency(set, to));
                 let curve = strength.factor(on, self.mix(set, *walled));
                 self.liked(
                     g,
@@ -1843,9 +1886,7 @@ pub(super) fn unit_orders(
                     grouped || guard.is_some_and(|g| g.of.is_none() && near(g))
                 }
                 Approach::GuardPiece(piece) => grouped || guard.and_then(|g| g.of) == Some(piece),
-                Approach::Attack | Approach::Move => {
-                    crate::within(world.destination(r), *to, STILL_HEADED)
-                }
+                Approach::Move => crate::within(world.destination(r), *to, STILL_HEADED),
             };
             (!(headed && served)).then_some(order)
         }

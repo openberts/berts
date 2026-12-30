@@ -26,9 +26,8 @@ pub(super) struct Heeded {
     pub asks: Asks,
     /// The thing it's on, if any.
     pub on: Option<Piece>,
-    /// Where it is: on the thing it's on while its side sees the flare,
-    /// else where it was placed.
-    pub at: [f32; 2],
+    /// The region it's in: with the thing it's on while its side sees the
+    /// flare, else where it was placed.
     pub region: Option<usize>,
     pub priority: f32,
     /// Whether it adds to the others on a goal rather than only the
@@ -156,7 +155,6 @@ pub(super) fn heeded(
         out.push(Heeded {
             asks,
             on: world.flare_anchor(flare),
-            at,
             region: picture.region(at),
             priority: match flare.scripted {
                 true => world.rules.trigger_flare_priority,
@@ -422,7 +420,6 @@ fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
             Heeded {
                 asks: f.asks,
                 on: f.on,
-                at,
                 region: picture.region(at),
                 priority: f.priority,
                 additive: f.additive,
@@ -592,7 +589,6 @@ mod tests {
         let heeded = |priority, additive| Heeded {
             asks: Asks::Attack,
             on: None,
-            at: [0.0; 2],
             region: None,
             priority,
             additive,

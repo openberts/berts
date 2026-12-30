@@ -1474,10 +1474,7 @@ fn fight(region: usize, attack: bool, priority: f32, w: &World) -> super::planne
             to: w.regions.regions[region].centre,
             attack,
             walled: false,
-            approach: match attack {
-                true => super::planner::Approach::Attack,
-                false => super::planner::Approach::Move,
-            },
+            approach: super::planner::Approach::Move,
             strength: Wanted {
                 target: 1.0,
                 enough: 1.0,
@@ -1521,10 +1518,8 @@ fn fight_worth(
     }
     let mut ego = ego.clone();
     ego.goal_engine.travel_time.travel_time_exponent = 0.0;
-    let mut goal = fight(0, attack, 1000.0, w);
-    if let super::planner::Work::Force { to, .. } = &mut goal.work {
-        *to = [side / 2.0, side / 2.0];
-    }
+    Arc::make_mut(&mut w.regions).regions[0].centre = [side / 2.0, side / 2.0];
+    let goal = fight(0, attack, 1000.0, w);
     let p = planner(vec![ego]);
     let mut memory = Vec::new();
     let picture = super::picture::Picture::new(w, 1, &mut memory);
@@ -1593,19 +1588,19 @@ fn a_goals_own_strength_counts_for_more_the_more_mixed_its_units_are() {
             let u = w.organizations[r].units[0];
             w.units[u].health *= share.max(1e-6);
         }
+        // All from one side.
+        let far = [w.pathing.size() * 50.0, w.units[0].position[1]];
+        Arc::make_mut(&mut w.regions).regions[0].centre = far;
         let mut goal = fight(0, walled, 1.0, &w);
         let Work::Force {
             strength,
             walled: at_walls,
-            to,
             ..
         } = &mut goal.work
         else {
             unreachable!()
         };
         *at_walls = walled;
-        // All from one side.
-        *to = [w.pathing.size() * 50.0, w.units[0].position[1]];
         *strength = Wanted {
             target: 100.0 * most,
             enough: 200.0 * most,
@@ -2754,7 +2749,6 @@ fn a_flared_thing_is_guarded_where_theres_nothing_to_defend() {
                 .map(|&(on, priority, internal)| super::flares::Heeded {
                     asks: super::flares::Asks::Defend,
                     on,
-                    at: on.map_or(place, |on| w.middle(on)),
                     region: picture.region(place),
                     priority,
                     additive: false,
@@ -2996,19 +2990,135 @@ fn it_attacks_an_enemy_its_ally_flares() {
     rated_halves(&mut w);
     let mut ego = mood();
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
-    let attack = Command::Attack {
+    let enemy = Piece::Organization(1);
+    let onto = Command::MoveOnto {
         organization: 0,
-        to: w.centre(1),
-        facing: None,
+        piece: enemy,
     };
+    let serves_it = |p: &Planner| p.serving_of(0) == Some(&Key::AttackThing(enemy));
     // Unasked, it only attacks the region the enemy's in.
-    let unasked = planner(vec![ego.clone()]).thought(&w, 1);
-    assert!(!unasked.contains(&attack), "{unasked:?}");
+    let mut p = planner(vec![ego.clone()]);
+    p.thought(&w, 1);
+    assert!(!serves_it(&p));
     let mut p = planner(vec![ego]);
     let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
     w.apply(3, flare("team_attack", Some(1), on)).unwrap();
     let orders = p.thought(&w, 1);
-    assert!(orders.contains(&attack), "{orders:?}");
+    assert!(serves_it(&p));
+    assert!(orders.contains(&onto), "{orders:?}");
+    let attacks = |o: &Command| matches!(o, Command::Attack { .. });
+    assert!(!orders.iter().any(attacks), "{orders:?}");
+}
+
+// computer-players#planning-moves-only
+// computer-players#goal-places
+#[test]
+fn a_flared_thing_is_gone_onto_in_sight_and_to_its_region_out_of_it() {
+    use super::planner::Approach;
+    // Flared in the second strip, and now in the third.
+    let mut w = strips(&[1, 2], &[(0, 5.0), (2, 9.0)]);
+    let wide = w.pathing.size() / 4.0;
+    w.add_buildings(&[testing::building(90, 2, [wide * 3.5, 20.0])]);
+    let aim = |piece: Piece, seen: Option<bool>| {
+        let mut picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        let flared_at = [wide * 1.5, 5.0];
+        picture.known = (seen.iter())
+            .map(|&seen| super::picture::Known {
+                piece,
+                at: w.middle(piece),
+                seen,
+            })
+            .collect();
+        let mut p = planner(vec![mood()]);
+        p.flares.put_heeded(vec![super::flares::Heeded {
+            asks: super::flares::Asks::Attack,
+            on: Some(piece),
+            region: picture.region(flared_at),
+            priority: 1.0,
+            additive: false,
+            own_goal: true,
+            internal: false,
+        }]);
+        let goals = super::fighting::goals(&mut p, &picture);
+        let goal = goals.into_iter().find(|g| g.key == Key::AttackThing(piece));
+        match goal.unwrap().work {
+            Work::Force {
+                region,
+                to,
+                approach,
+                ..
+            } => (region, to, approach),
+            work => panic!("{work:?}"),
+        }
+    };
+    let centre = |g: usize| w.regions.regions[g].centre;
+    let [enemy, house] = [Piece::Organization(1), Piece::Building(0)];
+    let onto = (2, w.centre(1), Approach::Onto(enemy));
+    assert_eq!(aim(enemy, Some(true)), onto);
+    assert_eq!(aim(enemy, None), (2, centre(2), Approach::Move));
+    assert_eq!(aim(house, Some(false)), (3, centre(3), Approach::Move));
+}
+
+// computer-players#attack-congruency
+// computer-players#congruency-scope
+#[test]
+fn an_attack_on_a_thing_is_weighed_towards_where_it_stands_now() {
+    let mut w = strips(&[1, 1, 2], &[(0, 40.0), (2, 40.0), (3, 40.0)]);
+    let enemy = Piece::Organization(2);
+    let mut ego = mood();
+    ego.goal_engine.travel_time.travel_time_exponent = 0.0;
+    let p = planner(vec![ego]);
+    // The goals stay as made while the enemy stood past them both.
+    let on = |key: Key| {
+        let mut goal = fight(3, true, 1000.0, &w);
+        if let Work::Force { approach, .. } = &mut goal.work {
+            *approach = super::planner::Approach::Onto(enemy);
+        }
+        Goal { key, ..goal }
+    };
+    let goals = [on(Key::AttackThing(enemy)), on(Key::Attack(3))];
+    let worths = |w: &World| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let set = [0, 1].map(Member::Organization);
+        goals
+            .clone()
+            .map(|goal| super::choosing::worth_with(&p, &picture, vec![goal], 0, &set).round())
+    };
+    assert_eq!(worths(&w), [1000.0, 1000.0]);
+    // Between them, they'd come at it from opposite sides.
+    let [a, b] = [0, 1].map(|r| w.centre(r));
+    testing::shift(&mut w, 2, [(a[0] + b[0]) / 2.0, a[1]]);
+    assert_eq!(worths(&w), [600.0, 600.0]);
+    // Dead, it's nowhere to come at, but its region still is.
+    w.units[2].died = Some(0.0);
+    w.units[0].position[1] = w.regions.regions[3].centre[1];
+    let [thing, region] = worths(&w);
+    assert_eq!(thing, 1000.0);
+    assert!(region > 990.0, "{region}");
+}
+
+// computer-players#goal-places
+#[test]
+fn a_goal_on_a_thing_looked_at_between_plans_is_where_the_thing_has_gone() {
+    let mut w = strips(&[1, 2], &[(0, 5.0), (1, 5.0)]);
+    let goal = on_the_enemy(1000.0, &w);
+    let key = goal.key.clone();
+    let mut p = serving(&[0], key.clone());
+    chooses(&mut p, &w, vec![goal]);
+    p.carry(key.clone());
+    p.refresh_strength(&w, 1);
+    let from = |w: &World| {
+        let picture = p.picture_between(w, 1).unwrap();
+        let recalls = super::choosing::recalls(&p, &picture, &[key.clone()].into());
+        recalls[0].from
+    };
+    let centre = |g: usize| Some(w.regions.regions[g].centre);
+    let (first, then) = (centre(1), centre(3));
+    assert_eq!(from(&w), first);
+    let last = w.pathing.size() * 0.875;
+    testing::shift(&mut w, 1, [last, 5.0]);
+    assert_eq!(from(&w), then);
 }
 
 #[test]
@@ -4347,7 +4457,7 @@ fn an_attack_with_no_value_leaves_those_near_it_to_gain_units() {
             to: w.centre(1),
             attack: true,
             walled: false,
-            approach: super::planner::Approach::Attack,
+            approach: super::planner::Approach::Move,
             strength: super::fighting::wanted(
                 &mood(),
                 &super::picture::Picture::new(&w, 1, &mut Vec::new()),
@@ -6727,7 +6837,7 @@ fn locks_on_there() -> Ego {
 
 fn sent(orders: &[Command], r: usize) -> bool {
     (orders.iter()).any(|o| {
-        let to_region = matches!(o, Command::Attack { .. } | Command::Move { .. });
+        let to_region = matches!(o, Command::Move { .. });
         to_region && o.organization() == Some(r)
     })
 }
@@ -7241,7 +7351,7 @@ fn recover_orders_given_between_plans_go_out_ahead_of_the_next_plans() {
         attacks_made_up(&mut p, &mut w, goal, &[ours], true);
         // It's on its way already, which the held orders would end.
         let to = w.regions.regions[0].centre;
-        let attack = Command::Attack {
+        let attack = Command::Move {
             organization: ours,
             to,
             facing: None,
