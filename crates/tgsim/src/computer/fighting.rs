@@ -155,6 +155,14 @@ impl Memory {
         self.told.retain(|r, _| organizations.contains(r));
     }
 
+    /// Forgets all it had for the organizations that are `off`, the recover
+    /// orders waiting for them included.
+    pub fn let_go(&mut self, off: impl Fn(usize) -> bool) {
+        self.told.retain(|&r, _| !off(r));
+        self.recovering_at.retain(|&r, _| !off(r));
+        self.held.retain(|c| !c.organization().is_some_and(&off));
+    }
+
     /// Forgets the goals looking between plans that are no more: a region's
     /// lasts the match, a truck's as long as it does, and one on a thing
     /// while it's among `goals`.
@@ -1257,7 +1265,8 @@ fn sallies(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
     let mut orders = Vec::new();
     for s in 0..world.settlements.len() {
         let centre = (world.centre_of(s))
-            .filter(|&b| world.buildings[b].owner == player && world.offers_sally(b));
+            .filter(|&b| world.buildings[b].owner == player && world.computer_may_use(b))
+            .filter(|&b| world.offers_sally(b));
         let Some(b) = centre else {
             continue;
         };

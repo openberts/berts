@@ -540,22 +540,33 @@ impl World {
     /// Whether a computer player may give orders to the organization at
     /// this index into [`World::organizations`].
     pub fn computer_may_order(&self, organization: usize) -> bool {
-        let r = &self.organizations[organization];
-        let off = &self.triggers.computer.off_for_things;
-        // A lone unit can be named by its own id.
-        let lone = match &r.units[..] {
-            [u] if self.lone(organization) => off.contains(&self.units[*u].id),
-            _ => false,
-        };
-        self.computer_may_play(r.owner) && !off.contains(&r.id) && !lone
+        self.computer_may_play(self.organizations[organization].owner)
+            && !self.switched_off(Piece::Organization(organization))
     }
 
     /// Whether a computer player may use the building at this index into
     /// [`World::buildings`].
     pub fn computer_may_use(&self, building: usize) -> bool {
-        let b = &self.buildings[building];
+        self.computer_may_play(self.buildings[building].owner)
+            && !self.switched_off(Piece::Building(building))
+    }
+
+    /// Whether computer control is off for `piece` itself, whatever it is
+    /// for its side.
+    pub(crate) fn switched_off(&self, piece: Piece) -> bool {
         let off = &self.triggers.computer.off_for_things;
-        self.computer_may_play(b.owner) && !off.contains(&b.id)
+        match piece {
+            Piece::Organization(r) => {
+                let organization = &self.organizations[r];
+                // A lone unit can be named by its own id.
+                let lone = match &organization.units[..] {
+                    [u] if self.lone(r) => off.contains(&self.units[*u].id),
+                    _ => false,
+                };
+                off.contains(&organization.id) || lone
+            }
+            Piece::Building(b) => off.contains(&self.buildings[b].id),
+        }
     }
 
     /// Has the regiment's member at `u` drop any order of its own and

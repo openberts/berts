@@ -12,7 +12,7 @@ use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
     giving, heroes, keeping, learning, liking, operations, structures, upgrading,
 };
-use crate::{Command, Piece, Seen, World};
+use crate::{Command, Piece, Seen, Target, World};
 
 /// How near a unit already sent somewhere has to be headed to the place a
 /// goal wants it for the order not to be given again.
@@ -572,6 +572,33 @@ impl Planner {
         self.serving.remove(&m);
     }
 
+    /// Takes each thing with computer control switched off off its goal,
+    /// forgetting what it was having it do
+    /// ([computer-players#thing-control-off]).
+    ///
+    /// [computer-players#thing-control-off]: ../../../../docs/spec/computer-players.toml
+    fn let_go(&mut self, world: &World) {
+        let off = |m: Member| {
+            world.switched_off(match m {
+                Member::Organization(r) => Piece::Organization(r),
+                Member::Building(b) => Piece::Building(b),
+                // A plane is its base's to send.
+                Member::Plane { base, .. } => match base {
+                    Target::Building(b) => Piece::Building(b),
+                    Target::Unit(u) => Piece::Organization(world.units[u].organization),
+                },
+            })
+        };
+        let gone: Vec<(Member, Key)> = self.serving.extract_if(|&m, _| off(m)).collect();
+        for (m, key) in gone {
+            if let Member::Organization(r) = m {
+                let strength = choosing::strength(world, &self.ego().goal_engine.combat, r);
+                self.fights.count(&key, -strength);
+            }
+        }
+        self.fighting.let_go(|r| off(Member::Organization(r)));
+    }
+
     /// Has the organization at `r` go over to goal `key` between plans.
     pub(super) fn go_over(&mut self, world: &World, r: usize, key: Key) {
         let m = Member::Organization(r);
@@ -1032,6 +1059,9 @@ impl ComputerPlayer for Planner {
         if self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }
+        // At every turn, not only when it thinks, so that one switched off
+        // and on again in between is let go too.
+        self.let_go(world);
         // Switched off, its strength is still refreshed with everyone's.
         let every = self.profile.strength_refresh;
         let refreshes = turns.refreshes(world.time, every, self.profile.plan_gap);
