@@ -19,6 +19,9 @@
 //! - `+50` (right and bottom only): that far past the left or top edge;
 //!   `+50%`, that fraction of the parent's width or height past it.
 //!
+//! Whatever that puts past the parent's edges is cut off
+//! ([interface#cut-to-parent]).
+//!
 //! Positions are in pixels of a 1024 by 768 screen.
 //!
 //! A view element's `when` names the states it's drawn in, joined by `+`,
@@ -29,6 +32,8 @@
 //! (`DecalVETiled`) fills its bounds from six images: `corners_texture`,
 //! whose quarters are the four corners, the four `*_border_texture`s, each
 //! repeated along its edge, and `center_texture`, repeated over the rest.
+//!
+//! [interface#cut-to-parent]: ../../../docs/spec/interface.toml
 
 use std::collections::HashSet;
 use std::str::FromStr;
@@ -75,7 +80,7 @@ impl Widget {
         (said("ToolTip_name"), said("tooltip"))
     }
 
-    /// Its bounds, given its parent's.
+    /// Its bounds, given its parent's, and cut to them.
     pub fn bounds(&self, parent: Rect) -> Rect {
         (self.view.as_ref()).map_or(parent, |v| v.bounds.place(parent))
     }
@@ -252,15 +257,16 @@ impl Rect {
         self.bottom - self.top
     }
 
-    /// As much of it as is within `parent`.
-    pub fn cut(&self, parent: Rect) -> Rect {
-        let left = self.left.clamp(parent.left, parent.right);
-        let top = self.top.clamp(parent.top, parent.bottom);
+    /// As much of it as is within `parent`: nothing across or down, at the
+    /// edge it's past, if none is.
+    fn cut(&self, parent: Rect) -> Rect {
+        let left = self.left.min(parent.right).max(parent.left);
+        let top = self.top.min(parent.bottom).max(parent.top);
         Rect {
             left,
             top,
-            right: self.right.clamp(left, parent.right),
-            bottom: self.bottom.clamp(top, parent.bottom),
+            right: self.right.min(parent.right).max(left),
+            bottom: self.bottom.min(parent.bottom).max(top),
         }
     }
 }
@@ -287,8 +293,13 @@ impl Default for Bounds {
 }
 
 impl Bounds {
-    /// Where it is, within `parent`.
+    /// Where it is, within `parent` and cut to it.
     pub fn place(&self, parent: Rect) -> Rect {
+        self.uncut(parent).cut(parent)
+    }
+
+    /// Where it would be if it weren't cut to `parent`.
+    pub fn uncut(&self, parent: Rect) -> Rect {
         let left = self.left.place(parent.left, parent.right, parent.left);
         let top = self.top.place(parent.top, parent.bottom, parent.top);
         Rect {
@@ -638,15 +649,24 @@ mod tests {
     /// AA's Difficulty dropdown, as the spec has it.
     #[test]
     fn a_widget_is_cut_to_its_parent() {
-        let across = |left, right| Rect {
+        let across = |left, right| Bounds {
             left,
             right,
-            ..Rect::SCREEN
+            ..Bounds::default()
         };
-        let panel = across(323.0, 975.0).cut(across(323.0, 963.0));
-        assert_eq!(panel, across(323.0, 963.0));
-        let outside = across(980.0, 990.0).cut(panel);
-        assert_eq!(outside.width(), 0.0);
+        let parent = rect(323.0, 82.0, 963.0, 669.0);
+        let panel = across(Edge::Start(0.0), Edge::Past(652.0));
+        assert_eq!(panel.uncut(parent).right, 975.0);
+        let panel = panel.place(parent);
+        assert_eq!(panel, parent);
+        let dropdown = across(Edge::Start(481.0), Edge::Fraction(1.0)).place(panel);
+        assert_eq!((dropdown.left, dropdown.right), (804.0, 963.0));
+        // Past any edge, `+N` counting from before the cut.
+        let before = across(Edge::Start(-10.0), Edge::Past(30.0)).place(parent);
+        assert_eq!((before.left, before.right), (323.0, 343.0));
+        for left in [Edge::Start(700.0), Edge::Start(-50.0)] {
+            assert_eq!(across(left, Edge::Past(20.0)).place(parent).width(), 0.0);
+        }
     }
 
     #[test]

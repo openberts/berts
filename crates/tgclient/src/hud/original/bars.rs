@@ -69,7 +69,19 @@ impl Drawer<'_> {
         };
         let kept = std::mem::take(&mut self.drawn);
         self.widget(widget, &[]);
-        let pictures = std::mem::replace(&mut self.drawn, kept);
+        let mut pictures = std::mem::replace(&mut self.drawn, kept);
+        // The preview alone isn't cut to what it's in
+        // ([interface](../../../../../docs/spec/interface.toml#cut-to-parent)).
+        let whole = |chain: &mut Vec<Step>| {
+            for step in chain.iter_mut().filter(|_| slide.preview) {
+                if let Step::Into(bounds) = *step {
+                    *step = Step::Uncut(bounds);
+                }
+            }
+        };
+        for (chain, _) in &mut pictures {
+            whole(chain);
+        }
         let within: Vec<Step> = widget.view.iter().map(|v| Step::Into(v.bounds)).collect();
         let game = self.pictures.game;
         let resources = game.resources();
@@ -83,6 +95,7 @@ impl Drawer<'_> {
                 chain.extend(child.view.iter().map(|v| Step::Into(v.bounds)));
                 let label = child.find(LABEL).and_then(|l| l.parts.first());
                 chain.extend(label.map(|l| Step::Into(l.bounds)));
+                whole(&mut chain);
                 let font = label.and_then(|l| l.font.clone()).unwrap_or(PLAIN.into());
                 letters.read(game, faces, &font);
                 // The resource's glyph, as the font draws it.
