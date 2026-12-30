@@ -1,4 +1,4 @@
-# Builds the archives people download. A version's tag puts them on a draft
+# Builds the archives of AA that people download. A version's tag puts them on a draft
 # release, for a person to look over and publish.
 name: Release
 
@@ -31,12 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check the tag is the games' version
+      - name: Check the tag is the game's version
         if: github.ref_type == 'tag'
         run: |
           version=$(python3 tools/package.py --version)
           if [[ $GITHUB_REF_NAME != "v$version" ]]; then
-            echo "::error::tagged $GITHUB_REF_NAME, but the games are version $version"
+            echo "::error::tagged $GITHUB_REF_NAME, but the game is version $version"
             exit 1
           fi
 
@@ -46,13 +46,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned, since the programs need a glibc as new as the builder's.
+          # Pinned, since the program needs a glibc as new as the builder's.
           - { os: ubuntu-24.04, platform: linux-x86_64, target: x86_64-unknown-linux-gnu }
           - { os: macos-latest, platform: macos-apple-silicon, target: aarch64-apple-darwin }
           - { os: macos-latest, platform: macos-intel, target: x86_64-apple-darwin }
           - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     env:
+      # Smaller and faster programs, but too slow to build for everyday use.
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
       # Saves players on Windows from installing Microsoft's C runtime.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
@@ -62,12 +65,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p aa -p k2 -p tgserver -p tgeditor
+        run: cargo build --release --locked --target ${{ matrix.target }} -p aa
       - name: Pack
         run: >
-          python3 tools/package.py --programs target/${{ matrix.target }}/release
+          python3 tools/package.py
+          --program target/${{ matrix.target }}/release/aa${{ runner.os == 'Windows' && '.exe' || '' }}
           --platform ${{ matrix.platform }} --target ${{ matrix.target }}
-      - name: Check a program runs from the archive
+      - name: Check it runs from the archive
         run: |
           mkdir unpacked && cd unpacked
           if [[ $RUNNER_OS == Windows ]]; then 7z x ../target/package/*.zip; else tar xzf ../target/package/*.tar.gz; fi

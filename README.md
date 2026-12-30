@@ -70,7 +70,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Running
 
-[Releases](https://github.com/rowanseymour/aak2/releases) have builds to download for
+[Releases](https://github.com/rowanseymour/aak2/releases) have builds of AA to download for
 Windows, macOS and Linux, each with a `PLAYING.txt` that says how to start.
 
 To build it yourself you need Rust, and on Linux the system packages listed in the

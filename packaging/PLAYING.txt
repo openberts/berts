@@ -1,27 +1,24 @@
-You need your own installed copy of each original game you want to play. None
-of their files are in this download.
+You need your own installed copy of Axis & Allies (2004). None of its files
+are in this download.
 
-Keep everything in this folder together: the programs read the data folder
-beside them.
+Keep everything in this folder together: the program reads the data folder
+beside it.
 
 To play, open a terminal in this folder and give the program the folder your
 copy of the game is installed in.
 
 Windows:
     .\aa.exe "C:\path\to\Axis and Allies"
-    .\k2.exe "C:\path\to\Kohan II"
 
 macOS and Linux:
     ./aa "/path/to/Axis and Allies"
-    ./k2 "/path/to/Kohan II"
 
-tgserver hosts matches with no window, and tgeditor views maps. Run any of the
-programs with nothing after its name to see its options.
+Run it with nothing after its name to see its options.
 
-These programs aren't signed, so Windows or macOS may stop each one the first
-time. Only go ahead if you got this download from the project's own releases
-page. On Windows choose More info, then Run anyway. On macOS, close the warning,
-open System Settings, choose Privacy & Security, then Open Anyway, and start the
+This program isn't signed, so Windows or macOS may stop it the first time. Only
+go ahead if you got this download from the project's own releases page. On
+Windows choose More info, then Run anyway. On macOS, close the warning, open
+System Settings, choose Privacy & Security, then Open Anyway, and start the
 program again.
 
 This is free software: see LICENSE.txt, and THIRD-PARTY-LICENCES.txt for what
