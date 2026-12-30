@@ -5,9 +5,9 @@
 
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
-use bevy::ui_widgets::Activate;
+use bevy::ui_widgets::{Activate, SliderValue, ValueChange};
 
-use crate::components::{Control, Described};
+use crate::components::{Control, Described, Level};
 use crate::intent::NotLeft;
 use crate::ui::{ButtonId, Chosen};
 
@@ -17,7 +17,8 @@ impl Plugin for DrawnPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             PostUpdate,
-            (follow, warn_undrawn)
+            (follow, slide, read, warn_undrawn)
+                .before(crate::ui::Paint)
                 .after(crate::confirm::Draw)
                 .after(crate::pause::Draw)
                 .after(crate::saves::Draw)
@@ -78,6 +79,55 @@ pub(crate) fn presses(
 ) {
     if let Ok(&Draws(entity)) = drawn.get(activate.entity) {
         commands.trigger(Activate { entity });
+    }
+}
+
+/// Has `slider` draw `control`, a [`Level`], and move it when it's moved.
+pub(crate) fn slides(slider: &mut EntityCommands, control: Entity) {
+    slider.insert(Draws(control)).observe(
+        move |moved: On<ValueChange<f32>>, mut commands: Commands| {
+            commands.trigger(ValueChange {
+                source: control,
+                value: moved.value,
+                is_final: moved.is_final,
+            });
+        },
+    );
+}
+
+/// Text drawn for a control, kept saying what it does.
+#[derive(Component, Clone, Copy)]
+pub(crate) enum Reads {
+    /// The control's own words.
+    Words(Entity),
+    /// What the control's [`Level`] says it's at.
+    Level(Entity),
+}
+
+fn read(mut texts: Query<(&Reads, &mut Text)>, controls: Query<&Control>, levels: Query<&Level>) {
+    for (reads, mut text) in &mut texts {
+        let words = match *reads {
+            Reads::Words(control) => controls.get(control).ok().map(|c| &c.words),
+            Reads::Level(control) => levels.get(control).ok().map(|l| &l.words),
+        };
+        if let Some(words) = words.filter(|&w| *w != text.0) {
+            text.0.clone_from(words);
+        }
+    }
+}
+
+/// Keeps each slider of ours where the control it draws is.
+fn slide(
+    mut commands: Commands,
+    sliders: Query<(Entity, &Draws, &SliderValue)>,
+    levels: Query<&Level>,
+) {
+    for (slider, of, at) in &sliders {
+        if let Ok(level) = levels.get(of.0)
+            && level.share != at.0
+        {
+            (commands.entity(slider)).try_insert(SliderValue(level.share));
+        }
     }
 }
 
@@ -214,6 +264,45 @@ mod tests {
         }
         let missed = world.run_system_once(missed).unwrap();
         assert_eq!(missed, ["missed"]);
+    }
+
+    #[test]
+    fn a_drawn_slider_moves_its_control_and_stays_where_it_is() {
+        #[derive(Resource, Default)]
+        struct Moved(Vec<f32>);
+        let mut app = App::new();
+        app.init_resource::<Moved>()
+            .add_systems(Update, (slide, read));
+        let world = app.world_mut();
+        let level = Level {
+            share: 0.25,
+            words: "25%".into(),
+            ends: default(),
+        };
+        let control = world
+            .spawn((Control::new("a", "A"), level))
+            .observe(|to: On<ValueChange<f32>>, mut moved: ResMut<Moved>| {
+                moved.0.push(to.value);
+            })
+            .id();
+        let mut commands = world.commands();
+        let mut slider = commands.spawn(SliderValue(0.0));
+        slides(&mut slider, control);
+        let slider = slider.id();
+        let said = world.spawn((Text::default(), Reads::Level(control))).id();
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.get::<SliderValue>(slider).unwrap().0, 0.25);
+        assert_eq!(world.get::<Text>(said).unwrap().0, "25%");
+        world.trigger(ValueChange {
+            source: slider,
+            value: 0.75f32,
+            is_final: true,
+        });
+        world.flush();
+        assert_eq!(world.resource::<Moved>().0, [0.75]);
+        // It's the control that says where it is now.
+        assert_eq!(world.get::<SliderValue>(slider).unwrap().0, 0.25);
     }
 
     #[test]

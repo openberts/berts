@@ -1,13 +1,17 @@
 //! The options, a page over the whole screen that the main menu and the
-//! menu over a match both open, and what's chosen in them.
+//! menu over a match both open, and what's chosen in them. What the page
+//! offers is described here, and drawn by [`modern`] or [`original`].
+
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::anti_alias::smaa::Smaa;
-use bevy::ecs::observer::IntoEntityObserver;
-use bevy::ecs::system::NonSendMarker;
+use bevy::ecs::system::{NonSendMarker, SystemParam};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, SliderValue, ValueChange};
+use bevy::ui::InteractionDisabled;
+use bevy::ui_widgets::{Activate, ValueChange};
 use bevy::window::{
     Monitor, MonitorSelection, OnMonitor, PrimaryMonitor, PrimaryWindow, RawHandleWrapper,
     VideoModeSelection, WindowMode, WindowResized,
@@ -15,13 +19,16 @@ use bevy::window::{
 use bevy::winit::WINIT_WINDOWS;
 use raw_window_handle::RawDisplayHandle;
 use serde::{Deserialize, Serialize};
-use tgdata::{GameData, HotkeyConfiguration, Id, SoundSwitches};
+use tgdata::{GameData, HotkeyConfiguration, Id, OptionsDialog};
 use tgrender::camera::RtsCamera;
+use tgsim::Action;
 
+use crate::components::{Control, ControlOf, Level};
 use crate::confirm::Confirming;
+use crate::drawn::{self, Draws};
 use crate::effects::{DamageNumbers, ObjectNames};
-use crate::fields::{Entered, Field, Focused, field};
-use crate::hud::Hud;
+use crate::fields::Field;
+use crate::hud::{Hud, InMatch};
 use crate::messages::{self, LogSettings, Notification};
 use crate::orders::Orders;
 use crate::placing::AutoPlacing;
@@ -29,55 +36,17 @@ use crate::scrolling::{CameraRotation, CameraZoom, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
-use crate::ui::{
-    CHECKBOX_PAD, Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, Tooltips, called,
-    checkbox, label, layer, slider, slug, text, toggle,
-};
+use crate::ui::{Chosen, Tooltips, layer, slug};
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
-use crate::{Nickname, NicknameSet, Screen, Sim, menu};
-use bevy::ecs::component::Mutable;
-use tgsim::Action;
+use crate::{Nickname, NicknameSet, Screen, Sim};
 
-const HOTKEYS: &str = "options_dialog_Child_text_6";
-const DAMAGE: &str = "options_dialog_Child_text_14";
-const BORDER: &str = "options_dialog_Child_text_15";
-const ELAPSED: &str = "options_dialog_Child_text_16";
-const NAMES: &str = "options_dialog_Child_text_17";
-const AUTO_PLACE: &str = "options_dialog_Child_text_10";
-const ROTATION: &str = "options_dialog_Child_text_7";
-const SPEED: &str = "options_dialog_Child_text_5";
-const SCROLL: &str = "options_dialog_Child_text_3";
-const SLOW: &str = "options_dialog_Child_text_50";
-const FAST: &str = "options_dialog_Child_text_51";
-const ZOOM: &str = "options_dialog_Child_text_4";
-const IN: &str = "options_dialog_Child_text_52";
-const OUT: &str = "options_dialog_Child_text_53";
-const TOOLTIPS: &str = "options_dialog_Child_text_8";
-const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
-const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
-const RESOLUTION: &str = "options_dialog_Child_text_18";
-const GAME_TAB: &str = "options_dialog_ShowGameplayButton_Tooltip";
-const VIDEO_TAB: &str = "options_dialog_ShowVideoButton_Tooltip";
-const AUDIO_TAB: &str = "options_dialog_ShowAudioButton_Tooltip";
-const VOLUME: &str = "options_dialog_AudioPage_VolumeTitle_Label_Text";
-const SOUNDS: &str = "options_dialog_AudioPage_SoundsTitle_Label_Text";
-const CHAT: &str = "options_dialog_Child_text_31";
-const REPLIES: &str = "options_dialog_Child_text_32";
-/// What the game calls each of the [`Volumes`], by [`Channel::ALL`].
-const VOLUMES: [(&str, &str); 4] = [
-    ("options_dialog_Child_text_27", "Main Volume"),
-    ("options_dialog_Child_text_28", "FX Volume"),
-    ("options_dialog_Child_text_29", "Speech Volume"),
-    ("options_dialog_Child_text_30", "Music Volume"),
-];
-const GAME: &str = "options_dialog_GamePlayPage_GameTitle_Label_Text";
-const MESSAGE_LOG: &str = "options_dialog_GamePlayPage_MessageLogTitle_Label_Text";
-const FADE: &str = "options_dialog_Child_text";
-const LINES: &str = "options_dialog_Child_text_2";
-const NOTIFICATIONS: &str = "options_dialog_GamePlayPage_MessagesTitle_Label_Text";
-const EXTRAS: &str = "options_dialog_GamePlayPage_MapTitle_Label_Text";
-const BASIC: &str = "options_dialog_VideoPage_BasicTitle_Label_Text";
+mod modern;
+mod original;
+
 const OK: &str = "options_dialog_OptionsButtonOK_Client_View_text";
+const UI_SCALE_HINT: &str =
+    "A match played with the original interface scales with its view instead.";
+const AUTO_PLACE: &str = "options_dialog_Child_text_10";
 
 /// What the player has chosen, and what there is to choose from.
 #[derive(Resource)]
@@ -86,78 +55,32 @@ pub struct Options {
     configurations: Vec<HotkeyConfiguration>,
     /// The id of the set in use.
     hotkeys: Option<Id>,
-    /// What the game calls the choice of hotkeys.
-    hotkeys_label: String,
-    /// What the game calls what the player goes by.
-    nickname_label: String,
-    /// What the game calls the choices to show damage numbers, the supply
-    /// border and the elapsed game time.
-    damage_label: String,
-    border_label: String,
-    elapsed_label: String,
-    /// What the game calls the choice to show names over things, where
-    /// it offers one.
-    names_label: Option<String>,
-    /// What the game calls the choice to have it place structures itself,
-    /// where it offers one.
-    auto_place_label: Option<String>,
-    /// What the game calls the choice of how fast a match is played, and
-    /// the speeds it may be, as powers of two.
-    speed_label: String,
-    speeds: std::ops::RangeInclusive<f32>,
-    /// What the game calls the choice of how fast the view scrolls, and
-    /// the ends of its slider.
-    scroll_label: String,
-    slow_label: String,
-    fast_label: String,
-    /// What the game calls the choice of how far out the view is, and
-    /// the ends of its slider.
-    zoom_label: String,
-    in_label: String,
-    out_label: String,
-    /// What the game calls the choices to let the view turn, to show
-    /// tooltips and to be asked before what can't be undone, and the group
-    /// they're in.
-    rotation_label: String,
-    tooltips_label: String,
-    confirmations_label: String,
-    ui_title: String,
-    /// What the game calls the choice of the window's size.
-    resolution_label: String,
-    /// What the choices of [`Display`], [`AntiAliasing`], the interface's
-    /// scale and [`Hud`] are called, which the game has no words for, and
-    /// what the last says of when it applies.
-    display_label: String,
-    anti_aliasing_label: String,
-    ui_scale_label: String,
-    hud_label: String,
-    ui_scale_hint: String,
-    /// What the game calls each tab, by [`Tab`], and the groups of options
-    /// in them.
-    game_tab: String,
-    video_tab: String,
-    audio_tab: String,
-    game_title: String,
-    extras_title: String,
-    basic_title: String,
-    volume_title: String,
-    sounds_title: String,
-    /// What the game calls the message log's options, and what each of
-    /// its two sliders sets.
-    message_log_title: String,
-    fade_label: String,
-    lines_label: String,
-    /// What the game calls its switches for which game events the player
-    /// is told of, and the switches.
-    notifications_title: String,
+    /// The speeds a match may be played at, as powers of two.
+    speeds: RangeInclusive<f32>,
+    /// How far the slider for them moves at least.
+    step: f32,
+    /// Which game events the player can choose to be told of.
     notifications: Vec<Notification>,
-    /// What the game calls each [`Sound`] switch.
-    chat_label: String,
-    replies_label: String,
-    /// What the game calls each of the [`Volumes`], by [`Channel::ALL`].
-    volume_labels: [String; 4],
+    /// Whether there are names over things to show or hide, and structures
+    /// for the game to place itself.
+    names: bool,
+    places: bool,
+    /// What the game calls each setting, tab and group, where it has words
+    /// for it.
+    captions: HashMap<Setting, String>,
+    tabs: HashMap<Tab, String>,
+    titles: HashMap<Group, String>,
+    /// What the game calls the ends of its sliders.
+    ends: Ends,
     /// What the game's button to leave the options says.
     ok: String,
+}
+
+struct Ends {
+    slow: String,
+    fast: String,
+    near: String,
+    far: String,
 }
 
 impl Options {
@@ -169,14 +92,11 @@ impl Options {
         let mut options = Options::of(configurations, named, &strings);
         options.notifications = notifications;
         options.speeds = game.game_speeds();
-        if !game.offers_object_names() {
-            options.names_label = None;
-        }
-        if game.places_structures().is_none() {
-            options.auto_place_label = None;
-        }
-        if let Some(label) = game.nickname_label() {
-            options.nickname_label = label;
+        options.step = game.game_speed_step().unwrap_or(options.step);
+        options.names = game.offers_object_names();
+        options.places = game.places_structures().is_some();
+        if let Some(dialog) = &*game.options_dialog() {
+            options.name(dialog, &strings);
         }
         options
     }
@@ -190,58 +110,53 @@ impl Options {
     ) -> Self {
         let known = named.filter(|id| configurations.iter().any(|c| c.id == *id));
         let said = crate::ui::said(strings);
-        // The game calls each tab "... Options", which the page's title
-        // already says.
-        let tab = |key: &str, or: &str| {
-            let said = said(key, or);
-            said.strip_suffix(" Options").unwrap_or(&said).to_string()
-        };
+        // The game may offer to place structures without a switch for it.
+        let place = said(AUTO_PLACE, Setting::AutoPlacing.called());
         Options {
             hotkeys: known.or_else(|| configurations.first().map(|c| c.id.clone())),
             configurations,
-            hotkeys_label: said(HOTKEYS, "Hotkeys"),
-            nickname_label: "Nickname".into(),
-            damage_label: said(DAMAGE, "Damage Numbers"),
-            border_label: said(BORDER, "Supply Border"),
-            elapsed_label: said(ELAPSED, "Elapsed Game Time"),
-            names_label: Some(said(NAMES, "Names")),
-            auto_place_label: Some(said(AUTO_PLACE, "Auto-Place Structures")),
-            rotation_label: said(ROTATION, "Camera Rotation"),
-            speed_label: said(SPEED, "Game Speed"),
             speeds: -2.0..=2.0,
-            scroll_label: said(SCROLL, "Camera Scroll Speed"),
-            slow_label: said(SLOW, "Slow"),
-            fast_label: said(FAST, "Fast"),
-            zoom_label: said(ZOOM, "Camera Zoom"),
-            in_label: said(IN, "In"),
-            out_label: said(OUT, "Out"),
-            tooltips_label: said(TOOLTIPS, "Tooltips"),
-            confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
-            ui_title: said(UI_TITLE, "UI"),
-            resolution_label: said(RESOLUTION, "Resolution"),
-            display_label: "Window".into(),
-            anti_aliasing_label: "Anti-aliasing".into(),
-            ui_scale_label: "Interface Scale".into(),
-            hud_label: "Interface".into(),
-            ui_scale_hint:
-                "A match played with the original interface scales with its view instead.".into(),
-            game_tab: tab(GAME_TAB, "Gameplay"),
-            video_tab: tab(VIDEO_TAB, "Video"),
-            audio_tab: tab(AUDIO_TAB, "Audio"),
-            game_title: said(GAME, "Game"),
-            message_log_title: said(MESSAGE_LOG, "Message Log"),
-            fade_label: said(FADE, "Message Log Fade"),
-            lines_label: said(LINES, "Maximum Message Lines"),
-            notifications_title: said(NOTIFICATIONS, "Notifications"),
+            step: 0.5,
             notifications: Vec::new(),
-            extras_title: said(EXTRAS, "Auxiliaries"),
-            basic_title: said(BASIC, "Basic"),
-            volume_title: said(VOLUME, "Volume"),
-            sounds_title: said(SOUNDS, "Sounds"),
-            chat_label: said(CHAT, "Chat Notification"),
-            replies_label: said(REPLIES, "Unit Acknowledgement"),
-            volume_labels: VOLUMES.map(|(key, or)| said(key, or)),
+            names: true,
+            places: true,
+            captions: [(Setting::AutoPlacing, place)].into(),
+            tabs: HashMap::new(),
+            titles: HashMap::new(),
+            ends: Ends {
+                slow: said("options_slow", "Slow"),
+                fast: said("options_fast", "Fast"),
+                near: said("options_in", "In"),
+                far: said("options_out", "Out"),
+            },
             ok: said(OK, "Ok"),
+        }
+    }
+
+    /// Calls everything what the game's own dialog does.
+    fn name(&mut self, dialog: &OptionsDialog, strings: &tgdata::Strings) {
+        for tab in Tab::ALL {
+            let button = dialog.0.child(tab.widget());
+            // Each is "... Options", which the page's title already says.
+            if let Some(said) = button.and_then(|b| b.tooltip(strings).1) {
+                let said = said.strip_suffix(" Options").unwrap_or(&said);
+                self.tabs.insert(tab, said.to_string());
+            }
+        }
+        for group in Group::ALL {
+            for setting in group.settings(self) {
+                let Some(widget) = setting.widget(self).map(str::to_string) else {
+                    continue;
+                };
+                // The first's, as the others can be from panels of their own.
+                if let Some(title) = dialog.title(&widget) {
+                    let title = || strings.localized(title);
+                    self.titles.entry(group).or_insert_with(title);
+                }
+                if let Some(caption) = dialog.caption(&widget) {
+                    self.captions.insert(setting, strings.localized(caption));
+                }
+            }
         }
     }
 
@@ -257,96 +172,360 @@ impl Options {
             self.hotkeys = Some(c.id.clone());
         }
     }
+
+    /// The nearest speed the slider can be left at to `power`, both as
+    /// powers of two.
+    fn speed(&self, power: f32) -> f32 {
+        let nearest = (power / self.step).round() * self.step;
+        nearest.clamp(*self.speeds.start(), *self.speeds.end())
+    }
+
+    fn caption(&self, setting: Setting) -> &str {
+        match (setting, self.captions.get(&setting)) {
+            (_, Some(caption)) => caption,
+            (Setting::Notification(i), None) => &self.notifications[i].label,
+            (_, None) => setting.called(),
+        }
+    }
+
+    fn tab(&self, tab: Tab) -> &str {
+        self.tabs.get(&tab).map_or(tab.called(), String::as_str)
+    }
+
+    fn title(&self, group: Group) -> &str {
+        self.titles
+            .get(&group)
+            .map_or(group.called(), String::as_str)
+    }
 }
 
-/// Which list of choices is open.
-#[derive(Resource, Default, PartialEq, Clone, Copy, Debug)]
-enum Open {
-    #[default]
-    Nothing,
-    Hotkeys,
-    Display,
-    Resolution,
-    AntiAliasing,
-    UiScale,
-    Hud,
-}
-
-/// The options shown: those of the game, of how it's drawn, or of how it
-/// sounds.
-#[derive(Resource, Default, PartialEq, Clone, Copy, Debug)]
+/// The options shown: those of the game, of how it's drawn, of how it
+/// sounds, or of playing with others. The options open again on those they
+/// were left on.
+#[derive(Resource, Default, PartialEq, Eq, Hash, Clone, Copy, Debug)]
 enum Tab {
     #[default]
     Game,
     Video,
     Audio,
+    Network,
 }
 
-/// The options, over the whole screen.
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Game, Tab::Video, Tab::Audio, Tab::Network];
+
+    fn id(self) -> &'static str {
+        match self {
+            Tab::Game => "options.tab.game",
+            Tab::Video => "options.tab.video",
+            Tab::Audio => "options.tab.audio",
+            Tab::Network => "options.tab.network",
+        }
+    }
+
+    /// What it's called where the game doesn't say.
+    fn called(self) -> &'static str {
+        match self {
+            Tab::Game => "Gameplay",
+            Tab::Video => "Video",
+            Tab::Audio => "Audio",
+            Tab::Network => "Network",
+        }
+    }
+
+    /// The button that shows it in the game's own dialog.
+    fn widget(self) -> &'static str {
+        match self {
+            Tab::Game => "ShowGameplayButton",
+            Tab::Video => "ShowVideoButton",
+            Tab::Audio => "ShowAudioButton",
+            Tab::Network => "ShowNetworkButton",
+        }
+    }
+}
+
+/// Settings shown together, under a title.
+#[derive(PartialEq, Eq, Hash, Clone, Copy, Debug)]
+enum Group {
+    Game,
+    MessageLog,
+    Ui,
+    Notifications,
+    Extras,
+    Basic,
+    Volume,
+    Sounds,
+    Lan,
+}
+
+impl Group {
+    const ALL: [Group; 9] = [
+        Group::Game,
+        Group::MessageLog,
+        Group::Ui,
+        Group::Notifications,
+        Group::Extras,
+        Group::Basic,
+        Group::Volume,
+        Group::Sounds,
+        Group::Lan,
+    ];
+
+    fn tab(self) -> Tab {
+        match self {
+            Group::Game | Group::MessageLog | Group::Ui => Tab::Game,
+            Group::Notifications | Group::Extras => Tab::Game,
+            Group::Basic => Tab::Video,
+            Group::Volume | Group::Sounds => Tab::Audio,
+            Group::Lan => Tab::Network,
+        }
+    }
+
+    /// What it's called where the game doesn't say.
+    fn called(self) -> &'static str {
+        match self {
+            Group::Game => "Game",
+            Group::MessageLog => "Message Log",
+            Group::Ui => "UI",
+            Group::Notifications => "Notifications",
+            Group::Extras => "Auxiliaries",
+            Group::Basic => "Basic",
+            Group::Volume => "Volume",
+            Group::Sounds => "Sounds",
+            Group::Lan => "LAN",
+        }
+    }
+
+    /// The settings in it, of those `options` offers.
+    fn settings(self, options: &Options) -> Vec<Setting> {
+        use Setting::*;
+        let all = match self {
+            Group::Game => vec![GameSpeed, ScrollSpeed, Zoom, Hotkeys],
+            Group::MessageLog => vec![LogFade, LogLines],
+            Group::Ui => vec![
+                Rotation,
+                ShowTooltips,
+                Confirmations,
+                Names,
+                Setting::AutoPlacing,
+            ],
+            Group::Notifications => (0..options.notifications.len()).map(Notification).collect(),
+            Group::Extras => vec![Damage, SupplyBorder, ElapsedTime],
+            Group::Basic => vec![Window, Resolution, Smoothing, UiScale, Interface],
+            Group::Volume => Channel::ALL.map(Volume).to_vec(),
+            Group::Sounds => vec![ChatSounds, Replies],
+            Group::Lan => vec![Nickname],
+        };
+        let offered = |s: &Setting| match s {
+            Names => options.names,
+            Setting::AutoPlacing => options.places,
+            _ => true,
+        };
+        all.into_iter().filter(offered).collect()
+    }
+}
+
+/// Something the options set, on the control that sets it.
+#[derive(Component, PartialEq, Eq, Hash, Clone, Copy, Debug)]
+enum Setting {
+    GameSpeed,
+    ScrollSpeed,
+    Zoom,
+    Hotkeys,
+    LogFade,
+    LogLines,
+    Rotation,
+    ShowTooltips,
+    Confirmations,
+    Names,
+    AutoPlacing,
+    /// By its place in the options'.
+    Notification(usize),
+    Damage,
+    SupplyBorder,
+    ElapsedTime,
+    Window,
+    Resolution,
+    Smoothing,
+    UiScale,
+    Interface,
+    Volume(Channel),
+    ChatSounds,
+    Replies,
+    Nickname,
+}
+
+/// How a [`Setting`] is set.
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Kind {
+    /// On or off.
+    Switch,
+    /// By a [`Level`].
+    Slider,
+    /// From a list that opens under it.
+    List,
+    /// By typing.
+    Text,
+}
+
+impl Setting {
+    fn kind(self) -> Kind {
+        use Setting::*;
+        match self {
+            GameSpeed | ScrollSpeed | Zoom | LogFade | LogLines | Volume(_) => Kind::Slider,
+            Hotkeys | Window | Resolution | Smoothing | UiScale | Interface => Kind::List,
+            Nickname => Kind::Text,
+            _ => Kind::Switch,
+        }
+    }
+
+    /// What its control is called.
+    fn id(self, options: &Options) -> String {
+        use Setting::*;
+        let id = match self {
+            GameSpeed => "options.game-speed",
+            ScrollSpeed => "options.camera-scroll-speed",
+            Zoom => "options.camera-zoom",
+            Hotkeys => "options.hotkeys",
+            LogFade => "options.message-log.fade",
+            LogLines => "options.message-log.lines",
+            Rotation => "options.camera-rotation",
+            ShowTooltips => "options.tooltips",
+            Confirmations => "options.confirmation-dialogs",
+            Names => "options.names",
+            Setting::AutoPlacing => "options.auto-place-structures",
+            Notification(i) => {
+                let label = &options.notifications[i].label;
+                return format!("options.notification.{}", slug(label));
+            }
+            Damage => "options.damage-numbers",
+            SupplyBorder => "options.supply-border",
+            ElapsedTime => "options.elapsed-game-time",
+            Window => "options.display",
+            Resolution => "options.resolution",
+            Smoothing => "options.anti-aliasing",
+            UiScale => "options.ui-scale",
+            Interface => "options.hud",
+            Volume(Channel::Main) => "options.volume.main",
+            Volume(Channel::Fx) => "options.volume.fx",
+            Volume(Channel::Speech) => "options.volume.speech",
+            Volume(Channel::Music) => "options.volume.music",
+            ChatSounds => "options.sound.chat",
+            Replies => "options.sound.replies",
+            Nickname => "options.nickname",
+        };
+        id.into()
+    }
+
+    /// What it's called where the game doesn't say.
+    fn called(self) -> &'static str {
+        use Setting::*;
+        match self {
+            GameSpeed => "Game Speed",
+            ScrollSpeed => "Camera Scroll Speed",
+            Zoom => "Camera Zoom",
+            Hotkeys => "Hotkeys",
+            LogFade => "Message Log Fade",
+            LogLines => "Maximum Message Lines",
+            Rotation => "Camera Rotation",
+            ShowTooltips => "Tooltips",
+            Confirmations => "Confirmation Dialogs",
+            Names => "Names",
+            Setting::AutoPlacing => "Auto-Place Structures",
+            Notification(_) => "Notification",
+            Damage => "Damage Numbers",
+            SupplyBorder => "Supply Border",
+            ElapsedTime => "Elapsed Game Time",
+            Window => "Window",
+            Resolution => "Resolution",
+            Smoothing => "Anti-aliasing",
+            UiScale => "Interface Scale",
+            Interface => "Interface",
+            Volume(Channel::Main) => "Main Volume",
+            Volume(Channel::Fx) => "FX Volume",
+            Volume(Channel::Speech) => "Speech Volume",
+            Volume(Channel::Music) => "Music Volume",
+            ChatSounds => "Chat Notification",
+            Replies => "Unit Acknowledgement",
+            Nickname => "Nickname",
+        }
+    }
+
+    /// What sets it in the game's own dialog, if anything does.
+    fn widget(self, options: &Options) -> Option<&str> {
+        use Setting::*;
+        Some(match self {
+            GameSpeed => "GameSpeedSlider",
+            ScrollSpeed => "CameraScrollSlider",
+            Zoom => "CameraZoomSlider",
+            Hotkeys => "DropDownHotkeySelect",
+            LogFade => "MessageLogFadeTimeSlider",
+            LogLines => "MessageLogMaximumLinesSlider",
+            Rotation => "ToggleCameraRotate",
+            ShowTooltips => "ToggleToolTips",
+            Confirmations => "ToggleConfirmationDialog",
+            Names => "ToggleShowVFXObjectName",
+            Setting::AutoPlacing => "ToggleStructureAutoPlace",
+            Notification(i) => &options.notifications[i].name,
+            Damage => "ToggleDamageNumbers",
+            SupplyBorder => "ToggleZoneSupply",
+            ElapsedTime => "ToggleElapsedGameTime",
+            Window | Smoothing | UiScale | Interface => return None,
+            Resolution => "DropDownResolution",
+            Volume(Channel::Main) => "AudioMainVolumeSlider",
+            Volume(Channel::Fx) => "AudioFXVolumeSlider",
+            Volume(Channel::Speech) => "AudioSpeechVolumeSlider",
+            Volume(Channel::Music) => "AudioMusicVolumeSlider",
+            ChatSounds => "ToggleChatSounds",
+            Replies => "ToggleUnitAcknowledgement",
+            Nickname => "NetworkLanNicknameEditbox",
+        })
+    }
+}
+
+/// The options, over the whole screen, described by the controls on it.
 #[derive(Component)]
 pub struct Page;
 
-/// A button showing a [`Tab`]'s options.
+/// On a [`Page`], the interface that drew it.
 #[derive(Component)]
-struct TabButton(Tab);
+struct DrawnBy(Hud);
 
-/// Where the shown tab's options go.
+/// On a control, the [`Tab`] it shows.
 #[derive(Component)]
-struct Body;
+struct Shows(Tab);
 
-/// Where the choice of hotkeys goes.
+/// On the control that leaves the options.
 #[derive(Component)]
-struct Hotkeys;
+struct Leaves;
+
+/// What a [`Setting`]'s control sets is called.
+#[derive(Component)]
+struct Caption(String);
+
+/// Which list of choices is open, by what it sets.
+#[derive(Resource, Default, PartialEq, Clone, Copy, Debug)]
+struct Open(Option<Setting>);
+
+/// On a control that's one of the open list's choices, what it chooses.
+#[derive(Component, Clone, PartialEq, Debug)]
+enum Pick {
+    Hotkeys(Id),
+    Window(Display),
+    Resolution(UVec2),
+    Smoothing(AntiAliasing),
+    UiScale(f32),
+    Interface(Hud),
+}
+
+/// On what's drawn of a list of choices: what opens it, or the list.
+#[derive(Component, Clone, Copy)]
+struct InList;
 
 /// The [`Field`] the player's nickname is typed in, with the nickname from
 /// before typing, which stands while what's typed is no name.
 #[derive(Component)]
 struct NicknameBox(String);
-
-/// A button choosing a set of hotkeys, by its id.
-#[derive(Component)]
-struct HotkeysChoice(Id);
-
-/// A choice from a fixed list, shown by name.
-trait Listed: Copy + PartialEq + Send + Sync + 'static {
-    const ALL: &'static [Self];
-    /// The list it's chosen from.
-    const LIST: Open;
-    /// What the list's button is [`called`](crate::ui::called).
-    const ID: &'static str;
-    fn name(self) -> &'static str;
-}
-
-/// A button choosing a [`Listed`].
-#[derive(Component)]
-struct Pick<T: Listed>(T);
-
-/// Spawns the list to choose a `T` from in `holder`, saying `current`.
-fn listed<T: Listed, M>(
-    commands: &mut Commands,
-    holder: Entity,
-    open: Open,
-    current: Option<T>,
-    choices: impl Iterator<Item = T>,
-    choose: impl IntoEntityObserver<M> + Copy,
-) {
-    commands.entity(holder).despawn_children();
-    let list = Dropdown {
-        id: T::ID.into(),
-        row: holder,
-        width: px(LIST_WIDTH),
-        label: current.map_or("", T::name).into(),
-        open: open == T::LIST,
-    };
-    let choices = choices.map(|c| (slug(c.name()), (Pick(c), InList), c.name().to_string()));
-    list.spawn(
-        commands,
-        (Opener(T::LIST), InList),
-        open_list,
-        choices,
-        choose,
-    );
-}
 
 /// How the window takes the screen.
 #[derive(PartialEq, Clone, Copy, Debug, Serialize, Deserialize)]
@@ -362,10 +541,8 @@ pub enum Display {
     Fullscreen,
 }
 
-impl Listed for Display {
-    const ALL: &'static [Self] = &[Display::Windowed, Display::Borderless, Display::Fullscreen];
-    const LIST: Open = Open::Display;
-    const ID: &'static str = "options.display";
+impl Display {
+    const ALL: [Display; 3] = [Display::Windowed, Display::Borderless, Display::Fullscreen];
 
     fn name(self) -> &'static str {
         match self {
@@ -374,9 +551,7 @@ impl Listed for Display {
             Display::Fullscreen => "Fullscreen",
         }
     }
-}
 
-impl Display {
     pub fn of(mode: WindowMode) -> Self {
         match mode {
             WindowMode::Windowed => Display::Windowed,
@@ -413,15 +588,13 @@ pub enum AntiAliasing {
     Smaa,
 }
 
-impl Listed for AntiAliasing {
-    const ALL: &'static [Self] = &[
+impl AntiAliasing {
+    const ALL: [AntiAliasing; 4] = [
         AntiAliasing::Off,
         AntiAliasing::Msaa,
         AntiAliasing::Fxaa,
         AntiAliasing::Smaa,
     ];
-    const LIST: Open = Open::AntiAliasing;
-    const ID: &'static str = "options.anti-aliasing";
 
     fn name(self) -> &'static str {
         match self {
@@ -433,34 +606,12 @@ impl Listed for AntiAliasing {
     }
 }
 
-/// Where the choice of [`AntiAliasing`] goes.
-#[derive(Component)]
-struct AntiAliasingHolder;
-
-impl Listed for Hud {
-    const ALL: &'static [Self] = &[Hud::Modern, Hud::Original];
-    const LIST: Open = Open::Hud;
-    const ID: &'static str = "options.hud";
-
-    fn name(self) -> &'static str {
-        match self {
-            Hud::Modern => "Modern",
-            Hud::Original => "Original",
-        }
+fn hud_name(hud: Hud) -> &'static str {
+    match hud {
+        Hud::Modern => "Modern",
+        Hud::Original => "Original",
     }
 }
-
-/// Where the choice of [`Hud`] goes.
-#[derive(Component)]
-struct HudHolder;
-
-/// Where the choice of the interface's scale goes.
-#[derive(Component)]
-struct UiScaleHolder;
-
-/// A button choosing the interface's scale.
-#[derive(Component)]
-struct UiScaleChoice(f32);
 
 /// The interface's scales offered, of [`UI_SCALES`].
 const UI_SCALE_CHOICES: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -470,259 +621,20 @@ fn percentage(scale: f32) -> String {
     format!("{:.0}%", scale * 100.0)
 }
 
-/// Where the choice of [`Display`] goes.
-#[derive(Component)]
-struct DisplayHolder;
-
 /// The window's size before it last took the whole screen, to go back to.
 #[derive(Resource, Default)]
 pub struct WindowedSize(pub Option<Vec2>);
 
-/// Where the choice of the window's size goes.
-#[derive(Component)]
-struct Resolution;
-
-/// A button choosing a size for the window.
-#[derive(Component)]
-struct ResolutionChoice(UVec2);
-
-/// A button that opens a list of choices, by the list.
-#[derive(Component)]
-struct Opener(Open);
-
-/// A button of a list of choices: what opens it, or a choice.
-#[derive(Component)]
-struct InList;
-
-/// A slider setting one of the [`Volumes`].
-#[derive(Component)]
-struct VolumeSlider(Channel);
-
-/// Says what one of the [`Volumes`] is at, as a percentage.
-#[derive(Component)]
-struct VolumeLevel(Channel);
-
-/// A sound the options switch on or off.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Sound {
-    Chat,
-    Replies,
-}
-
-impl Options {
-    fn sound_label(&self, sound: Sound) -> &str {
-        match sound {
-            Sound::Chat => &self.chat_label,
-            Sound::Replies => &self.replies_label,
-        }
-    }
-}
-
-impl Sound {
-    fn on(self, switches: &SoundSwitches) -> bool {
-        match self {
-            Sound::Chat => switches.chat,
-            Sound::Replies => switches.replies,
-        }
-    }
-
-    fn flip(self, switches: &mut SoundSwitches) {
-        match self {
-            Sound::Chat => switches.chat = !switches.chat,
-            Sound::Replies => switches.replies = !switches.replies,
-        }
-    }
-}
-
-/// What a slider of the message log's options sets.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum LogSlider {
-    Fade,
-    Lines,
-}
-
-impl LogSlider {
-    /// Where along the slider `settings` put its grip, from 0 to 1.
-    fn share(self, settings: &LogSettings) -> f32 {
-        match self {
-            LogSlider::Fade => share(&messages::FADE_MS, settings.fade_ms),
-            LogSlider::Lines => share(&lines_range(), settings.lines as f32),
-        }
-    }
-
-    /// Sets in `settings` what the grip at `share` chooses.
-    fn set(self, settings: &mut LogSettings, share: f32) {
-        match self {
-            LogSlider::Fade => settings.fade_ms = along(&messages::FADE_MS, share).round(),
-            LogSlider::Lines => settings.lines = along(&lines_range(), share).round() as usize,
-        }
-    }
-
-    /// What `settings` has it at, as it's shown beside it.
-    fn level(self, settings: &LogSettings) -> String {
-        match self {
-            LogSlider::Fade if settings.fade_ms < 100.0 => format!("{:.0} ms", settings.fade_ms),
-            LogSlider::Fade => format!("{:.1} s", settings.fade_ms / 1000.0),
-            LogSlider::Lines => settings.lines.to_string(),
-        }
-    }
-}
-
-fn lines_range() -> std::ops::RangeInclusive<f32> {
+fn lines_range() -> RangeInclusive<f32> {
     *messages::LINES.start() as f32..=*messages::LINES.end() as f32
 }
 
-fn share(range: &std::ops::RangeInclusive<f32>, value: f32) -> f32 {
+fn share(range: &RangeInclusive<f32>, value: f32) -> f32 {
     ((value - range.start()) / (range.end() - range.start())).clamp(0.0, 1.0)
 }
 
-fn along(range: &std::ops::RangeInclusive<f32>, share: f32) -> f32 {
+fn along(range: &RangeInclusive<f32>, share: f32) -> f32 {
     range.start() + (range.end() - range.start()) * share
-}
-
-/// The slider for one of the message log's options, and what it's at.
-#[derive(Component)]
-struct LogSliderOf(LogSlider);
-
-#[derive(Component)]
-struct LogLevel(LogSlider);
-
-/// A notification's [`Switch`], by its place in the options'.
-#[derive(Component)]
-struct NotificationSwitch(usize);
-
-/// A checkbox for something switched on or off in `R`.
-#[derive(Component)]
-struct Switch<R: Resource> {
-    on: Box<dyn Fn(&R) -> bool + Send + Sync>,
-    flip: Box<dyn Fn(&mut R) + Send + Sync>,
-}
-
-impl<R: Resource> Switch<R> {
-    fn new(
-        on: impl Fn(&R) -> bool + Send + Sync + 'static,
-        flip: impl Fn(&mut R) + Send + Sync + 'static,
-    ) -> Self {
-        Switch {
-            on: Box::new(on),
-            flip: Box::new(flip),
-        }
-    }
-}
-
-/// A setting that's on or off, as the options switch it.
-trait Switched: Resource<Mutability = Mutable> {
-    fn on(&self) -> bool;
-    fn flip(&mut self);
-    /// What the options call it.
-    fn label(options: &Options) -> &str;
-}
-
-impl Switched for CameraRotation {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.rotation_label
-    }
-}
-
-impl Switched for Tooltips {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.tooltips_label
-    }
-}
-
-impl Switched for Confirming {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.confirmations_label
-    }
-}
-
-impl Switched for DamageNumbers {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.damage_label
-    }
-}
-
-impl Switched for Border {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.border_label
-    }
-}
-
-impl Switched for Elapsed {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        &options.elapsed_label
-    }
-}
-
-impl Switched for ObjectNames {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        options.names_label.as_deref().unwrap_or_default()
-    }
-}
-
-impl Switched for AutoPlacing {
-    fn on(&self) -> bool {
-        self.0
-    }
-    fn flip(&mut self) {
-        self.0 = !self.0;
-    }
-    fn label(options: &Options) -> &str {
-        options.auto_place_label.as_deref().unwrap_or_default()
-    }
-}
-
-/// Puts a checkbox switching `T` in `parent`, called `id` for the driver to press it by.
-fn switch_button<T: Switched>(
-    commands: &mut Commands,
-    options: &Options,
-    parent: Entity,
-    id: &str,
-) {
-    let switch = Switch::new(T::on, T::flip);
-    spawn_switch(commands, parent, T::label(options), 0.0, id, switch);
 }
 
 /// The sizes offered for the window, of those the screen has room for
@@ -758,7 +670,36 @@ pub fn fitting(room: Option<UVec2>) -> impl Iterator<Item = UVec2> {
     sizes.filter(move |s| room.is_none_or(|room| s.cmplt(room).all()))
 }
 
+/// How many steps the scroll speed slider moves in for each 1 of speed, and
+/// the zoom slider for each 1 of zoom.
+const SCROLL_STEPS: f32 = 10.0;
+const ZOOM_STEPS: f32 = 100.0;
+
+fn scroll_tops() -> RangeInclusive<f32> {
+    let [lo, hi] = tgdata::CameraScroll::TOPS;
+    lo..=hi
+}
+
+/// The zooms the slider runs over: the match's view's limits, which it
+/// also has from the main menu, where the next match starts at it.
+fn zooms() -> RangeInclusive<f32> {
+    let (near, far) = tgrender::camera::GAME_ZOOM;
+    near..=far
+}
+
+/// The value `share` along `range`, to the nearest of `steps` for each 1.
+/// Divided last, so a step is the nearest float to it, as saved.
+fn stepped(range: &RangeInclusive<f32>, share: f32, steps: f32) -> f32 {
+    let to = (along(range, share) * steps).round() / steps;
+    to.clamp(*range.start(), *range.end())
+}
+
 pub struct OptionsPlugin;
+
+/// Where the page is described and drawn, ahead of whatever keeps what's
+/// drawn looking as it stands.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
 
 impl Plugin for OptionsPlugin {
     fn build(&self, app: &mut App) {
@@ -774,12 +715,6 @@ impl Plugin for OptionsPlugin {
             .init_resource::<Tooltips>()
             .init_resource::<Confirming>()
             .add_systems(OnEnter(Screen::Options), screen)
-            .add_observer(set_volume)
-            .add_observer(set_log)
-            .add_observer(set_speed)
-            .add_observer(set_scroll_speed)
-            .add_observer(set_zoom)
-            .add_observer(enter_nickname)
             .add_systems(PreUpdate, follow_window)
             .add_systems(
                 Update,
@@ -791,49 +726,60 @@ impl Plugin for OptionsPlugin {
             .add_systems(
                 Update,
                 (
+                    // Ahead of the game menu, whose Escape it takes first.
+                    keys.before(crate::pause::Toggle),
                     close_list,
-                    show_body,
-                    show_hotkeys,
-                    show_display,
-                    show_resolution,
-                    show_listed::<AntiAliasing, AntiAliasingHolder>,
-                    show_ui_scale,
-                    show_listed::<Hud, HudHolder>,
-                    mark_chosen,
-                    (
-                        show_switches::<DamageNumbers>,
-                        show_switches::<Border>,
-                        show_switches::<Elapsed>,
-                        show_switches::<ObjectNames>,
-                        show_switches::<AutoPlacing>,
-                        show_switches::<CameraRotation>,
-                        show_switches::<Tooltips>,
-                        show_switches::<Confirming>,
-                        show_switches::<Sounds>,
-                        show_switches::<LogSettings>,
-                    ),
+                    offer,
+                    offer_choices,
                     type_nickname,
-                    show_volumes,
-                    (show_log_levels, show_speed, show_scroll_speed, show_zoom),
-                    usable_notifications,
+                    tell,
+                    redraw,
+                    (modern::draw, modern::lists)
+                        .chain()
+                        .run_if(up(Hud::Modern)),
+                    (
+                        // Its videos may not be playing yet, for a page
+                        // first drawn in ours.
+                        crate::background::start
+                            .run_if(in_state(Screen::Options))
+                            .run_if(resource_exists::<crate::Data>)
+                            .run_if(any_match_filter::<(With<Page>, Without<drawn::Drawn>)>),
+                        original::draw,
+                        original::list,
+                    )
+                        .chain()
+                        .run_if(up(Hud::Original)),
                 )
                     .chain()
+                    .in_set(Draw)
+                    .before(crate::hud::Draw)
                     .run_if(any_with_component::<Page>),
             );
     }
 }
 
+/// The interface the options are drawn in: the match's while there's one,
+/// which follows the choice.
+fn interface(playing: Option<Res<State<InMatch>>>, chosen: Res<Hud>) -> Hud {
+    playing.map_or(*chosen, |playing| playing.get().0)
+}
+
+/// Whether the options are drawn in `hud`.
+fn up(hud: Hud) -> impl Fn(Option<Res<State<InMatch>>>, Res<Hud>) -> bool + Clone {
+    move |playing, chosen| interface(playing, chosen) == hud
+}
+
 fn screen(mut commands: Commands, options: Res<Options>) {
-    commands.spawn((Camera2d, DespawnOnExit(Screen::Options)));
+    let drawer = crate::hud::original::laid::Drawer;
+    commands.spawn((Camera2d, drawer, DespawnOnExit(Screen::Options)));
     let page = page(&mut commands, &options);
     commands.entity(page).insert(DespawnOnExit(Screen::Options));
 }
 
-/// Spawns the options over the whole screen, on top of whatever's there,
+/// Puts the options over the whole screen, on top of whatever's there,
 /// until their button to leave them is pressed.
 pub fn page(commands: &mut Commands, options: &Options) -> Entity {
-    commands.insert_resource(Open::Nothing);
-    commands.insert_resource(Tab::Game);
+    commands.insert_resource(Open(None));
     let page = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -841,53 +787,27 @@ pub fn page(commands: &mut Commands, options: &Options) -> Entity {
         ..default()
     };
     let page = commands
-        .spawn((
-            Page,
-            page,
-            Surface::Solid,
-            GlobalZIndex(layer::PAGE),
-            crate::ui::Covers,
-        ))
+        .spawn((Page, page, GlobalZIndex(layer::PAGE), crate::ui::Covers))
         .id();
-    let main = Node {
-        flex_grow: 1.0,
-        flex_direction: FlexDirection::Column,
-        padding: UiRect::all(px(32)),
-        row_gap: px(24),
-        ..default()
-    };
-    let main = commands.spawn((ChildOf(page), main)).id();
-    commands.spawn((text("Options", Font::Title), ChildOf(main)));
-    let body = Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(24),
-        ..default()
-    };
-    commands.spawn((Body, ChildOf(main), body));
-    // The tabs down the right, as the menus have their buttons.
-    let side = commands.spawn((ChildOf(page), menu::side())).id();
-    for (tab, name) in [
-        (Tab::Game, &options.game_tab),
-        (Tab::Video, &options.video_tab),
-        (Tab::Audio, &options.audio_tab),
-    ] {
+    for tab in Tab::ALL {
         commands
             .spawn((
-                TabButton(tab),
-                toggle(name, Font::Large),
-                called(match tab {
-                    Tab::Game => "options.tab.game",
-                    Tab::Video => "options.tab.video",
-                    Tab::Audio => "options.tab.audio",
-                }),
-                ChildOf(side),
+                Control::new(tab.id(), options.tab(tab)),
+                Shows(tab),
+                Chosen(false),
+                ControlOf(page),
             ))
             .observe(move |_: On<Activate>, mut shown: ResMut<Tab>| {
                 shown.set_if_neq(tab);
             });
     }
-    commands.spawn((menu::spacer(), ChildOf(side)));
-    commands.spawn_button(side, &options.ok, Font::Large, "options.ok", leave);
+    commands
+        .spawn((
+            Control::new("options.ok", &options.ok),
+            Leaves,
+            ControlOf(page),
+        ))
+        .observe(leave);
     page
 }
 
@@ -906,675 +826,555 @@ fn leave(
     }
 }
 
-/// How wide the names of options are, the gap after them, and the lists
-/// of choices.
-const NAME_WIDTH: f32 = 160.0;
-const NAME_GAP: f32 = 12.0;
-const LIST_WIDTH: f32 = 240.0;
-
-/// Two columns side by side in a [`Body`], for [`section`]s.
-fn columns(commands: &mut Commands, body: Entity) -> [Entity; 2] {
-    let row = Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: px(48),
-        row_gap: px(24),
-        ..default()
-    };
-    let row = commands.spawn((ChildOf(body), row)).id();
-    let column = || Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(24),
-        ..default()
-    };
-    [(); 2].map(|_| commands.spawn((ChildOf(row), column())).id())
-}
-
-/// A group of options under a `title`, for a [`Body`].
-fn section(commands: &mut Commands, body: Entity, title: &str) -> Entity {
-    let section = Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(8),
-        ..default()
-    };
-    let section = commands.spawn((ChildOf(body), section)).id();
-    commands.spawn((text(title, Font::Heading), ChildOf(section)));
-    section
-}
-
-/// An option's `name` in a `section`, beside whatever's put in the place
-/// marked `holder` to choose it by.
-fn choice(commands: &mut Commands, section: Entity, name: &str, holder: impl Bundle) {
-    let row = Node {
-        align_items: AlignItems::Center,
-        column_gap: px(NAME_GAP),
-        ..default()
-    };
-    let name = (
-        Node {
-            width: px(NAME_WIDTH),
-            ..default()
-        },
-        children![label(name, Font::Body, Ink::Muted)],
-    );
-    commands.spawn((
-        ChildOf(section),
-        row,
-        children![name, (holder, Node::default())],
-    ));
-}
-
-/// Shows the options of the tab chosen.
-fn show_body(
+/// Offers the settings of the tab chosen, in place of the last one's.
+fn offer(
     mut commands: Commands,
     options: Res<Options>,
-    log: Res<LogSettings>,
-    volumes: Res<Volumes>,
-    nickname: Res<Nickname>,
     tab: Res<Tab>,
-    body: Single<(Entity, Ref<Body>)>,
+    page: Single<(Entity, Ref<Page>)>,
+    mut open: ResMut<Open>,
+    settings: Query<Entity, With<Setting>>,
+    mut tabs: Query<(&Shows, &mut Chosen)>,
 ) {
-    let (body, added) = *body;
+    let (page, added) = *page;
     if !tab.is_changed() && !added.is_added() {
         return;
     }
-    commands.entity(body).despawn_children();
-    commands.insert_resource(Open::Nothing);
-    match *tab {
-        Tab::Game => {
-            // Two columns, as there are too many for one to fit a small
-            // window; they stack again where both don't fit across.
-            let [left, right] = columns(&mut commands, body);
-            let game = section(&mut commands, left, &options.game_title);
-            let ends = |at: f32| text(percentage(at.exp2()), Font::Body);
-            let speeds = &options.speeds;
-            let row = Node {
-                width: px(LIST_WIDTH),
-                align_items: AlignItems::Center,
-                column_gap: px(NAME_GAP),
-                ..default()
-            };
-            let holder = children![(
-                row.clone(),
-                children![
-                    ends(*speeds.start()),
-                    (
-                        SpeedSlider,
-                        slider(slid(), 0.5),
-                        called("options.game-speed")
-                    ),
-                    ends(*speeds.end()),
-                    (SpeedLevel, text("", Font::Body)),
-                ]
-            )];
-            choice(&mut commands, game, &options.speed_label, holder);
-            let holder = children![(
-                row.clone(),
-                children![
-                    text(options.slow_label.as_str(), Font::Body),
-                    (
-                        ScrollSlider,
-                        slider(slid(), 0.0),
-                        called("options.camera-scroll-speed")
-                    ),
-                    text(options.fast_label.as_str(), Font::Body),
-                ]
-            )];
-            choice(&mut commands, game, &options.scroll_label, holder);
-            let holder = children![(
-                row,
-                children![
-                    text(options.in_label.as_str(), Font::Body),
-                    (
-                        ZoomSlider,
-                        slider(slid(), 0.0),
-                        called("options.camera-zoom")
-                    ),
-                    text(options.out_label.as_str(), Font::Body),
-                ]
-            )];
-            choice(&mut commands, game, &options.zoom_label, holder);
-            choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
-            let nickname_box = (
-                NicknameBox(nickname.0.clone()),
-                field(
-                    Field::new(&nickname.0, tghost::NAME_LONGEST),
-                    px(LIST_WIDTH),
-                ),
-                Card,
-                called("options.nickname"),
-            );
-            let name = &options.nickname_label;
-            let holder = children![nickname_box];
-            choice(&mut commands, game, name, holder);
-            let message_log = section(&mut commands, left, &options.message_log_title);
-            for (which, name) in [
-                (LogSlider::Fade, &options.fade_label),
-                (LogSlider::Lines, &options.lines_label),
-            ] {
-                let id = match which {
-                    LogSlider::Fade => "options.message-log.fade",
-                    LogSlider::Lines => "options.message-log.lines",
-                };
-                let holder = leveled(
-                    (
-                        LogSliderOf(which),
-                        slider(slid(), which.share(&log)),
-                        called(id),
-                    ),
-                    LogLevel(which),
-                );
-                choice(&mut commands, message_log, name, holder);
-            }
-            let ui = section(&mut commands, left, &options.ui_title);
-            let opts = &options;
-            let id = "options.camera-rotation";
-            switch_button::<CameraRotation>(&mut commands, opts, ui, id);
-            switch_button::<Tooltips>(&mut commands, opts, ui, "options.tooltips");
-            let id = "options.confirmation-dialogs";
-            switch_button::<Confirming>(&mut commands, opts, ui, id);
-            if options.names_label.is_some() {
-                switch_button::<ObjectNames>(&mut commands, opts, ui, "options.names");
-            }
-            if options.auto_place_label.is_some() {
-                let id = "options.auto-place-structures";
-                switch_button::<AutoPlacing>(&mut commands, opts, ui, id);
-            }
-            if !options.notifications.is_empty() {
-                let told = section(&mut commands, right, &options.notifications_title);
-                for (i, notification) in options.notifications.iter().enumerate() {
-                    let indent = if notification.under.is_some() {
-                        INDENT
-                    } else {
-                        0.0
+    open.set_if_neq(Open(None));
+    for (shows, mut chosen) in &mut tabs {
+        chosen.set_if_neq(Chosen(shows.0 == *tab));
+    }
+    for setting in &settings {
+        commands.entity(setting).despawn();
+    }
+    for group in Group::ALL.into_iter().filter(|g| g.tab() == *tab) {
+        for setting in group.settings(&options) {
+            let caption = options.caption(setting);
+            let mut control = commands.spawn((
+                Control::new(setting.id(&options), caption),
+                Caption(caption.to_string()),
+                setting,
+                ControlOf(page),
+            ));
+            match setting.kind() {
+                Kind::Switch => _ = control.insert(Chosen(false)).observe(flip),
+                Kind::Slider => {
+                    let level = Level {
+                        share: 0.0,
+                        words: String::new(),
+                        ends: setting.ends(&options),
                     };
-                    let (on, flip) = (notification.clone(), notification.clone());
-                    let switch = Switch::new(
-                        move |log: &LogSettings| log.on(&on),
-                        move |log: &mut LogSettings| log.flip(&flip),
-                    );
-                    let id = format!("options.notification.{}", slug(&notification.label));
-                    let label = &notification.label;
-                    spawn_switch(&mut commands, told, label, indent, id, switch)
-                        .insert(NotificationSwitch(i));
+                    control.insert(level).observe(slide);
                 }
+                Kind::List => _ = control.observe(open_list),
+                Kind::Text => _ = control.observe(type_into),
             }
-            let extras = section(&mut commands, right, &options.extras_title);
-            let opts = &options;
-            let id = "options.damage-numbers";
-            switch_button::<DamageNumbers>(&mut commands, opts, extras, id);
-            switch_button::<Border>(&mut commands, opts, extras, "options.supply-border");
-            switch_button::<Elapsed>(&mut commands, opts, extras, "options.elapsed-game-time");
         }
-        Tab::Video => {
-            let basic = section(&mut commands, body, &options.basic_title);
-            choice(&mut commands, basic, &options.display_label, DisplayHolder);
-            choice(&mut commands, basic, &options.resolution_label, Resolution);
-            let aa = &options.anti_aliasing_label;
-            choice(&mut commands, basic, aa, AntiAliasingHolder);
-            let scale = &options.ui_scale_label;
-            let hint = Hint(options.ui_scale_hint.clone());
-            choice(
-                &mut commands,
-                basic,
-                scale,
-                (UiScaleHolder, hint, Hovered::default()),
-            );
-            choice(&mut commands, basic, &options.hud_label, HudHolder);
-        }
-        Tab::Audio => {
-            let volume = section(&mut commands, body, &options.volume_title);
-            for (channel, name) in Channel::ALL.into_iter().zip(&options.volume_labels) {
-                let holder = leveled(
-                    (VolumeSlider(channel), slider(slid(), volumes.get(channel))),
-                    VolumeLevel(channel),
-                );
-                choice(&mut commands, volume, name, holder);
+    }
+    commands.run_system_cached(drawn::redraw::<Page>);
+}
+
+impl Setting {
+    /// What the ends of its slider are called.
+    fn ends(self, options: &Options) -> [String; 2] {
+        let Ends {
+            slow,
+            fast,
+            near,
+            far,
+        } = &options.ends;
+        match self {
+            Setting::GameSpeed => {
+                let speeds = &options.speeds;
+                [speeds.start(), speeds.end()].map(|power| percentage(power.exp2()))
             }
-            let switches = section(&mut commands, body, &options.sounds_title);
-            for sound in [Sound::Chat, Sound::Replies] {
-                let id = match sound {
-                    Sound::Chat => "options.sound.chat",
-                    Sound::Replies => "options.sound.replies",
+            Setting::LogFade => [fast.clone(), slow.clone()],
+            Setting::LogLines => {
+                [messages::LINES.start(), messages::LINES.end()].map(ToString::to_string)
+            }
+            Setting::ScrollSpeed => [slow.clone(), fast.clone()],
+            Setting::Zoom => [near.clone(), far.clone()],
+            _ => [0.0, 1.0].map(percentage),
+        }
+    }
+}
+
+/// How fast the match is played, and whose that is to set.
+#[derive(SystemParam)]
+struct Speeding<'w> {
+    screen: Res<'w, State<Screen>>,
+    orders: Option<ResMut<'w, Orders>>,
+    sim: Option<Res<'w, Sim>>,
+    displays: Option<ResMut<'w, crate::displays::Displays>>,
+}
+
+impl Speeding<'_> {
+    /// The match whose speed the slider sets, while this machine may set
+    /// it.
+    fn set_by(&self) -> Option<&Orders> {
+        let scene = (self.sim.as_ref()).is_some_and(|sim| sim.0.triggers.cutscene);
+        let playing = *self.screen.get() == Screen::Match;
+        let orders = self.orders.as_deref();
+        orders.filter(|o| playing && !scene && o.may(&Action::Speed(1.0)))
+    }
+
+    /// How fast the match is played, as a power of two. It's normal while
+    /// it isn't this machine's to set.
+    fn power(&self) -> f32 {
+        self.set_by().map_or(0.0, |o| o.speeding().log2())
+    }
+
+    /// Asks for a speed.
+    fn ask(&mut self, power: f32) {
+        if self.set_by().is_none() {
+            return;
+        }
+        let Some(orders) = self.orders.as_deref_mut() else {
+            return;
+        };
+        if (orders.speeding().log2() - power).abs() > f32::EPSILON {
+            let asked = vec![Action::Speed(power.exp2())];
+            crate::clock::ask(orders, self.displays.as_deref_mut(), asked);
+        }
+    }
+}
+
+/// The window, with what it's shown through and the screen it's on.
+type Placed = (
+    &'static mut Window,
+    Option<&'static RawHandleWrapper>,
+    Option<&'static OnMonitor>,
+);
+
+/// Everything the options set.
+#[derive(SystemParam)]
+struct Settings<'w, 's> {
+    options: ResMut<'w, Options>,
+    rotation: ResMut<'w, CameraRotation>,
+    tooltips: ResMut<'w, Tooltips>,
+    confirming: ResMut<'w, Confirming>,
+    names: ResMut<'w, ObjectNames>,
+    placing: ResMut<'w, AutoPlacing>,
+    damage: ResMut<'w, DamageNumbers>,
+    border: ResMut<'w, Border>,
+    elapsed: ResMut<'w, Elapsed>,
+    log: ResMut<'w, LogSettings>,
+    sounds: ResMut<'w, Sounds>,
+    volumes: ResMut<'w, Volumes>,
+    scroll: ResMut<'w, ScrollSpeed>,
+    zoom: ResMut<'w, CameraZoom>,
+    anti_aliasing: ResMut<'w, AntiAliasing>,
+    ui_scale: ResMut<'w, UiScaleSetting>,
+    hud: ResMut<'w, Hud>,
+    windowed: ResMut<'w, WindowedSize>,
+    speed: Speeding<'w>,
+    window: Query<'w, 's, Placed, With<PrimaryWindow>>,
+    monitors: Query<'w, 's, &'static Monitor>,
+    primary: Query<'w, 's, &'static Monitor, With<PrimaryMonitor>>,
+}
+
+impl Settings<'_, '_> {
+    /// Whether a switch is on.
+    fn on(&self, setting: Setting) -> bool {
+        match setting {
+            Setting::Rotation => self.rotation.0,
+            Setting::ShowTooltips => self.tooltips.0,
+            Setting::Confirmations => self.confirming.0,
+            Setting::Names => self.names.0,
+            Setting::AutoPlacing => self.placing.0,
+            Setting::Notification(i) => self.log.on(&self.options.notifications[i]),
+            Setting::Damage => self.damage.0,
+            Setting::SupplyBorder => self.border.0,
+            Setting::ElapsedTime => self.elapsed.0,
+            Setting::ChatSounds => self.sounds.switches.chat,
+            Setting::Replies => self.sounds.switches.replies,
+            _ => false,
+        }
+    }
+
+    fn flip(&mut self, setting: Setting) {
+        let on = match setting {
+            Setting::Rotation => &mut self.rotation.0,
+            Setting::ShowTooltips => &mut self.tooltips.0,
+            Setting::Confirmations => &mut self.confirming.0,
+            Setting::Names => &mut self.names.0,
+            Setting::AutoPlacing => &mut self.placing.0,
+            Setting::Notification(i) => {
+                self.log.flip(&self.options.notifications[i]);
+                return;
+            }
+            Setting::Damage => &mut self.damage.0,
+            Setting::SupplyBorder => &mut self.border.0,
+            Setting::ElapsedTime => &mut self.elapsed.0,
+            Setting::ChatSounds => &mut self.sounds.switches.chat,
+            Setting::Replies => &mut self.sounds.switches.replies,
+            _ => return,
+        };
+        *on = !*on;
+    }
+
+    /// Whether it can be set now: a notification under another only while
+    /// that's on, and the game's speed only while it's this machine's to
+    /// set.
+    fn usable(&self, setting: Setting) -> bool {
+        match setting {
+            Setting::GameSpeed => self.speed.set_by().is_some(),
+            Setting::Notification(i) => (self.options.notifications[i].under)
+                .and_then(|over| self.options.notifications.get(over))
+                .is_none_or(|over| self.log.on(over)),
+            _ => true,
+        }
+    }
+
+    /// How far along its slider a setting is, and what that's called.
+    fn level(&self, setting: Setting) -> (f32, String) {
+        match setting {
+            Setting::GameSpeed => {
+                let speeds = &self.options.speeds;
+                let power = self.options.speed(self.speed.power());
+                (share(speeds, power), percentage(power.exp2()))
+            }
+            Setting::ScrollSpeed => {
+                let top = self.scroll.0;
+                (share(&scroll_tops(), top), format!("{top}"))
+            }
+            Setting::Zoom => {
+                let zoom = self.zoom.0;
+                (share(&zooms(), zoom), format!("{zoom:.2}"))
+            }
+            Setting::LogFade => {
+                let ms = self.log.fade_ms;
+                let words = match ms < 100.0 {
+                    true => format!("{ms:.0} ms"),
+                    false => format!("{:.1} s", ms / 1000.0),
                 };
-                let switch = Switch::new(
-                    move |s: &Sounds| sound.on(&s.switches),
-                    move |s: &mut Sounds| sound.flip(&mut s.switches),
-                );
-                let name = options.sound_label(sound);
-                spawn_switch(&mut commands, switches, name, 0.0, id, switch);
+                (share(&messages::FADE_MS, ms), words)
             }
-        }
-    }
-}
-
-/// How far in a switch that matters only while another's on is set.
-const INDENT: f32 = 24.0;
-
-/// Spawns a checkbox in `section` for `switch`, named `name` and set
-/// `indent` in from the others' left.
-fn spawn_switch<'a, R: Resource<Mutability = Mutable>>(
-    commands: &'a mut Commands,
-    section: Entity,
-    name: &str,
-    indent: f32,
-    id: impl Into<String>,
-    switch: Switch<R>,
-) -> EntityCommands<'a> {
-    // Its box under the options' names, which its hover reaches out past.
-    let node = Node {
-        margin: UiRect::left(px(indent - CHECKBOX_PAD)),
-        ..default()
-    };
-    let mut spawned = commands.spawn((
-        checkbox(node, name, Font::Body),
-        switch,
-        called(id),
-        ChildOf(section),
-    ));
-    spawned.observe(flip::<R>);
-    spawned
-}
-
-/// Switches what a [`Switch`] pressed is for.
-fn flip<R: Resource<Mutability = Mutable>>(
-    activate: On<Activate>,
-    switches: Query<&Switch<R>>,
-    mut r: ResMut<R>,
-) {
-    if let Ok(switch) = switches.get(activate.entity) {
-        (switch.flip)(&mut *r);
-    }
-}
-
-/// Ticks each [`Switch`] for what's on in `R`.
-fn show_switches<R: Resource>(r: Res<R>, mut switches: Query<(Ref<Switch<R>>, &mut Chosen)>) {
-    for (switch, mut chosen) in &mut switches {
-        if r.is_changed() || switch.is_added() {
-            chosen.set_if_neq(Chosen((switch.on)(&r)));
-        }
-    }
-}
-
-/// How wide a slider is, leaving room in its row for its level.
-const SLIDER_WIDTH: f32 = 180.0;
-
-/// A slider's node.
-fn slid() -> Node {
-    Node {
-        width: px(SLIDER_WIDTH),
-        ..default()
-    }
-}
-
-/// What an option's chosen by: a `slider`, and where what it's at is
-/// shown, marked `level`.
-fn leveled(slider: impl Bundle, level: impl Component) -> impl Bundle {
-    let row = Node {
-        width: px(LIST_WIDTH),
-        align_items: AlignItems::Center,
-        column_gap: px(NAME_GAP),
-        ..default()
-    };
-    children![(row, children![slider, (level, text("", Font::Body))])]
-}
-
-/// Sets the message log's option a slider's moved to.
-fn set_log(
-    change: On<ValueChange<f32>>,
-    mut commands: Commands,
-    sliders: Query<&LogSliderOf>,
-    mut log: ResMut<LogSettings>,
-) {
-    if let Ok(LogSliderOf(which)) = sliders.get(change.source) {
-        which.set(&mut log, change.value);
-        commands
-            .entity(change.source)
-            .insert(SliderValue(which.share(&log)));
-    }
-}
-
-/// The slider for how fast the match's view scrolls at its fastest.
-#[derive(Component)]
-struct ScrollSlider;
-
-/// How many steps the scroll speed slider moves in for each 1 of speed.
-const SCROLL_STEPS: f32 = 10.0;
-
-fn scroll_tops() -> std::ops::RangeInclusive<f32> {
-    let [lo, hi] = tgdata::CameraScroll::TOPS;
-    lo..=hi
-}
-
-/// Keeps the scroll speed slider at the scroll speed.
-fn show_scroll_speed(
-    mut commands: Commands,
-    speed: Res<ScrollSpeed>,
-    sliders: Query<(Entity, &SliderValue), With<ScrollSlider>>,
-) {
-    let at = share(&scroll_tops(), speed.0);
-    for (slider, value) in &sliders {
-        if value.0 != at {
-            commands.entity(slider).insert(SliderValue(at));
-        }
-    }
-}
-
-/// Sets the scroll speed the slider's moved to, to its nearest step.
-fn set_scroll_speed(
-    change: On<ValueChange<f32>>,
-    sliders: Query<(), With<ScrollSlider>>,
-    mut speed: ResMut<ScrollSpeed>,
-) {
-    if !sliders.contains(change.source) {
-        return;
-    }
-    let tops = scroll_tops();
-    // Divided last, so a step is the nearest float to it, as saved.
-    let top = (along(&tops, change.value) * SCROLL_STEPS).round() / SCROLL_STEPS;
-    let top = top.clamp(*tops.start(), *tops.end());
-    speed.set_if_neq(ScrollSpeed(top));
-}
-
-/// The slider for how far out the match's view is.
-#[derive(Component)]
-struct ZoomSlider;
-
-/// How many steps the zoom slider moves in for each 1 of zoom.
-const ZOOM_STEPS: f32 = 100.0;
-
-/// The zooms the slider runs over: the match's view's limits, which it
-/// also has from the main menu, where the next match starts at it.
-fn zooms() -> std::ops::RangeInclusive<f32> {
-    let (near, far) = tgrender::camera::GAME_ZOOM;
-    near..=far
-}
-
-/// Keeps the zoom slider at the remembered zoom, as far as it goes.
-fn show_zoom(
-    mut commands: Commands,
-    zoom: Res<CameraZoom>,
-    sliders: Query<(Entity, &SliderValue), With<ZoomSlider>>,
-) {
-    let at = share(&zooms(), zoom.0);
-    for (slider, value) in &sliders {
-        if value.0 != at {
-            commands.entity(slider).insert(SliderValue(at));
-        }
-    }
-}
-
-/// Zooms the view to where the slider's moved, to its nearest step.
-fn set_zoom(
-    change: On<ValueChange<f32>>,
-    sliders: Query<(), With<ZoomSlider>>,
-    mut zoom: ResMut<CameraZoom>,
-) {
-    if !sliders.contains(change.source) {
-        return;
-    }
-    let zooms = zooms();
-    let to = (along(&zooms, change.value) * ZOOM_STEPS).round() / ZOOM_STEPS;
-    zoom.set_if_neq(CameraZoom(to.clamp(*zooms.start(), *zooms.end())));
-}
-
-/// The slider for how fast the match is played, and where what it's at
-/// is shown.
-#[derive(Component)]
-struct SpeedSlider;
-
-#[derive(Component)]
-struct SpeedLevel;
-
-/// The match whose speed the slider sets, while this machine may set it.
-fn speed_set_by<'a>(
-    screen: &State<Screen>,
-    orders: Option<&'a Orders>,
-    sim: Option<&Sim>,
-) -> Option<&'a Orders> {
-    let scene = sim.is_some_and(|sim| sim.0.triggers.cutscene);
-    let screen = *screen.get() == Screen::Match;
-    orders.filter(|o| screen && !scene && o.may(&Action::Speed(1.0)))
-}
-
-/// Keeps the speed slider at how fast the match is played, to its
-/// nearest step, and lets it be moved only while that's this machine's to
-/// set; otherwise it rests at normal.
-fn show_speed(
-    mut commands: Commands,
-    options: Res<Options>,
-    screen: Res<State<Screen>>,
-    orders: Option<Res<Orders>>,
-    sim: Option<Res<Sim>>,
-    sliders: Query<(Entity, &SliderValue, Has<bevy::ui::InteractionDisabled>), With<SpeedSlider>>,
-    mut levels: Query<&mut Text, With<SpeedLevel>>,
-) {
-    let set_by = speed_set_by(&screen, orders.as_deref(), sim.as_deref());
-    let speeds = &options.speeds;
-    let power = crate::clock::stepped(set_by.map_or(0.0, |o| o.speeding().log2()), 0.0, speeds);
-    for (slider, value, disabled) in &sliders {
-        let at = share(speeds, power);
-        if value.0 != at {
-            commands.entity(slider).insert(SliderValue(at));
-        }
-        match (set_by.is_some(), disabled) {
-            (true, true) => {
-                commands
-                    .entity(slider)
-                    .remove::<bevy::ui::InteractionDisabled>();
+            Setting::LogLines => {
+                let lines = self.log.lines;
+                (share(&lines_range(), lines as f32), lines.to_string())
             }
-            (false, false) => {
-                commands
-                    .entity(slider)
-                    .insert(bevy::ui::InteractionDisabled);
+            Setting::Volume(channel) => {
+                let volume = self.volumes.get(channel);
+                (volume, percentage(volume))
             }
+            _ => (0.0, String::new()),
+        }
+    }
+
+    /// Sets a setting to the step nearest `share` along its slider.
+    fn slide(&mut self, setting: Setting, share: f32) {
+        match setting {
+            Setting::GameSpeed => {
+                let power = along(&self.options.speeds, share);
+                self.speed.ask(self.options.speed(power));
+            }
+            Setting::ScrollSpeed => {
+                let top = stepped(&scroll_tops(), share, SCROLL_STEPS);
+                self.scroll.set_if_neq(ScrollSpeed(top));
+            }
+            Setting::Zoom => {
+                let zoom = stepped(&zooms(), share, ZOOM_STEPS);
+                self.zoom.set_if_neq(CameraZoom(zoom));
+            }
+            Setting::LogFade => self.log.fade_ms = along(&messages::FADE_MS, share).round(),
+            Setting::LogLines => self.log.lines = along(&lines_range(), share).round() as usize,
+            Setting::Volume(channel) => self.volumes.set(channel, share),
             _ => {}
         }
     }
-    let said = percentage(power.exp2());
-    for mut level in &mut levels {
-        if level.0 != said {
-            level.0 = said.clone();
+
+    /// The choice a list has made, where it's one it offers or not.
+    fn picked(&self, setting: Setting) -> Option<Pick> {
+        let window = || self.window.single().ok().map(|(window, ..)| window);
+        Some(match setting {
+            Setting::Hotkeys => Pick::Hotkeys(self.options.hotkeys.clone()?),
+            Setting::Window => Pick::Window(Display::of(window()?.mode)),
+            Setting::Resolution => Pick::Resolution(size_of(window()?)),
+            Setting::Smoothing => Pick::Smoothing(*self.anti_aliasing),
+            Setting::UiScale => Pick::UiScale(self.ui_scale.0),
+            Setting::Interface => Pick::Interface(*self.hud),
+            _ => return None,
+        })
+    }
+
+    /// The choices a list offers.
+    fn choices(&self, setting: Setting) -> Vec<Pick> {
+        let window = self.window.single().ok();
+        match setting {
+            Setting::Hotkeys => (self.options.configurations.iter())
+                .map(|c| Pick::Hotkeys(c.id.clone()))
+                .collect(),
+            Setting::Window => {
+                // Wayland has no exclusive fullscreen: asked for, it does
+                // nothing.
+                let wayland = window
+                    .and_then(|(_, handle, _)| handle)
+                    .is_some_and(on_wayland);
+                (Display::ALL.into_iter())
+                    .filter(|d| !(wayland && *d == Display::Fullscreen))
+                    .map(Pick::Window)
+                    .collect()
+            }
+            Setting::Resolution => {
+                // The screen the window's on, which the other modes take
+                // too.
+                let on = window
+                    .and_then(|(_, _, on)| on)
+                    .and_then(|on| self.monitors.get(on.0).ok());
+                let room = on.or(self.primary.single().ok()).map(room);
+                fitting(room).map(Pick::Resolution).collect()
+            }
+            Setting::Smoothing => AntiAliasing::ALL.map(Pick::Smoothing).to_vec(),
+            Setting::UiScale => (UI_SCALE_CHOICES.into_iter())
+                .filter(|s| UI_SCALES.contains(s))
+                .map(Pick::UiScale)
+                .collect(),
+            Setting::Interface => [Hud::Modern, Hud::Original].map(Pick::Interface).to_vec(),
+            _ => Vec::new(),
         }
     }
-}
 
-/// Asks for the speed the slider's moved to, to its nearest step.
-fn set_speed(
-    change: On<ValueChange<f32>>,
-    options: Res<Options>,
-    screen: Res<State<Screen>>,
-    sliders: Query<(), With<SpeedSlider>>,
-    mut orders: Option<ResMut<Orders>>,
-    sim: Option<Res<Sim>>,
-    mut displays: Option<ResMut<crate::displays::Displays>>,
-) {
-    if !sliders.contains(change.source) {
-        return;
-    }
-    let Some(orders) = orders.as_deref_mut() else {
-        return;
-    };
-    if speed_set_by(&screen, Some(orders), sim.as_deref()).is_none() {
-        return;
-    }
-    let power = crate::clock::stepped(along(&options.speeds, change.value), 0.0, &options.speeds);
-    if (orders.speeding().log2() - power).abs() > f32::EPSILON {
-        let asked = vec![Action::Speed(power.exp2())];
-        crate::clock::ask(orders, displays.as_deref_mut(), asked);
-    }
-}
-
-/// Says what each of the message log's options is at.
-fn show_log_levels(log: Res<LogSettings>, mut levels: Query<(&mut Text, Ref<LogLevel>)>) {
-    for (mut text, level) in &mut levels {
-        if log.is_changed() || level.is_added() {
-            text.0 = level.0.level(&log);
+    fn choose(&mut self, pick: &Pick) {
+        match pick {
+            Pick::Hotkeys(id) => self.options.hotkeys = Some(id.clone()),
+            Pick::Window(display) => self.display(*display),
+            Pick::Resolution(size) => {
+                if let Ok((mut window, ..)) = self.window.single_mut() {
+                    // Neither a maximised window nor one that fills the
+                    // screen takes a size.
+                    window.mode = WindowMode::Windowed;
+                    window.set_maximized(false);
+                    let size = size.as_vec2();
+                    window.resolution.set(size.x, size.y);
+                }
+            }
+            Pick::Smoothing(to) => _ = self.anti_aliasing.set_if_neq(*to),
+            Pick::UiScale(to) => _ = self.ui_scale.set_if_neq(UiScaleSetting(*to)),
+            Pick::Interface(to) => _ = self.hud.set_if_neq(*to),
         }
     }
-}
 
-/// Lets each notification switch be switched only while what it's under
-/// is on.
-fn usable_notifications(
-    mut commands: Commands,
-    options: Res<Options>,
-    log: Res<LogSettings>,
-    switches: Query<(Entity, Ref<NotificationSwitch>)>,
-) {
-    for (button, switch) in &switches {
-        if !log.is_changed() && !switch.is_added() {
-            continue;
-        }
-        let usable = (options.notifications.get(switch.0))
-            .and_then(|n| n.under)
-            .and_then(|u| options.notifications.get(u))
-            .is_none_or(|over| log.on(over));
-        match usable {
-            true => commands
-                .entity(button)
-                .remove::<bevy::ui::InteractionDisabled>(),
-            false => commands
-                .entity(button)
-                .insert(bevy::ui::InteractionDisabled),
+    /// Has the window take the screen as `display` does.
+    fn display(&mut self, display: Display) {
+        let Ok((mut window, ..)) = self.window.single_mut() else {
+            return;
         };
-    }
-}
-
-/// Sets the volume a slider's moved to.
-fn set_volume(
-    change: On<ValueChange<f32>>,
-    mut commands: Commands,
-    sliders: Query<&VolumeSlider>,
-    mut volumes: ResMut<Volumes>,
-) {
-    if let Ok(VolumeSlider(channel)) = sliders.get(change.source) {
-        volumes.set(*channel, change.value);
-        commands
-            .entity(change.source)
-            .insert(SliderValue(volumes.get(*channel)));
-    }
-}
-
-/// Says what each volume is at.
-fn show_volumes(volumes: Res<Volumes>, mut levels: Query<(&mut Text, Ref<VolumeLevel>)>) {
-    for (mut text, level) in &mut levels {
-        if volumes.is_changed() || level.is_added() {
-            text.0 = format!("{:.0}%", volumes.get(level.0) * 100.0);
-        }
-    }
-}
-
-/// Opens a list of choices, or closes it if it's the one open.
-fn open_list(activate: On<Activate>, openers: Query<&Opener>, mut open: ResMut<Open>) {
-    if let Ok(Opener(list)) = openers.get(activate.entity) {
-        *open = match *open == *list {
-            true => Open::Nothing,
-            false => *list,
-        };
-    }
-}
-
-/// Shows the hotkeys in use, and the others to choose from while picking.
-fn show_hotkeys(
-    mut commands: Commands,
-    options: Res<Options>,
-    open: Res<Open>,
-    holder: Single<(Entity, Ref<Hotkeys>)>,
-) {
-    let (holder, added) = *holder;
-    if !options.is_changed() && !open.is_changed() && !added.is_added() {
-        return;
-    }
-    commands.entity(holder).despawn_children();
-    let list = Dropdown {
-        id: "options.hotkeys".into(),
-        row: holder,
-        width: px(LIST_WIDTH),
-        label: options.hotkeys().map_or("", |c| c.name.as_str()).into(),
-        open: *open == Open::Hotkeys,
-    };
-    let choices = options.configurations.iter();
-    let choices = choices.map(|c| {
-        let choice = (HotkeysChoice(c.id.clone()), InList);
-        (slug(c.id.as_str()), choice, c.name.clone())
-    });
-    list.spawn(
-        &mut commands,
-        (Opener(Open::Hotkeys), InList),
-        open_list,
-        choices,
-        choose_hotkeys,
-    );
-}
-
-fn choose_hotkeys(
-    activate: On<Activate>,
-    choices: Query<&HotkeysChoice>,
-    mut options: ResMut<Options>,
-    mut open: ResMut<Open>,
-) {
-    if let Ok(choice) = choices.get(activate.entity) {
-        options.hotkeys = Some(choice.0.clone());
-        *open = Open::Nothing;
-    }
-}
-
-/// Shows how the window takes the screen, and the other ways while
-/// picking.
-fn show_display(
-    mut commands: Commands,
-    open: Res<Open>,
-    holder: Single<(Entity, Ref<DisplayHolder>)>,
-    window: Query<(&Window, Option<&RawHandleWrapper>), With<PrimaryWindow>>,
-    mut shown: Local<Option<Display>>,
-) {
-    let (holder, added) = *holder;
-    let window = window.single().ok();
-    let display = window.map(|(w, _)| Display::of(w.mode));
-    if *shown == display && !open.is_changed() && !added.is_added() {
-        return;
-    }
-    *shown = display;
-    // Wayland has no exclusive fullscreen: asked for, it does nothing.
-    let wayland = window.and_then(|(_, h)| h).is_some_and(on_wayland);
-    let choices = Display::ALL.iter().copied();
-    let choices = choices.filter(|d| !(wayland && *d == Display::Fullscreen));
-    listed(
-        &mut commands,
-        holder,
-        *open,
-        display,
-        choices,
-        choose_display,
-    );
-}
-
-fn choose_display(
-    activate: On<Activate>,
-    choices: Query<&Pick<Display>>,
-    mut window: Query<&mut Window, With<PrimaryWindow>>,
-    mut windowed: ResMut<WindowedSize>,
-    mut open: ResMut<Open>,
-) {
-    let Ok(choice) = choices.get(activate.entity) else {
-        return;
-    };
-    if let Ok(mut window) = window.single_mut() {
         // Taking the whole screen resizes the window to it, which not every
         // platform undoes on leaving.
-        match (Display::of(window.mode), choice.0) {
+        match (Display::of(window.mode), display) {
             (Display::Windowed, Display::Windowed) => {}
-            (Display::Windowed, _) => windowed.0 = Some(window.size()),
+            (Display::Windowed, _) => self.windowed.0 = Some(window.size()),
             (_, Display::Windowed) => {
-                if let Some(size) = windowed.0 {
+                if let Some(size) = self.windowed.0 {
                     window.resolution.set(size.x, size.y);
                 }
             }
             _ => {}
         }
-        window.mode = choice.0.mode();
+        window.mode = display.mode();
     }
-    *open = Open::Nothing;
+
+    /// What a choice is called.
+    fn name(&self, pick: &Pick) -> String {
+        match pick {
+            Pick::Hotkeys(id) => {
+                let mut all = self.options.configurations.iter();
+                all.find(|c| c.id == *id)
+                    .map_or(String::new(), |c| c.name.clone())
+            }
+            Pick::Window(display) => display.name().into(),
+            Pick::Resolution(size) => format!("{}x{}", size.x, size.y),
+            Pick::Smoothing(to) => to.name().into(),
+            Pick::UiScale(scale) => percentage(*scale),
+            Pick::Interface(hud) => hud_name(*hud).into(),
+        }
+    }
+
+    /// What a choice's control is called after the list's own.
+    fn key(&self, pick: &Pick) -> String {
+        match pick {
+            Pick::Hotkeys(id) => slug(id.as_str()),
+            pick => slug(&self.name(pick)),
+        }
+    }
+}
+
+/// Switches what a switch is for.
+fn flip(activate: On<Activate>, controls: Query<&Setting>, mut settings: Settings) {
+    if let Ok(&setting) = controls.get(activate.entity) {
+        settings.flip(setting);
+    }
+}
+
+/// Sets what a slider's moved to.
+fn slide(moved: On<ValueChange<f32>>, controls: Query<&Setting>, mut settings: Settings) {
+    if let Ok(&setting) = controls.get(moved.source) {
+        settings.slide(setting, moved.value);
+    }
+}
+
+/// Opens a list of choices, or closes it if it's the one open.
+fn open_list(activate: On<Activate>, controls: Query<&Setting>, mut open: ResMut<Open>) {
+    if let Ok(&setting) = controls.get(activate.entity) {
+        open.0 = (open.0 != Some(setting)).then_some(setting);
+    }
+}
+
+/// Offers the open list's choices, in place of the last one's.
+fn offer_choices(
+    mut commands: Commands,
+    open: Res<Open>,
+    settings: Settings,
+    page: Single<Entity, With<Page>>,
+    picks: Query<Entity, With<Pick>>,
+) {
+    if !open.is_changed() {
+        return;
+    }
+    for pick in &picks {
+        commands.entity(pick).despawn();
+    }
+    let Some(setting) = open.0 else {
+        return;
+    };
+    let id = setting.id(&settings.options);
+    let picked = settings.picked(setting);
+    for pick in settings.choices(setting) {
+        let id = format!("{id}.{}", settings.key(&pick));
+        commands
+            .spawn((
+                Control::new(id, settings.name(&pick)),
+                Chosen(picked.as_ref() == Some(&pick)),
+                pick,
+                ControlOf(*page),
+            ))
+            .observe(choose);
+    }
+}
+
+/// Makes a choice from the open list, which closes it.
+fn choose(
+    activate: On<Activate>,
+    picks: Query<&Pick>,
+    mut settings: Settings,
+    mut open: ResMut<Open>,
+) {
+    if let Ok(pick) = picks.get(activate.entity) {
+        settings.choose(pick);
+        open.0 = None;
+    }
+}
+
+/// Gives the keyboard to the box that draws the control pressed.
+fn type_into(
+    activate: On<Activate>,
+    mut commands: Commands,
+    fields: Query<(Entity, &Draws), With<Field>>,
+) {
+    if let Some((entity, _)) = fields.iter().find(|(_, of)| of.0 == activate.entity) {
+        commands.trigger(Activate { entity });
+    }
+}
+
+/// How a setting's control stands.
+type Standing = (
+    Entity,
+    &'static Setting,
+    &'static mut Control,
+    Option<&'static mut Chosen>,
+    Option<&'static mut Level>,
+    Has<InteractionDisabled>,
+);
+
+/// Keeps each control saying what it sets is set to.
+fn tell(
+    mut commands: Commands,
+    settings: Settings,
+    nickname: Res<Nickname>,
+    mut controls: Query<Standing>,
+) {
+    for (entity, &setting, mut control, chosen, level, disabled) in &mut controls {
+        if let Some(mut chosen) = chosen {
+            chosen.set_if_neq(Chosen(settings.on(setting)));
+        }
+        if let Some(mut level) = level {
+            let (share, words) = settings.level(setting);
+            let ends = level.ends.clone();
+            level.set_if_neq(Level { share, words, ends });
+        }
+        let words = match setting.kind() {
+            Kind::List => {
+                let picked = settings.picked(setting);
+                Some(picked.map_or(String::new(), |p| settings.name(&p)))
+            }
+            Kind::Text => Some(nickname.0.clone()),
+            Kind::Switch | Kind::Slider => None,
+        };
+        if let Some(words) = words.filter(|w| *w != control.words) {
+            control.words = words;
+        }
+        match (settings.usable(setting), disabled) {
+            (true, true) => _ = commands.entity(entity).remove::<InteractionDisabled>(),
+            (false, false) => _ = commands.entity(entity).insert(InteractionDisabled),
+            _ => {}
+        }
+    }
+}
+
+/// Has the page drawn again once the interface isn't the one that drew it.
+fn redraw(
+    mut commands: Commands,
+    playing: Option<Res<State<InMatch>>>,
+    chosen: Res<Hud>,
+    pages: Query<&DrawnBy, With<drawn::Drawn>>,
+) {
+    let now = interface(playing, chosen);
+    if pages.iter().any(|by| by.0 != now) {
+        commands.run_system_cached(drawn::redraw::<Page>);
+    }
+}
+
+/// Closes whichever list is open on Escape, or else leaves the options, as
+/// Enter does whatever's being typed in. Neither key goes on to what the
+/// options are over, and both are left to a question asked over them.
+fn keys(
+    mut commands: Commands,
+    keys: Option<ResMut<ButtonInput<KeyCode>>>,
+    mut open: ResMut<Open>,
+    leaves: Query<Entity, With<Leaves>>,
+    questions: Query<(), With<crate::confirm::Question>>,
+) {
+    let Some(mut keys) = keys.filter(|_| questions.is_empty()) else {
+        return;
+    };
+    let escape = keys.just_pressed(KeyCode::Escape);
+    let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
+    if !escape && !enter {
+        return;
+    }
+    for key in [KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter] {
+        keys.clear_just_pressed(key);
+    }
+    if escape && open.0.is_some() {
+        open.0 = None;
+        return;
+    }
+    for entity in &leaves {
+        commands.trigger(Activate { entity });
+    }
+}
+
+/// Closes whichever list is open on a press anywhere but on it.
+fn close_list(
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    mut open: ResMut<Open>,
+    list: Query<&Hovered, With<InList>>,
+) {
+    let pressed = mouse.is_some_and(|m| m.just_pressed(MouseButton::Left));
+    if pressed && open.0.is_some() && !list.iter().any(|h| h.get()) {
+        open.0 = None;
+    }
 }
 
 /// Keeps the window's mode to what it is when the platform changes it, as
@@ -1612,153 +1412,6 @@ pub fn size_of(window: &Window) -> UVec2 {
     window.size().round().as_uvec2()
 }
 
-/// Shows the window's size, and the others to choose from while picking:
-/// those smaller than the screen, which leaves room for its frame.
-fn show_resolution(
-    mut commands: Commands,
-    open: Res<Open>,
-    holder: Single<(Entity, Ref<Resolution>)>,
-    window: Query<(&Window, Option<&OnMonitor>), With<PrimaryWindow>>,
-    monitors: Query<&Monitor>,
-    primary: Query<&Monitor, With<PrimaryMonitor>>,
-    mut shown: Local<Option<UVec2>>,
-) {
-    let (holder, added) = *holder;
-    let window = window.single().ok();
-    let size = window.map(|(w, _)| size_of(w));
-    if *shown == size && !open.is_changed() && !added.is_added() {
-        return;
-    }
-    *shown = size;
-    commands.entity(holder).despawn_children();
-    let list = Dropdown {
-        id: "options.resolution".into(),
-        row: holder,
-        width: px(LIST_WIDTH),
-        label: size
-            .map_or(String::new(), |s| format!("{}x{}", s.x, s.y))
-            .into(),
-        open: *open == Open::Resolution,
-    };
-    // The screen the window's on, which the other modes take too.
-    let on = window
-        .and_then(|(_, on)| on)
-        .and_then(|on| monitors.get(on.0).ok());
-    let room = on.or(primary.single().ok()).map(room);
-    let choices = fitting(room).map(|s| {
-        let size = format!("{}x{}", s.x, s.y);
-        (size.clone(), (ResolutionChoice(s), InList), size)
-    });
-    list.spawn(
-        &mut commands,
-        (Opener(Open::Resolution), InList),
-        open_list,
-        choices,
-        choose_resolution,
-    );
-}
-
-fn choose_resolution(
-    activate: On<Activate>,
-    choices: Query<&ResolutionChoice>,
-    mut window: Query<&mut Window, With<PrimaryWindow>>,
-    mut open: ResMut<Open>,
-) {
-    let Ok(choice) = choices.get(activate.entity) else {
-        return;
-    };
-    if let Ok(mut window) = window.single_mut() {
-        // Neither a maximised window nor one that fills the screen takes a
-        // size.
-        window.mode = WindowMode::Windowed;
-        window.set_maximized(false);
-        let size = choice.0.as_vec2();
-        window.resolution.set(size.x, size.y);
-    }
-    *open = Open::Nothing;
-}
-
-/// Shows the `T` chosen in the `H` that holds it, and the others while
-/// picking.
-fn show_listed<T: Listed + Resource<Mutability = Mutable>, H: Component>(
-    mut commands: Commands,
-    chosen: Res<T>,
-    open: Res<Open>,
-    holder: Single<(Entity, Ref<H>)>,
-) {
-    let (holder, added) = *holder;
-    if !chosen.is_changed() && !open.is_changed() && !added.is_added() {
-        return;
-    }
-    let choices = T::ALL.iter().copied();
-    let current = Some(*chosen);
-    listed(
-        &mut commands,
-        holder,
-        *open,
-        current,
-        choices,
-        choose_listed::<T>,
-    );
-}
-
-fn choose_listed<T: Listed + Resource<Mutability = Mutable>>(
-    activate: On<Activate>,
-    choices: Query<&Pick<T>>,
-    mut chosen: ResMut<T>,
-    mut open: ResMut<Open>,
-) {
-    if let Ok(choice) = choices.get(activate.entity) {
-        chosen.set_if_neq(choice.0);
-        *open = Open::Nothing;
-    }
-}
-
-/// Shows the interface's scale, and the others while picking.
-fn show_ui_scale(
-    mut commands: Commands,
-    setting: Res<UiScaleSetting>,
-    open: Res<Open>,
-    holder: Single<(Entity, Ref<UiScaleHolder>)>,
-) {
-    let (holder, added) = *holder;
-    if !setting.is_changed() && !open.is_changed() && !added.is_added() {
-        return;
-    }
-    commands.entity(holder).despawn_children();
-    let list = Dropdown {
-        id: "options.ui-scale".into(),
-        row: holder,
-        width: px(LIST_WIDTH),
-        label: percentage(setting.0).into(),
-        open: *open == Open::UiScale,
-    };
-    let choices = UI_SCALE_CHOICES.iter().filter(|s| UI_SCALES.contains(s));
-    let choices = choices.map(|&s| {
-        let shown = percentage(s);
-        (slug(&shown), (UiScaleChoice(s), InList), shown)
-    });
-    list.spawn(
-        &mut commands,
-        (Opener(Open::UiScale), InList),
-        open_list,
-        choices,
-        choose_ui_scale,
-    );
-}
-
-fn choose_ui_scale(
-    activate: On<Activate>,
-    choices: Query<&UiScaleChoice>,
-    mut setting: ResMut<UiScaleSetting>,
-    mut open: ResMut<Open>,
-) {
-    if let Ok(choice) = choices.get(activate.entity) {
-        setting.set_if_neq(UiScaleSetting(choice.0));
-        *open = Open::Nothing;
-    }
-}
-
 /// Gives the map's camera the anti-aliasing chosen, as it's chosen and as
 /// each match spawns its own. The post-process kinds go without MSAA,
 /// which they'd only add their cost to.
@@ -1779,65 +1432,6 @@ fn anti_alias(
             AntiAliasing::Fxaa => camera.insert((Msaa::Off, Fxaa::default())),
             AntiAliasing::Smaa => camera.insert((Msaa::Off, Smaa::default())),
         };
-    }
-}
-
-/// A button and what it chooses.
-type Choice<'a> = (
-    &'a mut Chosen,
-    Option<&'a TabButton>,
-    Option<&'a HotkeysChoice>,
-    Option<&'a Pick<Display>>,
-    Option<&'a ResolutionChoice>,
-    Option<&'a Pick<AntiAliasing>>,
-    Option<&'a UiScaleChoice>,
-    Option<&'a Pick<Hud>>,
-);
-
-/// The buttons the options choose with.
-type Choosing = Or<(
-    With<TabButton>,
-    With<HotkeysChoice>,
-    With<Pick<Display>>,
-    With<ResolutionChoice>,
-    With<Pick<AntiAliasing>>,
-    With<UiScaleChoice>,
-    With<Pick<Hud>>,
-)>;
-
-fn mark_chosen(
-    options: Res<Options>,
-    tab: Res<Tab>,
-    anti_aliasing: Res<AntiAliasing>,
-    ui_scale: Res<UiScaleSetting>,
-    hud: Res<Hud>,
-    window: Query<&Window, With<PrimaryWindow>>,
-    mut buttons: Query<Choice, Choosing>,
-) {
-    let window = window.single().ok();
-    let size = window.map(size_of);
-    let display = window.map(|w| Display::of(w.mode));
-    for (mut chosen, shown, hotkeys, mode, resolution, aa, scale, interface) in &mut buttons {
-        let now = shown.is_some_and(|t| t.0 == *tab)
-            || hotkeys.is_some_and(|h| options.hotkeys.as_ref() == Some(&h.0))
-            || mode.is_some_and(|m| display == Some(m.0))
-            || resolution.is_some_and(|r| size == Some(r.0))
-            || aa.is_some_and(|a| *anti_aliasing == a.0)
-            || scale.is_some_and(|s| ui_scale.0 == s.0)
-            || interface.is_some_and(|h| *hud == h.0);
-        chosen.set_if_neq(Chosen(now));
-    }
-}
-
-/// Closes whichever list is open on a press anywhere but on it.
-fn close_list(
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
-    mut open: ResMut<Open>,
-    list: Query<&Hovered, With<InList>>,
-) {
-    let pressed = mouse.is_some_and(|m| m.just_pressed(MouseButton::Left));
-    if pressed && !list.iter().any(|h| h.get()) {
-        open.set_if_neq(Open::Nothing);
     }
 }
 
@@ -1870,26 +1464,12 @@ fn rename_in_match(
     }
 }
 
-/// Enter in the [`NicknameBox`] gives the keyboard back, and shows the name
-/// what was typed made.
-fn enter_nickname(
-    entered: On<Entered>,
-    mut boxes: Query<(&mut Field, &mut NicknameBox)>,
-    nickname: Res<Nickname>,
-    mut focused: ResMut<Focused>,
-) {
-    if let Ok((mut field, mut before)) = boxes.get_mut(entered.entity) {
-        field.text = nickname.0.clone();
-        before.0 = nickname.0.clone();
-        focused.0 = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
+    use crate::components;
 
     fn configuration(id: &str, name: &str) -> HotkeyConfiguration {
         HotkeyConfiguration {
@@ -1953,18 +1533,39 @@ mod tests {
         app
     }
 
-    fn activate<C: Component>(app: &mut App, which: impl Fn(&C) -> bool) {
-        let world = app.world_mut();
-        let mut buttons = world.query::<(Entity, &C)>();
-        let found = buttons.iter(world).find(|(_, c)| which(c));
-        let (entity, _) = found.expect("no such button");
-        world.trigger(Activate { entity });
+    /// Uses the control called `id`, as a script does.
+    fn activate(app: &mut App, id: &str) {
+        components::activate(app.world_mut(), id).expect(id);
         app.update();
     }
 
-    fn choices(app: &mut App) -> usize {
-        let world = app.world_mut();
-        world.query::<&HotkeysChoice>().iter(world).count()
+    /// The control called `id`.
+    fn control(app: &mut App, id: &str) -> components::Listed {
+        components::read(app.world_mut(), id).expect(id)
+    }
+
+    /// The ids of the controls there are that start with `start`.
+    fn ids(app: &mut App, start: &str) -> Vec<String> {
+        let all = components::list(app.world_mut()).into_iter();
+        all.map(|c| c.id)
+            .filter(|id| id.starts_with(start))
+            .collect()
+    }
+
+    fn level(app: &mut App, id: &str) -> Level {
+        let entity = control(app, id).entity;
+        app.world().get::<Level>(entity).unwrap().clone()
+    }
+
+    /// Slides the control called `id` to `share`.
+    fn slide_to(app: &mut App, id: &str, share: f32) {
+        let source = control(app, id).entity;
+        app.world_mut().trigger(ValueChange {
+            source,
+            value: share,
+            is_final: true,
+        });
+        app.update();
     }
 
     fn press(app: &mut App, chord: &str) {
@@ -1988,13 +1589,15 @@ mod tests {
     #[test]
     fn the_nickname_is_what_is_typed_trimmed_and_no_longer_than_a_name() {
         let mut app = app();
+        activate(&mut app, "options.tab.network");
+        app.update();
         assert_eq!(shown_nickname(&mut app), "Player");
         // Shown, it isn't yet set.
         assert!(!app.world().resource::<NicknameSet>().0);
         // Keys go nowhere until the box is pressed.
         press(&mut app, "a");
         assert_eq!(nickname(&app), "Player");
-        activate::<NicknameBox>(&mut app, |_| true);
+        activate(&mut app, "options.nickname");
         for _ in 0.."Player".len() {
             press(&mut app, "backspace");
         }
@@ -2011,9 +1614,9 @@ mod tests {
             press(&mut app, "x");
         }
         assert_eq!(nickname(&app), format!(" bob {}", "x".repeat(13)).trim());
+        // Enter is the options' own, and leaves them with the name it has.
         press(&mut app, "enter");
-        assert_eq!(shown_nickname(&mut app), nickname(&app));
-        press(&mut app, "x");
+        assert_eq!(*app.world().resource::<State<Screen>>(), Screen::MainMenu);
         assert_eq!(nickname(&app).len(), 17);
     }
 
@@ -2034,11 +1637,17 @@ mod tests {
     #[test]
     fn the_list_opens_and_a_choice_from_it_is_kept() {
         let mut app = app();
-        assert_eq!(choices(&mut app), 0);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Hotkeys);
-        assert_eq!(choices(&mut app), 2);
-        activate::<HotkeysChoice>(&mut app, |c| c.0.as_str() == "visual");
-        assert_eq!(choices(&mut app), 0);
+        let choices = |app: &mut App| ids(app, "options.hotkeys.");
+        assert!(choices(&mut app).is_empty());
+        activate(&mut app, "options.hotkeys");
+        assert_eq!(
+            choices(&mut app),
+            ["options.hotkeys.classic", "options.hotkeys.visual"]
+        );
+        assert!(control(&mut app, "options.hotkeys.classic").chosen);
+        activate(&mut app, "options.hotkeys.visual");
+        assert!(choices(&mut app).is_empty());
+        assert_eq!(control(&mut app, "options.hotkeys").words, "Visual");
         let options = app.world().resource::<Options>();
         assert_eq!(options.hotkeys().map(|c| c.id.as_str()), Some("visual"));
     }
@@ -2047,35 +1656,35 @@ mod tests {
     fn a_resolution_chosen_sizes_the_window() {
         let mut app = app();
         app.world_mut().spawn((Window::default(), PrimaryWindow));
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Resolution);
-        activate::<ResolutionChoice>(&mut app, |r| r.0 == UVec2::new(1600, 900));
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.resolution");
+        activate(&mut app, "options.resolution.1600x900");
         let world = app.world_mut();
         let window = world.query::<&Window>().single(world).unwrap();
         assert_eq!(window.size(), Vec2::new(1600.0, 900.0));
-        assert_eq!(*world.resource::<Open>(), Open::Nothing);
+        assert_eq!(*world.resource::<Open>(), Open(None));
     }
 
     #[test]
     fn a_display_chosen_sets_the_window_mode_and_a_resolution_unsets_it() {
         let mut app = app();
         app.world_mut().spawn((Window::default(), PrimaryWindow));
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Display);
-        activate::<Pick<Display>>(&mut app, |d| d.0 == Display::Borderless);
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.display");
+        activate(&mut app, "options.display.borderless");
         let mode = |app: &mut App| {
             let world = app.world_mut();
             Display::of(world.query::<&Window>().single(world).unwrap().mode)
         };
         assert_eq!(mode(&mut app), Display::Borderless);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Resolution);
-        activate::<ResolutionChoice>(&mut app, |r| r.0 == UVec2::new(1600, 900));
+        activate(&mut app, "options.resolution");
+        activate(&mut app, "options.resolution.1600x900");
         assert_eq!(mode(&mut app), Display::Windowed);
     }
 
     #[test]
     fn each_display_is_the_mode_it_sets() {
-        for &display in Display::ALL {
+        for display in Display::ALL {
             assert_eq!(Display::of(display.mode()), display);
         }
     }
@@ -2084,63 +1693,56 @@ mod tests {
     fn the_display_and_anti_aliasing_chosen_are_marked() {
         let mut app = app();
         app.world_mut().spawn((Window::default(), PrimaryWindow));
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Display);
-        activate::<Pick<Display>>(&mut app, |d| d.0 == Display::Fullscreen);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Display);
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.display");
+        activate(&mut app, "options.display.fullscreen");
+        activate(&mut app, "options.display");
         app.update();
-        assert_eq!(marked::<Display>(&mut app), vec![Display::Fullscreen]);
-        activate::<Opener>(&mut app, |o| o.0 == Open::AntiAliasing);
-        activate::<Pick<AntiAliasing>>(&mut app, |a| a.0 == AntiAliasing::Fxaa);
-        activate::<Opener>(&mut app, |o| o.0 == Open::AntiAliasing);
+        assert_eq!(
+            marked(&mut app, "options.display."),
+            ["options.display.fullscreen"]
+        );
+        activate(&mut app, "options.anti-aliasing");
+        activate(&mut app, "options.anti-aliasing.fxaa");
+        activate(&mut app, "options.anti-aliasing");
         app.update();
-        assert_eq!(marked::<AntiAliasing>(&mut app), vec![AntiAliasing::Fxaa]);
+        assert_eq!(
+            marked(&mut app, "options.anti-aliasing."),
+            ["options.anti-aliasing.fxaa"]
+        );
     }
 
     #[test]
     fn an_interface_chosen_is_set_and_marked() {
         let mut app = app();
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Hud);
-        activate::<Pick<Hud>>(&mut app, |h| h.0 == Hud::Original);
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.hud");
+        activate(&mut app, "options.hud.original");
         assert_eq!(*app.world().resource::<Hud>(), Hud::Original);
-        activate::<Opener>(&mut app, |o| o.0 == Open::Hud);
-        app.update();
-        let world = app.world_mut();
-        let mut choices = world.query::<(&Pick<Hud>, &Chosen)>();
-        let marked: Vec<_> = (choices.iter(world).filter(|(_, c)| c.0))
-            .map(|(h, _)| h.0)
-            .collect();
-        assert_eq!(marked, vec![Hud::Original]);
+        activate(&mut app, "options.hud");
+        assert_eq!(marked(&mut app, "options.hud."), ["options.hud.original"]);
     }
 
     #[test]
     fn a_ui_scale_chosen_is_set_and_marked() {
         let mut app = app();
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::UiScale);
-        activate::<UiScaleChoice>(&mut app, |s| s.0 == 1.5);
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.ui-scale");
+        activate(&mut app, "options.ui-scale.150");
         assert_eq!(app.world().resource::<UiScaleSetting>().0, 1.5);
-        assert_eq!(*app.world().resource::<Open>(), Open::Nothing);
-        activate::<Opener>(&mut app, |o| o.0 == Open::UiScale);
-        app.update();
-        let world = app.world_mut();
-        let mut choices = world.query::<(&UiScaleChoice, &Chosen)>();
-        let marked: Vec<_> = choices
-            .iter(world)
-            .filter(|(_, c)| c.0)
-            .map(|(s, _)| s.0)
-            .collect();
-        assert_eq!(marked, vec![1.5]);
+        assert_eq!(*app.world().resource::<Open>(), Open(None));
+        activate(&mut app, "options.ui-scale");
+        assert_eq!(
+            marked(&mut app, "options.ui-scale."),
+            ["options.ui-scale.150"]
+        );
     }
 
-    fn marked<T: Listed>(app: &mut App) -> Vec<T> {
-        let world = app.world_mut();
-        let mut picks = world.query::<(&Pick<T>, &Chosen)>();
-        picks
-            .iter(world)
-            .filter(|(_, c)| c.0)
-            .map(|(p, _)| p.0)
+    /// The ids that start with `start` of the choices marked as made.
+    fn marked(app: &mut App, start: &str) -> Vec<String> {
+        let all = components::list(app.world_mut()).into_iter();
+        (all.filter(|c| c.chosen && c.id.starts_with(start)))
+            .map(|c| c.id)
             .collect()
     }
 
@@ -2151,14 +1753,14 @@ mod tests {
         let first = app.world_mut().spawn(camera()).id();
         app.update();
         assert_eq!(app.world().get::<Msaa>(first), Some(&Msaa::Sample4));
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Video);
-        activate::<Opener>(&mut app, |o| o.0 == Open::AntiAliasing);
-        activate::<Pick<AntiAliasing>>(&mut app, |a| a.0 == AntiAliasing::Smaa);
+        activate(&mut app, "options.tab.video");
+        activate(&mut app, "options.anti-aliasing");
+        activate(&mut app, "options.anti-aliasing.smaa");
         let world = app.world();
         assert_eq!(world.get::<Msaa>(first), Some(&Msaa::Off));
         assert!(world.get::<Smaa>(first).is_some());
-        activate::<Opener>(&mut app, |o| o.0 == Open::AntiAliasing);
-        activate::<Pick<AntiAliasing>>(&mut app, |a| a.0 == AntiAliasing::Fxaa);
+        activate(&mut app, "options.anti-aliasing");
+        activate(&mut app, "options.anti-aliasing.fxaa");
         let later = app.world_mut().spawn(camera()).id();
         app.update();
         for camera in [first, later] {
@@ -2171,54 +1773,27 @@ mod tests {
     #[test]
     fn a_volume_slider_moved_sets_its_volume_and_says_it() {
         let mut app = app();
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Audio);
-        let world = app.world_mut();
-        let mut sliders = world.query::<(Entity, &VolumeSlider, &SliderValue)>();
-        let found = sliders.iter(world).find(|(_, s, _)| s.0 == Channel::Music);
-        let (source, _, value) = found.expect("no music slider");
-        assert_eq!(value.0, 0.7);
-        world.trigger(ValueChange {
-            source,
-            value: 0.25f32,
-            is_final: true,
-        });
-        app.update();
-        let world = app.world_mut();
-        assert_eq!(world.resource::<Volumes>().get(Channel::Music), 0.25);
-        assert_eq!(world.get::<SliderValue>(source), Some(&SliderValue(0.25)));
-        let mut levels = world.query::<(&VolumeLevel, &Text)>();
-        let said: Vec<_> = levels
-            .iter(world)
-            .map(|(l, t)| (l.0, t.0.clone()))
-            .collect();
-        assert!(said.contains(&(Channel::Music, "25%".into())));
-        assert!(said.contains(&(Channel::Speech, "95%".into())));
+        activate(&mut app, "options.tab.audio");
+        assert_eq!(level(&mut app, "options.volume.music").share, 0.7);
+        slide_to(&mut app, "options.volume.music", 0.25);
+        let volumes = app.world().resource::<Volumes>();
+        assert_eq!(volumes.get(Channel::Music), 0.25);
+        let music = level(&mut app, "options.volume.music");
+        assert_eq!((music.share, music.words.as_str()), (0.25, "25%"));
+        assert_eq!(level(&mut app, "options.volume.speech").words, "95%");
     }
 
-    /// Presses the button called `id`.
-    fn press_id(app: &mut App, id: &str) {
-        let world = app.world_mut();
-        let mut buttons = world.query::<(Entity, &crate::ui::ButtonId)>();
-        let found = buttons.iter(world).find(|(_, b)| b.0 == id);
-        let (entity, _) = found.expect("no such button");
-        world.trigger(Activate { entity });
-        app.update();
-    }
-
-    /// Whether the switch called `id` is ticked.
+    /// Whether the switch called `id` is on.
     fn ticked(app: &mut App, id: &str) -> bool {
-        let world = app.world_mut();
-        let mut buttons = world.query::<(&crate::ui::ButtonId, &Chosen)>();
-        let found = buttons.iter(world).find(|(b, _)| b.0 == id);
-        found.expect("no such switch").1.0
+        control(app, id).chosen
     }
 
     #[test]
     fn a_sound_switch_turns_its_sound_off_and_is_unticked() {
         let mut app = app();
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Audio);
+        activate(&mut app, "options.tab.audio");
         assert!(ticked(&mut app, "options.sound.replies"));
-        press_id(&mut app, "options.sound.replies");
+        activate(&mut app, "options.sound.replies");
         assert!(!ticked(&mut app, "options.sound.replies"));
         assert!(ticked(&mut app, "options.sound.chat"));
         let switches = app.world().resource::<Sounds>().switches;
@@ -2230,7 +1805,7 @@ mod tests {
         let mut app = app();
         let before = app.world().resource::<Border>().0;
         assert_eq!(ticked(&mut app, "options.supply-border"), before);
-        press_id(&mut app, "options.supply-border");
+        activate(&mut app, "options.supply-border");
         assert_eq!(app.world().resource::<Border>().0, !before);
         assert_eq!(ticked(&mut app, "options.supply-border"), !before);
     }
@@ -2238,7 +1813,7 @@ mod tests {
     #[test]
     fn the_elapsed_time_switch_switches_it() {
         let mut app = app();
-        press_id(&mut app, "options.elapsed-game-time");
+        activate(&mut app, "options.elapsed-game-time");
         assert!(app.world().resource::<Elapsed>().0);
     }
 
@@ -2248,35 +1823,28 @@ mod tests {
         let named = [("ToggleEngage", None), ("ToggleEngageAudioOnly", None)];
         let named = named.map(|(n, l)| (n.to_string(), l)).to_vec();
         app.world_mut().resource_mut::<Options>().notifications = Notification::all(named);
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Audio);
-        activate::<TabButton>(&mut app, |t| t.0 == Tab::Game);
-        let usable = |app: &mut App| {
-            let world = app.world_mut();
-            let mut buttons =
-                world.query::<(&crate::ui::ButtonId, Has<bevy::ui::InteractionDisabled>)>();
-            let found = buttons
-                .iter(world)
-                .find(|(b, _)| b.0.ends_with("engageaudioonly"));
-            !found.expect("no audio-only switch").1
-        };
+        activate(&mut app, "options.tab.audio");
+        activate(&mut app, "options.tab.game");
+        let usable =
+            |app: &mut App| !control(app, "options.notification.toggleengageaudioonly").disabled;
         let engage = "options.notification.toggleengage";
         let on = ticked(&mut app, engage);
         assert_eq!(usable(&mut app), on);
-        press_id(&mut app, engage);
+        activate(&mut app, engage);
         assert_eq!(usable(&mut app), !on);
     }
 
     #[test]
     fn the_names_switch_hides_names_over_things() {
         let mut app = app();
-        press_id(&mut app, "options.names");
+        activate(&mut app, "options.names");
         assert!(!app.world().resource::<ObjectNames>().0);
     }
 
     #[test]
     fn the_auto_place_switch_leaves_placing_structures_to_the_player() {
         let mut app = app();
-        press_id(&mut app, "options.auto-place-structures");
+        activate(&mut app, "options.auto-place-structures");
         assert!(!app.world().resource::<AutoPlacing>().0);
     }
 
@@ -2284,7 +1852,7 @@ mod tests {
     fn the_camera_rotation_switch_lets_the_view_turn() {
         let mut app = app();
         assert!(!app.world().resource::<CameraRotation>().0);
-        press_id(&mut app, "options.camera-rotation");
+        activate(&mut app, "options.camera-rotation");
         assert!(app.world().resource::<CameraRotation>().0);
     }
 
@@ -2292,39 +1860,32 @@ mod tests {
     fn the_damage_numbers_switch_shows_them() {
         let mut app = app();
         assert!(!app.world().resource::<DamageNumbers>().0);
-        press_id(&mut app, "options.damage-numbers");
+        activate(&mut app, "options.damage-numbers");
         assert!(app.world().resource::<DamageNumbers>().0);
     }
 
     #[test]
     fn the_tooltips_and_confirmation_switches_turn_them_off() {
         let mut app = app();
-        press_id(&mut app, "options.tooltips");
+        activate(&mut app, "options.tooltips");
         assert!(!app.world().resource::<Tooltips>().0);
-        press_id(&mut app, "options.confirmation-dialogs");
+        activate(&mut app, "options.confirmation-dialogs");
         assert!(!app.world().resource::<Confirming>().0);
     }
 
-    /// The speed slider, where it's at, whether it's greyed and what it
-    /// says the speed is.
-    fn speed_slider(app: &mut App) -> (Entity, f32, bool, String) {
-        let world = app.world_mut();
-        let mut sliders = world.query_filtered::<
-            (Entity, &SliderValue, Has<bevy::ui::InteractionDisabled>),
-            With<SpeedSlider>,
-        >();
-        let (slider, value, greyed) = sliders.single(world).unwrap();
-        let (value, greyed) = (value.0, greyed);
-        let mut levels = world.query_filtered::<&Text, With<SpeedLevel>>();
-        let said = levels.single(world).unwrap().0.clone();
-        (slider, value, greyed, said)
+    /// Where the speed slider is, whether it's greyed and what it says the
+    /// speed is.
+    fn speed_slider(app: &mut App) -> (f32, bool, String) {
+        let at = level(app, "options.game-speed");
+        let greyed = control(app, "options.game-speed").disabled;
+        (at.share, greyed, at.words)
     }
 
     #[test]
     fn the_game_speed_rests_greyed_at_normal_outside_a_match() {
         let mut app = app();
         app.update();
-        let (_, at, greyed, said) = speed_slider(&mut app);
+        let (at, greyed, said) = speed_slider(&mut app);
         assert_eq!((at, greyed, said.as_str()), (0.5, true, "100%"));
     }
 
@@ -2332,24 +1893,13 @@ mod tests {
     fn the_scroll_speed_slider_sets_the_top_speed_to_its_nearest_tenth() {
         let mut app = app_on(Screen::Options);
         app.update();
-        let world = app.world_mut();
-        let mut sliders = world.query_filtered::<(Entity, &SliderValue), With<ScrollSlider>>();
-        let (source, at) = sliders.single(world).unwrap();
-        assert!((at.0 - 9.0 / 29.0).abs() < 1e-6, "the built-in 10");
-        world.trigger(ValueChange {
-            source,
-            value: 0.5f32,
-            is_final: true,
-        });
-        app.update();
+        let id = "options.camera-scroll-speed";
+        let at = level(&mut app, id).share;
+        assert!((at - 9.0 / 29.0).abs() < 1e-6, "the built-in 10");
         // Halfway from 1 to 30 is 15.5.
+        slide_to(&mut app, id, 0.5);
         assert_eq!(app.world().resource::<ScrollSpeed>().0, 15.5);
-        let world = app.world_mut();
-        world.trigger(ValueChange {
-            source,
-            value: 0.123f32,
-            is_final: true,
-        });
+        slide_to(&mut app, id, 0.123);
         assert_eq!(app.world().resource::<ScrollSpeed>().0, 4.6);
     }
 
@@ -2358,15 +1908,9 @@ mod tests {
         let mut app = app_on(Screen::Options);
         app.insert_resource(CameraZoom(0.5));
         app.update();
-        let world = app.world_mut();
-        let mut sliders = world.query_filtered::<(Entity, &SliderValue), With<ZoomSlider>>();
-        let (source, at) = sliders.single(world).unwrap();
-        assert_eq!(at.0, 0.0, "past its nearest, at In");
-        world.trigger(ValueChange {
-            source,
-            value: 0.5f32,
-            is_final: true,
-        });
+        let id = "options.camera-zoom";
+        assert_eq!(level(&mut app, id).share, 0.0, "past its nearest, at In");
+        slide_to(&mut app, id, 0.5);
         assert_eq!(app.world().resource::<CameraZoom>().0, 1.05);
     }
 
@@ -2375,18 +1919,119 @@ mod tests {
         let mut app = app_on(Screen::Match);
         app.insert_resource(Orders::default());
         app.update();
-        let (source, at, greyed, said) = speed_slider(&mut app);
+        let (at, greyed, said) = speed_slider(&mut app);
         assert_eq!((at, greyed, said.as_str()), (0.5, false, "100%"));
         // 1.2 of the way from -2 to 2 is nearest 1, twice as fast.
-        let world = app.world_mut();
-        world.trigger(ValueChange {
-            source,
-            value: 0.8f32,
-            is_final: true,
-        });
-        app.update();
+        slide_to(&mut app, "options.game-speed", 0.8);
         assert_eq!(app.world().resource::<Orders>().speeding(), 2.0);
-        let (_, at, _, said) = speed_slider(&mut app);
+        let (at, _, said) = speed_slider(&mut app);
         assert_eq!((at, said.as_str()), (0.75, "200%"));
+    }
+
+    #[test]
+    fn each_tab_offers_its_own_settings_alone() {
+        let mut app = app();
+        let settings = |app: &mut App| -> Vec<String> {
+            let all = ids(app, "options.").into_iter();
+            all.filter(|id| !id.starts_with("options.tab.") && id != "options.ok")
+                .collect()
+        };
+        assert!(settings(&mut app).contains(&"options.hotkeys".to_string()));
+        activate(&mut app, "options.hotkeys");
+        activate(&mut app, "options.tab.network");
+        assert_eq!(settings(&mut app), ["options.nickname"]);
+        assert!(control(&mut app, "options.tab.network").chosen);
+        assert!(!control(&mut app, "options.tab.game").chosen);
+        activate(&mut app, "options.tab.audio");
+        assert_eq!(
+            settings(&mut app),
+            [
+                "options.volume.main",
+                "options.volume.fx",
+                "options.volume.speech",
+                "options.volume.music",
+                "options.sound.chat",
+                "options.sound.replies",
+            ]
+        );
+    }
+
+    #[test]
+    fn our_interface_draws_every_control() {
+        let mut app = app();
+        for tab in Tab::ALL {
+            activate(&mut app, tab.id());
+            let all = components::list(app.world_mut());
+            assert!(all.len() > Tab::ALL.len() + 1);
+            let world = app.world_mut();
+            let drawn: Vec<_> = world.query::<&Draws>().iter(world).map(|d| d.0).collect();
+            for control in all {
+                assert!(drawn.contains(&control.entity), "{}", control.id);
+            }
+        }
+    }
+
+    #[test]
+    fn escape_closes_the_open_list_and_then_the_options() {
+        let mut app = app();
+        activate(&mut app, "options.hotkeys");
+        press(&mut app, "esc");
+        assert_eq!(*app.world().resource::<Open>(), Open(None));
+        assert!(!ids(&mut app, "options.ok").is_empty());
+        press(&mut app, "esc");
+        assert_eq!(*app.world().resource::<State<Screen>>(), Screen::MainMenu);
+    }
+
+    #[test]
+    fn keys_are_left_to_a_question_over_the_options() {
+        let mut app = app();
+        let question = app.world_mut().spawn(crate::confirm::Question).id();
+        for key in ["enter", "esc"] {
+            press(&mut app, key);
+            assert_eq!(*app.world().resource::<State<Screen>>(), Screen::Options);
+        }
+        app.world_mut().despawn(question);
+        press(&mut app, "enter");
+        assert_eq!(*app.world().resource::<State<Screen>>(), Screen::MainMenu);
+    }
+
+    #[test]
+    fn the_options_open_on_the_tab_they_were_left_on() {
+        let mut app = app();
+        activate(&mut app, "options.tab.audio");
+        for screen in [Screen::MainMenu, Screen::Options] {
+            app.insert_resource(NextState::Pending(screen));
+            app.update();
+        }
+        assert!(control(&mut app, "options.tab.audio").chosen);
+        assert!(!ids(&mut app, "options.volume.main").is_empty());
+    }
+
+    #[test]
+    fn both_interfaces_have_the_same_controls() {
+        let mut app = app();
+        for tab in Tab::ALL {
+            activate(&mut app, tab.id());
+            app.insert_resource(Hud::Modern);
+            app.update();
+            let ours = ids(&mut app, "options.");
+            app.insert_resource(Hud::Original);
+            app.update();
+            app.update();
+            assert_eq!(ids(&mut app, "options."), ours);
+            let world = app.world_mut();
+            let by = world.query::<&DrawnBy>().single(world).unwrap();
+            assert_eq!(by.0, Hud::Original);
+        }
+    }
+
+    /// K2's slider for it moves in doublings, and AA's in halves of one.
+    #[test]
+    fn the_speed_is_the_nearest_step_of_the_slider() {
+        let mut options = options(None);
+        assert_eq!(options.speed(0.6), 0.5);
+        options.step = 1.0;
+        assert_eq!(options.speed(0.6), 1.0);
+        assert_eq!(options.speed(3.0), 2.0);
     }
 }

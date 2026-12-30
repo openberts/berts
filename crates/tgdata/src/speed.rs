@@ -13,6 +13,13 @@ impl GameData {
         slowest.min(fastest)..=fastest.max(slowest)
     }
 
+    /// The least the options' slider changes that by, if its layout says.
+    pub fn game_speed_step(&self) -> Option<f32> {
+        let dialog = self.options_dialog();
+        let slider = dialog.as_ref().as_ref()?.0.find("GameSpeedSlider")?;
+        (slider.fields.number("step_size")).filter(|step| *step > 0.0)
+    }
+
     /// Game seconds a tick lasts, if the data gives a rate a match can be
     /// played at.
     pub fn tick(&self) -> Option<f32> {

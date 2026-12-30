@@ -989,6 +989,42 @@ then = { value = 25 }
 given = { least = 0, most = 100, step_size = 1, slider_length = 365, usage_area_absolute = [55, -110], pointer_along_slider = 105 }
 then = { value = 25 }
 
+[[topic.rule]]
+id = "slider-drawing"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+How a slider on its own is drawn:
+- The track (`Background`) covers exactly the [usable stretch](#slider-track-press) along the slider and the slider's full height, so it stops short of the labels at either end. The pictures in it are placed within that by their own `[View]`: the AA options' track is a strip from 5 below the slider's top to 15 above its bottom, Kohan II's fills the height with its end and centre tiles.
+- The grip is `grip_display_size` long and as tall as the slider, whatever size its picture is, which is stretched to fill it: 16 by 30 for the AA options' sliders, 19 by 20 for Kohan II's. Its near edge is at the stretch's start at the least value, and its far edge at the stretch's end at the most.
+- While the grip is held, Kohan II's shows `GripPressed.png`, until the button is let go wherever the pointer is. AA's options grip has the same picture held or not.
+- Greyed, Kohan II's grip shows `GripDisabled.png` and its track doesn't change. In AA the grip shows `SliderOff.png` and the track's strip gives way to `SliderBarOff.png`, from 2 to 27 below the slider's top.
+'''
+
+[[topic.rule.example]]
+given = { slider_length = 300, usage_area_absolute = [55, -55], grip_display_size = 16, value_fraction = 0.5 }
+then = { track_from = 55, track_to = 245, grip_from = 142, grip_to = 158 }
+
+[[topic]]
+title = "Edit boxes"
+checked = ["aa", "k2"]
+intro = '''Every one-line box that's typed into (`EDITBOX`: the options' Nickname, the file dialogs' name box, a message box's entry) works the same way.'''
+
+[[topic.rule]]
+id = "edit-box-typing"
+tags = ["code", "game", "data"]
+text = '''A box takes every printable character, up to `max_characters` (0 for no limit) or a limit the screen sets instead ([18 for a nickname](multiplayer.toml#nickname-length)); at the limit further characters are ignored. One with `integer_only` takes digits only. What's typed replaces the selected text. Backspace, Delete, Home, End and the arrows work as in any text box, with Shift extending the selection, and Insert switches between inserting and typing over. Text pasted in (`EditboxPaste` in `hotkeys_ui.txt`) goes in as if typed, stopping at its first line break.'''
+
+[[topic.rule]]
+id = "edit-box-clicks"
+tags = ["code", "game", "data"]
+text = '''The left click that puts the keyboard in a box selects all its text, wherever in the box it lands, so typing then replaces the lot. A click in a box that already has the keyboard drops the selection and puts the caret where it was clicked; a double-click there selects a word, and dragging selects what it passes over. Selected text stays white on a blue block (the label's `background_color`: 0.25, 0.5, 0.8).'''
+
+[[topic.rule]]
+id = "edit-box-caret"
+tags = ["code", "game"]
+text = '''The caret is a thin upright bar at the insertion point, in the box's own font and white like its text. It shows only while the box has the keyboard, blinking half a second on and half a second off, and shows at once whenever something is typed. Typing over has a caret of its own.'''
+
 [[topic]]
 title = "Dropdowns"
 intro = '''Every dropdown (`DROPDOWN`, as `SharedDropDownWidget` in `UI/Shared/shared_dropdowns_template.tgi`: the lobby's Teams and slot dropdowns, the random map dialog's, the chat bar's filter) behaves the same way. Its sounds are in [sounds](sounds.toml#dropdown-open-close).'''

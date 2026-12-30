@@ -1,0 +1,108 @@
+subject = "Options screen"
+summary = '''The options screen as a window: how it sits over what's behind it, which tab it opens on, its keys, what its sliders say and how its controls look greyed. How any [slider](interface.toml#scroll-bars-and-sliders), [dropdown](interface.toml#dropdowns) and [edit box](interface.toml#edit-boxes) works is in the interface spec, and the Nickname box's limit is in [multiplayer](multiplayer.toml#nickname-length). What each setting does is in its own subject ([messages](messages.toml#options), [camera scroll](interface.toml#scroll-speed-option), [camera zoom](interface.toml#camera-zoom-option), [game speed](multiplayer.toml#game-speed-option), [sounds](sounds.toml#audio-options-sounds), [music](music.toml#music-volume)).'''
+checked = ["aa", "k2"]
+intro = '''The screen is `UI/Shared/options_dialog.tgi`, each game having its own.'''
+
+[[topic]]
+title = "Over the screen behind"
+
+[[topic.rule]]
+id = "margin-shows-behind"
+tags = ["code", "game", "data"]
+only = ["k2"]
+text = '''
+Kohan II's panel leaves a margin (150 at each side, 87 above and below), where whatever it was opened over shows just as it did, neither dimmed nor hidden nor moved:
+- From the main menu: its background, logo, buttons and version text, each cut off where the panel covers it.
+- From the game menu in a match: the map, darkened only if the match is [paused](interface.toml#while-paused), the panels over it, and any of the game menu's own frame that reaches past the panel, since the menu stays up beneath.
+
+AA's covers the whole layout, so nothing shows around it.
+'''
+
+[[topic.rule]]
+id = "margin-inert"
+tags = ["code", "game"]
+only = ["k2"]
+text = '''Nothing in the margin answers the pointer. A click on a main menu button showing there, on a panel or on the map does nothing, a button there doesn't light up under the pointer, and a click outside the panel doesn't close the options.'''
+
+[[topic]]
+title = "Opening and keys"
+
+[[topic.rule]]
+id = "tab-on-opening"
+tags = ["code", "game"]
+text = '''The first time the options open in a run of the game they show the first tab (game play). After that they open on the tab that was last showing, however they were closed and wherever they're opened from. The exceptions are the Options buttons of the multiplayer lobby (the list of games) and of a game's own lobby, which always open the Network tab.'''
+
+[[topic.rule]]
+id = "options-keys"
+tags = ["code", "game", "data"]
+text = '''Enter is Ok, Escape is Cancel and D is Defaults, over the main menu and in a match alike. They go to the options alone: Escape doesn't also bring up the main menu's quit question or open or close the game menu, so options opened from the game menu close back to it. Enter and Escape do the same while the Nickname box is being typed in (Enter applies the new name), but D is then a letter. With a dropdown's list open, Escape [closes only the list](interface.toml#dropdown-choosing-closing).'''
+
+[[topic]]
+title = "What the sliders say"
+
+[[topic.rule]]
+id = "slider-readouts"
+tags = ["code", "game", "data"]
+text = '''
+A slider can be labelled at its two ends, show its current value, or both, as its `show_minmax` and `show_current_val` say:
+
+| Slider | Least end | Most end | Current value |
+| --- | --- | --- | --- |
+| Message Log Fade | Fast | Slow | not shown |
+| Maximum Message Lines | 1 | 15 | not shown |
+| Camera Scroll Speed | Slow | Fast | not shown |
+| Camera Zoom | In | Out | not shown |
+| Game Speed | 25% | 400% ([other limits](multiplayer.toml#game-speed-slider-range) in a film) | [a percentage](multiplayer.toml#game-speed-slider-steps) |
+| Shadow Detail | None | High | not shown |
+| Particles | None | Full | not shown |
+| Main, FX, Speech and Music Volume | not shown | not shown | [a percentage](#volume-percentage) |
+| Automatic Away | 30 | 180 | not shown |
+| Server refresh time | 10 | 60 | not shown |
+
+The words are the same in both games. AA's data turns the end labels off for Message Log Fade, Camera Scroll Speed and Camera Zoom, and writes the same words beside them as text of the page.
+'''
+
+[[topic.rule]]
+id = "slider-readout-places"
+tags = ["data"]
+text = '''Each label sits where the slider's `MinBoundLabel`, `MaxBoundLabel` and `CurrentValueLabel` put it within the slider, in the `tiny` font: the least end's to the left of the track and right-justified against it, the most end's and the current value to the right. The box behind a current value is a picture of its own: in Kohan II `valueslot.png`, part of the slider; in AA `DropDown/TileEnds.tga`, part of the page beneath it.'''
+
+[[topic.rule]]
+id = "volume-percentage"
+tags = ["code", "game", "data"]
+text = '''A volume slider shows its value, 0 to 1, as a whole percentage with any fraction dropped, not rounded.'''
+quirk = '''The stock volumes read one low: `UVars.tgi`'s 80%, 95% and 70% show as 79%, 94% and 69%. A number written with `%` in the data is multiplied by 0.01 in single precision, which lands just under 0.8, and dropping the fraction takes off the rest. Settings the player saves are written as decimals (`0.800000`), and 0.8 read that way lands just over and shows 80%, though 0.95 and 0.7 still land under. Rounding was evidently meant.'''
+
+[[topic.rule.example]]
+given = { written = "80%" }
+then = { shown = "79%" }
+
+[[topic.rule.example]]
+given = { written = "0.800000" }
+then = { shown = "80%" }
+
+[[topic.rule.example]]
+given = { written = "95%" }
+then = { shown = "94%" }
+
+[[topic.rule.example]]
+given = { written = "70%" }
+then = { shown = "69%" }
+
+[[topic.rule.example]]
+given = { written = "100%" }
+then = { shown = "100%" }
+
+[[topic.rule]]
+id = "volume-position"
+tags = ["code", "data"]
+text = '''A volume slider's position is the volume setting itself, evenly along the grip's whole [travel](interface.toml#slider-track-press): silent with the grip at the least end, full at the most, half in the middle. It has no steps. The volume heard follows the grip as it moves, before Ok, and Cancel puts it back to what it was when the options opened, except for the positioned sounds' (`Audio3DVolume`): they stay at whatever the FX slider was left on until a volume is next set from the options, though the saved setting doesn't change. The FX slider opens at the flat sounds' volume (`Audio2DVolume`).'''
+quirk = '''Cancel was evidently meant to put back all the volumes. It uses the FX slider itself for the positioned sounds, where it uses the volume from before for the rest.'''
+
+[[topic]]
+title = "Greyed controls"
+
+[[topic.rule]]
+id = "greyed-labels"
+tags = ["code", "game", "data"]
+text = '''Greying a control changes only its own picture, never its words. A switch's or toggle's label, a dropdown's shown choice, a slider's labels and the titles beside them all stay the same white, and AA's black plate behind a switch's label stays too. So with Engagement off, Audio Only's switch shows its disabled picture (in AA the switch and its lamp, unlit; in Kohan II `ToggleButton/Disabled.png`) beside words that look as usable as the rest. Audio Only greys and comes back as Engagement is switched, before Ok.'''

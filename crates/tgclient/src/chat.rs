@@ -241,15 +241,6 @@ impl Chat {
             ..default()
         }
     }
-
-    /// The bar, opened with its filter's list open, or not.
-    #[cfg(test)]
-    pub(crate) fn listing(listing: bool) -> Chat {
-        Chat {
-            listing,
-            ..Chat::opened()
-        }
-    }
 }
 
 /// What the bar names `filter` as.
@@ -783,7 +774,7 @@ fn pick(activate: On<Activate>, picks: Query<&Pick>, mut chat: ResMut<Chat>) {
 
 /// What the filter's list and what opens it are made of, so a press
 /// anywhere else closes it.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(crate) struct InList;
 
 /// Closes the filter's list, choosing nothing, on a press anywhere but on

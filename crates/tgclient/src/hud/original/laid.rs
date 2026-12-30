@@ -29,7 +29,12 @@ pub(crate) struct LaidPlugin;
 
 impl Plugin for LaidPlugin {
     fn build(&self, app: &mut App) {
-        let screens = [Screen::MainMenu, Screen::Debriefing, Screen::Score];
+        let screens = [
+            Screen::MainMenu,
+            Screen::Options,
+            Screen::Debriefing,
+            Screen::Score,
+        ];
         for screen in screens {
             app.add_systems(OnExit(screen), leave);
         }
@@ -47,7 +52,15 @@ impl Plugin for LaidPlugin {
         )
         .add_systems(
             Update,
-            (show_buttons, push, (whole_rows, show_bars).chain(), let_go)
+            (
+                show_buttons,
+                push,
+                (whole_rows, show_bars).chain(),
+                let_go,
+                super::widgets::slide,
+                super::widgets::light,
+            )
+                .after(crate::options::Draw)
                 .run_if(on_one)
                 .run_if(resource_exists::<LayoutScale>),
         );
@@ -163,6 +176,11 @@ pub(crate) struct Kit<'k, 'g> {
 }
 
 impl Kit<'_, '_> {
+    /// The game whose layouts are drawn.
+    pub fn game(&self) -> &tgdata::GameData {
+        self.pictures.game
+    }
+
     /// The font `part` is lettered in, read if it hasn't been.
     pub fn font(&mut self, part: &ViewElement) -> String {
         let font = part.font.as_deref().unwrap_or(PLAIN);
@@ -295,6 +313,18 @@ pub(crate) fn label(
     words: String,
     kit: &mut Kit,
 ) -> Entity {
+    lettered(commands, parent, at, part, words, kit).0
+}
+
+/// A [`label`], giving the text as well as the node holding it.
+pub(crate) fn lettered(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Laid,
+    part: &ViewElement,
+    words: String,
+    kit: &mut Kit,
+) -> (Entity, Entity) {
     let font = kit.font(part);
     let (justify, along) = match part.justify.as_deref().map(str::to_ascii_lowercase) {
         Some(j) if j.starts_with("center") => (Justify::Center, JustifyContent::Center),
@@ -312,13 +342,89 @@ pub(crate) fn label(
             ChildOf(parent),
         ))
         .id();
-    commands.spawn((
-        kit.letters
-            .text(&font, &words, Color::srgb_from_array(part.colour)),
-        TextLayout::new(justify, LineBreak::WordOrCharacter),
-        ChildOf(holder),
-    ));
-    holder
+    let text = commands
+        .spawn((
+            kit.letters
+                .text(&font, &words, Color::srgb_from_array(part.colour)),
+            TextLayout::new(justify, LineBreak::WordOrCharacter),
+            ChildOf(holder),
+        ))
+        .id();
+    (holder, text)
+}
+
+/// The colours a label's words are drawn in normally and while what they're
+/// on is disabled.
+fn colours(part: &ViewElement) -> Words {
+    let colour = Color::srgb_from_array(part.colour);
+    let disabled = (part.children.iter())
+        .find(|o| o.when.iter().any(|w| w == "DISABLED"))
+        .map_or(colour, |o| Color::srgb_from_array(o.colour));
+    Words { colour, disabled }
+}
+
+/// Draws `element`, placed `within` the bounds of `button`, and all it
+/// holds, each picture while the states it and what it's in are for are
+/// those `button` is in. `said` is said in place of its label's words where
+/// it's given.
+pub(crate) fn looks(
+    commands: &mut Commands,
+    button: Entity,
+    element: &ViewElement,
+    within: Rect,
+    said: Option<&str>,
+    kit: &mut Kit,
+) {
+    looks_in(commands, button, element, within, &[], said, kit);
+}
+
+/// [`looks`], for an element in others.
+fn looks_in(
+    commands: &mut Commands,
+    button: Entity,
+    element: &ViewElement,
+    within: Rect,
+    holding: &[ViewElement],
+    said: Option<&str>,
+    kit: &mut Kit,
+) {
+    let at = element.bounds.place(within);
+    let mut holds = holding.to_vec();
+    if !element.when.is_empty() {
+        holds.push(ViewElement {
+            children: Vec::new(),
+            ..element.clone()
+        });
+    }
+    let picture = match element.kind.as_deref() {
+        Some("DECAL_TILED_DIRECTIONAL") => stripped(at, element, kit.pictures),
+        _ => (element.texture.as_deref())
+            .and_then(|t| kit.pictures.sized(t))
+            .map(|(image, _)| (image, at)),
+    };
+    if let Some((image, placed)) = picture {
+        commands.spawn((
+            Laid::over(placed, Vec2::ZERO),
+            Node::default(),
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            Look(holds.clone()),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(button),
+        ));
+    } else if element.kind.as_deref() == Some("LABEL")
+        && let Some(text) = &element.text
+    {
+        let words = said.map_or_else(|| kit.strings.localized(text), str::to_string);
+        let at = Laid::over(at, Vec2::ZERO);
+        label(commands, button, at, element, words, kit);
+        // What it holds is how it differs in states its words never show:
+        // [options](../../../../../docs/spec/options.toml#greyed-labels).
+        return;
+    }
+    for child in &element.children {
+        looks_in(commands, button, child, at, &holds, said, kit);
+    }
 }
 
 /// A row of a list: an icon and words beside it, each placed in a row
@@ -1129,10 +1235,7 @@ pub(crate) fn saying<'a>(
     }
     if let Some((client_at, held, part)) = words {
         let font = kit.font(&part);
-        let colour = Color::srgb_from_array(part.colour);
-        let disabled = (part.children.iter())
-            .find(|o| o.when.iter().any(|w| w == "DISABLED"))
-            .map_or(colour, |o| Color::srgb_from_array(o.colour));
+        let colours = colours(&part);
         let text = match said {
             Some(said) => said.to_string(),
             None => (kit.strings).localized(part.text.as_deref().unwrap_or_default()),
@@ -1158,9 +1261,9 @@ pub(crate) fn saying<'a>(
             });
         }
         commands.spawn((
-            kit.letters.text(&font, &text, colour),
+            kit.letters.text(&font, &text, colours.colour),
             TextLayout::new(Justify::Center, LineBreak::NoWrap),
-            Words { colour, disabled },
+            colours,
             ChildOf(holder),
         ));
     }
@@ -1281,19 +1384,23 @@ pub(crate) fn lay(
     }
 }
 
+/// How a button stands, and what's drawn on it.
+type Handled = (
+    &'static Hovered,
+    Has<bevy::ui::Pressed>,
+    Has<InteractionDisabled>,
+    Option<&'static crate::ui::Chosen>,
+    &'static Children,
+);
+
 /// Draws each button, and each scroll bar's arrows, in the states it's in.
 pub(crate) fn show_buttons(
-    buttons: Query<(
-        &Hovered,
-        Has<bevy::ui::Pressed>,
-        Has<InteractionDisabled>,
-        &Children,
-    )>,
+    buttons: Query<Handled>,
     mut faces: Query<(&Look, &mut Visibility)>,
     mut words: Query<(&Words, &mut TextColor)>,
     holders: Query<&Children>,
 ) {
-    for (hovered, pressed, disabled, children) in &buttons {
+    for (hovered, pressed, disabled, chosen, children) in &buttons {
         let usable = !disabled;
         let holding = [
             if usable { "ENABLED" } else { "DISABLED" },
@@ -1307,7 +1414,11 @@ pub(crate) fn show_buttons(
             } else {
                 "UNPRESSED"
             },
-            "UNSELECTED",
+            if chosen.is_some_and(|c| c.0) {
+                "SELECTED"
+            } else {
+                "UNSELECTED"
+            },
             "UNTARGETED",
             "CLOSED",
         ];

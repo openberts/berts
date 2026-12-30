@@ -45,6 +45,10 @@ use theme::{edge, ink, paint, shade};
 
 pub struct UiPlugin;
 
+/// Where what's in our look is painted for how it stands.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Paint;
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Theme>()
@@ -71,6 +75,7 @@ impl Plugin for UiPlugin {
                     fill,
                     place_thumbs,
                 )
+                    .in_set(Paint)
                     .before(bevy::ui::UiSystems::Prepare),
             )
             .add_observer(click);

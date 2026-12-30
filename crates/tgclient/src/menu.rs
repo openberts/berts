@@ -13,7 +13,7 @@ use crate::hud::Hud;
 use crate::ui::{Font, Ink, Surface, backed, disabled, label, panel};
 use crate::{Data, Look, Screen, confirm};
 
-mod original;
+pub(crate) mod original;
 
 pub struct MenuPlugin;
 
