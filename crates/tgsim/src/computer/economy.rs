@@ -974,20 +974,11 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     if c.construct_in_all_regions {
         by_region.extend(0..world.regions.regions.len());
     }
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        let template = &building.template;
-        let recruits = world.rules.recruit_lists.contains_key(template);
-        let researches = world.rules.research_lists.contains_key(template);
-        let city = world.settlement_of(b).is_some();
-        let defended = (c.construct_to_defend_recruiters && recruits)
-            || (c.construct_to_defend_research && researches)
-            || (c.construct_to_defend_cities && city);
-        if !defended {
-            continue;
-        }
-        by_region.extend(picture.region(building.position));
-    }
+    by_region.extend(
+        (0..world.buildings.len())
+            .filter(|&b| to_defend(c, picture, b))
+            .filter_map(|b| picture.region(world.buildings[b].position)),
+    );
     let explored = explored(picture);
     by_region.retain(|&region| explored[region]);
     let purse = Purse::new(&ego, picture);
@@ -1208,6 +1199,25 @@ fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> 
     liking::worth(ego, picture, picture.player, parts, &[one])
         + liking::priority(ego, picture, template, false)
         + liking::excess(ego, picture, &picture.world.economy_of(template).upkeep)
+}
+
+/// Whether the building at `b` gives its region something to defend
+/// ([computer-players#construct-region-things]).
+///
+/// [computer-players#construct-region-things]: ../../../../docs/spec/computer-players.toml
+fn to_defend(c: &tgdata::sai::Construction, picture: &Picture, b: usize) -> bool {
+    let world = picture.world;
+    let building = &world.buildings[b];
+    if building.owner != picture.player || building.gone() || world.stood_as(b).is_some() {
+        return false;
+    }
+    let template = &building.template;
+    let recruits = world.rules.recruit_lists.contains_key(template);
+    let researches = world.rules.research_lists.contains_key(template);
+    let works = building.standing() && !building.busy();
+    (c.construct_to_defend_cities && building.zone.is_some())
+        || (works && c.construct_to_defend_recruiters && recruits)
+        || (works && c.construct_to_defend_research && researches)
 }
 
 /// Each city centre standing, with its zone.

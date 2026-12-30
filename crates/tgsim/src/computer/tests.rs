@@ -3945,6 +3945,65 @@ fn it_builds_wherever_its_units_are_when_it_builds_in_all_regions() {
     assert!(!builds(&orders), "{orders:?}");
 }
 
+// computer-players#construct-region-things
+#[test]
+fn it_builds_only_where_it_has_something_to_defend() {
+    type Change<'a> = &'a dyn Fn(&mut World);
+    let mut ego = likes_bunkers();
+    let construction = &mut ego.goal_engine.construction;
+    construction.construct_in_all_regions = false;
+    construction.construct_to_defend_cities = true;
+    construction.construct_to_defend_recruiters = true;
+    construction.construct_to_defend_research = true;
+    let built = |change: Change| {
+        let mut w = builder();
+        change(&mut w);
+        builds(&planner(vec![ego.clone()]).thought(&w, 1))
+    };
+    let city = |w: &mut World| w.buildings[0].zone = Some(10.0);
+    let recruiter = |w: &mut World| {
+        let list = vec![Id::from("soldier")];
+        w.rules.recruit_lists.insert(Id::from("house"), list);
+    };
+    let researcher = |w: &mut World| {
+        w.rules.research_lists.insert(Id::from("house"), Vec::new());
+    };
+    // A town's other buildings have the component, but no zone.
+    assert!(!built(&|w| give_component(w, "house", "City")));
+    let kinds: [(Change, bool); 3] = [(&city, true), (&recruiter, false), (&researcher, false)];
+    let now = Some((0.0, 10.0));
+    let states: [&dyn Fn(&mut crate::Building); 3] =
+        [&|b| b.constructing = true, &|b| b.packing = now, &|b| {
+            b.unpacking = now
+        }];
+    for (kind, (thing, unfinished)) in kinds.into_iter().enumerate() {
+        assert!(built(thing), "{kind}");
+        // Only a city counts whatever its state.
+        for (i, state) in states.iter().enumerate() {
+            let counts = built(&|w| {
+                thing(w);
+                state(&mut w.buildings[0]);
+            });
+            assert_eq!(counts, unfinished, "{kind} {i}");
+        }
+        let enemys = built(&|w| {
+            thing(w);
+            w.buildings[0].owner = 2;
+        });
+        assert!(!enemys, "{kind}");
+        // Nor does a regiment's member count.
+        let member = built(&|w| {
+            thing(w);
+            testing::stored_hq(w);
+        });
+        assert!(!member, "{kind}");
+    }
+    assert!(built(&|w| {
+        city(w);
+        w.buildings[0].state = crate::State::Disabled;
+    }));
+}
+
 /// Player 1's rifleman and player 2's at either end of a row of three
 /// regions along x, with player 2's house worth fighting at `house`, as
 /// shares of the map's side.
