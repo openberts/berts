@@ -51,11 +51,12 @@ impl LogLetters {
     /// How `line`, a log's line in its layout, has them, its words' font
     /// read.
     pub(super) fn of(line: &Widget, kit: &mut Kit) -> LogLetters {
+        let row = line.bounds(Rect::SCREEN);
         let row = Rect {
             left: 0.0,
             top: 0.0,
-            right: 0.0,
-            bottom: 0.0,
+            right: row.width(),
+            bottom: row.height(),
         };
         let stock = LogLetters::on_screen();
         let icon = line.child(LINE_ICON).map_or(stock.icon, |i| i.bounds(row));

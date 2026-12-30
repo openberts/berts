@@ -134,7 +134,7 @@ fn position(
             let node = (place, Node::default(), Pickable::IGNORE, ChildOf(button));
             let cross = commands.spawn(node).id();
             for child in &view.children {
-                laid::elements(commands, cross, child, view.bounds.place(own(at)), kit);
+                laid::elements(commands, cross, child, own(at), kit);
             }
         }
     }

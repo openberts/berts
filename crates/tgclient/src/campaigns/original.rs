@@ -297,8 +297,6 @@ pub(super) fn settle(
 
 /// Draws the missions' panel, their list box to be filled in, and the
 /// dropdown of difficulties.
-///
-/// [interface#cut-to-parent]: ../../../../docs/spec/interface.toml
 fn draw_missions(
     commands: &mut Commands,
     stage: Entity,
@@ -306,8 +304,7 @@ fn draw_missions(
     opener: Entity,
     kit: &mut Kit,
 ) {
-    // Each cut to what it's in ([interface#cut-to-parent]).
-    let at = panel.bounds(Rect::SCREEN).cut(Rect::SCREEN);
+    let at = panel.bounds(Rect::SCREEN);
     if let Some(view) = &panel.view {
         laid::elements(commands, stage, view, Rect::SCREEN, kit);
     }
@@ -319,7 +316,7 @@ fn draw_missions(
             commands.spawn((
                 Missions {
                     list: list.clone(),
-                    within: inner.bounds(at).cut(at),
+                    within: inner.bounds(at),
                 },
                 Laid::over(Rect::SCREEN, Vec2::ZERO),
                 Node::default(),
@@ -333,8 +330,8 @@ fn draw_missions(
             laid::elements(commands, stage, view, at, kit);
         }
         if let Some(dropdown) = inner.child(DIFFICULTY) {
-            let within = inner.bounds(at).cut(at);
-            let at = dropdown.bounds(within).cut(within);
+            let within = inner.bounds(at);
+            let at = dropdown.bounds(within);
             let (drawn, words) = widgets::dropdown(commands, stage, (dropdown, at), kit);
             if let Some([_, text]) = words {
                 commands.entity(text).insert(Reads::Words(opener));
