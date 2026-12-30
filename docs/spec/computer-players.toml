@@ -335,7 +335,7 @@ intro = '''One rule for every purpose: its strength picture, the forces on a goa
 [[topic.rule]]
 id = "counted-as-wholes"
 tags = ["code"]
-text = '''It counts what stands on the map in its own right: a regiment as one, never its members one by one, a lone unit, a building; but not what's out of a building's or carrier's stock ([stock-counted-with-home](#stock-counted-with-home)). A destroyed thing drops out at once. A regiment being recruited, or flown or shipped in, isn't counted, as it doesn't exist until it appears ([deliveries](deliveries.toml#regiment-appears)).'''
+text = '''It counts what stands on the map in its own right: a regiment as one, never its members one by one, a lone unit, a building, in Kohan II a settlement as one ([settlement-counted-whole](#settlement-counted-whole)); but not what's out of a building's or carrier's stock ([stock-counted-with-home](#stock-counted-with-home)). A destroyed thing drops out at once. A regiment being recruited, or flown or shipped in, isn't counted, as it doesn't exist until it appears ([deliveries](deliveries.toml#regiment-appears)).'''
 
 [[topic.rule]]
 id = "unpacked-regiment-counted"
@@ -346,7 +346,25 @@ text = '''A regiment whose truck has unpacked is still a regiment on the map, wi
 id = "stock-counted-with-home"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''A building's or carrier's stock of units counts in its own value ([stock-value](combat.toml#stock-value)) whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. The exception is where it goes by who is fighting whom, in the look before retreating ([retreat](#retreat)) and in what's already engaging a target ([reaction-targets](#reaction-targets)): there one that's out and in the fight counts itself, and again in its building's value if the building is in it too. In Kohan II a settlement also counts as one thing, by the sum of the values of its centre, its other buildings and its wall pieces.'''
+text = '''A building's or carrier's stock of units counts in its own value ([stock-value](combat.toml#stock-value)) whether they're inside or out, so one that's out isn't counted as a thing of its own: in AA a plane flying from an airfield or carrier, in Kohan II a company of a building's denizens, such as militia. The exception is where it goes by who is fighting whom, in the look before retreating ([retreat](#retreat)) and in what's already engaging a target ([reaction-targets](#reaction-targets)): there one that's out and in the fight counts itself, and again in its building's value if the building is in it too.'''
+
+[[topic.rule]]
+id = "settlement-counted-whole"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+What stands in its own right is the settlement itself, the invisible thing at its centre's position, and not its centre, structures or wall pieces. So:
+- its combat value is the sum of theirs;
+- it's one candidate for its region's attack goal ([region-attack-target](#region-attack-target)), seen or remembered by its own spot and allowed though it has no health to hit itself, and one for its region's defend goal ([region-defend-priority](#region-defend-priority)). Its parts are candidates for neither;
+- its worth ([worth-uses](#worth-uses)) is its own plus that of its centre and every structure and wall piece, each weighed where it stands. Its own is only what `[ComponentValue]` gives it ([component-values](#component-values)), by the distance factor where the use has one: it makes and uses nothing, supplies nothing and guards nothing;
+- the `[ActorPriority]` added to that is the settlement's own, never its parts'. No stock entry applies to a settlement, so the 1000 for `settlement_center` counts in founding one but not in attacking or defending one as a whole;
+- a defence covers it as one thing, by its economic worth, parts included ([things-near-spot](#things-near-spot)). A supply source gets nothing for it or its parts.
+
+Some goals are still made for the parts one by one: to repair, upgrade or destroy its own ([destroy-goal](#destroy-goal)), to bombard an enemy's (which has one for the settlement as well, [bombard-targets](#bombard-targets)), and to attack one an attack flare is on.
+
+In the number of a kind the side owns ([actor-priority](#actor-priority)) the settlement counts as one of its own kind and of each property it holds, and each part does the same for itself.
+'''
 
 [[topic.rule]]
 id = "switched-off-still-counted"
@@ -1096,7 +1114,7 @@ text = '''S, for a thing whose template has a `supply_range` above 0: the econom
 [[topic.rule]]
 id = "things-near-spot"
 tags = ["code"]
-text = '''The computer player's own things that a supply source supplies ([supplied-buildings-worth](#supplied-buildings-worth)) or a defence covers ([static-military-worth](#static-military-worth)) are those that stand in their own right ([counted-as-wholes](#counted-as-wholes)), apart from the thing being weighed and its own regiment or settlement. The distance is a straight line from the spot to the thing's position. A regiment is one thing at the regiment's own position ([movement](movement.toml#regiment-position)): in or out as a whole, wherever its members stand. Its economic worth is its own, from what its own template makes and uses (its upkeep), plus that of every member ([worth-factors](#worth-factors)); planes in stock add nothing. Whether it needs supply, and is out of it, is likewise asked of the regiment and not its members.'''
+text = '''The computer player's own things that a supply source supplies ([supplied-buildings-worth](#supplied-buildings-worth)) or a defence covers ([static-military-worth](#static-military-worth)) are those that stand in their own right ([counted-as-wholes](#counted-as-wholes)), apart from the thing being weighed and its own regiment or settlement. (A structure only being weighed for building isn't in its settlement yet, so that settlement counts like any other thing in reach.) The distance is a straight line from the spot to the thing's position. A regiment is one thing at the regiment's own position ([movement](movement.toml#regiment-position)): in or out as a whole, wherever its members stand. Its economic worth is its own, from what its own template makes and uses (its upkeep), plus that of every member ([worth-factors](#worth-factors)); planes in stock add nothing. Whether it needs supply, and is out of it, is likewise asked of the regiment and not its members.'''
 
 [[topic.rule]]
 id = "mobile-military-worth"
@@ -1538,6 +1556,7 @@ An upgrade goal's priority is the gain over the building as it is:
 (worth of the new − worth of the old) + (`[ActorPriority]` of the new − that of the old) + the excess bonus for the new ([economic-excess](#economic-excess)) + what the settlement's template adds
 
 - Both worths are weighed where the building stands ([worth-uses](#worth-uses)), and both with the old building's own production and upkeep taken out of the side's income first.
+- The new building is weighed as one that stands there in the old one's place, not as one being weighed for building. So a defence's ratio is held at 2 however strong the enemy ([static-military-worth](#static-military-worth)), a supply source counts all it would supply and not only what's out of supply ([supplied-buildings-worth](#supplied-buildings-worth)), and a `new_construction_only` `[ComponentValue]` counts for neither.
 - `[ActorPriority]` counts the new as for building it, and the old as a thing that exists ([existing-thing-liking](#existing-thing-liking)).
 - The defence bonuses ([defence-bonuses](#defence-bonuses)) play no part.
 - The template adds what it does for a build goal ([structure-priority](#structure-priority)), next, later and precursor values alike, the new building being the structure. For a centre it adds `upgrade_settlement_priority` instead when the settlement needs room ([settlement-needs-room](#settlement-needs-room)).
@@ -1551,11 +1570,10 @@ tags = ["code", "data"]
 text = '''
 At each planning think, once templates are given out, a settlement needs room for the first item its template lacks when it has as many structures as its level allows and neither the centre nor any structure in it can be upgraded, in one step or several, into that item. Two of that item's values then count:
 - `upgrade_settlement_priority` is added once to each of the centre's upgrades, whatever other items are missing;
-- `destroy_mismatch_priority` is added to the destroy goal ([destroy-priority](#destroy-priority)) of everything in the settlement that can be sold or razed and is neither in the template's list nor upgradable into something that is, the centre itself included, unless the centre is being upgraded. All get the same, so the goal's other terms settle which one goes.
+- `destroy_mismatch_priority` is added to the destroy goal ([destroy-priority](#destroy-priority)) of everything in the settlement but its centre that can be sold or razed and is neither in the template's list nor upgradable into something that is. While the centre is being upgraded, nothing there gets it. All get the same, so the goal's other terms settle which one goes.
 
 Stock templates leave the first unset and set the second to 0, so neither does anything in stock play: a centre is upgraded only for its worth, `[ActorPriority]`, excess bonus and flares, and nothing is cleared to make room.
 '''
-quirk = '''The centre was surely not meant to be cleared: razing it to make room loses the settlement.'''
 
 [[topic.rule]]
 id = "room-made-once"
@@ -1685,7 +1703,7 @@ under = "Building up"
 [[topic.rule]]
 id = "destroy-goal"
 tags = ["code", "data"]
-text = '''Every thing of its side has a destroy goal; it counts only for a thing it could sell, raze or disband at that moment (in that order of preference when it acts). For any other thing the priority is just `base_priority` + the random amount below, so it stays idle. AA's moods keep the template's `[Destroy]` numbers.'''
+text = '''Every thing of its side has a destroy goal, apart from a Kohan II settlement's centre, so a computer player never razes one. It counts only for a thing it could sell, raze or disband at that moment (in that order of preference when it acts). For any other thing the priority is just `base_priority` + the random amount below, so it stays idle. AA's moods keep the template's `[Destroy]` numbers.'''
 
 [[topic.rule]]
 id = "destroy-priority"
@@ -1782,7 +1800,7 @@ id = "region-attack-settlement-target"
 tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
-text = '''A target that is part of a settlement is attacked at that settlement's centre, not where it stands, the goal's priority still the target's own worth. AA has no settlements, and its cities aren't one ([region-attack-city-target](#region-attack-city-target)).'''
+text = '''When the target is a settlement ([settlement-counted-whole](#settlement-counted-whole)), the units are sent at its centre, the goal's priority still the whole settlement's. AA has no settlements, and its cities aren't one ([region-attack-city-target](#region-attack-city-target)).'''
 
 [[topic.rule]]
 id = "attack-priority"
@@ -3111,6 +3129,11 @@ Loaded but never read, so they change nothing:
 
 `capture_risk_ratio` is read, but no value of it changes anything ([defend-capture-risk](#defend-capture-risk)).
 '''
+
+[[open]]
+q = '''In Kohan II, what the bombard order does when a bombard goal's target is a settlement as a whole ([settlement-counted-whole](#settlement-counted-whole)): whether the company refuses it, a settlement having no health of its own, or shells its spot.'''
+by = "analysis"
+asked = 2026-12-29
 
 [[open]]
 q = '''In Kohan II, which target a bombarder on an attack goal is given when what the goal is to attack belongs to a settlement ([bombarder-targets](#bombarder-targets)): the choice then goes by the settlement's own buildings, which AA has none of, and hasn't been traced in full.'''
