@@ -44,6 +44,7 @@ pub use settlements::{Layout, Settlement};
 pub use tgck::map::Remembered;
 pub use tgck::map::Sun;
 pub use tgck::map::{Denizen, Sortie as SortieRecord};
+pub use tgck::map::{Favorites, KingdomStats, Snapshot, Totals};
 pub use tgck::map::{FlightPath, FlightPiece};
 pub use tgck::map::{Lair, Relation};
 pub use underway::{Deploy, Route as SavedRoute, Spirit, Underway};
@@ -144,6 +145,8 @@ pub struct Map {
     pub clock: Option<(u64, f32, u32)>,
     /// For a saved game, each side's general as saved, by player id.
     pub generals: HashMap<u32, General>,
+    /// For a saved game, each side's statistics as saved, by player id.
+    pub stats: HashMap<u32, KingdomStats>,
     /// For a saved game, what each organization and lone unit was ordered
     /// to do, by thing id.
     pub orders: HashMap<u32, Orders>,
@@ -562,6 +565,9 @@ impl Map {
         made.clock = clock;
         made.generals = generals;
         if saved {
+            made.stats = (kingdoms.kingdoms.into_iter().flatten())
+                .filter_map(|k| Some((k.head.id, k.stats?)))
+                .collect();
             made.flying = flying;
             made.aloft = aloft;
             made.afloat = afloat;
@@ -888,6 +894,7 @@ impl Map {
             stocks: HashMap::new(),
             lairs: HashMap::new(),
             generals: HashMap::new(),
+            stats: HashMap::new(),
             orders: HashMap::new(),
             settling: HashMap::new(),
             underway: HashMap::new(),

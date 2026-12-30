@@ -66,7 +66,7 @@ The `*_OWNED` counts are what the side holds now: a thing is added when it joins
 - `SETTLEMENTS_OWNED`: a settlement, which also adds its level + 1 to `SETTLEMENT_LEVELS_OWNED`, kept up to date as it's upgraded;
 - `BUILDINGS_OWNED`: a building of any kind; an upgraded one adds to `BUILDING_UPGRADES_OWNED` too; a tech building is counted in `TECH_BUILDINGS_OWNED` instead;
 - `CITIES_OWNED`: a city.
-They are counted afresh from what each side has when play starts.
+They are counted afresh from what each side has when play starts and when a save is loaded ([owned-after-load](#owned-after-load)).
 '''
 
 [[topic.rule]]
@@ -77,7 +77,8 @@ text = '''`TECH_BUILDINGS_POSSESSION_TIME` grows by the number of tech buildings
 [[topic.rule]]
 id = "hero-inventory-size"
 tags = ["code"]
-text = '''`HERO_INVENTORY_SIZE` is a figure the side holds now, not a count kept with the others.'''
+checked = ["aa", "k2"]
+text = '''`HERO_INVENTORY_SIZE` is how many units the side has in its list of units given to it by name, the saved side's `recruits`: in Kohan II its heroes, whether in the pool or leading a company ([hero pool](companies.toml#hero-pool)). In AA it's 0 unless the map or a trigger has given it such a unit.'''
 
 [[topic]]
 title = "Running totals"
@@ -184,7 +185,7 @@ text = '''Each side's statistics are recorded when play starts, then every minut
 
 [[topic]]
 title = "Favourites"
-intro = '''Each favourite is what the side has the highest tally of, kept as the match goes on. One overtakes another only by beating its tally, so of equals the one that got there first stays.'''
+intro = '''Each favourite is what the side has the highest tally of, kept as the match goes on (for a loaded save, see [favourites-after-load](#favourites-after-load)). One overtakes another only by beating its tally, so of equals the one that got there first stays.'''
 
 [[topic.rule]]
 id = "favourite-tallies"
@@ -202,6 +203,52 @@ Recruits count at the same moment as in [recruited-produced](#recruited-produced
 id = "favourite-shown"
 tags = ["code", "data"]
 text = '''A favourite is shown as the type's name, or for `FAVORITE_ENEMY` the side's name after its gem glyph as in [message lines](messages.toml). While nothing has been tallied it's "None" (`score_graph_none`).'''
+
+[[topic]]
+title = "Statistics in saved games"
+checked = ["aa", "k2"]
+intro = '''What a save's `kingdom_stats` keeps of all this, and what loading makes of it.'''
+
+[[topic.rule]]
+id = "statistics-carry-on"
+tags = ["code", "game"]
+text = '''Loading a save carries on each side's running totals, production totals, favourite tallies and recordings, and the time gone toward its next recording (`time_since_snapshot`), as they were saved, but for the [counts held now](#owned-after-load) and some [enemy tallies](#enemy-tallies-after-load). Loading the things on the map adds to no total (but see [owned-after-load](#owned-after-load) for tech buildings), and no recording is made, except for a side saved with none: it gets one at once, and its minute starts from 0.'''
+
+[[topic.rule]]
+id = "owned-after-load"
+tags = ["code"]
+text = '''
+The `*_OWNED` counts in a save's totals are ignored: loading counts them again from the things each side has, as in [owned-counts](#owned-counts).
+This count takes in buildings still being built or unpacked, which otherwise count only once they're finished. Finishing doesn't count them twice. But a building that was being built as the save was loaded, and is destroyed, cancelled or handed to another side before it's finished, is never taken off: the count of the side that had it stays one too high until a save is next loaded. Handed over, it's wrong for the side that gets it too: finishing it doesn't add it to that side's count, but losing it later takes one off.
+A tech building counted this way counts in [tech-building-time](#tech-building-time) too: it adds to the possession time from the load on, and can raise the most held at once.
+'''
+quirk = '''During play an unfinished building is neither added nor taken off; the count on loading forgets to leave it out, so the two disagree.'''
+
+[[topic.rule]]
+id = "favourites-after-load"
+tags = ["code", "game"]
+text = '''A save holds the tallies, not which one is the favourite. Loading picks it again: the highest, and of equals the one listed first, which then stays until another beats its tally. The game lists them in no meaningful order (not by tally, nor by which got there first), and the order can change from one save to the next, so which of two tied favourites is shown after loading is down to chance.'''
+quirk = '''A tied favourite can change just by saving and loading.'''
+
+[[topic.rule]]
+id = "enemy-tallies-after-load"
+tags = ["code", "game"]
+text = '''Loading keeps a side's `FAVORITE_ENEMY` tallies only of the sides before it in the map's order. Those of sides after it are lost and start again from 0, so the first side always loses all of its own, and shows "None" until its next unit kill or loss.'''
+quirk = '''The sides are loaded one by one, and a tally of a side not loaded yet is thrown away. All of them were evidently meant to be kept, as they are in the save.'''
+
+[[topic.rule.example]]
+given = { sides_in_order = ["A", "B", "C"], saved_tallies_of_B = { A = 8, C = 10 } }
+then = { loaded_tallies_of_B = { A = 8 }, favourite_enemy_of_B = "A" }
+
+[[topic.rule]]
+id = "saved-recordings"
+tags = ["code", "game"]
+text = '''A saved recording is complete: the `*_OWNED` counts and `HERO_INVENTORY_SIZE` hold what the side had when it was made, and loading leaves them as they are. The score screen and its graph show them from the recordings, those made before the save like those made since. (Only in a map that was never played do the `*_OWNED` places hold nothing meaningful.) A favourite isn't in a recording: the screen shows the tallies' present one.'''
+
+[[topic.rule]]
+id = "rates-scores-after-load"
+tags = ["code"]
+text = '''A save holds rates and scores nowhere but in its recordings. From loading until the next recording, computer players' [mood filters](computer-players.toml#filter-stat) go by the present rates, worked out from what the side has on the map, and by the scores of the last saved recording. The score screen shows only recorded values, and leaving the match [records once more](#recording), so what it shows last is always from after the load.'''
 
 [[topic]]
 title = "Score screen"
@@ -284,8 +331,3 @@ asked = 2026-12-26
 q = '''Replay after a World War II battle starts the same battle again, but whether the campaign map then settles by the second match hasn't been followed to the end.'''
 by = "analysis"
 asked = 2026-12-26
-
-[[open]]
-q = '''What `HERO_INVENTORY_SIZE` holds (a Kohan II figure) hasn't been traced.'''
-by = "analysis"
-asked = 2026-12-17

@@ -490,6 +490,27 @@ text = '''A computer player weighs its notes by its current mood's `recruit_scal
 see = ["crates/tgsim/src/computer/learning.rs"]
 
 [[group]]
+title = "Saved games"
+
+[[group.divergence]]
+id = "loaded-favourite-enemies"
+title = "Favourite enemies through a saved game"
+kind = "fix"
+plays-out = "same"
+rules = ["scoring#enemy-tallies-after-load"]
+text = '''Loading a save keeps every tally a side's favourite enemy is chosen from. The original loses those of the sides after it in the map's order, so the first side has no favourite enemy until its next unit kill or loss.'''
+see = ["crates/tgsim/src/scoring/saved.rs#resume_scores"]
+
+[[group.divergence]]
+id = "loaded-unfinished-buildings"
+title = "Unfinished buildings through a saved game"
+kind = "fix"
+plays-out = "differs"
+rules = ["scoring#owned-after-load"]
+text = '''The statistics of what a side owns leave out buildings that aren't finished, in a loaded match as in any other. The original counts those a save holds as it loads, and never takes off one that's lost before it's finished.'''
+see = ["crates/tgsim/src/scoring.rs#owned"]
+
+[[group]]
 title = "Multiplayer"
 intro = '''Matches between machines work as the original's do: every machine plays its own copy of the match, and a host decides what the match is given and when. How the machines talk is our own, so this project and the original can't join each other's matches.'''
 
