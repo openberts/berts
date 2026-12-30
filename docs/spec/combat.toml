@@ -827,9 +827,34 @@ A summoned company appears by the caster, whatever the spell was cast at, facing
 '''
 
 [[topic.rule]]
+id = "spell-summon-building"
+tags = ["code", "data"]
+text = '''
+A building a spell summons (Abaddon's `summon_rift` brings a `lair_dark_rift`) starts from the [same spot ahead of the caster](#spell-summon-place), but room is found for it differently:
+- It goes to the [nearest clear spot](special-ops.toml#nearest-clear-spot): that spot, then rings 1 apart out to 12, each ring starting the way the caster faces instead of (0, −1).
+- Clear means [room](special-ops.toml#clear-spot-test) for its shape with its [padding](objects.toml#building-padding), turned to the caster's facing. Every unit is in the way, the caster and its company included, so it never appears right against the caster.
+- There it's put down as any building is in play: moved to the nearest [half tile](objects.toml#room-at-snapped-spot), facing (0, −1) as it's `axis_locked`, and tested once more as it then stands, by [room-conditions](objects.toml#room-conditions) (buildings and the like still count, but of units only [enemies'](objects.toml#enemy-units-only)) and, for a lair, by what's allowed [near settlements](settlements.toml#other-buildings-near-settlements). If that fails no other spot is tried.
+- With no clear spot, or refused as it's put down, the summon [fails](special-ops.toml#summon-failed).
+'''
+
+[[topic.rule.example]]
+given = { caster = "Abaddon at (100, 100) facing (0, -1), soft_radius 1.5, blocking_radius 0.99", building = "lair_dark_rift, SQUARE 4, padded to 8", around = "open ground, tiles of 2" }
+then = { search_from = "(100, 98.5)", clear_at = "(100, 94.5)", stands_at = "(100, 95)" }
+note = "Nearer spots overlap Abaddon. The fourth ring's first is clear, then it moves to the half tile."
+
+[[topic.rule]]
+id = "summoned-building-in-use"
+tags = ["code", "data"]
+text = '''
+The building belongs to the caster's side and is finished as it appears, never a site: at full health, with its [denizens](settlements.toml#denizen-inventory) inside, and working from then on as any of its kind does. So the dark rift's shadow lord comes out for enemies the rift [notices](settlements.toml#militia-guard-range).
+- Its side can select it but not command it ([controllable](special-ops.toml#controllable)), so it can't be razed. Having no weapon, it does nothing with the [order to attack](special-ops.toml#summon-first-target).
+- It stays until it's destroyed, whatever becomes of the caster: `summon_rift` gives it no `summoned` property.
+'''
+
+[[topic.rule]]
 id = "spell-summon-again"
 tags = ["code", "data"]
-text = '''A summoning spell without `summon_multiple` (none of Kohan II's has it) rates ["wait"](#ability-rating) while any company that same caster summoned with that same spell still exists. Another caster's summons don't hold it back, even in its own company, nor do its own from another spell. When there's no room for the summon the spell is spent all the same and recharges.'''
+text = '''A summoning spell without `summon_multiple` (none of Kohan II's has it) rates ["wait"](#ability-rating) while anything that same caster summoned with that same spell, company or building, still exists. A destroyed building counts until its [remains](#death-ability-and-remains) are taken off the map. Another caster's summons don't hold it back, even in its own company, nor do its own from another spell. When there's no room for the summon the spell is spent all the same and recharges.'''
 
 [[topic.rule]]
 id = "summon-property"

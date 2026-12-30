@@ -598,7 +598,7 @@ text = '''What's summoned belongs to the side that used the operation. It costs 
 [[topic.rule]]
 id = "summon-placement"
 tags = ["code"]
-text = '''It's placed at the operation's [centre](#operation-centre), facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing. What a Kohan II unit's spell summons appears [by the caster](combat.toml#spell-summon-place) instead.'''
+text = '''It's placed at the operation's [centre](#operation-centre), facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing. What a Kohan II unit's spell summons appears [by the caster](combat.toml#summoning-spells) instead.'''
 
 [[topic.rule]]
 id = "ethereal-placement"
