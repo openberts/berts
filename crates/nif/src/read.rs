@@ -80,6 +80,13 @@
 //!                  controller, bool shader map, u32 slot, u32 operation,
 //!                  ref data
 //! NiFlipController controller, u32 slot, f32 time, f32 delta, refs textures
+//! NiUVController   controller, u16 unused, ref data
+//! NiUVData         four float key groups
+//! NiGeomMorpherController
+//!                  controller, u16 flags [old: none], ref data, u8 unused
+//! NiMorphData      u32 shapes, u32 vertices, u8 unused, per shape u32 n,
+//!                  u32 kind (even if n is 0), float keys[n] as in a key
+//!                  group, f32 positions[vertices][3]
 //! NiKeyframeData   u32 n + rotation keys (u32 kind; kind 4: f32 order and
 //!                  three float key groups; else f32 time + quaternion[4]
 //!                  (+ three TCB floats for kind 3)), vector key group,
@@ -101,7 +108,7 @@
 //!                  lengths[strips], bool + u16 strip points or, without
 //!                  strips, triangles[t][3] [old: none of these three
 //!                  bools], bool + u8 bone indices[v][w]
-//! NiDitherProperty named, u16 flags
+//! NiDitherProperty, NiShadeProperty  named, u16 flags
 //! NiAmbientLight, NiPointLight
 //!                  scene, refs affected nodes [old: none], f32 dimmer,
 //!                  ambient[3], diffuse[3], specular[3] (+ attenuation[3]
@@ -162,7 +169,8 @@
 //!                  ref manager, ref next, ref object, then f32 width,
 //!                  height, x axis[3], y axis[3]; f32 radius
 //! NiPSysEmitterCtlr, NiPSysModifierActiveCtlr, NiPSysEmitterSpeedCtlr,
-//! NiPSysEmitterInitialRadiusCtlr
+//! NiPSysEmitterInitialRadiusCtlr, NiPSysEmitterDeclinationCtlr,
+//! NiPSysEmitterLifeSpanCtlr
 //!                  controller, string modifier, ref data
 //! NiPSysUpdateCtlr controller
 //! NiPSysEmitterCtlrData  float key group, bool keys
@@ -191,7 +199,7 @@ impl Object {
             "NiStencilProperty" => Object::Stencil(stencil(r)?),
             "NiZBufferProperty" => Object::ZBuffer(z_buffer(r)?),
             "NiVertexColorProperty" => Object::VertexColor(vertex_color(r)?),
-            "NiSpecularProperty" | "NiDitherProperty" => {
+            "NiSpecularProperty" | "NiDitherProperty" | "NiShadeProperty" => {
                 flags_property(r)?;
                 other()
             }
@@ -243,6 +251,18 @@ impl Object {
             "NiPathController" => Object::Controller(path_controller(r)?),
             "NiTextureTransformController" => Object::Controller(texture_controller(r)?),
             "NiFlipController" => Object::Controller(flip_controller(r)?),
+            "NiUVController" => Object::Controller(uv_controller(r)?),
+            "NiUVData" => {
+                for _ in 0..4 {
+                    key_group::<f32>(r)?;
+                }
+                other()
+            }
+            "NiGeomMorpherController" => Object::Controller(morph_controller(r)?),
+            "NiMorphData" => {
+                morph_data(r)?;
+                other()
+            }
             "NiPosData" => Object::Positions(key_group(r)?),
             "NiColorData" => Object::Colors(key_group(r)?),
             "NiVisData" => Object::Visibility(bool_keys(r)?),
@@ -410,6 +430,9 @@ impl Object {
             }
             "NiPSysEmitterSpeedCtlr" => {
                 Object::Controller(particle_controller(r, ParticleDrive::EmitterSpeed)?)
+            }
+            "NiPSysEmitterDeclinationCtlr" | "NiPSysEmitterLifeSpanCtlr" => {
+                Object::Controller(unread_particle_controller(r)?)
             }
             "NiPSysEmitterCtlrData" => Object::EmitterKeys(emitter_keys(r)?),
             _ => return Ok(None),
@@ -837,6 +860,35 @@ fn flip_controller(r: &mut Reader) -> Result<Controller> {
     Ok(c)
 }
 
+fn uv_controller(r: &mut Reader) -> Result<Controller> {
+    let c = time_controller(r)?;
+    r.u16()?;
+    r.reference()?;
+    Ok(c)
+}
+
+fn morph_controller(r: &mut Reader) -> Result<Controller> {
+    let c = flagged_controller(r)?;
+    r.u8()?;
+    Ok(c)
+}
+
+fn morph_data(r: &mut Reader) -> Result<()> {
+    let shapes = r.u32()?;
+    let vertices = r.u32()? as usize;
+    r.u8()?;
+    for _ in 0..shapes {
+        let n = r.u32()? as usize;
+        // Stored even without keys, unlike a key group's.
+        let kind = r.u32()?;
+        if n > 0 {
+            keys::<f32>(r, n, interpolation(kind)?, true)?;
+        }
+        r.float_array::<3>(vertices)?;
+    }
+    Ok(())
+}
+
 fn particle_system(r: &mut Reader) -> Result<ParticleSystem> {
     Ok(ParticleSystem {
         shape: shape(r)?,
@@ -911,6 +963,14 @@ fn particle_controller(r: &mut Reader, drives: ParticleDrive) -> Result<Controll
         data: r.reference()?,
         ..c
     })
+}
+
+/// A controller of a particle system's modifier whose keys go unused.
+fn unread_particle_controller(r: &mut Reader) -> Result<Controller> {
+    let c = time_controller(r)?;
+    r.string()?; // modifier
+    r.reference()?;
+    Ok(c)
 }
 
 fn emitter_keys(r: &mut Reader) -> Result<EmitterKeys> {
