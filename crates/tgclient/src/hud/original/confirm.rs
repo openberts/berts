@@ -1,23 +1,29 @@
 //! Questions and notices asked over the match as the original draws them,
 //! from its layout's `GameMessageBox`: the tiled box sized to the question
-//! and centred on the screen, the question's lines, and a row of the
-//! layout's buttons. What's asked, and what each answer does, is the
-//! [`Asking`](crate::confirm::Asking) both interfaces share;
-//! the box is laid out as [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
+//! and centred on the screen, the question's lines, its number box where it
+//! has one, and a row of the layout's buttons. What's asked, and what each
+//! answer does, is the [`Asking`](crate::confirm::Asking) both interfaces
+//! share; the box is laid out as [message-boxes](../../../../docs/spec/message-boxes.toml#size) has it.
 
 use bevy::prelude::*;
 use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
 
 use super::laid::{self, Kit, Laid};
-use super::{Drawing, windows};
+use super::{Drawing, widgets, windows};
 use crate::Loaded;
 use crate::components::{Described, Part};
-use crate::confirm::Asking;
+use crate::confirm::{Answer, Asking};
 use crate::drawn::{self, Drawn, Picture};
+use crate::transfer::{self, NumberBox};
 use crate::ui::Surface;
 
 const WIDGET: &str = "GameMessageBox";
 const LABEL: &str = "MessageBoxLabel";
+const NUMBER: &str = "MessageBoxNumericEditbox";
+const NUMBER_TYPED: &str = "Editbox";
+const NUMBER_MORE: &str = "UpButton";
+const NUMBER_LESS: &str = "DownButton";
+const STEP_LABEL: &str = "Client";
 const BUTTON: &str = "MessageBoxButton";
 const BUTTON_LABEL: &str = "MessageBoxButtonLabel";
 
@@ -46,13 +52,15 @@ const STOCK: Sizes = Sizes {
 pub(super) struct Placed {
     pub size: Vec2,
     pub text: Rect,
+    pub number: Option<Rect>,
     pub buttons: Vec<f32>,
     pub button_top: f32,
 }
 
-/// Lays out a box whose text is `text` across and down, with `buttons`
-/// buttons ([message-boxes](../../../../docs/spec/message-boxes.toml#size)).
-pub(super) fn place(sizes: Sizes, text: Vec2, buttons: usize) -> Placed {
+/// Lays out a box whose text is `text` across and down, with a number
+/// box `number` big if it has one, and `buttons` buttons
+/// ([message-boxes](../../../../docs/spec/message-boxes.toml#size)).
+pub(super) fn place(sizes: Sizes, text: Vec2, number: Option<Vec2>, buttons: usize) -> Placed {
     let Sizes {
         border,
         spacing,
@@ -64,8 +72,9 @@ pub(super) fn place(sizes: Sizes, text: Vec2, buttons: usize) -> Placed {
         0 => 0.0,
         _ => button.y + spacing,
     };
+    let entry = number.map_or(0.0, |n| n.y + spacing);
     let width = text.x.min(max.x - 2.0 * border);
-    let height = text.y.min(max.y - 2.0 * border - row).max(0.0);
+    let height = text.y.min(max.y - 2.0 * border - row - entry).max(0.0);
     // Two or three spread from the left border to the text's right edge,
     // a button and a spacing apart at least.
     let step = match buttons {
@@ -77,7 +86,21 @@ pub(super) fn place(sizes: Sizes, text: Vec2, buttons: usize) -> Placed {
         n => step * (n - 1) as f32 + button.x,
     };
     let content = width.max(row_width);
-    let size = Vec2::new(content + 2.0 * border, border + height + row + border).clamp(min, max);
+    let size = Vec2::new(
+        content + 2.0 * border,
+        border + height + entry + row + border,
+    )
+    .clamp(min, max);
+    let number = number.map(|n| {
+        let left = (size.x - n.x) / 2.0;
+        let top = border + height + spacing;
+        Rect {
+            left,
+            top,
+            right: left + n.x,
+            bottom: top + n.y,
+        }
+    });
     let buttons = match buttons {
         0 => vec![],
         1 => vec![(size.x - button.x) / 2.0],
@@ -91,8 +114,9 @@ pub(super) fn place(sizes: Sizes, text: Vec2, buttons: usize) -> Placed {
             right: size.x - border,
             bottom: border + height,
         },
+        number,
         buttons,
-        button_top: border + height + spacing,
+        button_top: border + height + entry + spacing,
     }
 }
 
@@ -146,6 +170,7 @@ pub(super) struct Look {
     sizes: Sizes,
     frame: Option<ViewElement>,
     label: Option<ViewElement>,
+    number: Option<Widget>,
     button: Option<Widget>,
 }
 
@@ -179,6 +204,7 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
         },
         frame: widget.view.clone(),
         label: widget.child(LABEL).and_then(|l| l.label_part().cloned()),
+        number: widget.child(NUMBER).cloned(),
         button,
     });
 }
@@ -189,38 +215,56 @@ pub(super) fn draw(
     mut commands: Commands,
     look: Res<Look>,
     mut drawing: Drawing,
-    questions: Query<(Entity, &Asking), Without<Drawn>>,
+    questions: Query<(Entity, &Asking, Option<&NumberBox>), Without<Drawn>>,
     bodies: Query<&Children>,
+    answers: Query<(), With<Answer>>,
     described: Described,
 ) {
     if questions.is_empty() {
         return;
     }
     drawing.draw(|kit| {
-        for (root, question) in &questions {
-            // What has more in it than words and answers, such as a field
-            // to type in, keeps our look, which draws it.
+        for (root, question, number) in &questions {
+            // What has more put in it than the layout has a place for keeps
+            // our look, which draws it.
             if bodies.get(question.body).is_ok_and(|b| !b.is_empty()) {
                 continue;
             }
-            let offered = described.controls(root);
-            boxed(&mut commands, root, &question.words, &offered, &look, kit);
+            let number = match (number, &look.number) {
+                (Some(&number), Some(widget)) => Some((number, widget)),
+                (Some(_), None) => continue,
+                (None, _) => None,
+            };
+            let parts = described.controls(root);
+            let words = &question.words;
+            let is_answer = |part: &Part| answers.contains(part.entity);
+            boxed(
+                &mut commands,
+                root,
+                words,
+                number,
+                (&parts, is_answer),
+                &look,
+                kit,
+            );
             // Nothing's drawn behind the box.
             commands.entity(root).insert((Drawn, Surface::Clear));
         }
     });
 }
 
-/// Draws `words` over `root` in the original's look, `offered` its
-/// answers in order.
+/// Draws `words` over `root` in the original's look, with its number box
+/// if it has one. `parts` are its controls, and which are answers, in order.
 fn boxed(
     commands: &mut Commands,
     root: Entity,
     words: &str,
-    offered: &[Part],
+    number: Option<(NumberBox, &Widget)>,
+    (parts, is_answer): (&[Part], impl Fn(&Part) -> bool),
     look: &Look,
     kit: &mut Kit,
 ) {
+    let offered: Vec<&Part> = parts.iter().filter(|&p| is_answer(p)).collect();
     let stage = windows::stage(commands, root);
     commands.entity(stage).insert(Picture);
     let (font, line) = match &look.label {
@@ -239,7 +283,11 @@ fn boxed(
         .filter_map(|l| Some(kit.letters.measure(font.as_deref()?, l).0))
         .fold(0.0, f32::max);
     let text = Vec2::new(widest, line * broken.len() as f32);
-    let placed = place(look.sizes, text, offered.len());
+    let number_size = number.map(|(_, widget)| {
+        let at = widget.bounds(Rect::SCREEN);
+        Vec2::new(at.width(), at.height())
+    });
+    let placed = place(look.sizes, text, number_size, offered.len());
     let corner = (Vec2::from(SCREEN) - placed.size) / 2.0;
     let at = Rect {
         left: corner.x,
@@ -275,10 +323,13 @@ fn boxed(
         let text_at = Laid::over(within(placed.text), Vec2::ZERO);
         laid::label(commands, stage, text_at, label, words, kit);
     }
+    if let (Some((number, widget)), Some(at)) = (number, placed.number) {
+        number_box(commands, stage, (widget, within(at)), number, parts, kit);
+    }
     let Some(button) = &look.button else {
         return;
     };
-    let words = (button.child(BUTTON_LABEL)).and_then(|l| Some((l, l.label_part()?)));
+    let label = button.child(BUTTON_LABEL).and_then(Widget::label_part);
     let size = look.sizes.button;
     for (&left, answer) in placed.buttons.iter().zip(offered) {
         let button_at = within(Rect {
@@ -291,19 +342,71 @@ fn boxed(
         let mut drawing = laid::button(commands, stage, (button, button_at), id, false, kit);
         drawn::draws(&mut drawing, answer.entity);
         let id = drawing.id();
-        if let Some((label, part)) = words {
-            let label_at = label.bounds(button_at);
-            let label_at = part.bounds.place(label_at);
-            let origin = Vec2::new(button_at.left, button_at.top);
-            let holder = laid::label(
-                commands,
-                id,
-                Laid::over(label_at, origin),
-                part,
-                answer.control.words.clone(),
-                kit,
-            );
-            commands.entity(holder).insert(Pickable::IGNORE);
+        if let Some(label) = label {
+            says(commands, id, size, label, &answer.control.words, kit);
+        }
+    }
+}
+
+/// Has `button`, `size` big, say `words` in its middle, lettered as `label`
+/// is.
+fn says(
+    commands: &mut Commands,
+    button: Entity,
+    size: Vec2,
+    label: &ViewElement,
+    words: &str,
+    kit: &mut Kit,
+) {
+    let over = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: size.x,
+        bottom: size.y,
+    };
+    let over = Laid::over(over, Vec2::ZERO);
+    let holder = laid::label(commands, button, over, label, words.to_string(), kit);
+    commands.entity(holder).insert(Node {
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    });
+}
+
+/// Draws `number` as `widget` over `at`, its controls among `parts`: the
+/// box its amount is typed in, and the buttons that step it.
+fn number_box(
+    commands: &mut Commands,
+    stage: Entity,
+    (widget, at): (&Widget, Rect),
+    number: NumberBox,
+    parts: &[Part],
+    kit: &mut Kit,
+) {
+    let part = |control: Entity| parts.iter().find(|part| part.entity == control);
+    for element in widget.view.iter().flat_map(|v| &v.children) {
+        laid::elements(commands, stage, element, at, kit);
+    }
+    if let (Some(typed), Some(amount)) = (widget.child(NUMBER_TYPED), part(number.amount)) {
+        let field = transfer::typing(&amount.control.words);
+        let mut field = widgets::edit_box(commands, stage, (typed, at), field, kit);
+        transfer::takes(&mut field, amount.entity);
+    }
+    for (name, control) in [(NUMBER_MORE, number.more), (NUMBER_LESS, number.less)] {
+        let (Some(button), Some(step)) = (widget.child(name), part(control)) else {
+            continue;
+        };
+        // Its words are its control's, not the layout's stand-in.
+        let mut plain = button.clone();
+        plain.children.retain(|c| c.name != STEP_LABEL);
+        let id = &step.control.id;
+        let mut drawing = laid::button(commands, stage, (&plain, at), id, false, kit);
+        drawn::draws(&mut drawing, step.entity);
+        let id = drawing.id();
+        if let Some(label) = button.child(STEP_LABEL).and_then(Widget::label_part) {
+            let over = button.bounds(at);
+            let size = Vec2::new(over.width(), over.height());
+            says(commands, id, size, label, &step.control.words, kit);
         }
     }
 }
@@ -318,7 +421,7 @@ mod tests {
     use super::*;
 
     fn placed(text: [f32; 2], buttons: usize) -> Placed {
-        place(STOCK, Vec2::from(text), buttons)
+        place(STOCK, Vec2::from(text), None, buttons)
     }
 
     #[test]
@@ -352,6 +455,21 @@ mod tests {
         assert_eq!(p.size, Vec2::new(800.0, 600.0));
         assert_eq!(p.text.right - p.text.left, 704.0);
         assert_eq!(p.text.bottom - p.text.top, 600.0 - 96.0 - 96.0);
+    }
+
+    #[test]
+    fn a_number_box_goes_centred_between_the_text_and_the_buttons() {
+        let number = Some(Vec2::new(449.0, 36.0));
+        let p = place(STOCK, Vec2::new(100.0, 15.0), number, 2);
+        assert_eq!(p.size, Vec2::new(518.0, 293.0));
+        let at = p.number.unwrap();
+        assert_eq!((at.left, at.top), (34.5, 113.0));
+        assert_eq!((at.right, at.bottom), (483.5, 149.0));
+        assert_eq!(p.button_top, 199.0);
+        // Text too tall for the box is cut to leave it room.
+        let p = place(STOCK, Vec2::new(100.0, 900.0), number, 2);
+        assert_eq!(p.size.y, 600.0);
+        assert_eq!(p.text.bottom - p.text.top, 600.0 - 96.0 - 96.0 - 86.0);
     }
 
     #[test]

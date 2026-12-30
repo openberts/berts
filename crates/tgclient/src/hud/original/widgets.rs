@@ -687,21 +687,25 @@ pub(crate) fn edit_box<'a>(
     if let Some(view) = &widget.view {
         laid::elements(commands, parent, view, within, kit);
     }
-    let words = widget.child(TYPED).and_then(Widget::label_part);
-    let words_at = words.map_or(at, |w| w.bounds.place(at));
+    let label = widget.child(TYPED);
+    let words = label.and_then(Widget::label_part);
+    let label_at = label.map_or(at, |l| l.bounds(at));
+    let words_at = words.map_or(label_at, |w| w.bounds.place(label_at));
     let font = words.map(|w| kit.font(w)).unwrap_or_default();
     let colour = words.map_or(Color::WHITE, |w| Color::srgb_from_array(w.colour));
     let field = commands
         .spawn((
             Laid::over(
                 Rect {
-                    bottom: at.bottom,
-                    ..words_at
+                    left: words_at.left,
+                    right: words_at.right,
+                    ..at
                 },
                 Vec2::ZERO,
             ),
             Node {
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::End,
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -714,10 +718,17 @@ pub(crate) fn edit_box<'a>(
             ChildOf(parent),
         ))
         .id();
+    // At least as wide as the box, so short words start at its left, and
+    // the end of those too long for it shows.
     commands.spawn((
         kit.letters.text(&font, "", colour),
         TextBackgroundColor(Color::NONE),
         TextLayout::new(Justify::Left, LineBreak::NoWrap),
+        Node {
+            min_width: percent(100),
+            flex_shrink: 0.0,
+            ..default()
+        },
         ChildOf(field),
     ));
     commands.entity(field)

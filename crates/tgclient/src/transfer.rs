@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
 use crate::actions::Page;
-use crate::components::{Control, ControlOf};
+use crate::components::{Control, ControlOf, Part};
 use crate::confirm;
 use crate::drawn::{self, Draws};
 use crate::fields::{Field, Focused, field};
@@ -43,16 +43,38 @@ pub(crate) enum Way {
     Request,
 }
 
-/// The box's amount field, and whose stockpile caps its step up: for
-/// Give the player's own, for Request the ally's.
+/// The box's amount field, as the interface that's up draws it.
 #[derive(Component)]
-pub(crate) struct Amount {
-    capped_by: u32,
-}
+pub(crate) struct Amount;
 
 /// The control for the amount, which says what's typed.
 #[derive(Component)]
 pub(crate) struct AmountControl;
+
+/// A question's number box, for either interface to draw: the controls
+/// for its amount, and for stepping that up and down.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct NumberBox {
+    pub amount: Entity,
+    pub more: Entity,
+    pub less: Entity,
+}
+
+/// The field a number box's amount is typed in, holding `text`.
+pub(crate) fn typing(text: &str) -> Field {
+    Field {
+        digits: true,
+        ..Field::new(text, LONGEST)
+    }
+}
+
+/// Has `field` be where the amount `control` says is typed, and gives it
+/// the keyboard.
+pub(crate) fn takes(field: &mut EntityCommands, control: Entity) {
+    field.insert((Amount, Draws(control)));
+    let id = field.id();
+    field.commands().insert_resource(Focused(Some(id)));
+}
 
 /// Puts the box up for `player` to give `ally` money or ask it for some.
 pub(crate) fn open(
@@ -67,57 +89,30 @@ pub(crate) fn open(
         Way::Give => player,
         Way::Request => ally,
     };
-    let typing = Field {
-        digits: true,
-        ..Field::new("0", LONGEST)
-    };
-    let described = Control::new("transfer.amount", &typing.text);
-    let control = commands
-        .spawn((described, AmountControl, ControlOf(asked.root())))
-        .observe(press_amount)
-        .id();
     let amount = commands
         .spawn((
-            ChildOf(asked.dialog()),
-            field(typing, percent(100)),
-            Amount { capped_by },
-            Draws(control),
+            Control::new("transfer.amount", "0"),
+            AmountControl,
+            ControlOf(asked.root()),
         ))
-        .id();
-    commands.insert_resource(Focused(Some(amount)));
-    let row = commands
-        .spawn((
-            ChildOf(asked.dialog()),
-            Node {
-                width: percent(100),
-                column_gap: px(16),
-                ..default()
-            },
-        ))
+        .observe(press_amount)
         .id();
     let step = words.step as i64;
-    for (by, id) in [(step, "transfer.more"), (-step, "transfer.less")] {
-        let node = Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            ..ui::padded()
-        };
-        let words = format!("{by:+}");
+    let [more, less] = [(step, "transfer.more"), (-step, "transfer.less")].map(|(by, id)| {
         let step =
-            move |_: On<Activate>, mut fields: Query<(&mut Field, &Amount)>, sim: Res<Sim>| {
-                for (mut field, amount) in &mut fields {
-                    let cap = sim.0.stockpile(amount.capped_by).floor() as i64;
+            move |_: On<Activate>, mut fields: Query<&mut Field, With<Amount>>, sim: Res<Sim>| {
+                for mut field in &mut fields {
+                    let cap = sim.0.stockpile(capped_by).floor() as i64;
                     field.text = stepped(&field.text, by, cap).to_string();
                     field.selected = false;
                 }
             };
-        let control = commands
-            .spawn((Control::new(id, &words), ControlOf(asked.root())))
+        commands
+            .spawn((Control::new(id, format!("{by:+}")), ControlOf(asked.root())))
             .observe(step)
-            .id();
-        let button = ui::shaped_button(words, Font::Large, node);
-        drawn::draws(&mut commands.spawn((ChildOf(row), button)), control);
-    }
+            .id()
+    });
+    (commands.entity(asked.root())).insert(NumberBox { amount, more, less });
     let ok = move |_: On<Activate>,
                    fields: Query<&Field, With<Amount>>,
                    mut orders: ResMut<Orders>,
@@ -150,6 +145,47 @@ pub(crate) fn open(
         confirm::nothing,
     );
     confirm::cancels(commands, cancel);
+}
+
+/// Draws `number` in our look under `dialog`, its controls among `parts`.
+pub(crate) fn draw(commands: &mut Commands, dialog: Entity, number: NumberBox, parts: &[Part]) {
+    let said = |control: Entity| {
+        let part = parts.iter().find(|part| part.entity == control);
+        part.map(|part| part.control.words.clone())
+            .unwrap_or_default()
+    };
+    let column = commands
+        .spawn((
+            ChildOf(dialog),
+            Node {
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8),
+                ..default()
+            },
+        ))
+        .id();
+    let typed = field(typing(&said(number.amount)), percent(100));
+    takes(&mut commands.spawn((ChildOf(column), typed)), number.amount);
+    let row = commands
+        .spawn((
+            ChildOf(column),
+            Node {
+                width: percent(100),
+                column_gap: px(16),
+                ..default()
+            },
+        ))
+        .id();
+    for control in [number.more, number.less] {
+        let node = Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            ..ui::padded()
+        };
+        let button = ui::shaped_button(said(control), Font::Large, node);
+        drawn::draws(&mut commands.spawn((ChildOf(row), button)), control);
+    }
 }
 
 /// Gives the keyboard to the amount, as pressing it does.
@@ -290,6 +326,22 @@ mod tests {
             amount: 400.0,
         };
         assert_eq!(asked(&mut app), [Action::Order { player: 1, command }]);
+    }
+
+    #[test]
+    fn drawing_the_box_afresh_keeps_the_amount() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = app(Way::Give);
+        press(&mut app, "transfer.more");
+        app.update();
+        app.world_mut().run_system_once(confirm::redraw).unwrap();
+        assert!(!up(&mut app));
+        app.update();
+        assert_eq!(amount(&mut app), "25");
+        let focused = app.world().resource::<Focused>().0.unwrap();
+        assert!(app.world().get::<Amount>(focused).is_some());
+        press(&mut app, "transfer.more");
+        assert_eq!(amount(&mut app), "50");
     }
 
     #[test]
