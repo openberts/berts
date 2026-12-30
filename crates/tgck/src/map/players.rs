@@ -11,16 +11,16 @@ record! {
     World(v) {
         @version("world", 0..=World::MAX_VERSION),
         rng_seed: u32,
-        game_ticks: u32,
-        game_time_begin: f32,
-        game_time_end: f32,
-        game_time_per_tick: f32,
-        next_player_id: u32,
-        next_camera_id: u32 where v >= 4,
-        next_area_id: u32 where v >= 4,
-        next_structure_queue_item_id: u32 where v >= 27,
-        map_status: u32 where v >= 5,
-        mission_state: u32 where v >= 7,
+        ticks_run: u32,
+        tick_starts_at: f32,
+        tick_ends_at: f32,
+        tick_seconds: f32,
+        next_player: u32,
+        next_camera_number: u32 where v >= 4,
+        next_area_number: u32 where v >= 4,
+        next_queued_id: u32 where v >= 27,
+        verification: u32 where v >= 5,
+        match_progress: u32 where v >= 7,
     }
 }
 
@@ -39,10 +39,10 @@ pub struct RestrictionGroup {
     pub display_name: String,
     /// In a saved game, the text `display_name` stood for.
     pub display_text: Option<String>,
-    pub allowed_actors: Vec<String>,
-    pub allowed_technologies: Vec<String>,
-    pub required_actors: Vec<String>,
-    pub required_technologies: Vec<String>,
+    pub unbarred_actors: Vec<String>,
+    pub unbarred_technologies: Vec<String>,
+    pub barred_actors: Vec<String>,
+    pub barred_technologies: Vec<String>,
 }
 
 impl SectionCodec for RestrictionGroups {
@@ -64,10 +64,10 @@ impl SectionCodec for RestrictionGroups {
                     number,
                     display_text: cur.shown(&display_name)?,
                     display_name,
-                    allowed_actors: cur.strings()?,
-                    allowed_technologies: cur.strings()?,
-                    required_actors: cur.strings()?,
-                    required_technologies: cur.strings()?,
+                    unbarred_actors: cur.strings()?,
+                    unbarred_technologies: cur.strings()?,
+                    barred_actors: cur.strings()?,
+                    barred_technologies: cur.strings()?,
                 })
             })?;
             Ok(RestrictionGroups {
@@ -87,10 +87,10 @@ impl SectionCodec for RestrictionGroups {
             w.u32(group.number);
             w.string(&group.display_name)?;
             w.shown(&group.display_name, group.display_text.as_deref())?;
-            w.strings("allowed actors", &group.allowed_actors)?;
-            w.strings("allowed technologies", &group.allowed_technologies)?;
-            w.strings("required actors", &group.required_actors)?;
-            w.strings("required technologies", &group.required_technologies)?;
+            w.strings("unbarred actors", &group.unbarred_actors)?;
+            w.strings("unbarred technologies", &group.unbarred_technologies)?;
+            w.strings("barred actors", &group.barred_actors)?;
+            w.strings("barred technologies", &group.barred_technologies)?;
             Ok(())
         })?;
         Ok(w.buf)
@@ -240,7 +240,7 @@ pub struct Kingdom {
     pub nation: String,
     pub objectives: Vec<(String, u32)>,
     pub outcome: u32,
-    pub start_technologies: Option<Vec<String>>,
+    pub opening_technologies: Option<Vec<String>>,
     pub properties: Vec<Property>,
     pub required: bool,
     pub playable: bool,
@@ -254,7 +254,7 @@ pub struct Kingdom {
     pub default_victory_condition: Option<bool>,
     pub resigned: Option<bool>,
     pub city_ratio_victory: Option<bool>,
-    pub bonus_stockpile: Option<Vec<(String, f32)>>,
+    pub extra_stockpile: Option<Vec<(String, f32)>>,
 }
 
 /// A `recruit` of `rmp.ksy`: a unit a kingdom may recruit again.
@@ -429,7 +429,7 @@ impl Kingdom {
         let nation = cur.string()?;
         let objectives = cur.pairs(Cursor::u32)?;
         let outcome = cur.u32()?;
-        let start_technologies = cur.optional(v >= 14, Cursor::strings)?;
+        let opening_technologies = cur.optional(v >= 14, Cursor::strings)?;
         let properties = cur.list(|cur| Property::parse(cur, 0))?;
         let required = cur.bool("required")?;
         let playable = cur.bool("playable")?;
@@ -461,7 +461,7 @@ impl Kingdom {
             nation,
             objectives,
             outcome,
-            start_technologies,
+            opening_technologies,
             properties,
             required,
             playable,
@@ -474,7 +474,7 @@ impl Kingdom {
             default_victory_condition: flag(cur, 17, "default victory condition")?,
             resigned: flag(cur, 18, "resigned")?,
             city_ratio_victory: flag(cur, 19, "city ratio victory")?,
-            bonus_stockpile: cur.optional(v >= 20, |cur| cur.pairs(Cursor::f32))?,
+            extra_stockpile: cur.optional(v >= 20, |cur| cur.pairs(Cursor::f32))?,
         })
     }
 
@@ -518,9 +518,9 @@ impl Kingdom {
         w.string(&self.nation)?;
         w.pairs("objectives", &self.objectives, Writer::u32)?;
         w.u32(self.outcome);
-        let technologies = self.start_technologies.as_deref();
-        w.optional(v >= 14, "start technologies", technologies, |w, ts| {
-            w.strings("start technologies", ts)
+        let technologies = self.opening_technologies.as_deref();
+        w.optional(v >= 14, "opening technologies", technologies, |w, ts| {
+            w.strings("opening technologies", ts)
         })?;
         if self.properties.iter().any(|p| p.class != 0) {
             return Err(Error::Unwritable(format!(
@@ -561,9 +561,9 @@ impl Kingdom {
         ] {
             w.optional(v >= from, what, flag, Writer::bool)?;
         }
-        let bonus = self.bonus_stockpile.as_deref();
-        w.optional(v >= 20, "bonus stockpile", bonus, |w, bs| {
-            w.pairs("bonus stockpile", bs, Writer::f32)
+        let bonus = self.extra_stockpile.as_deref();
+        w.optional(v >= 20, "extra stockpile", bonus, |w, bs| {
+            w.pairs("extra stockpile", bs, Writer::f32)
         })?;
         Ok(())
     }
@@ -833,10 +833,10 @@ pub(super) mod tests {
     pub(in crate::map) fn world(version: u32) -> World {
         World {
             rng_seed: 0x9e0b_05df,
-            game_time_per_tick: 0.0625,
-            next_camera_id: Some(11),
-            next_area_id: Some(4),
-            map_status: Some(2),
+            tick_seconds: 0.0625,
+            next_camera_number: Some(11),
+            next_area_number: Some(4),
+            verification: Some(2),
             ..World::empty(version)
         }
     }
@@ -850,10 +850,10 @@ pub(super) mod tests {
                 number: 3,
                 display_name: "restriction_group_0003".into(),
                 display_text: None,
-                allowed_actors: vec!["gbr_tank_flame".into(), "sas_commando".into()],
-                allowed_technologies: vec!["tech_usa_gyrostabilizers".into()],
-                required_actors: vec!["ger_hq_mechanized_bunker".into()],
-                required_technologies: Vec::new(),
+                unbarred_actors: vec!["gbr_tank_flame".into(), "sas_commando".into()],
+                unbarred_technologies: vec!["tech_usa_gyrostabilizers".into()],
+                barred_actors: vec!["ger_hq_mechanized_bunker".into()],
+                barred_technologies: Vec::new(),
             }],
         };
         let bytes = groups.to_bytes(Context::default()).unwrap();
@@ -895,7 +895,7 @@ pub(super) mod tests {
             "newer than the game"
         );
         let mut wrong = world(21);
-        wrong.next_structure_queue_item_id = Some(0);
+        wrong.next_queued_id = Some(0);
         assert!(wrong.to_bytes(Context::default()).is_err());
     }
 
@@ -1003,7 +1003,7 @@ pub(super) mod tests {
         }
         w.string(if faction.is_some() { "nation_gbr" } else { "" })
             .unwrap();
-        // Objectives, the outcome, start technologies, properties, two
+        // Objectives, the outcome, opening technologies, properties, two
         // flags, the AI profile and the restriction group.
         w.pairs("test", &[("objective_0".to_string(), 1)], Writer::u32)
             .unwrap();
@@ -1045,7 +1045,7 @@ pub(super) mod tests {
             (0..21).for_each(|v| w.f32(v as f32));
             w.f32(60.0);
         }
-        // A saved group, instance numbers, badges, three flags and the bonus
+        // A saved group, instance numbers, badges, three flags and the extra
         // stockpile.
         w.u32(1);
         w.u32(0);
@@ -1185,7 +1185,7 @@ pub(super) mod tests {
             (Some(false), Some(true))
         );
         assert_eq!(
-            first.bonus_stockpile,
+            first.extra_stockpile,
             Some(vec![("ammo".to_string(), 10.0)])
         );
         assert_eq!(

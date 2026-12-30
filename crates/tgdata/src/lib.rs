@@ -934,7 +934,7 @@ impl GameData {
         let (release, mod_name, archives) = match &depot {
             Depot::Archive(archive) => match locked(archive).header() {
                 Ok(header) => (
-                    header.source_check.unwrap_or(0),
+                    header.release_number.unwrap_or(0),
                     header.mod_name,
                     Vec::new(),
                 ),

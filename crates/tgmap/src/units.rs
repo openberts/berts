@@ -139,7 +139,7 @@ pub(crate) fn players_and_teams(
     let barring = |name: &str| -> Vec<Id> {
         (groups.groups.iter())
             .filter(|g| !name.is_empty() && g.name.eq_ignore_ascii_case(name))
-            .flat_map(|g| g.required_actors.iter().chain(&g.required_technologies))
+            .flat_map(|g| g.barred_actors.iter().chain(&g.barred_technologies))
             .map(|id| Id::from(id.as_str()))
             .collect()
     };
@@ -162,7 +162,7 @@ pub(crate) fn players_and_teams(
             let team = (k.team != 0)
                 .then(|| teams.iter().position(|t| t.head.id == k.team))
                 .flatten();
-            let bonus = k.bonus_stockpile.as_deref().map_or(0.0, money);
+            let bonus = k.extra_stockpile.as_deref().map_or(0.0, money);
             let team_group = team.and_then(|t| teams[t].restriction_group.as_deref());
             Player {
                 id: k.head.id,
@@ -205,7 +205,7 @@ pub(crate) fn players_and_teams(
                     true => (k.properties.iter())
                         .map(|p| (Id::from(p.id.as_str()), p.gained_at))
                         .collect(),
-                    false => (k.start_technologies.iter().flatten())
+                    false => (k.opening_technologies.iter().flatten())
                         .map(|t| (Id::from(t.as_str()), 0.0))
                         .collect(),
                 },

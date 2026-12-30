@@ -445,7 +445,7 @@ fn load_frames(game: &GameData, animation: &TextureAnimation) -> Vec<Image> {
         frames.push(frame);
     }
     if frames.is_empty() {
-        warn!("no water animation frames at {}", animation.frames);
+        warn!("water has no frames to show in {}", animation.frames);
     }
     frames
 }
