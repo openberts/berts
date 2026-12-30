@@ -4,7 +4,7 @@
 use tgdata::Id;
 use tgdata::sai::{ActorPriority, Ego, GoalPriority};
 
-use super::picture::Picture;
+use super::picture::{self, Picture};
 use crate::{Piece, World};
 
 /// Whether something of `template` has the property `property`.
@@ -12,65 +12,91 @@ pub(super) fn has(world: &World, template: &Id, property: &Id) -> bool {
     world.lists_property(template, property)
 }
 
-/// Whether any of `templates` is `actor` or has `property`, as an entry
-/// naming one or the other asks.
-fn matches(world: &World, templates: &[&Id], actor: Option<&Id>, property: Option<&Id>) -> bool {
-    templates
-        .iter()
-        .any(|t| actor == Some(*t) || property.is_some_and(|p| has(world, t, p)))
+/// Whether `template` is `actor` or has `property`, as an entry naming one
+/// or the other asks.
+fn matches(world: &World, template: &Id, actor: Option<&Id>, property: Option<&Id>) -> bool {
+    actor == Some(template) || property.is_some_and(|p| has(world, template, p))
 }
 
-/// How many things of its own have `property` or are of one of
-/// `templates`.
-pub(super) fn owned(picture: &Picture, templates: &[&Id], property: Option<&Id>) -> usize {
+/// How many things its side owns have `property`, or without one are of
+/// `kind`: an organization and each of its members on their own account
+/// ([computer-players#owned-count]).
+///
+/// [computer-players#owned-count]: ../../../../docs/spec/computer-players.toml
+pub(super) fn owned(picture: &Picture, kind: Option<&Id>, property: Option<&Id>) -> usize {
     let world = picture.world;
-    let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
-    let buildings = picture.buildings.iter().map(|&b| Piece::Building(b));
-    let settlements = (picture.buildings.iter())
-        .filter_map(|&b| world.settlement_of(b))
-        .map(|s| vec![&world.settlements[s].template]);
-    let own = organizations
-        .chain(buildings)
-        .map(|p| picture.templates(p))
-        .chain(settlements);
-    own.filter(|theirs| match property {
-        Some(property) => theirs.iter().any(|t| has(world, t, property)),
-        None => theirs.first().is_some_and(|t| templates.first() == Some(t)),
-    })
-    .count()
+    let player = picture.player;
+    let counts = |template: &Id| match property {
+        Some(property) => has(world, template, property),
+        None => kind == Some(template),
+    };
+    // What a thing packs or unpacks into counts by kind alone.
+    let turns_into = |template: &Id| property.is_none() && kind == Some(template);
+    let mut n = 0;
+    let mut count = |yes: bool| n += usize::from(yes);
+    for (r, o) in world.organizations.iter().enumerate() {
+        if o.owner != player || !picture::counted(world, r) {
+            continue;
+        }
+        if !world.lone(r) {
+            count(counts(&o.template));
+        }
+        for u in world.survivors(r) {
+            count(counts(&world.units[u].template));
+        }
+        if let Some(unpacks) = &o.unpacks {
+            count(turns_into(&unpacks.building.template));
+        }
+    }
+    for (b, building) in world.buildings.iter().enumerate() {
+        if building.owner != player || !building.standing() {
+            continue;
+        }
+        count(counts(&building.template));
+        // The regiment it's the member of, its truck having unpacked.
+        if let Some(r) = world.stood_as(b) {
+            count(counts(&world.organizations[r].template));
+        }
+        if let Some(packs) = world.rules.packing.get(&building.template) {
+            count((packs.truck.members.iter()).any(|m| turns_into(&m.template)));
+        }
+        if let Some(s) = world.settlement_of(b) {
+            count(counts(&world.settlements[s].template));
+        }
+    }
+    n
 }
 
-/// What the mood's `[ActorPriority]` makes of a thing made of `templates`,
-/// its own first: the best of the entries that apply, each its value less
-/// its repeat penalty for each the side has, plus its one-time bonus if it
-/// has none. For a thing that's `existing`, one fewer is counted and
-/// there's no one-time bonus.
-pub(super) fn priority(ego: &Ego, picture: &Picture, templates: &[&Id], existing: bool) -> f32 {
-    let world = picture.world;
+/// What the mood's `[ActorPriority]` makes of a thing of `template`, by its
+/// own kind and properties and not its members': the best of the entries
+/// that apply, each its value less its repeat penalty for each the side
+/// has, plus its one-time bonus if it has none. For a thing that's
+/// `existing`, one fewer is counted and there's no one-time bonus.
+pub(super) fn priority(ego: &Ego, picture: &Picture, template: &Id, existing: bool) -> f32 {
     let entries = &ego.goal_engine.actor_priority;
     (entries.iter())
-        .filter(|e| applies(world, templates, e))
-        .map(|e| entry_priority(e, picture, templates, existing))
+        .filter(|e| applies(picture.world, template, e))
+        .map(|e| entry_priority(e, picture, template, existing))
         .max_by(f32::total_cmp)
         .unwrap_or(0.0)
 }
 
-/// Whether the priority entry `e` is for a thing made of `templates`.
-fn applies(world: &World, templates: &[&Id], e: &ActorPriority) -> bool {
+/// Whether the priority entry `e` is for a thing of `template`.
+fn applies(world: &World, template: &Id, e: &ActorPriority) -> bool {
     matches(
         world,
-        templates,
+        template,
         e.actor_ids.as_ref(),
         e.property_ids.as_ref(),
     )
 }
 
-fn entry_priority(e: &ActorPriority, picture: &Picture, templates: &[&Id], existing: bool) -> f32 {
+fn entry_priority(e: &ActorPriority, picture: &Picture, template: &Id, existing: bool) -> f32 {
     let property = e
         .property_ids
         .as_ref()
         .filter(|_| e.count_all_property_actors);
-    let mut n = owned(picture, templates, property);
+    let mut n = owned(picture, Some(template), property);
     if existing {
         n = n.saturating_sub(1);
     }
@@ -81,11 +107,11 @@ fn entry_priority(e: &ActorPriority, picture: &Picture, templates: &[&Id], exist
     e.value - e.repeat_penalty * n as f32 + once
 }
 
-/// The most of a kind of thing, by `templates`, it recruits in one think.
-pub(super) fn most_per_think(ego: &Ego, world: &World, templates: &[&Id]) -> u32 {
+/// The most of a kind of thing, by its `template`, it recruits in one think.
+pub(super) fn most_per_think(ego: &Ego, world: &World, template: &Id) -> u32 {
     let engine = &ego.goal_engine;
     let set = (engine.actor_priority.iter())
-        .filter(|e| applies(world, templates, e))
+        .filter(|e| applies(world, template, e))
         .map(|e| e.max_recruited_per_think)
         .find(|&m| m > 0);
     set.unwrap_or(engine.default_max_recruited_per_think)
@@ -546,10 +572,11 @@ pub(super) fn stands_alone(world: &World, piece: Piece) -> bool {
 /// [stands in its own right](stands_alone).
 pub(super) fn whole_priority(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
     let world = picture.world;
-    match settlement(world, piece) {
-        Some(s) => priority(ego, picture, &[&world.settlements[s].template], true),
-        None => priority(ego, picture, &picture.templates(piece), true),
-    }
+    let template = match settlement(world, piece) {
+        Some(s) => &world.settlements[s].template,
+        None => world.template_of(piece.into()),
+    };
+    priority(ego, picture, template, true)
 }
 
 /// The unit at `u` weighed on its own, at its spot.
@@ -666,7 +693,7 @@ fn preference_of(ego: &Ego, world: &World, kind: &str, own: &Id, members: &[&Id]
         return out;
     };
     for (i, p) in weights.actor_preference.iter().enumerate() {
-        let fits = |t: &Id| matches(world, &[t], p.actor_ids.as_ref(), p.property_ids.as_ref());
+        let fits = |t: &Id| matches(world, t, p.actor_ids.as_ref(), p.property_ids.as_ref());
         let own = fits(own);
         let count = members.iter().filter(|t| fits(t)).count();
         if !own && count == 0 {

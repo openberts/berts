@@ -26,7 +26,7 @@ fn halves(w: &mut World) {
 }
 
 /// A mood that weighs goals as they come, with no random amounts.
-fn mood() -> Ego {
+pub(super) fn mood() -> Ego {
     let mut ego = Ego::default();
     let settings = &mut ego.goal_engine.general_settings;
     settings.fuzziness = 0.0;
@@ -44,7 +44,7 @@ fn mood() -> Ego {
     ego
 }
 
-fn planner(moods: Vec<Ego>) -> Planner {
+pub(super) fn planner(moods: Vec<Ego>) -> Planner {
     Planner::new(Arc::new(profile(moods)), 1, 0.0)
 }
 
@@ -4187,7 +4187,7 @@ fn a_target_is_worth_what_its_own_side_makes_of_it() {
         super::liking::worth(&ego, &picture, side, parts, &things)
     };
     assert_ne!(worth(1), worth(2));
-    let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
+    let liked = super::liking::priority(&ego, &picture, w.template_of(piece.into()), true);
     let reckoned = super::fighting::piece_worth(&ego, &picture, piece, parts);
     assert_eq!(reckoned, worth(2) + liked);
 }
@@ -6628,7 +6628,7 @@ fn a_target_is_worth_less_the_farther_it_is_from_its_centre() {
     let far = worth(&picture, target);
     // Nor is a special operation's aim, nor what the mood likes it by.
     assert_eq!(worth(&picture, operation), whole);
-    let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
+    let liked = super::liking::priority(&ego, &picture, w.template_of(piece.into()), true);
     let d = super::liking::distance_factor(&ego, &w, picture.side_centre, at);
     assert!(d < 1.0);
     assert!(

@@ -177,6 +177,13 @@ impl Memory {
         });
     }
 
+    /// Notes the loss of one of `kind` at `at`.
+    #[cfg(test)]
+    pub fn note_loss(&mut self, kind: &str, at: f32) {
+        let note = Note { worth: 1.0, at };
+        self.losses.entry(Id::from(kind)).or_default().push(note);
+    }
+
     /// How much it likes recruiting `kind`, from its victories and losses.
     pub fn recruit_factor(&self, kind: &Id, now: f32, settings: &Learning) -> f32 {
         let (duration, scaled) = (

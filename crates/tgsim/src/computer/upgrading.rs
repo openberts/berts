@@ -71,7 +71,7 @@ fn gain(ego: &Ego, picture: &Picture, b: usize, template: &Id) -> f32 {
     let balance = without.balance(&world.rules.economy);
     let worth = |one: &[liking::One]| liking::worth(ego, picture, player, Parts::KEPT, one);
     let gained = picture.as_though(balance, || worth(&[new]) - worth(&old));
-    let liked = |template: &Id, existing| liking::priority(ego, picture, &[template], existing);
+    let liked = |template: &Id, existing| liking::priority(ego, picture, template, existing);
     gained + liked(template, false) - liked(&building.template, true)
         + liking::excess(ego, picture, &world.economy_of(template).upkeep)
 }

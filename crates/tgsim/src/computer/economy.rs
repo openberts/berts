@@ -76,22 +76,12 @@ impl Offer<'_> {
     fn worth(&self, ego: &Ego, picture: &Picture, parts: liking::Parts) -> f32 {
         let o = &self.organization;
         let unpacks = o.unpacks.as_ref().map(|u| &u.building.template);
-        let one = |template, unpacks, mobile| liking::One {
-            template,
-            unpacks,
-            at: None,
-            mobile,
-            reach: 0.0,
-            standing: false,
-            settlement: false,
-            own: Vec::new(),
-        };
         let mut things = Vec::new();
         if !o.lone() {
-            things.push(one(&o.template, unpacks, true));
+            things.push(weighed(&o.template, unpacks, true));
         }
         for m in &o.members {
-            things.push(one(
+            things.push(weighed(
                 &m.template,
                 unpacks.filter(|_| o.lone()),
                 m.speed > 0.0,
@@ -105,6 +95,20 @@ impl Offer<'_> {
         self.organization.unpacks.is_some()
             || (self.organization.members.iter())
                 .any(|m| m.fighter.as_ref().is_some_and(|f| !f.builds.is_empty()))
+    }
+}
+
+/// Something of `template` weighed nowhere, before it's recruited.
+fn weighed<'a>(template: &'a Id, unpacks: Option<&'a Id>, mobile: bool) -> liking::One<'a> {
+    liking::One {
+        template,
+        unpacks,
+        at: None,
+        mobile,
+        reach: 0.0,
+        standing: false,
+        settlement: false,
+        own: Vec::new(),
     }
 }
 
@@ -344,8 +348,7 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
                 if !settling && money::settles(world, &offer.organization) {
                     continue;
                 }
-                let templates = offer.templates();
-                let most = liking::most_per_think(&ego, world, &templates);
+                let most = liking::most_per_think(&ego, world, offer.template);
                 let fits = asked.answered_by(offer);
                 if !fits || picked.get(offer.template).copied().unwrap_or(0) >= most {
                     continue;
@@ -424,8 +427,7 @@ fn draw(recruiting: &Recruiting, world: &crate::World, b: usize) -> f32 {
 /// The priority of `request` for the thing `thing` recruits.
 fn request_priority(ego: &Ego, picture: &Picture, request: &RecruitRequest, thing: &Offer) -> f32 {
     let property = request.property_ids.as_ref().filter(|p| !is_null(p));
-    let named: Vec<&Id> = request.recruit_ids.iter().collect();
-    let n = liking::owned(picture, &named, property);
+    let n = liking::owned(picture, request.recruit_ids.as_ref(), property);
     let mut priority = request.base_priority
         + thing.worth(ego, picture, liking::Parts::MILITARY) * request.economic_value_multiplier
         - request.repeat_penalty * n as f32;
@@ -624,7 +626,10 @@ fn hq_with_room(picture: &Picture, offer: &Offer) -> bool {
 }
 
 /// What recruiting `offer` is worth as an answer to `asked`, with `liked`
-/// for how it suits what it's to go with.
+/// for how it suits what it's to go with
+/// ([computer-players#recruit-regiment-worth]).
+///
+/// [computer-players#recruit-regiment-worth]: ../../../../docs/spec/computer-players.toml
 fn candidate(
     planner: &mut Planner,
     ego: &Ego,
@@ -635,21 +640,29 @@ fn candidate(
 ) -> f32 {
     let r = &ego.goal_engine.recruiting;
     let world = picture.world;
+    let o = &offer.organization;
     let military = matches!(asked, Asked::Military);
-    let (cv_mult, ratio_mult) = match military {
-        true => (r.core_cv_multiplier, r.core_cv_ratio_multiplier),
-        false => (r.support_cv_multiplier, r.support_cv_ratio_multiplier),
+    let learnt = |kind: &Id| (planner.learning).recruit_factor(kind, world.time, &ego.learning);
+    // What's learnt of a lone unit scales all it's worth, but a regiment's
+    // only what each member brings.
+    let (mut score, whole) = match &o.members[..] {
+        [m] if o.lone() => {
+            let worth = member_worth(ego, picture, o, m, military);
+            (liked + worth, learnt(&m.template))
+        }
+        members => {
+            let own = liking::priority(ego, picture, &o.template, false);
+            let worths = (members.iter())
+                .map(|m| member_worth(ego, picture, o, m, military) * learnt(&m.template));
+            (liked + own + worths.sum::<f32>(), 1.0)
+        }
     };
-    let cv = offer.combat_value;
-    let mut score = liked + cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
-    score += offer.worth(ego, picture, liking::Parts::ECONOMIC) * r.economic_value_multiplier;
-    score += liking::priority(ego, picture, &offer.templates(), false);
     // The economy's preview counts ammo and oil the side would run short
     // of at what buying them costs.
     let now = picture.money_rate();
     let (_, after) = world.preview(
         picture.player,
-        Change::Commission(crate::Target::Building(offer.building), &offer.organization),
+        Change::Commission(crate::Target::Building(offer.building), o),
     );
     let after = after.net.get(crate::economy::money(&world.rules.economy));
     if after < r.insufficient_income_level {
@@ -663,35 +676,51 @@ fn candidate(
         _ => {}
     }
     if score > 0.0 {
-        let upkeep = world.commission_ledger(&offer.organization).upkeep;
+        let upkeep = world.commission_ledger(o).upkeep;
         score += liking::excess(ego, picture, &upkeep);
         score += planner.fuzz(r.candidate_fuzziness);
     }
-    score * learnt(planner, ego, picture, offer)
+    score * whole
 }
 
-/// What it's learnt of recruiting `offer`: its members' kinds, each
-/// counting by its share of the combat value, and its own kind.
-fn learnt(planner: &Planner, ego: &Ego, picture: &Picture, offer: &Offer) -> f32 {
+/// What the member `m` of `organization`, or a lone unit, is worth to
+/// recruit before anything's learnt of its kind: for fighting strength when
+/// `military`.
+fn member_worth(
+    ego: &Ego,
+    picture: &Picture,
+    organization: &tgmap::Organization,
+    m: &tgmap::Member,
+    military: bool,
+) -> f32 {
+    let r = &ego.goal_engine.recruiting;
     let world = picture.world;
-    let factor = |kind: &Id| (planner.learning).recruit_factor(kind, world.time, &ego.learning);
-    let o = &offer.organization;
-    if o.lone() {
-        return o.members.first().map_or(1.0, |m| factor(&m.template));
-    }
-    let values: Vec<(f32, f32)> = (o.members.iter())
-        .map(|m| {
-            let value = world.template_value(&m.template);
-            (value, factor(&m.template))
-        })
-        .collect();
-    let total: f32 = values.iter().map(|(v, _)| v).sum();
-    let members = match total > 0.0 {
-        true => values.iter().map(|(v, f)| v * f).sum::<f32>() / total,
-        false if values.is_empty() => 1.0,
-        false => values.iter().map(|(_, f)| f).sum::<f32>() / values.len() as f32,
+    let (cv_mult, ratio_mult) = match military {
+        true => (r.core_cv_multiplier, r.core_cv_ratio_multiplier),
+        false => (r.support_cv_multiplier, r.support_cv_ratio_multiplier),
     };
-    members * factor(&o.template)
+    let cv = world.template_value(&m.template);
+    let cost: f32 = (world.economy_of(&m.template).cost.iter())
+        .map(|(_, amount)| amount)
+        .sum();
+    // Only an organization of one packed building unpacks, so it's this one.
+    let unpacks = organization.unpacks.as_ref();
+    let one = weighed(
+        &m.template,
+        unpacks.map(|u| &u.building.template),
+        m.speed > 0.0,
+    );
+    let brings = liking::worth(
+        ego,
+        picture,
+        picture.player,
+        liking::Parts::ECONOMIC,
+        &[one],
+    );
+    cv * cv_mult
+        + cv / cost.max(1.0) * ratio_mult
+        + brings * r.economic_value_multiplier
+        + liking::priority(ego, picture, &m.template, false)
 }
 
 /// A goal for each technology its research buildings could start now.
@@ -906,9 +935,9 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if world.attaches_to(r).is_none() {
             continue;
         }
-        let templates = picture.templates(Piece::Organization(r));
-        let priority = world.full_value(r) * a.cv_multiplier
-            + liking::priority(ego, picture, &templates, true);
+        let template = &world.organizations[r].template;
+        let priority =
+            world.full_value(r) * a.cv_multiplier + liking::priority(ego, picture, template, true);
         out.push(Goal {
             key: Key::Attach(r),
             priority,
@@ -1177,7 +1206,7 @@ fn building_worth(ego: &Ego, picture: &Picture, template: &Id, at: [f32; 2]) -> 
         ..liking::Parts::KEPT
     };
     liking::worth(ego, picture, picture.player, parts, &[one])
-        + liking::priority(ego, picture, &[template], false)
+        + liking::priority(ego, picture, template, false)
         + liking::excess(ego, picture, &picture.world.economy_of(template).upkeep)
 }
 
@@ -1271,8 +1300,146 @@ fn stands_at(world: &crate::World, b: usize, template: &Id, at: [f32; 2]) -> boo
 #[cfg(test)]
 mod tests {
     use tgdata::Id;
+    use tgdata::sai::{ActorPriority, Ego};
 
-    use crate::testing;
+    use super::{Asked, Offer};
+    use crate::computer::tests::{mood, planner};
+    use crate::testing::{self, kind};
+    use crate::{Planner, World};
+
+    /// A liking of `value` for whatever has `property`, less `penalty` for
+    /// each owned.
+    fn liking(property: &str, value: f32, penalty: f32) -> ActorPriority {
+        ActorPriority {
+            property_ids: Some(Id::from(property)),
+            value,
+            repeat_penalty: penalty,
+            ..Default::default()
+        }
+    }
+
+    /// A mood that weighs recruits by their combat value and `likings`
+    /// alone.
+    fn weighs(likings: Vec<ActorPriority>) -> Ego {
+        let mut ego = mood();
+        let r = &mut ego.goal_engine.recruiting;
+        (r.support_cv_multiplier, r.support_cv_ratio_multiplier) = (1.0, 0.0);
+        (r.economic_value_multiplier, r.decreased_income_penalty) = (0.0, 0.0);
+        ego.goal_engine.actor_priority = likings;
+        ego
+    }
+
+    /// What `p` makes of recruiting `organization` at building 0.
+    fn weighed(p: &mut Planner, w: &World, organization: &tgmap::Organization) -> f32 {
+        let ego = p.held_ego();
+        let picture = super::Picture::new(w, 1, &mut Vec::new());
+        let template = &organization.template;
+        let offer = Offer {
+            building: 0,
+            template,
+            cost: w.cost(0, organization),
+            combat_value: super::strength_of(w, organization),
+            organization: std::borrow::Cow::Borrowed(organization),
+            carried: super::Carried::Out,
+            command: testing::commission(0, template.as_str()),
+        };
+        let asked = Asked::Specific(template);
+        super::candidate(p, &ego, &picture, &offer, &asked, 0.0)
+    }
+
+    // computer-players#recruit-regiment-worth, computer-players#owned-count
+    #[test]
+    fn a_recruits_liking_adds_up_its_own_and_each_members() {
+        let mut w = testing::economy();
+        let company = testing::raised_company(&mut w, 1);
+        w.rules
+            .kinds
+            .insert("company".into(), kind(&["engineer", "crew"]));
+        w.rules.kinds.insert("soldier".into(), kind(&["engineer"]));
+        let ego = |p| weighs(vec![liking(p, 600.0, 10000.0)]);
+        let weighed = |w: &World, p| weighed(&mut planner(vec![ego(p)]), w, &company);
+        // The company and its three soldiers.
+        assert_eq!(weighed(&w, "engineer"), 4.0 * 600.0);
+        assert_eq!(weighed(&w, "crew"), 600.0);
+        // One owned counts for itself and each of its soldiers too.
+        let r = w.add_organization(&company);
+        assert_eq!(weighed(&w, "engineer"), 4.0 * (600.0 - 4.0 * 10000.0));
+        assert_eq!(weighed(&w, "crew"), 600.0 - 10000.0);
+        // Those lost don't.
+        let lost = w.organizations[r].units[0];
+        w.kill(lost);
+        assert_eq!(weighed(&w, "engineer"), 4.0 * (600.0 - 3.0 * 10000.0));
+    }
+
+    // computer-players#recruit-regiment-worth, computer-players#learning-recruit-applied
+    #[test]
+    fn whats_learnt_scales_only_the_members_it_was_learnt_of() {
+        let mut w = testing::economy();
+        let mut company = testing::raised_company(&mut w, 1);
+        company.members.truncate(2);
+        company.members[1].template = "medic".into();
+        // Neither has combat value, so what's learnt can't go by it.
+        w.rules.kinds.insert("company".into(), kind(&["crew"]));
+        w.rules.kinds.insert("soldier".into(), kind(&["rifle"]));
+        w.rules.kinds.insert("medic".into(), kind(&["aid"]));
+        let ego = weighs(vec![
+            liking("crew", 700.0, 0.0),
+            liking("rifle", 100.0, 0.0),
+            liking("aid", 100.0, 0.0),
+        ]);
+        let mut p = planner(vec![ego]);
+        assert_eq!(weighed(&mut p, &w, &company), 900.0);
+        p.learning.note_loss("soldier", w.time);
+        assert_eq!(weighed(&mut p, &w, &company), 700.0 + 50.0 + 100.0);
+        // A member worth less than nothing pulls the rest down.
+        let mut ego = weighs(vec![liking("crew", 700.0, 0.0), liking("aid", -100.0, 0.0)]);
+        ego.goal_engine.recruiting.decreased_income_penalty = 20.0;
+        ego.goal_engine.recruiting.insufficient_income_level = f32::MAX;
+        ego.goal_engine.recruiting.insufficient_income_penalty = 30.0;
+        assert_eq!(weighed(&mut planner(vec![ego]), &w, &company), 570.0);
+    }
+
+    // computer-players#owned-count
+    #[test]
+    fn what_a_truck_unpacks_into_counts_by_kind_alone() {
+        let mut w = testing::economy();
+        w.rules.kinds.insert("truck".into(), kind(&["hq"]));
+        w.rules
+            .kinds
+            .insert("depot".into(), kind(&["hq", "stands"]));
+        testing::owned_truck(&mut w, 1, [30.0, 30.0]);
+        let owned = |w: &World, kind: Option<&str>, property: Option<&str>| {
+            let picture = super::Picture::new(w, 1, &mut Vec::new());
+            let id = |s: Option<&str>| s.map(Id::from);
+            super::liking::owned(&picture, id(kind).as_ref(), id(property).as_ref())
+        };
+        assert_eq!(owned(&w, Some("truck"), None), 1);
+        assert_eq!(owned(&w, Some("depot"), None), 1);
+        assert_eq!(owned(&w, None, Some("hq")), 1);
+        assert_eq!(owned(&w, None, Some("stands")), 0);
+        assert_eq!(owned(&w, None, None), 0);
+        // Nor does a building count as its truck by property.
+        w.rules.kinds.insert("house".into(), kind(&["stands"]));
+        w.rules.packing.insert("house".into(), testing::packs());
+        assert_eq!(owned(&w, Some("truck"), None), 2);
+        assert_eq!(owned(&w, None, Some("hq")), 1);
+    }
+
+    // computer-players#owned-count
+    #[test]
+    fn a_regiment_still_counts_once_its_truck_has_unpacked() {
+        let mut w = testing::economy();
+        w.rules.kinds.insert("house".into(), kind(&["hq"]));
+        let own = Id::from("regiment_hq_unpacked");
+        let hq = Id::from("hq");
+        w.rules.kinds.insert(own.clone(), kind(&["hq"]));
+        let r = testing::stored_hq(&mut w);
+        w.rules
+            .kinds
+            .insert(w.organizations[r].template.clone(), kind(&["hq"]));
+        let picture = super::Picture::new(&w, 1, &mut Vec::new());
+        assert_eq!(super::liking::owned(&picture, None, Some(&hq)), 2);
+    }
 
     #[test]
     fn a_defence_gains_in_its_own_supply_and_less_in_a_city_already_defended() {
