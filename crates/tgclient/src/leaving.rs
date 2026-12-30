@@ -141,7 +141,7 @@ pub(crate) fn leave_match(
             ..
         } = **playing;
         commands.queue(move |world: &mut World| {
-            crate::campaigns::follow(world, campaign, mission, replay)
+            crate::campaigns::follow_scene(world, campaign, mission, replay)
         });
         return;
     }

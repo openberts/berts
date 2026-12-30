@@ -40,7 +40,7 @@ impl Plugin for CampaignsPlugin {
             })
             .add_systems(
                 OnEnter(Screen::Campaign),
-                (arrive, crate::background::start, bind_complete),
+                (arrive, crate::background::start, bind_complete, go_on),
             )
             .add_systems(
                 Update,
@@ -750,12 +750,38 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
 
 /// Goes on from a video or cutscene that's ended: to the mission after it,
 /// or back to the campaign screen if it was `replay`ed or was the last.
-pub(crate) fn follow(world: &mut World, campaign: usize, mission: usize, replay: bool) {
+fn follow(world: &mut World, campaign: usize, mission: usize, replay: bool) {
     match replay {
         true => world
             .resource_mut::<NextState<Screen>>()
             .set_if_different(Screen::Campaign),
         false => play(world, campaign, mission + 1, false),
+    }
+}
+
+/// The campaign and mission to go on from once the match is put away.
+#[derive(Resource)]
+struct GoingOn(usize, usize);
+
+/// Goes on from a cutscene, as [`follow`] does. A video after it waits for
+/// the campaign screen, as the match would play on beneath it.
+pub(crate) fn follow_scene(world: &mut World, campaign: usize, mission: usize, replay: bool) {
+    let list = &world.resource::<Campaigns>().list;
+    let after = (list.get(campaign)).and_then(|c| c.missions.get(mission + 1));
+    let video = after.is_some_and(|m| matches!(m.kind, MissionKind::Cinematic(_)));
+    if replay || !video {
+        return follow(world, campaign, mission, replay);
+    }
+    world.insert_resource(GoingOn(campaign, mission));
+    world
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Campaign);
+}
+
+fn go_on(mut commands: Commands, going: Option<Res<GoingOn>>) {
+    if let Some(&GoingOn(campaign, mission)) = going.as_deref() {
+        commands.remove_resource::<GoingOn>();
+        commands.queue(move |world: &mut World| follow(world, campaign, mission, false));
     }
 }
 
@@ -849,6 +875,24 @@ mod tests {
             incomplete_colour: [1.0; 3],
             missions: vec![mission; missions],
         }
+    }
+
+    #[test]
+    fn a_video_after_a_cutscene_waits_for_the_match_to_be_put_away() {
+        let mut world = World::new();
+        world.init_resource::<NextState<Screen>>();
+        world.insert_resource(Campaigns {
+            list: vec![campaign(2)],
+            difficulties: Vec::new(),
+            default: Id::from("medium"),
+            cutscene_colour: [0.0; 3],
+            folder: None,
+        });
+        // With nothing to play it by, playing it here would panic.
+        follow_scene(&mut world, 0, 0, false);
+        let next = world.resource::<NextState<Screen>>();
+        assert!(matches!(next, NextState::Pending(Screen::Campaign)));
+        assert!(world.contains_resource::<GoingOn>());
     }
 
     #[test]
