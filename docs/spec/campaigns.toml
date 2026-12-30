@@ -333,6 +333,26 @@ checked = ["k2"]
 text = '''Kohan II has `use_bink = false` and shows a 3D scene instead, the model `/Special/MenuBackground/MainMenuBackground.nif` seen through its own camera `SceneCamera`: a cloaked figure by a dead tree, and a green beam over a lake. It fills the whole screen, the campaign screen included, whose buttons and mission list are drawn straight over it. The game's logo shows over it on the main menu alone (`show_logo_and_build_stamp`).'''
 
 [[topic.rule]]
+id = "menu-scene-clock"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''The scene's animations, particles and controllers all run on real time, counted from when it's first shown. Once that passes the [model's length](models.toml#model-length), 100 seconds, the scene starts over from its beginning, with every particle system empty again.'''
+
+[[topic.rule]]
+id = "menu-scene-order"
+tags = ["data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+Its blending shapes and particle systems are drawn in one order, farthest first ([models](models.toml#models-in-a-view-of-their-own)). Worked out from the file, with the depth of each shape's centre along the camera's view:
+- `Background Plane03` 180, `cloud1` 136, `cloud2` 132, `cloud3` 93, `MainGlow` 88, `greenspecks Plane02` 84, `ManaNode_Main2` 84, `cloud4` 83, `Water_04s` 83, `Water_05` 81, `cloud06` 81, `cloud05` 81, `GreenLightPillar01` 80, `cloudShadow02` 62, the water's sun flare 59, `fog` 40, `GreenBloom` 39, the red sun flare 29, then the tree and the left cliff at 5 to 6.
+- The particle systems fall among them by where their particles are, near their emitters: the `GreenSprite` systems at 53 to 103, `lightning` 95, `greenbeam` 82, the lake sparkles 77 and 81, `GreenMist` 76, the `greenspill` systems 53, `Dust` 8.
+
+So the lightning comes before `cloud3` to `cloud06`, which are painted over it, and the mist, sprites and lake sparkles come before `fog`, which blends over them instead of hiding them. The dust is the only particle system after `fog`; `GreenBloom`, the red sun flare, the tree and the left cliff come after it too.
+'''
+
+[[topic.rule]]
 id = "menu-background-videos"
 tags = ["code", "data"]
 only = ["aa"]

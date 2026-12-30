@@ -190,6 +190,7 @@ text = '''A pixel that fails the alpha test isn't drawn and writes no depth. Wit
 [[topic]]
 title = "Order of drawing"
 under = "Depth and draw order"
+intro = '''How the world is drawn: the match, and anything else shown on the ground. A model shown in a view of its own is drawn [another way](#models-in-a-view-of-their-own).'''
 
 [[topic.rule]]
 id = "draw-passes"
@@ -199,7 +200,8 @@ text = '''The world is drawn in passes, each pass complete before the next: terr
 [[topic.rule]]
 id = "blending-pass"
 tags = ["code", "data"]
-text = '''What puts a shape in the blending pass is the blend flag of an alpha property in the shape's own property list. Whether it also tests alpha makes no difference, and no other alpha flag is looked at: bit 13 ("no sorting") is ignored, and no stock model sets it. Every stock shape that blends has the alpha property on itself.'''
+checked = ["aa", "k2"]
+text = '''What puts a shape in the blending pass is the blend flag of an alpha property in the shape's own property list. Whether it also tests alpha makes no difference, and no other alpha flag is looked at: bit 13 ("no sorting") is ignored (one stock model sets it, Kohan II's `EarthSkinEffect.nif`). Every stock shape that blends has the alpha property on itself.'''
 
 [[topic.rule]]
 id = "alpha-test-opaque-pass"
@@ -229,17 +231,52 @@ text = '''Blending shapes are sorted back to front, farthest first, across every
 [[topic.rule]]
 id = "sort-point"
 tags = ["code"]
-text = '''The sort is by one point per shape: the centre of the shape's bounding sphere in the world (as moved by its nodes and animation). Its depth along the camera's view direction is cut into 1,024 equal slices between the camera's near and far distances (`CameraNearPlane` 1, `CameraFarPlane` 512, so a slice is about half a world unit deep), and shapes are drawn slice by slice from the far end. Shapes whose centres fall in the same slice keep the order in which they joined the scene, earliest first.'''
+checked = ["aa", "k2"]
+text = '''The sort is by one point per shape: the shape's own origin, where its nodes and animation put it in the world, wherever its triangles lie around that. Its depth along the camera's view direction is cut into 1,024 equal slices between the camera's near and far distances (`CameraNearPlane` 1, `CameraFarPlane` 512, so a slice is about half a world unit deep), and shapes are drawn slice by slice from the far end; anything nearer or farther than that counts as in the end slice. Shapes in the same slice keep the order they had, to begin with the one in which they joined the scene.'''
+
+[[topic.rule]]
+id = "sort-point-displaced"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''Before their depths are taken, the points of a pass are all scaled, turned and moved by the scale, facing and place in the world of whatever was drawn last before that pass. A shift moves every depth alike, and a scale spreads or squeezes them, so those change the order only through the slices; a turn can change which of two shapes counts as the farther.'''
+quirk = '''The order then depends on an unrelated thing in view. The depths were evidently meant to be those of the points themselves.'''
 
 [[topic.rule]]
 id = "particles-sorted"
 tags = ["code"]
-text = '''Particle systems are sorted the same way among themselves (`particles.toml`).'''
+checked = ["aa", "k2"]
+text = '''Particle systems are sorted the same way among themselves ([particles](particles.toml#system-sorting)).'''
 
 [[topic.rule]]
 id = "triangle-order"
 tags = ["code"]
 text = '''Within one shape nothing is sorted: its triangles are drawn in the order the file stores them, both faces together when it is double-sided.'''
+
+[[topic]]
+title = "Models in a view of their own"
+under = "Depth and draw order"
+checked = ["aa", "k2"]
+intro = '''A model the interface shows by itself, through its own camera or one set up for it: the object display's portraits and fitted models ([object display](object-display.toml#portrait-box)) in both games, and the scene behind Kohan II's menus ([campaigns](campaigns.toml#menu-background-scene)). The match's passes don't apply there; the depth settings of each shape do.'''
+
+[[topic.rule]]
+id = "view-opaque-first"
+tags = ["code"]
+text = '''Everything that doesn't blend is drawn first, particle systems included, in the order the model's tree lists it (a node's children in turn, each with all below it). Only then is everything that blends drawn.'''
+
+[[topic.rule]]
+id = "view-blending-together"
+tags = ["code"]
+text = '''Blending shapes and blending particle systems are sorted together, as one list, farthest first. So a blending shape nearer than a particle system is painted over it, and never hides it through depth, since the system is drawn already. A whole system takes one place in the order, as a shape does.'''
+
+[[topic.rule]]
+id = "view-sort-point"
+tags = ["code"]
+text = '''The place in that order is the depth, along the camera's view direction, of the centre of the bounding sphere: a shape's as its nodes and animation place it, a particle system's as [its particles lie](particles.toml#system-centre). This isn't the match's [sort point](#sort-point). Depths are compared exactly, not cut into slices. Two at exactly the same depth come in no order to rely on.'''
+
+[[topic.rule]]
+id = "view-no-sorting-flag"
+tags = ["code", "data"]
+text = '''What counts as blending is the blend flag of the alpha property that applies, the shape's or system's own or else the nearest above it. Here the "no sorting" flag (bit 13) does count: something that blends with it set isn't sorted but drawn among the things that don't blend, in tree order. No stock model shown in a view sets it.'''
 
 [[topic]]
 title = "What that looks like"
