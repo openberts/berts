@@ -1,56 +1,50 @@
 # Contributing
 
-Bug reports, ideas and pull requests are welcome. What a pull request needs
-depends on whether it's small or significant, as below.
+Contributions of every size are welcome, and you don't need to write code to help:
 
-## Clean room
+- **Play it** and report what differs from the original. Side-by-side
+  observations are some of the most useful things we get.
+- **Fix or improve** code, docs, tests, tools, builds or packaging.
+- **Take on something bigger**, like a missing behavior or a file format.
+  Open an issue and we'll work out the approach together.
 
-Because of the [clean-room approach](README.md), contributions must never come
-from the original games' code: nothing taken from disassembling or decompiling
-it, or from leaked source, and nothing that mirrors its structure. That holds
-for any tool you use, AI assistants included.
+## The one firm rule
 
-What you can work from is the [behavior specs](docs/spec/README.md), the games'
-data files, and the games themselves, played.
+This is a [clean-room project](README.md): nothing here may come from the
+original games' code. That means nothing from disassembly, decompilation or
+leaked source, and nothing that mirrors its structure, whether it reached you
+directly, through someone else's notes or through an AI assistant. This protects
+everyone who contributes to the project or uses it.
 
-Papers, talks and interviews that the games' developers published are welcome too, but as sources
-for the specs: suggest one in an issue rather than coding from it, since it may describe how the
-original was built. Leaked or decompiled material never counts, wherever it was published.
+There's still plenty to work from: the [behavior specs](docs/spec/README.md),
+the games' data files, and the games themselves, played.
+
+If you've studied the original code, or notes made from it, you may still be
+able to help. Tell us before you start and we'll find an area that suits.
 
 ## Small changes
 
-Open a pull request directly for something a reviewer can see is clean by
-reading it, for example:
+For fixes that follow an existing spec rule, and for docs, tests, tools and
+builds, just open a pull request. Say what was wrong and how you know what's
+right.
 
-- a fix that makes the code follow a rule already in the specs
-- docs, tests, tools, builds and packaging
+## Bigger changes
 
-Say what was wrong and how you know what's right.
+For anything that adds or reworks how a game behaves, or reads more of a file
+format:
 
-## Significant changes
+1. **Start with an issue**, so we can agree the approach and point you to the
+   right specs before you put the time in.
+2. **Give a source for each behavior** in the pull request: a spec rule's ID, a
+   data file and key, or steps to see it in the game. If you're missing one, ask
+   and we'll help you look. We can't merge behavior without a source.
 
-A change is significant if it adds or reworks how a game behaves, or reads more
-of a file format, beyond a small fix. It's what the change does that counts
-more than its length, and if you're not sure, treat it as significant.
+Not sure which kind yours is? Ask in an issue.
 
-We can't tell from code alone where its author's knowledge came from, so for
-these we ask for a record of it:
+## When the specs fall short
 
-1. **Open an issue first**, and wait for us to agree the approach before
-   writing code. Say there if you've ever studied the original games' code, or
-   notes made from it. That needn't rule you out, but it limits what you can
-   work on.
-2. **Give a source for each behavior** in the pull request: the spec rule's ID,
-   the data file and key, or what you saw in the game with steps that let us
-   see it too.
-3. **State in the pull request** that you wrote it without using the original
-   games' code, or anything derived from it other than the specs here, and
-   name any AI tools you used.
-
-If the specs don't cover something, ask in the issue rather than guessing or
-looking for the answer in the executables. Specs aren't open to pull requests,
-because of [how they're written](docs/spec/README.md), but do report a rule that
-the game contradicts.
-
-We'll decline a significant change whose sources we can't check, however good
-the code is.
+If a spec is silent, unclear or contradicted by the game, open an issue rather
+than guessing. We write the specs [separately](docs/spec/README.md), so we can't
+take pull requests for them, but reports directly improve them. The same goes
+for papers, talks and interviews the developers published: suggest them in an
+issue rather than coding from them.
