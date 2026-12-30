@@ -300,7 +300,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let parts = liking::Parts::STRUCTURE;
             let follows = planner.structures.templates.get(&id);
             let priority = liking::worth(&ego, picture, picture.player, parts, &[one])
-                + liking::priority(&ego, picture, &[&template], false)
+                + liking::priority(&ego, picture, &template, false)
                 + liking::excess(&ego, picture, &world.economy_of(&template).upkeep)
                 + economy::defence_bonus(&ego, picture, &cities, &template, at)
                 + follows.map_or(0.0, |t| bonus(&world.rules.zones, t, &has, &template));

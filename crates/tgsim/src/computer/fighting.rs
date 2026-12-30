@@ -258,7 +258,7 @@ pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Par
     let side = picture.world.piece_owner(piece);
     let things = liking::things(picture, piece);
     liking::worth(ego, picture, side, parts, &things)
-        + liking::priority(ego, picture, &picture.templates(piece), true)
+        + liking::priority(ego, picture, picture.world.template_of(piece.into()), true)
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for

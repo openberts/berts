@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use tgdata::Id;
 use tgdata::sai::MapAnalysis;
 use tgmap::Relation;
 
@@ -454,24 +453,6 @@ impl<'w> Picture<'w> {
     /// The centre of region `region`.
     pub fn centre(&self, region: usize) -> [f32; 2] {
         self.world.regions.regions[region].centre
-    }
-
-    /// The templates a piece is made of, whose properties are its own: an
-    /// organization's and its members', but not what it unpacks into; a
-    /// building's.
-    pub fn templates(&self, piece: Piece) -> Vec<&'w Id> {
-        let world = self.world;
-        match piece {
-            Piece::Organization(r) => {
-                let o = &world.organizations[r];
-                let mut out = vec![&o.template];
-                for u in world.survivors(r) {
-                    out.push(&world.units[u].template);
-                }
-                out
-            }
-            Piece::Building(b) => vec![&world.buildings[b].template],
-        }
     }
 
     /// Whether an organization fights: it has strength and isn't a packed
