@@ -487,7 +487,7 @@ pub(crate) fn keep(
     let Some(open) = &editor.0 else {
         return;
     };
-    let up = *page == Page::Menu(Menu::Deploy)
+    let up = *page == Page::Menu(Menu::Commission)
         && selection.building() == Some(open.building)
         && favourites::settlement(&sim.0, Some(open.building)) == Some(open.settlement);
     if !up {

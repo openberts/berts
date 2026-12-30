@@ -81,6 +81,7 @@ fn in_grid<'a>(
 /// The widgets the interface asks for by name, with the command each runs.
 const RUNS: &[(&str, &str)] = &[
     ("ButtonMessageLog", "MessageLogToggle"),
+    (crate::keys::SUPPLY_BORDER, "ToggleShowZoneSupply"),
     (crate::control_groups::TOGGLE_STRIP, "ShowFloater 1"),
     (crate::special_ops::TOGGLE_COLUMN, "ShowFloater 2"),
 ];
@@ -131,6 +132,7 @@ mod tests {
     #[test]
     fn a_widget_runs_its_command_and_a_command_itself() {
         assert_eq!(runs("ButtonMessageLog"), "MessageLogToggle");
+        assert_eq!(runs("ButtonSupplyBorder"), "ToggleShowZoneSupply");
         assert_eq!(runs("ActorCommand move"), "ActorCommand move");
     }
 
