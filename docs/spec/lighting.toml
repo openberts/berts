@@ -159,11 +159,34 @@ under = "How the sun lights the scene"
 
 [[topic.rule]]
 id = "unskinned-model-light"
-tags = ["code", "guess"]
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''Models that aren't skinned (buildings, vehicles, scenery) are lit the same way from their own materials: at each vertex, each channel is the material's glow + material ambient × sun ambient × dimmer + material diffuse × sun diffuse × dimmer × max(0, normal · −direction), capped at 1 ([light-cap](#light-cap)). A model with specular switched on gets a [highlight](#specular-highlight) too. Material colours come from the model files.'''
+
+[[topic.rule]]
+id = "light-cap"
+tags = ["code"]
+checked = ["aa", "k2"]
 text = '''
-Models that aren't skinned (buildings, vehicles, scenery) are lit the same way from their own materials: each channel is the material's glow
-+ material ambient × sun ambient × dimmer + material diffuse × sun diffuse × dimmer × max(0, normal · −direction), plus a specular highlight from the sun's specular × dimmer where the model has specular switched on. Material colours come from the model files.
+The light on a shape that isn't skinned (glow, ambient and diffuse, from every light that reaches it, added together) is capped at 1 per channel before the texture multiplies it. So light alone never makes a shape brighter than its texture (only what's added after it can: a [highlight](#specular-highlight) or the [later texture layers](#texture-layer-order)), and one whose glow is already 1 shows the texture as stored whatever lights it.
+- The cap is on the total, not on each part, and is taken at each vertex; the capped colours are then blended across the triangle.
+- It comes before the shape is blended with what's behind it, so it's the same whether the shape is solid, additive or multiplying: an additive shape's light adds at most texture × alpha to the screen, and a multiplying one with light of 1 or more multiplies by its texture as stored.
+- It holds whichever of the material's colours the vertex colours stand in for ([vertex-colour-lighting-mode](#vertex-colour-lighting-mode)), for lit particle systems ([particles](particles.toml#system-lighting)), and for a model in [a view of its own](models.toml#models-in-a-view-of-their-own) as in a match.
 '''
+
+[[topic.rule.example]]
+given = { glow = 1.0, ambient = 0.588, diffuse = 1.0, sun_ambient = 1.0, sun_diffuse = 1.0, facing = 1.0, dimmer = 1.0 }
+then = { light = 1.0 }
+
+[[topic.rule.example]]
+given = { glow = 0.0, ambient = 0.5, diffuse = 0.4, sun_ambient = 0.8, sun_diffuse = 1.0, facing = 0.5, dimmer = 1.0 }
+then = { light = 0.6 }
+
+[[topic.rule]]
+id = "specular-highlight"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''The highlight, from the material's specular and the light's specular × dimmer, doesn't count towards the [cap on the light](#light-cap): it's worked out apart, capped at 1 on its own, and added after all the texture layers, before the shape is blended with what's behind it. So it isn't tinted by the texture, and can take a shape brighter than its texture. Only a shape with a specular property that's switched on has one.'''
 
 [[topic.rule]]
 id = "skinned-model-light"
