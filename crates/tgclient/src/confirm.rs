@@ -12,6 +12,7 @@ use crate::Screen;
 use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn, Picture};
 use crate::keys::Chord;
+use crate::transfer::{self, NumberBox};
 use crate::ui::{self, Font, layer};
 
 /// What the dialog's buttons say, and the game's question.
@@ -274,9 +275,14 @@ pub fn offer<M>(
         .id()
 }
 
-/// A question not drawn yet: what it asks, and whether it's a
-/// [`MessageBox`].
-type Undrawn = (Entity, &'static Asking, Has<MessageBox>);
+/// A question not drawn yet: what it asks, whether it's a
+/// [`MessageBox`], and its number box if it has one.
+type Undrawn = (
+    Entity,
+    &'static Asking,
+    Has<MessageBox>,
+    Option<&'static NumberBox>,
+);
 
 /// Draws in our look each question that's up and not drawn yet: a box
 /// with the question, what's put in with it, and a row of its answers.
@@ -286,7 +292,8 @@ pub(crate) fn draw(
     described: Described,
     answers: Query<&Answer>,
 ) {
-    for (root, question, message_box) in &questions {
+    for (root, question, message_box, number) in &questions {
+        let parts = described.controls(root);
         let dialog = commands
             .spawn((
                 ChildOf(root),
@@ -309,7 +316,10 @@ pub(crate) fn draw(
             .id();
         let words = ui::text(question.words.clone(), Font::Question);
         commands.spawn((words, ChildOf(dialog)));
-        commands.entity(dialog).add_child(question.body);
+        match number {
+            Some(&number) => transfer::draw(&mut commands, dialog, number, &parts),
+            None => _ = commands.entity(dialog).add_child(question.body),
+        }
         let row = commands
             .spawn((
                 ChildOf(dialog),
@@ -320,7 +330,7 @@ pub(crate) fn draw(
                 },
             ))
             .id();
-        for part in described.controls(root) {
+        for part in parts {
             let Ok(answers) = answers.get(part.entity) else {
                 continue;
             };
