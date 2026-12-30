@@ -15,5 +15,6 @@ drawn at the size it gives itself, so give it about three times the texels it's
 shown at.
 
 The fonts are under the SIL Open Font License, given beside each, e.g.
-[`common/Fonts/TrueType/OFL.txt`](common/Fonts/TrueType/OFL.txt); the rest is
-under this project's [licence](../LICENSE).
+[`common/Fonts/TrueType/OFL.txt`](common/Fonts/TrueType/OFL.txt); GitHub's mark
+is from [Octicons](https://github.com/primer/octicons), under the MIT License, and is GitHub's
+trademark; the rest is under this project's [licence](../LICENSE).
