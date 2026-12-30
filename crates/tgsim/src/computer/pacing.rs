@@ -234,14 +234,19 @@ impl Pacing {
     }
 
     /// The orders whose time has come by `now`, soonest first, each with
-    /// the side it's for.
-    pub fn due(&mut self, now: Instant) -> Vec<(u32, Command)> {
+    /// the side it's for, less what's gone from `world` since the think
+    /// ([computer-players#order-at-send]).
+    ///
+    /// [computer-players#order-at-send]: ../../../../docs/spec/computer-players.toml
+    pub fn due(&mut self, world: &World, now: Instant) -> Vec<(u32, Command)> {
         let (mut due, waiting) = std::mem::take(&mut self.waiting)
             .into_iter()
             .partition::<Vec<_>, _>(|w| w.at <= now);
         self.waiting = waiting;
         due.sort_by_key(|w| w.at);
-        due.into_iter().map(|w| (w.player, w.command)).collect()
+        due.into_iter()
+            .filter_map(|w| Some((w.player, world.less_gone(w.command)?)))
+            .collect()
     }
 
     /// The warnings its computer players have for this machine's message
@@ -354,6 +359,9 @@ mod tests {
     #[test]
     fn orders_go_once_their_time_comes_soonest_first() {
         let start = Instant::now();
+        let mut world = crate::testing::skirmish();
+        let one = world.organizations[0].clone();
+        world.organizations.resize(12, one);
         let mut pacing = Pacing::default();
         let batch = |orders| Batch {
             orders,
@@ -375,14 +383,73 @@ mod tests {
         push(batch(vec![moving(0), moving(1), moving(2)]), 1, start);
         let half = Duration::from_millis(500);
         push(batch(vec![moving(10), moving(11)]), 2, start + half);
-        assert_eq!(pacing.due(start), [(1, moving(0))]);
+        assert_eq!(pacing.due(&world, start), [(1, moving(0))]);
         let later = start + Duration::from_millis(1600);
         assert_eq!(
-            pacing.due(later),
+            pacing.due(&world, later),
             [(2, moving(10)), (1, moving(1)), (2, moving(11))]
         );
-        assert_eq!(pacing.due(later), []);
-        assert_eq!(pacing.due(start + Duration::from_secs(3)), [(1, moving(2))]);
+        assert_eq!(pacing.due(&world, later), []);
+        assert_eq!(
+            pacing.due(&world, start + Duration::from_secs(3)),
+            [(1, moving(2))]
+        );
+    }
+
+    // computer-players#order-at-send
+    #[test]
+    fn orders_go_without_what_has_gone_since_the_think() {
+        use crate::testing::{building, skirmish};
+        use crate::{Piece, State, Target};
+        let mut world = skirmish();
+        let one = world.organizations[0].clone();
+        world.add_buildings(&[building(50, 2, [40.0, 40.0]), building(51, 1, [50.0, 50.0])]);
+        let dead = world.organizations.len();
+        world.organizations.push(crate::Organization {
+            units: Vec::new(),
+            ..one
+        });
+        assert!(world.destroyed(dead) && !world.destroyed(0));
+        let group = |orders| Command::Group {
+            orders,
+            selection: None,
+        };
+        let guard = |piece| Command::GuardPiece {
+            organization: 0,
+            piece,
+        };
+        let bomb = |on| Command::AirAttack {
+            base: Target::Building(1),
+            at: [40.0, 40.0],
+            on,
+        };
+        let house = Piece::Building(0);
+        let sent = |world: &World, command: &Command| {
+            let mut pacing = Pacing::default();
+            let at = Instant::now();
+            pacing.waiting.push(Waiting {
+                at,
+                player: 1,
+                command: command.clone(),
+            });
+            (pacing.due(world, at).pop()).map(|(_, command)| command)
+        };
+        // The dead are left out of a group, which goes while any are left.
+        let both = group(vec![moving(0), moving(dead)]);
+        assert_eq!(sent(&world, &both), Some(group(vec![moving(0)])));
+        assert_eq!(sent(&world, &group(vec![moving(dead)])), None);
+        assert_eq!(sent(&world, &moving(dead)), None);
+        assert_eq!(sent(&world, &guard(Piece::Organization(dead))), None);
+        // What's on a thing goes while that's there.
+        let on_house = [guard(house), bomb(Some(house)), group(vec![guard(house)])];
+        for order in &on_house {
+            assert_eq!(sent(&world, order).as_ref(), Some(order));
+        }
+        world.buildings[0].state = State::Destroyed(world.time);
+        for order in &on_house {
+            assert_eq!(sent(&world, order), None);
+        }
+        assert_eq!(sent(&world, &bomb(None)), Some(bomb(None)));
     }
 
     /// Orders one move whenever it's asked to think.
@@ -401,9 +468,9 @@ mod tests {
         let mut world = crate::testing::skirmish();
         world.steps = 0;
         pacing.think(&mut Eager, &world, 2, now);
-        assert_eq!(pacing.due(now), []);
+        assert_eq!(pacing.due(&world, now), []);
         world.steps = 1;
         pacing.think(&mut Eager, &world, 2, now);
-        assert_eq!(pacing.due(now), [(2, moving(0))]);
+        assert_eq!(pacing.due(&world, now), [(2, moving(0))]);
     }
 }

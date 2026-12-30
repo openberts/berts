@@ -919,7 +919,6 @@ impl Planner {
         self.giving.hold(chosen.unpaid);
         // computer-players#recover-orders-held
         let mut orders = self.fighting.take_held();
-        orders.retain(|c| picture.world.check(picture.player, c).is_ok());
         // Where each unit recovers is chosen as its orders come up, those of
         // the goals above having gone first.
         let mut recover = chosen.recover.into_iter().peekable();
@@ -948,8 +947,7 @@ impl Planner {
         (orders, chosen.gifts)
     }
 
-    /// The order carrying out `recovery`, if it takes one the match would
-    /// accept.
+    /// The order carrying out `recovery`, if it takes one.
     fn recovery_order(
         &mut self,
         picture: &Picture,
@@ -958,7 +956,6 @@ impl Planner {
         let (world, player) = (picture.world, picture.player);
         let r = recovery.organization;
         fighting::recover_order(self, world, player, r, false, recovery.from)
-            .filter(|c| world.check(player, c).is_ok())
     }
 
     /// The random amount goal `key` has in the plan under way, or had in

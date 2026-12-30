@@ -1223,7 +1223,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     fighting.sort_unstable();
     let mut orders = retreats(planner, world, player, &fighting);
     orders.extend(returns(planner, world, player));
-    orders.extend(made_up(planner, world, player));
+    orders.extend(made_up(planner, world));
     let called_back = recalls(planner, world, player);
     fighting.retain(|&r| (planner.serving_of(r)).is_none_or(|key| !called_back.contains(key)));
     orders.extend(targeting::pursuits(planner, world, player, &fighting));
@@ -1246,7 +1246,9 @@ fn sallies(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
     };
     let mut orders = Vec::new();
     for s in 0..world.settlements.len() {
-        let Some(b) = world.centre_of(s) else {
+        let centre = (world.centre_of(s))
+            .filter(|&b| world.buildings[b].owner == player && world.offers_sally(b));
+        let Some(b) = centre else {
             continue;
         };
         let bombarders = world.bombarding(s, b);
@@ -1257,7 +1259,7 @@ fn sallies(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
             .filter_map(threat);
         let on = !bombarders.is_empty() && regions.chain([all]).all(|enemy| garrison > enemy);
         let sally = Command::Sally { building: b, on };
-        if on != world.buildings[b].airbase.sallies && world.check(player, &sally).is_ok() {
+        if on != world.buildings[b].airbase.sallies {
             orders.push(sally);
         }
     }
@@ -1306,7 +1308,7 @@ fn formations(planner: &Planner, world: &World, player: u32) -> Vec<Command> {
             organization: r,
             formation,
         };
-        if formation != o.formation && world.check(player, &order).is_ok() {
+        if formation != o.formation {
             orders.push(order);
         }
     }
@@ -1391,7 +1393,7 @@ fn go_over(planner: &mut Planner, world: &World, player: u32, r: usize) -> Optio
     planner.keep_carried(Key::Recover(r));
     planner.go_over(world, r, Key::Recover(r));
     planner.fighting.mark(world, r);
-    order.filter(|c| world.check(player, c).is_ok())
+    order
 }
 
 /// Orders sending each of its bombarded organizations that can't move
@@ -1474,7 +1476,7 @@ fn returns(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
             Some(_) => continue,
         };
         let order = recover_order(planner, world, player, r, afresh, None);
-        orders.extend(order.filter(|c| world.check(player, c).is_ok()));
+        orders.extend(order);
     }
     orders
 }
@@ -1502,7 +1504,7 @@ fn rejoin(planner: &mut Planner, world: &World, r: usize) {
 /// ([computer-players#retreat-mark]).
 ///
 /// [computer-players#retreat-mark]: ../../../../docs/spec/computer-players.toml
-fn made_up(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
+fn made_up(planner: &mut Planner, world: &World) -> Vec<Command> {
     let mut marked: Vec<(usize, Vec<u32>)> = (planner.fighting.told.iter())
         .filter_map(|(&r, told)| match told {
             Told::Recover(had) => Some((r, had.clone())),
@@ -1536,7 +1538,7 @@ fn made_up(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
         if let Key::Defend(_) = key {
             planner.fighting.told.insert(r, Told::Orders);
         }
-        orders.extend(given.into_iter().filter(|c| world.check(player, c).is_ok()));
+        orders.extend(given);
     }
     orders
 }

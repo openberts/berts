@@ -1229,7 +1229,7 @@ impl<L: Link> Host<L> {
                 .think(computer.as_mut(), world, player, self.now);
         }
         // What's waiting goes whatever's become of its side.
-        let due = self.pacing.due(self.now).into_iter();
+        let due = self.pacing.due(world, self.now).into_iter();
         let orders = due.map(|(player, command)| Action::Order { player, command });
         named.into_iter().chain(orders).collect()
     }
