@@ -1359,12 +1359,20 @@ impl GameData {
         names
     }
 
-    /// Finds a map by archive path or by file name without extension.
+    /// Finds a map by archive path or by file name without extension. Of
+    /// maps with the same file name, one a campaign plays comes first.
     pub fn find_map(&self, name: &str) -> Option<String> {
-        self.map_names()
-            .into_iter()
-            .find(|n| n.eq_ignore_ascii_case(name) || map_title(n).eq_ignore_ascii_case(name))
-            .map(str::to_string)
+        let maps = self.map_names();
+        if let Some(map) = maps.iter().find(|n| n.eq_ignore_ascii_case(name)) {
+            return Some(map.to_string());
+        }
+        let named: Vec<&str> = (maps.into_iter())
+            .filter(|n| map_title(n).eq_ignore_ascii_case(name))
+            .collect();
+        if named.len() < 2 {
+            return named.first().map(|n| n.to_string());
+        }
+        first_played(&named, &self.mission_maps()).map(str::to_string)
     }
 
     /// Which game the data is of, by its own name for itself, as
@@ -2111,9 +2119,24 @@ fn component_bits(t: &defs::Thing) -> u32 {
         .fold(0, |bits, bit| bits | 1 << bit)
 }
 
+/// The first of `maps` that's one of those `played`, or else the first.
+fn first_played<'a>(maps: &[&'a str], played: &[String]) -> Option<&'a str> {
+    let is_played = |map: &&&str| played.iter().any(|p| p.eq_ignore_ascii_case(map));
+    (maps.iter().find(is_played)).or(maps.first()).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_a_campaign_plays_comes_before_others_of_its_name() {
+        let maps = ["Maps/Archived/one.rmp", "Maps/Campaign/one.rmp"];
+        let played = ["maps/campaign/ONE.rmp".to_string()];
+        assert_eq!(first_played(&maps, &played), Some(maps[1]));
+        assert_eq!(first_played(&maps, &[]), Some(maps[0]));
+        assert_eq!(first_played(&[], &played), None);
+    }
 
     #[test]
     fn blocks_that_dont_read_are_left_out_with_a_warning() {
