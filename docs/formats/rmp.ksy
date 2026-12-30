@@ -1741,11 +1741,10 @@ types:
       Running totals: each resource's total production, ten slots in the
       game's resource order (`money`, `ammo`, `oil`, then the unit and
       building limits provided and consumed), then a counter per statistic
-      in the order of the ids in the game's `Scoring/Scoring.tgi`
-      (`TRIBUTE_GIVEN`, `TRIBUTE_RECEIVED`, ...). Version 0 leaves out the
-      statistics from `CITIES_CAPTURED` to `FACTION_ABILITIES_USED` and
-      `CITIES_OWNED`. The slots of the counts the game works out live (the
-      `..._OWNED` ones) hold leftover memory.
+      in the order of `scoring#fixed-counts`, up to `CITIES_OWNED`. Version
+      0 leaves out the statistics from `CITIES_CAPTURED` to
+      `FACTION_ABILITIES_USED` and `CITIES_OWNED`. In a map, the slots of
+      the `..._OWNED` counts hold nothing meaningful.
     seq:
       - id: version
         type: u4

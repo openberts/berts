@@ -107,6 +107,7 @@ impl World {
         world.resume_sorties(&map.aloft, &map.sorties, &map.stocks);
         world.resume_lairs(&map.lairs);
         world.resume_settling(&map.settling);
+        world.resume_scores(&map.stats);
         world
     }
 

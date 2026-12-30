@@ -275,8 +275,8 @@ impl Saving<'_> {
         world.mission_state = Some(if self.world.over { 2 } else { 1 });
     }
 
-    /// Each side's money, technologies, general, objectives, outcome and
-    /// regiment numbers ([saved-games#load-kingdom-stockpiles]).
+    /// Each side's money, technologies, general, objectives, outcome,
+    /// statistics and regiment numbers ([saved-games#load-kingdom-stockpiles]).
     ///
     /// [saved-games#load-kingdom-stockpiles]: ../../../docs/spec/saved-games.toml
     fn kingdoms(&self, file: &mut MapFile, text: &Text) {
@@ -338,6 +338,9 @@ impl Saving<'_> {
                 if kingdom.resigned.is_some() {
                     kingdom.resigned = Some(fate.resigned);
                 }
+            }
+            if let Some(stats) = world.saved_stats(id) {
+                kingdom.stats = Some(stats);
             }
             if kingdom.instance_numbers.is_some() {
                 let numbers = (world.numbers().iter()).filter(|((side, _), _)| *side == id);
