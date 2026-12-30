@@ -346,9 +346,12 @@ fn defence(ego: &Ego, picture: &Picture, side: u32, one: &One, at: [f32; 2], reg
     let range = one.reach * v.military_value_radius_mult;
     let covered: Vec<Piece> = near(picture, one, at, range).collect();
     let bottleneck = world.regions.bottleneck(region);
+    let markers = (picture.free_markers[region].iter())
+        .filter(|&&m| !tgmap::same_spot(m, at))
+        .count();
     // With nothing for the ratio to scale, it doesn't matter that it has no
     // value.
-    if covered.is_empty() && !bottleneck {
+    if covered.is_empty() && !bottleneck && markers == 0 {
         return traffic;
     }
     let threat = threat_factor(v, own, enemy, one.standing);
@@ -356,6 +359,7 @@ fn defence(ego: &Ego, picture: &Picture, side: u32, one: &One, at: [f32; 2], reg
         true => v.military_value_bottleneck_value,
         false => 0.0,
     };
+    scaled += markers as f32 * v.military_value_marker_value;
     for piece in covered {
         scaled += worth(ego, picture, side, Parts::ECONOMIC, &things(picture, piece));
     }
@@ -399,7 +403,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
         Piece::Building(b) => {
             let building = &world.buildings[b];
             let mut own = vec![piece];
-            let settlement = world.settlement_of(b).and_then(|s| world.centre_of(s));
+            let settlement = world.home_settlement(b).and_then(|s| world.centre_of(s));
             own.extend(settlement.map(Piece::Building));
             vec![One {
                 template: &building.template,

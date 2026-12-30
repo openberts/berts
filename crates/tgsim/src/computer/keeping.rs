@@ -142,7 +142,11 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 }
 
 /// A goal for each damaged building of its side or an ally's, sites
-/// still going up among them, for one of its builders to repair.
+/// still going up among them, for one of its builders to repair. One of a
+/// settlement's takes nobody, the settlement seeing to it
+/// ([computer-players#repair-settlement-part]).
+///
+/// [computer-players#repair-settlement-part]: ../../../../docs/spec/computer-players.toml
 fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     let ego = planner.held_ego();
@@ -167,9 +171,12 @@ fn repair(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             key: Key::Repair(b),
             priority,
             cost: 0.0,
-            work: Work::Repair {
-                piece,
-                at: building.position,
+            work: match world.in_settlement(b) {
+                true => Work::Orders(Vec::new()),
+                false => Work::Repair {
+                    piece,
+                    at: building.position,
+                },
             },
         });
     }

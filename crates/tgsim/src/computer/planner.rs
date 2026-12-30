@@ -225,6 +225,8 @@ pub(super) enum Work {
         region: usize,
         to: [f32; 2],
         attack: bool,
+        /// Whether it's an attack on a settlement with places for walls.
+        walled: bool,
         approach: Approach,
         strength: Wanted,
     },
@@ -302,11 +304,13 @@ impl Wanted {
     }
 
     /// What a goal's priority is multiplied by with strength `c` of its
-    /// units on it ([computer-players#strength-worth-curve]).
+    /// units on it ([computer-players#strength-worth-curve]), whose `mix`
+    /// multiplies its own strength ([computer-players#mixed-forces]).
     ///
     /// [computer-players#strength-worth-curve]: ../../../../docs/spec/computer-players.toml
-    pub fn factor(&self, c: f32) -> f32 {
-        let c = (c + self.given + self.allied).max(LEAST_STRENGTH);
+    /// [computer-players#mixed-forces]: ../../../../docs/spec/computer-players.toml
+    pub fn factor(&self, c: f32, mix: f32) -> f32 {
+        let c = ((c + self.given) * mix + self.allied).max(LEAST_STRENGTH);
         if c < self.target {
             libm::powf(c / self.target, self.exponent)
         } else if c >= self.enough || self.enough <= self.target {

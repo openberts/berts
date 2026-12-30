@@ -22,8 +22,14 @@ impl World {
     /// Whether the building at `b` is a settlement's centre, or one of its
     /// structures or wall pieces.
     pub(crate) fn in_settlement(&self, b: usize) -> bool {
+        self.home_settlement(b).is_some()
+    }
+
+    /// The settlement the building at `b` is of, as its centre, a structure
+    /// or a wall piece, by index into [`World::settlements`].
+    pub(crate) fn home_settlement(&self, b: usize) -> Option<usize> {
         let id = self.buildings[b].id;
-        (self.settlements.iter()).any(|s| s.centre == id || s.town().any(|t| t == id))
+        (self.settlements.iter()).position(|s| s.centre == id || s.town().any(|t| t == id))
     }
 
     /// The structures of the settlement at `settlement` on the map, sites

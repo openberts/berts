@@ -123,6 +123,8 @@ pub(super) struct Picture<'w> {
     pub side_centre: Option<[f32; 2]>,
     /// How many notes it has of enemy things leaving each region.
     pub departed: Vec<usize>,
+    /// Where the markers nothing stands on are, by region.
+    pub free_markers: Vec<Vec<[f32; 2]>>,
     /// Which units the side sees, by index into [`World::units`].
     pub seen_units: Vec<bool>,
     /// Region-to-region travel, worked out as it's asked for, and that over
@@ -190,6 +192,13 @@ impl<'w> Picture<'w> {
         picture.owned_static = owned_static;
         picture.allied = allied;
         picture.allied_static = allied_static;
+        for prop in &world.props {
+            let free = prop.marker.as_ref().is_some_and(|m| m.under.is_none());
+            let region = picture.region(prop.position);
+            if let Some(region) = region.filter(|_| free && prop.standing()) {
+                picture.free_markers[region].push(prop.position);
+            }
+        }
         picture.know(memory);
         picture
     }
@@ -228,6 +237,7 @@ impl<'w> Picture<'w> {
             balance: world.balance(player),
             side_centre: None,
             departed: vec![0; regions],
+            free_markers: vec![Vec::new(); regions],
             seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),

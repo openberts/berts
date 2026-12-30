@@ -318,6 +318,20 @@ pub(super) fn escort_wanted(ego: &Ego, picture: &Picture, region: usize) -> Opti
     })
 }
 
+/// Whether `piece` is of a settlement with places for walls, standing or
+/// not ([computer-players#mixed-forces]).
+///
+/// [computer-players#mixed-forces]: ../../../../docs/spec/computer-players.toml
+fn walled(world: &World, piece: Piece) -> bool {
+    let Piece::Building(b) = piece else {
+        return false;
+    };
+    let plans = &world.rules.zones.plans;
+    (world.home_settlement(b))
+        .and_then(|s| plans.get(&world.settlements[s].template))
+        .is_some_and(|plan| !plan.places.is_empty())
+}
+
 /// A goal for each region holding enemy things it knows of, aimed at the
 /// one worth most there ([computer-players#region-attack-target]): units
 /// go onto one it sees, and to the region's centre for one it only
@@ -328,7 +342,7 @@ pub(super) fn escort_wanted(ego: &Ego, picture: &Picture, region: usize) -> Opti
 /// [computer-players#region-attack-city-target]: ../../../../docs/spec/computer-players.toml
 fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
-    let mut best: BTreeMap<usize, (f32, [f32; 2], Approach)> = BTreeMap::new();
+    let mut best: BTreeMap<usize, (f32, [f32; 2], Approach, Piece)> = BTreeMap::new();
     for known in &picture.known {
         let Some(region) = picture.region(known.at) else {
             continue;
@@ -339,7 +353,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             false => (picture.centre(region), Approach::Move),
         };
         if best.get(&region).is_none_or(|(w, ..)| worth > *w) {
-            best.insert(region, (worth, at, approach));
+            best.insert(region, (worth, at, approach, known.piece));
         }
     }
     let linked = ego.goal_engine.combat.linked_region_distance;
@@ -348,7 +362,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         .collect();
     let world = picture.world;
     (best.into_iter())
-        .map(|(region, (worth, to, approach))| {
+        .map(|(region, (worth, to, approach, piece))| {
             let steps = match flared.is_empty() {
                 true => Vec::new(),
                 false => world.regions.steps(region),
@@ -366,6 +380,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                     region,
                     to,
                     attack: true,
+                    walled: walled(world, piece),
                     approach,
                     strength: wanted(ego, picture, region, true, false),
                 },
@@ -453,6 +468,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
+                walled: false,
                 approach,
                 strength: wanted(ego, picture, region, false, false),
             },
@@ -579,6 +595,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: true,
+                walled: walled(world, piece),
                 approach: Approach::Attack,
                 strength: wanted(ego, picture, region, true, true),
             },
@@ -620,6 +637,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 region,
                 to,
                 attack: false,
+                walled: false,
                 approach: Approach::GuardPiece(piece),
                 strength: wanted(ego, picture, region, false, true),
             },

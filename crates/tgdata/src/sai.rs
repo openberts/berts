@@ -519,6 +519,9 @@ pub struct ActorValue {
     pub military_value_enemy_traffic_value: f32,
     #[default(200.0)]
     pub military_value_bottleneck_value: f32,
+    /// What it gains for each marker in its region nothing stands on.
+    #[default(200.0)]
+    pub military_value_marker_value: f32,
     /// What a thing's worth is scaled by at the side's centre's farthest
     /// from it and at the centre itself, as a share of the map's diagonal.
     #[default(0.01)]
@@ -591,10 +594,33 @@ pub struct Combat {
     /// The power its units' share of one direction is raised to.
     #[default(3.0)]
     pub congruency_power: f32,
+    /// What a mix of units makes of a goal's strength: in general, and
+    /// for an attack on a settlement with places for walls.
+    pub combined_arms_general: CombinedArms,
+    pub combined_arms_walls: CombinedArms,
     pub defend_priority: DefendPriority,
     pub teamwork: Teamwork,
     pub air_attacks: AirAttacks,
     pub bombardement: Bombardement,
+}
+
+/// What a mix of units makes of their strength together.
+#[derive(SmartDefault, Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CombinedArms {
+    #[default(1.0)]
+    pub base_multiplier: f32,
+    pub element: Vec<MixElement>,
+}
+
+/// What units with a property add to a mix, up to a share of its strength.
+#[derive(SmartDefault, Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MixElement {
+    pub property: Option<Id>,
+    pub max_percent: f32,
+    #[default(1.0)]
+    pub max_multiplier: f32,
 }
 
 /// How it weighs its allies' fights.
