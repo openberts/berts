@@ -392,8 +392,8 @@ mod tests {
         };
         Updatables {
             count: 0,
-            delayed: [queue(1), queue(1)],
-            periodic: Some([queue(1), queue(1), queue(1)]),
+            one_off: [queue(1), queue(1)],
+            repeating: Some([queue(1), queue(1), queue(1)]),
         }
         .to_bytes(Context::world(WORLD, false))
         .unwrap()

@@ -448,7 +448,7 @@ pub(super) mod tests {
                     id: 2,
                     parameters: vec![
                         parameter("ma_value", "mi_fixed", Value::Float(0.5)),
-                        parameter("ma_value", "mi_range_int", Value::None),
+                        parameter("ma_value", "mi_made_up", Value::None),
                     ],
                 }],
                 effects: vec![Element {

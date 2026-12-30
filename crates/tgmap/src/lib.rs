@@ -487,7 +487,7 @@ impl Map {
             .collect();
         // A map too old to keep its own has none.
         let weather = (map.misc_data().ok())
-            .map(|m| m.active_weather)
+            .map(|m| m.weather)
             .filter(|w| !w.is_empty())
             .map(Id::from);
         // What's in flight carries on in the match rather than standing on
@@ -548,8 +548,8 @@ impl Map {
             true => {
                 let world = map.world().map_err(err)?;
                 Some((
-                    u64::from(world.game_ticks),
-                    world.game_time_end,
+                    u64::from(world.ticks_run),
+                    world.tick_ends_at,
                     world.rng_seed,
                 ))
             }
@@ -1003,7 +1003,7 @@ impl Opened {
             // A saved game's sides have what they held.
             (!saved).then_some(default),
             rules.stockpiled().next().map_or("", Id::as_str),
-            &handicaps(&header.parameters.kingdoms),
+            &handicaps(&header.sides.kingdoms),
         );
         // A saved game's computer players come back with the profiles its
         // setup gave them, whatever the sides' own say
@@ -1012,7 +1012,7 @@ impl Opened {
         // [saved-games#load-who-plays]: ../../../docs/spec/saved-games.toml
         if saved {
             for p in &mut players {
-                let setup = (header.parameters.kingdoms.iter()).find(|k| k.name == p.name);
+                let setup = (header.sides.kingdoms.iter()).find(|k| k.name == p.name);
                 p.ai_profile = (setup.map(|k| k.ai.trim()))
                     .filter(|ai| !ai.is_empty())
                     .map(Id::from);
@@ -2125,7 +2125,7 @@ impl SaveHeader {
                 .campaign_mission
                 .and_then(|m| usize::try_from(m).ok()),
             saved: from_filetime(header.saved),
-            sides: SavedSide::listed(&header.parameters.kingdoms),
+            sides: SavedSide::listed(&header.sides.kingdoms),
             rules: header.rules.rules,
         })
     }
@@ -2217,7 +2217,7 @@ mod tests {
                 team: String::new(),
                 objectives: Vec::new(),
                 technologies: Vec::new(),
-                merge_into: String::new(),
+                joins: String::new(),
                 actors: Vec::new(),
                 removed: false,
                 ai_controlled: false,

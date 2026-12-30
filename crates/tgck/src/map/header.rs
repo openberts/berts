@@ -11,9 +11,9 @@ use crate::{Context, Cursor, Error, Result, Writer};
 pub struct MapHeader {
     pub version: u32,
     pub rules: WorldRules,
-    pub parameters: WorldParameters,
+    pub sides: SideSetup,
     pub header_version: u32,
-    pub checksum: u32,
+    pub file_check: u32,
     pub name: String,
     /// In a saved game, the text `name` stood for, as for every string id
     /// shown to the player.
@@ -60,9 +60,9 @@ pub enum RuleValue {
     Choice(u32),
 }
 
-/// A `world_parameters` of `rmp.ksy`.
+/// A `side_setup` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct WorldParameters {
+pub struct SideSetup {
     pub version: u32,
     pub teams: Vec<TeamSetup>,
     pub kingdoms: Vec<KingdomSetup>,
@@ -94,7 +94,7 @@ pub struct KingdomSetup {
     pub team: String,
     pub objectives: Vec<String>,
     pub technologies: Vec<String>,
-    pub merge_into: String,
+    pub joins: String,
     pub actors: Vec<String>,
     pub removed: bool,
     pub ai_controlled: bool,
@@ -114,7 +114,7 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldCreator {
     pub rules: WorldRules,
-    pub parameters: WorldParameters,
+    pub sides: SideSetup,
     pub size: [f32; 2],
     pub biome: String,
     pub weather: String,
@@ -145,9 +145,9 @@ impl SectionCodec for MapHeader {
         Cursor::whole_in(data, "MAP_HEADER", ctx, |cur| {
             let (version, rules) = Self::read_start(cur)?;
             cur.ctx.saved = rules.saved_game();
-            let parameters = WorldParameters::parse(cur)?;
+            let sides = SideSetup::parse(cur)?;
             let header_version = cur.u32()?;
-            let checksum = cur.u32()?;
+            let file_check = cur.u32()?;
             let name = cur.string()?;
             let name_text = cur.shown(&name)?;
             let description = cur.string()?;
@@ -155,9 +155,9 @@ impl SectionCodec for MapHeader {
             Ok(MapHeader {
                 version,
                 rules,
-                parameters,
+                sides,
                 header_version,
-                checksum,
+                file_check,
                 name,
                 name_text,
                 description,
@@ -195,9 +195,9 @@ impl SectionCodec for MapHeader {
         let version = self.version;
         w.u32(version);
         self.rules.write(&mut w)?;
-        self.parameters.write(&mut w)?;
+        self.sides.write(&mut w)?;
         w.u32(self.header_version);
-        w.u32(self.checksum);
+        w.u32(self.file_check);
         w.string(&self.name)?;
         w.shown(&self.name, self.name_text.as_deref())?;
         w.string(&self.description)?;
@@ -306,9 +306,9 @@ impl WorldRules {
     }
 }
 
-impl WorldParameters {
+impl SideSetup {
     fn parse(cur: &mut Cursor) -> Result<Self> {
-        let version = cur.version("world parameters", 11..=13)?;
+        let version = cur.version("side setup", 11..=13)?;
         let teams = cur.list(|cur| {
             let name = cur.string()?;
             let display_name = cur.string()?;
@@ -319,7 +319,7 @@ impl WorldParameters {
             })
         })?;
         let kingdoms = cur.list(|cur| KingdomSetup::parse(cur, version))?;
-        Ok(WorldParameters {
+        Ok(SideSetup {
             version,
             teams,
             kingdoms,
@@ -362,7 +362,7 @@ impl KingdomSetup {
             team: cur.string()?,
             objectives: cur.strings()?,
             technologies: cur.strings()?,
-            merge_into: cur.string()?,
+            joins: cur.string()?,
             actors: cur.strings()?,
             removed: cur.bool("removed")?,
             ai_controlled: cur.bool("ai controlled")?,
@@ -395,7 +395,7 @@ impl KingdomSetup {
         w.string(&self.team)?;
         w.strings("objectives", &self.objectives)?;
         w.strings("technologies", &self.technologies)?;
-        w.string(&self.merge_into)?;
+        w.string(&self.joins)?;
         w.strings("actors", &self.actors)?;
         w.bool(self.removed);
         w.bool(self.ai_controlled);
@@ -419,7 +419,7 @@ impl WorldCreator {
         cur.expect("world creator version", Self::VERSION)?;
         Ok(WorldCreator {
             rules: WorldRules::read(cur)?,
-            parameters: WorldParameters::parse(cur)?,
+            sides: SideSetup::parse(cur)?,
             size: cur.f32s()?,
             biome: cur.string()?,
             weather: cur.string()?,
@@ -431,7 +431,7 @@ impl WorldCreator {
         w.string(CREATOR_CLASS)?;
         w.u32(Self::VERSION);
         self.rules.write(w)?;
-        self.parameters.write(w)?;
+        self.sides.write(w)?;
         w.f32s(&self.size);
         w.string(&self.biome)?;
         w.string(&self.weather)?;
@@ -468,8 +468,8 @@ pub(super) mod tests {
         }
     }
 
-    fn parameters(version: u32) -> WorldParameters {
-        WorldParameters {
+    fn sides(version: u32) -> SideSetup {
+        SideSetup {
             version,
             teams: vec![TeamSetup {
                 name: "team_0".into(),
@@ -492,7 +492,7 @@ pub(super) mod tests {
                 team: "team_0".into(),
                 objectives: vec!["objective_0".into()],
                 technologies: Vec::new(),
-                merge_into: String::new(),
+                joins: String::new(),
                 actors: Vec::new(),
                 removed: false,
                 ai_controlled: true,
@@ -501,13 +501,13 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::map) fn header(version: u32, parameters_version: u32) -> MapHeader {
+    pub(in crate::map) fn header(version: u32, sides_version: u32) -> MapHeader {
         MapHeader {
             version,
             rules: rules(),
-            parameters: parameters(parameters_version),
+            sides: sides(sides_version),
             header_version: version,
-            checksum: 0,
+            file_check: 0,
             name: "map_name".into(),
             name_text: None,
             description: "map_description".into(),
@@ -531,7 +531,7 @@ pub(super) mod tests {
             }],
             creator: WorldCreator {
                 rules: rules(),
-                parameters: parameters(parameters_version),
+                sides: sides(sides_version),
                 size: [448.0, 448.0],
                 biome: "temperate_forest".into(),
                 weather: "snow".into(),
@@ -542,8 +542,8 @@ pub(super) mod tests {
 
     #[test]
     fn round_trips_each_version() {
-        for (version, parameters_version) in [(7, 13), (6, 12), (4, 11)] {
-            let header = header(version, parameters_version);
+        for (version, sides_version) in [(7, 13), (6, 12), (4, 11)] {
+            let header = header(version, sides_version);
             let bytes = header.to_bytes(Context::default()).unwrap();
             assert_eq!(
                 MapHeader::parse(&bytes, Context::default()).unwrap(),
@@ -558,9 +558,9 @@ pub(super) mod tests {
         header.rules.map_type = 6;
         header.name_text = Some("Battle of El Alamein".into());
         header.description_text = Some("Hold the line.".into());
-        for parameters in [&mut header.parameters, &mut header.creator.parameters] {
-            parameters.teams[0].display_text = Some("Allies".into());
-            parameters.kingdoms[0].display_text = Some("Germany".into());
+        for sides in [&mut header.sides, &mut header.creator.sides] {
+            sides.teams[0].display_text = Some("Allies".into());
+            sides.kingdoms[0].display_text = Some("Germany".into());
         }
         let bytes = header.to_bytes(Context::default()).unwrap();
         assert_eq!(
