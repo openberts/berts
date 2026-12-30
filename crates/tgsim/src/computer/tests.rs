@@ -6364,9 +6364,19 @@ fn a_drop_reinforces_the_fight_where_its_units_are_engaged() {
         dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
         Some(1)
     );
-    // Not engaged, there's no fight to reinforce, and the recruiter is
+    // Being attacked without fighting back is fighting too.
+    let engaged = std::mem::take(&mut w.organizations[ours].engaged);
+    let crate::Piece::Organization(enemy) = engaged[0] else {
+        panic!("{engaged:?}");
+    };
+    w.organizations[enemy].engaged = vec![crate::Piece::Organization(ours)];
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(1)
+    );
+    // With neither, there's no fight to reinforce, and the recruiter is
     // on the main land mass, so nothing's dropped.
-    w.organizations[ours].engaged.clear();
+    w.organizations[enemy].engaged.clear();
     assert_eq!(dropped(&mut p, &w, &fights, [20.0, 20.0], even, even), None);
 }
 
@@ -6502,7 +6512,35 @@ fn it_has_what_it_recruits_by_air_dropped_where_its_units_fight() {
 }
 
 #[test]
-fn it_saves_for_no_drop_with_no_room_to_land() {
+fn with_no_clear_spot_a_drop_goes_to_the_regions_centre() {
+    // `computer-players#delivered-recruit-spot`
+    let mut w = shores();
+    engaged_at(&mut w, [36.0, 40.0]);
+    // Blocked all round the centre, out to the furthest ring.
+    let block = tgmap::Obstacle::new(
+        [36.0, 40.0],
+        [0.0, 1.0],
+        tgdata::Shape::Circle { radius: 30.0 },
+    );
+    w.scenery.push(block);
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let mut p = planner(vec![ego]);
+    p.delivering.remember(&[fight(1, false, 100.0, &w)]);
+    let mut memory = Vec::new();
+    let mut picture = super::picture::Picture::new(&w, 1, &mut memory);
+    (picture.friendly, picture.enemy) = (vec![1.0; 4], vec![1.0; 4]);
+    let template = Id::from("company");
+    let to = super::delivering::drop_at(&mut p, &picture, &template, [20.0, 20.0]);
+    assert_eq!(to, Some([36.0, 40.0]));
+    assert!(!w.room_to_land(1, &template, [36.0, 40.0]));
+}
+
+#[test]
+fn it_saves_for_a_drop_whatever_room_there_is_to_land() {
+    // `computer-players#delivered-recruit-spot`
     let mut w = shores();
     let hq = testing::building(5, 1, [20.0, 20.0]);
     w.pathing.block(hq.obstacle.as_ref().unwrap());
@@ -6537,7 +6575,7 @@ fn it_saves_for_no_drop_with_no_room_to_land() {
     };
     assert!(saved_for([30.0, 40.0]));
     // Onto the HQ.
-    assert!(!saved_for([20.0, 20.0]));
+    assert!(saved_for([20.0, 20.0]));
 }
 
 #[test]

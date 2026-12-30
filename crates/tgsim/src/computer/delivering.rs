@@ -5,7 +5,7 @@ use tgdata::Id;
 use tgdata::sai::Recruiting;
 
 use super::choosing;
-use super::economy::find_spot;
+use super::economy::{find_spot, placement_step};
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 
@@ -122,7 +122,7 @@ fn reinforce(planner: &mut Planner, picture: &Picture, r: &Recruiting) -> Option
     let memory = &planner.delivering;
     let mut candidates: Vec<(usize, f32, f32)> = Vec::new();
     let mut fought: Vec<usize> = (picture.organizations.iter())
-        .filter(|&&o| !world.organizations[o].engaged.is_empty())
+        .filter(|&&o| world.fighting(o))
         .filter_map(|&o| picture.region_of(o))
         .collect();
     fought.sort_unstable();
@@ -266,12 +266,17 @@ pub(super) fn risky(picture: &Picture, region: usize, r: &Recruiting) -> bool {
 }
 
 /// Where in `region` a drop of `template` comes down: a clear spot, in
-/// supply if it needs it, or else the region's centre.
+/// supply if it needs it, or else the region's centre, whatever's there
+/// (`computer-players#delivered-recruit-spot`).
 fn spot(planner: &mut Planner, picture: &Picture, template: &Id, region: usize) -> [f32; 2] {
     let world = picture.world;
     let needs_supply = world.economy_of(template).supply_required;
     let player = picture.player;
-    let step = tgmap::pathing::CELL_SIZE;
-    let fits = |at| world.clear_at(at) && (!needs_supply || world.supplied(player, at));
+    // A regiment has no shape of its own, only its members have.
+    let shape = (world.rules.raisable.get(template))
+        .filter(|o| o.lone())
+        .and_then(|o| o.members.first()?.shape);
+    let step = placement_step(&shape.unwrap_or(tgdata::Shape::Point));
+    let fits = |at| world.clear_at(at, shape) && (!needs_supply || world.supplied(player, at));
     find_spot(planner, world, region, step, fits).unwrap_or_else(|| picture.centre(region))
 }

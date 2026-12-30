@@ -881,10 +881,9 @@ fn unguarded(zones: &[([f32; 2], f32)], placed: &Obstacle) -> bool {
     })
 }
 
-/// How far apart the points tried for a building whose placement shape
-/// is `shape` are: its radius, or its smaller half-side, and at least a
-/// tile.
-fn placement_step(shape: &tgdata::Shape) -> f32 {
+/// How far apart the points tried for something whose placement shape is
+/// `shape` are: its radius, or its smaller half-side, and at least a tile.
+pub(super) fn placement_step(shape: &tgdata::Shape) -> f32 {
     let size = match *shape {
         tgdata::Shape::Circle { radius } => radius,
         tgdata::Shape::Rect { width, height } => width.min(height) / 2.0,
@@ -894,9 +893,8 @@ fn placement_step(shape: &tgdata::Shape) -> f32 {
 }
 
 /// A spot in `region` where `fits`: the first that does of points in
-/// rings round its centre, `step` apart and reaching three quarters of the
-/// widest region patch, from a ring and angle drawn at random, trying
-/// twice (`computer-players#spot-rings`).
+/// rings round its centre, `step` apart, from a ring and angle drawn at
+/// random, trying twice (`computer-players#spot-rings`).
 pub(super) fn find_spot(
     planner: &mut Planner,
     world: &crate::World,
@@ -906,11 +904,12 @@ pub(super) fn find_spot(
 ) -> Option<[f32; 2]> {
     let centre = world.regions.regions.get(region)?.centre;
     let width = world.pathing.widest_patch() as f32;
-    let rings = (0.75 * width / step).ceil() as usize;
+    // The centre is one of them.
+    let rings = ((0.75 * width / step).ceil() as usize).max(1);
     for _ in 0..2 {
-        let first = crate::pick_index(planner.chance(), rings + 1).expect("one or more");
+        let first = crate::pick_index(planner.chance(), rings).expect("one or more");
         let angle = planner.chance() * std::f32::consts::TAU;
-        for k in (first..=rings).chain(0..first) {
+        for k in (first..rings).chain(0..first) {
             let points = (6 * k).max(1);
             for i in 0..points {
                 let a = angle + i as f32 / points as f32 * std::f32::consts::TAU;
@@ -1349,6 +1348,35 @@ mod tests {
         };
         let asked = Asked::Specific(template);
         super::candidate(p, &ego, &picture, &offer, &asked, 0.0)
+    }
+
+    // computer-players#spot-rings
+    #[test]
+    fn spots_are_tried_in_rings_a_step_apart_counting_the_centre() {
+        let mut w = testing::open_ground();
+        let centre = [40.0, 40.0];
+        let region = tgmap::Region {
+            centre,
+            neighbours: Vec::new(),
+            island: None,
+        };
+        let regions = tgmap::Regions::laid_out(&w.pathing, vec![region]);
+        w.regions = std::sync::Arc::new(regions);
+        let reach = 0.75 * w.pathing.widest_patch() as f32;
+        for step in [2.0, 4.0, reach * 2.0] {
+            let tried = std::cell::RefCell::new(std::collections::BTreeMap::new());
+            let found = super::find_spot(&mut planner(vec![mood()]), &w, 0, step, |at| {
+                let ring = crate::distance(at, centre) / step;
+                assert!((ring - ring.round()).abs() < 0.01, "{ring}");
+                *tried.borrow_mut().entry(ring.round() as usize).or_insert(0) += 1;
+                false
+            });
+            assert_eq!(found, None);
+            // All of them are tried twice over.
+            let rings = (reach / step).ceil() as usize;
+            let expected = (0..rings).map(|k| (k, 2 * (6 * k).max(1)));
+            assert_eq!(tried.into_inner(), expected.collect(), "{step}");
+        }
     }
 
     // computer-players#recruit-regiment-worth, computer-players#owned-count

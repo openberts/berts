@@ -681,6 +681,9 @@ impl Giving<'_, '_> {
         let (Some(b), Some(organization)) = (chosen, organization) else {
             return Aimed::KeepAiming;
         };
+        if !(self.sim).room_to_land(self.player, &organization.template, point) {
+            return Aimed::KeepAiming;
+        }
         let deliver = tgsim::Command::Deliver {
             building: b,
             template: organization.template.clone(),
@@ -688,7 +691,6 @@ impl Giving<'_, '_> {
         };
         match self.orders.give(self.sim, self.player, deliver) {
             Ok(()) => {}
-            Err(tgsim::Refused::NoRoom) => return Aimed::KeepAiming,
             // The money may have gone since it was aimed, and limits aren't
             // checked until the order is given here.
             Err(e) => {

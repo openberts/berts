@@ -1098,12 +1098,7 @@ impl<'a> Board<'a> {
         let (world, player) = (self.picture.world, self.picture.player);
         match &goal.work {
             Work::Order(command) => match world.check(player, command) {
-                // Money is looked at before room to land.
-                Err(Refused::Unaffordable) => {
-                    goal.cost <= 0.0
-                        || matches!(command, Command::Deliver { template, to, .. }
-                            if !world.room_to_land(player, template, *to))
-                }
+                Err(Refused::Unaffordable) => goal.cost <= 0.0,
                 checked => checked.is_err(),
             },
             Work::Replace { recruit, .. } => {
