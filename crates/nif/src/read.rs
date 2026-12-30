@@ -199,7 +199,10 @@ impl Object {
             "NiStencilProperty" => Object::Stencil(stencil(r)?),
             "NiZBufferProperty" => Object::ZBuffer(z_buffer(r)?),
             "NiVertexColorProperty" => Object::VertexColor(vertex_color(r)?),
-            "NiSpecularProperty" | "NiDitherProperty" | "NiShadeProperty" => {
+            "NiSpecularProperty" => Object::Specular(Specular {
+                flags: flags_property(r)?,
+            }),
+            "NiDitherProperty" | "NiShadeProperty" => {
                 flags_property(r)?;
                 other()
             }
@@ -615,11 +618,10 @@ fn vertex_color(r: &mut Reader) -> Result<VertexColor> {
     })
 }
 
-/// Steps over a property that holds only flags.
-fn flags_property(r: &mut Reader) -> Result<()> {
+/// The flags of a property that holds nothing else.
+fn flags_property(r: &mut Reader) -> Result<u16> {
     named(r)?;
-    r.u16()?;
-    Ok(())
+    r.u16()
 }
 
 fn extra_data(

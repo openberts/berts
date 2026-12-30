@@ -47,11 +47,11 @@ fn help(lighting: &str) -> String {
 struct Help;
 
 /// The lighting presets to cycle through: the map's own sun, then the
-/// player's choices in the game, each named with its diffuse and ambient
-/// colours.
+/// player's choices in the game, each named with its diffuse, ambient and
+/// specular colours.
 #[derive(Resource)]
 struct Lighting {
-    presets: Vec<(String, [f32; 3], [f32; 3])>,
+    presets: Vec<(String, [[f32; 3]; 3])>,
     current: usize,
 }
 
@@ -195,12 +195,11 @@ fn main() -> ExitCode {
     };
 
     let sun = &loaded.map.sun;
-    let mut presets = vec![("map".to_string(), sun.diffuse, sun.ambient)];
+    let mut presets = vec![("map".to_string(), [sun.diffuse, sun.ambient, sun.specular])];
     presets.extend(loaded.game.sun_presets().into_iter().map(|s| {
         (
             s.ids.map_or_else(String::new, |i| i.to_string()),
-            s.diffuse,
-            s.ambient,
+            [s.diffuse, s.ambient, s.specular],
         )
     }));
     let lighting = Lighting {
@@ -318,7 +317,10 @@ fn toggle_markers(
 fn cycle_lighting(
     keys: Res<ButtonInput<KeyCode>>,
     mut lighting: ResMut<Lighting>,
-    mut suns: Query<&mut DirectionalLight, With<tgrender::light::MapSun>>,
+    mut suns: Query<
+        (&mut DirectionalLight, &mut tgrender::SpecularColour),
+        With<tgrender::light::MapSun>,
+    >,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut text: Query<&mut Text, With<Help>>,
 ) {
@@ -326,9 +328,9 @@ fn cycle_lighting(
         return;
     }
     lighting.current = (lighting.current + 1) % lighting.presets.len();
-    let (name, diffuse, ambient_color) = &lighting.presets[lighting.current];
-    for mut sun in &mut suns {
-        tgrender::light::color_lights(&mut sun, &mut ambient, *diffuse, *ambient_color);
+    let (name, colours) = &lighting.presets[lighting.current];
+    for (mut sun, mut specular) in &mut suns {
+        tgrender::light::color_lights(&mut sun, &mut specular, &mut ambient, *colours);
     }
     for mut t in &mut text {
         t.0 = help(name);

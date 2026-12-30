@@ -141,7 +141,8 @@ text = '''Each terrain vertex has a normal from the heights around it: (h(x−1,
 [[topic.rule]]
 id = "terrain-material"
 tags = ["code", "data"]
-text = '''The ground's material has ambient `TerrainAmbient` (`AVars.tgi`, 0.15) and diffuse `TerrainDiffuse` (1), both grey, and no specular or glow; `TerrainSpecular` isn't used.'''
+checked = ["aa", "k2"]
+text = '''The ground's material has ambient `TerrainAmbient` (`AVars.tgi`, 0.15) and diffuse `TerrainDiffuse` (1), both grey, and no specular or glow. So the ground never gets a [highlight](#specular-highlight): `TerrainSpecular` is read but not used, and neither game knows the `TerrainSpecularEnabled` of `UVars.tgi` at all.'''
 
 [[topic.rule]]
 id = "terrain-vertex-light"
@@ -186,7 +187,46 @@ then = { light = 0.6 }
 id = "specular-highlight"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''The highlight, from the material's specular and the light's specular × dimmer, doesn't count towards the [cap on the light](#light-cap): it's worked out apart, capped at 1 on its own, and added after all the texture layers, before the shape is blended with what's behind it. So it isn't tinted by the texture, and can take a shape brighter than its texture. Only a shape with a specular property that's switched on has one.'''
+text = '''A shape has a highlight only when the specular property that applies to it (its own, or else the nearest on a node above it, like [every other property](models.toml#z-buffer-inherited)) is switched on, which is bit 0 of its flags; with none, it has no highlight whatever its material says. The highlight doesn't count towards the [cap on the light](#light-cap): it's worked out apart, capped at 1 per channel on its own, and added after all the texture layers, before the shape is blended with what's behind it. So it isn't tinted by the texture, and can take a shape brighter than its texture.'''
+
+[[topic.rule]]
+id = "highlight-brightness"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+At each vertex, each channel of the highlight is material specular × sun specular × dimmer × max(0, normal · halfway) ^ glossiness, blended from there across the triangle like the rest of the light.
+- Halfway is the unit vector midway between the direction back towards the sun (−direction) and the direction from that vertex to the camera's position. So it's worked out for each vertex from where the camera is, not from the way the camera points, and highlights slide over a model as the camera moves.
+- Glossiness is the material's, used as stored: the higher it is, the smaller and sharper the highlight.
+- The sun's specular is the one showing at that moment, so it changes over time and by trigger along with the sun's other colours ([sun-transitions](#sun-transitions), [set-sun-colors](#set-sun-colors)).
+- Vertex colours never stand in for the material's specular.
+- In a [view of its own](models.toml#models-in-a-view-of-their-own) a model takes that view's light and camera instead of the sun's and the map's.
+'''
+
+[[topic.rule.example]]
+given = { material_specular = 0.9, sun_specular = 0.25, dimmer = 1.0, normal_dot_halfway = 0.9, glossiness = 10.0 }
+then = { highlight = 0.0785 }
+
+[[topic.rule]]
+id = "highlight-limits"
+tags = ["guess"]
+text = '''A vertex facing away from the sun (normal · −direction of 0 or less) gets no highlight, even where normal · halfway is above 0. Glossiness 0 doesn't switch the highlight off: every vertex facing the sun, with normal · halfway above 0, gets it at full strength. No stock shape that shows a highlight has glossiness 0.'''
+
+[[topic.rule]]
+id = "highlight-shapes"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+Which shapes with specular switched on get a highlight:
+- A shape the lights don't reach gets none: one lit by [glow only](#vertex-colour-lighting-mode), one showing its vertex colours as they are, one whose [texture replaces the light](#replace-texture-unlit), or any while the [dimmer](#dimmer-scaling) is below 0.01. [Skinned shapes](#skinned-model-light) get none either.
+- Additive and see-through shapes get one like solid ones. It's part of the shape's colour by the time the shape is blended, so the shape's [blend factors](#alpha-blend-factors) scale it with the rest: under source alpha, by material alpha × texture alpha. It never changes the alpha itself.
+- A texture's gloss layer doesn't change it (no stock model has one).
+'''
+
+[[topic.rule]]
+id = "highlight-stock-models"
+tags = ["data"]
+checked = ["aa", "k2"]
+text = '''Hardly any stock model shows a highlight. In AA 74 models have shapes with specular switched on, always by the shape's own property, but on all of them except one the material's specular is black, which gives none. The exception is the streamers shape (texture `AtomicStreamers.dds`) of the atomic bomb's `AtomicShock.nif`: specular 0.9, glossiness 10, blended by source alpha. In Kohan II it's only the hidden `SelectionBox` of three undead buildings. Thousands of other shapes have a material specular that isn't black but no specular property, so they show none.'''
 
 [[topic.rule]]
 id = "skinned-model-light"
@@ -445,7 +485,7 @@ Each surface vertex has its own colour and opacity, from the depth there (the su
 
 [[topic.rule]]
 id = "water-vertex-light"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''That vertex colour stands in for the material's ambient and diffuse, so a surface vertex is lit as dimmer × colour × (sun ambient + sun diffuse × −direction.z), each channel capped at 1, with no glow and no highlight. Its opacity is the vertex's, unchanged by the light. On Berlin the factor is 0.8 + 0.82 = 1.62, so the water shows brighter than its `DepthInfo` colours (capped at 1); under `sun_night` it's 0.4 + 0.4 × 0.82 ≈ 0.73 for red and green, 0.7 + 0.7 × 0.82 ≈ 1.27 for blue.'''
 
 [[topic.rule]]

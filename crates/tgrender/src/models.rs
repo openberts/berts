@@ -21,6 +21,7 @@ use tgmap::{Ground, Player, owner};
 use crate::MapObject;
 use crate::cache::cached;
 use crate::glow::GlowMaterial;
+use crate::highlight::Shines;
 use crate::lit::LitMaterial;
 use crate::loader::{Loader, Skin, Textures, parse_nif};
 use crate::measures::Measures;
@@ -106,13 +107,15 @@ pub(crate) struct Part {
     pub origin: Vec3,
     /// Its owner's colour shows where its texture is see-through.
     pub team: bool,
+    /// It has a highlight, which changes with the light on each copy of it.
+    pub shines: bool,
 }
 
 impl Part {
-    /// Whether its animation changes its material, so each copy of it
-    /// needs one of its own.
+    /// Whether its animation or the light changes its material, so each copy
+    /// of it needs one of its own.
     pub(crate) fn paints(&self) -> bool {
-        self.animation.as_ref().is_some_and(|a| a.paints())
+        self.shines || self.animation.as_ref().is_some_and(|a| a.paints())
     }
 
     /// Makes `entity` draw it in `material`.
@@ -121,6 +124,9 @@ impl Part {
         material.insert(entity);
         if self.blended {
             entity.insert((NotShadowCaster, Origin(self.origin)));
+        }
+        if self.shines {
+            entity.insert(Shines);
         }
     }
 }
@@ -256,7 +262,7 @@ pub struct GroundSize(pub Vec2);
 pub struct SideColour(pub [f32; 3]);
 
 /// Repaints the parts that take their owner's colour under each model whose
-/// [`SideColour`] has changed. Parts animated in a material of their own
+/// [`SideColour`] has changed. Parts with a material of their own
 /// are repainted in place; others, sharing theirs, take the shared one of
 /// the new colour, as do the plain materials of tinted ones.
 #[allow(clippy::type_complexity)]
@@ -267,6 +273,7 @@ pub fn recolour<R>(
     mut parts: Query<(
         &mut MeshMaterial3d<TeamMaterial>,
         Option<&Animated>,
+        Has<Shines>,
         Option<&mut crate::team::Tinted<TeamMaterial>>,
     )>,
     mut materials: ResMut<Assets<TeamMaterial>>,
@@ -277,14 +284,21 @@ pub fn recolour<R>(
     for (root, &SideColour(colour)) in &roots {
         let wanted = colour_vec(colour);
         for e in children.iter_descendants(root) {
-            let Ok((mut material, animated, tinted)) = parts.get_mut(e) else {
+            let Ok((mut material, animated, shines, tinted)) = parts.get_mut(e) else {
                 continue;
             };
-            if animated.is_some_and(Animated::paints) {
+            if shines || animated.is_some_and(Animated::paints) {
+                let own = tinted.as_ref().map_or(&material.0, |t| &t.1);
                 if let Some(mut own) =
-                    (materials.get_mut(&material.0)).filter(|m| m.extension.colour != wanted)
+                    (materials.get_mut(own)).filter(|m| m.extension.colour != wanted)
                 {
                     own.extension.colour = wanted;
+                }
+                if let Some(tinted) = tinted {
+                    let copy = (materials.get(&tinted.1)).map(|m| crate::team::tinted(m, tinted.0));
+                    if let (Some(copy), Some(mut drawn)) = (copy, materials.get_mut(&tinted.2)) {
+                        *drawn = copy;
+                    }
                 }
                 continue;
             }
@@ -1474,8 +1488,8 @@ impl Models {
         Some(painted)
     }
 
-    /// A part's material as [`Self::paint`] gives it, copied if the part's
-    /// animation changes it.
+    /// A part's material as [`Self::paint`] gives it, copied if the part
+    /// [changes it](Part::paints).
     fn own_paint(
         &mut self,
         assets: &mut ModelAssets,
@@ -1526,6 +1540,7 @@ impl Models {
             base: base.base.clone(),
             extension: Team {
                 ambient: base.extension.ambient,
+                highlight: base.extension.highlight,
                 ..Team::new(colour, Vec3::ONE)
             },
         });
@@ -1948,6 +1963,35 @@ mod tests {
             shown(&world, tinted),
             (copy, Vec4::new(0.0, 0.15, 0.5, 1.0))
         );
+    }
+
+    #[test]
+    fn a_new_owner_repaints_what_shines_in_place() {
+        let (white, blue) = ([1.0; 3], [0.0, 0.3, 1.0]);
+        let mut world = World::new();
+        let mut team = Assets::<TeamMaterial>::default();
+        let mut add = |by: f32| {
+            team.add(TeamMaterial {
+                base: StandardMaterial::default(),
+                extension: Team::new([by; 3], Vec3::ONE),
+            })
+        };
+        let (own, plain, copy) = (add(1.0), add(1.0), add(0.5));
+        world.insert_resource(Drawn(models()));
+        world.insert_resource(team);
+        let root = world.spawn(SideColour(white)).id();
+        world.spawn((MeshMaterial3d(own.clone()), Shines, ChildOf(root)));
+        let tint = crate::team::Tint([0.5; 3]);
+        let marker = crate::team::Tinted(tint, plain.clone(), copy.clone());
+        world.spawn((MeshMaterial3d(copy.clone()), marker, Shines, ChildOf(root)));
+
+        world.entity_mut(root).insert(SideColour(blue));
+        world.run_system_once(recolour::<Drawn>).expect("runs");
+        let team = world.resource::<Assets<TeamMaterial>>();
+        let colour = |h| team.get(h).unwrap().extension.colour;
+        assert_eq!(colour(&own), colour_vec(blue));
+        assert_eq!(colour(&plain), colour_vec(blue));
+        assert_eq!(colour(&copy), Vec4::new(0.0, 0.15, 0.5, 1.0));
     }
 
     #[test]

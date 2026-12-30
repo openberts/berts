@@ -6,7 +6,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{alpha_discard, main_pass_post_lighting_processing},
 };
-import package::lighting::{light, texel};
+import package::lighting::{Highlight, light, shine, texel};
 
 struct Lit {
     // Lit::ambient.
@@ -14,6 +14,7 @@ struct Lit {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> lit: Lit;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> highlight: Highlight;
 
 @fragment
 fn fragment(
@@ -28,7 +29,8 @@ fn fragment(
     );
     var out: FragmentOutput;
     let base = pbr_input.material.base_color.rgb;
-    let c = light(pbr_input, lit.ambient, texel(base, in), in.instance_index);
+    var c = light(pbr_input, lit.ambient, texel(base, in), in.instance_index);
+    c = vec4(c.rgb + shine(pbr_input, highlight, in.instance_index), c.a);
     out.color = main_pass_post_lighting_processing(pbr_input, c);
     return out;
 }

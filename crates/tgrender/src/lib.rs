@@ -7,6 +7,7 @@ pub mod camera;
 mod compiling;
 pub mod decals;
 mod glow;
+mod highlight;
 pub mod light;
 pub mod lines;
 mod lit;
@@ -32,6 +33,7 @@ pub mod textures;
 pub mod warm;
 pub mod water;
 
+pub use highlight::SpecularColour;
 pub use rig::Playing;
 
 use std::collections::HashSet;
@@ -136,6 +138,13 @@ impl Plugin for MapRenderPlugin {
                     models::paint
                         .after(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
                         .after(bevy::light::SimulationLightSystems::CheckLightVisibility),
+                    (
+                        highlight::shine::<LitMaterial>,
+                        highlight::shine::<GlowMaterial>,
+                        highlight::shine::<TeamMaterial>,
+                    )
+                        .after(bevy::transform::TransformSystems::Propagate)
+                        .after(portrait::layer),
                     rig::face_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::turn_to_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::carry_skins

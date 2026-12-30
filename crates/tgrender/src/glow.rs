@@ -8,12 +8,16 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use nif::BlendFactor;
 
+use crate::highlight::Highlight;
+
 pub type GlowMaterial = ExtendedMaterial<StandardMaterial, Glow>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Glow {
     #[uniform(100)]
     params: GlowParams,
+    #[uniform(101)]
+    pub highlight: Highlight,
 }
 
 #[derive(ShaderType, Debug, Clone)]
@@ -38,7 +42,12 @@ impl Glow {
                 ambient,
                 source: Vec4::X * source,
             },
+            highlight: Highlight::default(),
         })
+    }
+
+    pub(crate) fn shining(self, highlight: Highlight) -> Self {
+        Glow { highlight, ..self }
     }
 }
 

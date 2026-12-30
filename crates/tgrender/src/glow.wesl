@@ -6,7 +6,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::main_pass_post_lighting_processing,
 };
-import package::lighting::{light, texel};
+import package::lighting::{Highlight, light, shine, texel};
 
 struct Glow {
     // Lit::ambient.
@@ -16,6 +16,7 @@ struct Glow {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> glow: Glow;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> highlight: Highlight;
 
 @fragment
 fn fragment(
@@ -24,7 +25,8 @@ fn fragment(
 ) -> FragmentOutput {
     let pbr_input = pbr_input_from_standard_material(in, is_front);
     let base = pbr_input.material.base_color;
-    let c = light(pbr_input, glow.ambient, texel(base.rgb, in), in.instance_index).rgb;
+    let lit = light(pbr_input, glow.ambient, texel(base.rgb, in), in.instance_index).rgb;
+    let c = saturate(lit + shine(pbr_input, highlight, in.instance_index));
     var added = c;
     if glow.source.x == 1.0 {
         added = c * c;

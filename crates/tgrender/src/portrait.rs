@@ -10,6 +10,7 @@ use nif::Nif;
 use tgdata::{AnimationKind, Id};
 
 use crate::Playing;
+use crate::highlight::SpecularColour;
 use crate::light::light_unit;
 use crate::models::{EffectTiming, ModelAssets, ModelClock, Models, Plays, StartsOver, idle, root};
 use crate::particles::Frames;
@@ -175,11 +176,14 @@ impl Stage {
             true => self.sun,
             false => [[1.0; 3]; 2],
         };
-        commands.entity(light).insert(DirectionalLight {
+        let shining = DirectionalLight {
             illuminance: std::f32::consts::PI * light_unit(),
             color: crate::stored::rgb(diffuse),
             ..default()
-        });
+        };
+        // What shines is never skinned, so takes the white light always.
+        let specular = SpecularColour([1.0; 3]);
+        commands.entity(light).insert((shining, specular));
         // See [`crate::light::color_lights`].
         commands.entity(self.camera).insert(AmbientLight {
             color: crate::stored::rgb(ambient),
@@ -383,12 +387,13 @@ impl Models {
             let from = bevy_transform(&frames.placed(i, &light.av)).translation;
             let shining = Transform::default().looking_to(seen.middle() - from, Vec3::Y);
             let [r, g, b] = light.diffuse.map(|c| c * light.dimmer);
+            let specular = SpecularColour(light.specular.map(|c| c * light.dimmer));
             let light = DirectionalLight {
                 illuminance: std::f32::consts::PI * light_unit(),
                 color: crate::stored::rgb([r, g, b]),
                 ..default()
             };
-            spawned.push(commands.spawn((light, shining, layer())).id());
+            spawned.push(commands.spawn((light, specular, shining, layer())).id());
         }
         let camera = (
             crate::stored::world_camera(),
