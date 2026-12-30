@@ -776,7 +776,7 @@ mod tests {
         escape(&mut app);
         press(&mut app, "Options");
         assert_eq!(pages(&mut app), 1);
-        crate::components::activate(app.world_mut(), "options.ok").unwrap();
+        crate::components::activate(app.world_mut(), "options.cancel").unwrap();
         app.update();
         assert_eq!(pages(&mut app), 0);
         assert!(open(&app));

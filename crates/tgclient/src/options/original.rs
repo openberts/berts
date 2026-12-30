@@ -10,14 +10,13 @@ use tgdata::options_dialog::{Drawn as Element, Used};
 use tgdata::widgets::{Bounds, Edge, Rect, ViewElement, Widget};
 
 use super::{
-    Caption, Does, DrawnBy, Group, InList, Kind, NicknameBox, Open, Options, Page, Pick, Setting,
-    Shows, Tab,
+    Caption, Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows,
+    Tab, Undrawn,
 };
 use crate::background::Background;
 use crate::components::{Control, Level};
 use crate::drawn::{self, Drawn, Draws, Picture, Reads};
 use crate::fields::Field;
-use crate::hud::Hud;
 use crate::hud::original::Drawing;
 use crate::hud::original::laid::{self, Kit, Stage};
 use crate::hud::original::widgets::{self, Opened};
@@ -197,7 +196,7 @@ fn next_column(page: &OptionsPage, at: Rect) -> Option<f32> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
-    pages: Query<Entity, (With<Page>, Without<Drawn>)>,
+    pages: Query<(Entity, &Pending), Undrawn>,
     tab: Res<Tab>,
     options: Res<Options>,
     nickname: Res<Nickname>,
@@ -208,12 +207,10 @@ pub(super) fn draw(
     buttons: Query<(Entity, &Does)>,
     mut drawing: Drawing,
 ) {
-    let Ok(page) = pages.single() else {
+    let Ok((page, pending)) = pages.single() else {
         return;
     };
-    commands
-        .entity(page)
-        .insert((Drawn, DrawnBy(Hud::Original)));
+    commands.entity(page).insert(Drawn);
     drawing.draw(|kit| {
         let dialog = kit.game().options_dialog();
         let Some(dialog) = &*dialog else {
@@ -289,7 +286,14 @@ pub(super) fn draw(
                 continue;
             };
             draw_around(&mut commands, stage, &laid_out, row, &offered.2.0, kit);
-            draw_setting(&mut commands, stage, row, offered, &nickname.0, kit);
+            draw_setting(
+                &mut commands,
+                stage,
+                row,
+                offered,
+                pending.nickname(&nickname),
+                kit,
+            );
         }
     });
 }

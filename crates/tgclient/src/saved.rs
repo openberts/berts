@@ -805,8 +805,7 @@ fn keep(
     mut exits: MessageReader<AppExit>,
 ) {
     let at = time.elapsed_secs_f64();
-    // What's changed in the options is the player's choice only once
-    // they're left, as Cancel may put it back.
+    // What's chosen in the options takes effect as they're left.
     let open = !pages.is_empty();
     let chose = std::mem::replace(&mut *choosing, open);
     if before.is_none() || (!open && (now.changed() || chose)) {
