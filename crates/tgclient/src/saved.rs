@@ -800,11 +800,16 @@ fn keep(
     mut saved: ResMut<Saved>,
     mut before: Local<Option<Chosen>>,
     pages: Query<(), With<Page>>,
+    mut choosing: Local<bool>,
     time: Res<Time<Real>>,
     mut exits: MessageReader<AppExit>,
 ) {
     let at = time.elapsed_secs_f64();
-    if before.is_none() || now.changed() {
+    // What's changed in the options is the player's choice only once
+    // they're left, as Cancel may put it back.
+    let open = !pages.is_empty();
+    let chose = std::mem::replace(&mut *choosing, open);
+    if before.is_none() || (!open && (now.changed() || chose)) {
         let chosen = now.chosen();
         // As the game started, which isn't the player's choice.
         if let Some(was) = before.as_ref() {
@@ -812,7 +817,7 @@ fn keep(
             // The window's mode and size are chosen in the options; out of
             // them, it's the platform that changes them, e.g. to fit a size
             // too big for the screen.
-            if pages.is_empty() {
+            if !chose {
                 was.display = chosen.display;
                 was.resolution = chosen.resolution;
             }

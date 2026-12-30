@@ -294,12 +294,12 @@ struct Side(Option<usize>);
 struct Enemies(Option<tgdata::Id>);
 
 /// What the person playing goes by.
-#[derive(Resource, Clone, PartialEq)]
+#[derive(Resource, Clone, PartialEq, Debug)]
 pub(crate) struct Nickname(pub(crate) String);
 
 /// Whether the person playing has ever said what they go by, rather than
 /// going by the default.
-#[derive(Resource, Clone, Copy, PartialEq, Default)]
+#[derive(Resource, Clone, Copy, PartialEq, Default, Debug)]
 pub(crate) struct NicknameSet(pub(crate) bool);
 
 /// Whether the hotkeys for developing the game, and the driver's cheats,
@@ -791,6 +791,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(campaigns::Campaigns::of(&game))
         .insert_resource(Data(Arc::new(game)))
         .insert_resource(faces);
+    options::take_stock(app.world_mut());
     saved.apply(app.world_mut());
     // One given on the command line stands over the options kept.
     if let Some(on) = subtitles_given {

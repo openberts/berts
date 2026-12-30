@@ -10,7 +10,7 @@ use tgdata::options_dialog::{Drawn as Element, Used};
 use tgdata::widgets::{Bounds, Edge, Rect, ViewElement, Widget};
 
 use super::{
-    Caption, DrawnBy, Group, InList, Kind, Leaves, NicknameBox, Open, Options, Page, Pick, Setting,
+    Caption, Does, DrawnBy, Group, InList, Kind, NicknameBox, Open, Options, Page, Pick, Setting,
     Shows, Tab,
 };
 use crate::background::Background;
@@ -23,8 +23,6 @@ use crate::hud::original::laid::{self, Kit, Stage};
 use crate::hud::original::widgets::{self, Opened};
 use crate::ui::{Chosen, Hint};
 use crate::{Look, Nickname, Screen};
-
-const OK: &str = "OptionsButtonOK";
 
 /// How far apart rows are where there's only the one to go by.
 const PITCH: f32 = 44.0;
@@ -207,7 +205,7 @@ pub(super) fn draw(
     (background, look): (Option<Res<Background>>, Option<Res<Look>>),
     settings: Query<Offered>,
     tabs: Query<(Entity, &Shows)>,
-    leaves: Query<Entity, With<Leaves>>,
+    buttons: Query<(Entity, &Does)>,
     mut drawing: Drawing,
 ) {
     let Ok(page) = pages.single() else {
@@ -262,8 +260,11 @@ pub(super) fn draw(
             hint(&mut drawn, button, kit);
             drawn::draws(&mut drawn, control);
         }
-        if let (Some(ok), Ok(control)) = (dialog.0.child(OK), leaves.single()) {
-            let placed = (ok, within);
+        for (control, does) in &buttons {
+            let Some(button) = dialog.0.child(does.widget()) else {
+                continue;
+            };
+            let placed = (button, within);
             let mut drawn = laid::button(&mut commands, stage, placed, "", false, kit);
             drawn::draws(&mut drawn, control);
         }

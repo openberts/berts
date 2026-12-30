@@ -157,7 +157,7 @@ pub fn confirm<M>(
     screen: Screen,
     question: impl Into<String>,
     ok: impl IntoEntityObserver<M>,
-) {
+) -> Asked {
     let asked = ask(commands, screen, question);
     let ok = offer(commands, asked, words.ok.clone(), "confirm.ok", ok);
     accepts(commands, ok);
@@ -169,6 +169,7 @@ pub fn confirm<M>(
         nothing,
     );
     cancels(commands, cancel);
+    asked
 }
 
 /// Has the accept key press `answer`, as Enter presses a box's Ok.
