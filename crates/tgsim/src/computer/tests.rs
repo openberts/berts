@@ -5177,10 +5177,47 @@ fn an_attach_goal_leaves_its_company_on_the_goal_it_serves() {
     assert_eq!(goals.len(), 1);
     goals.push(fight(0, false, 1.0, &w));
     let chosen = super::choosing::choose(&p, &picture, goals);
-    let attach = Command::Attach { organization: 1 };
+    let attach = Command::AttachTo {
+        organization: 1,
+        hq: 50,
+    };
     assert!(chosen.orders.contains(&attach), "{:?}", chosen.orders);
     let serving = chosen.serving.get(&Member::Organization(1));
     assert_eq!(serving, Some(&Key::Defend(0)));
+}
+
+// computer-players#attach-goal
+#[test]
+fn a_company_attaches_to_the_first_headquarters_with_room_however_far() {
+    let mut w = testing::division();
+    // Nearer than the first.
+    testing::numbered_truck(&mut w, 70, 1, [26.0, 24.0]);
+    let order = |w: &World| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let goals = super::economy::goals(&mut planner(vec![mood()]), &picture);
+        let goal = goals.into_iter().find(|g| g.key == Key::Attach(1));
+        match goal.expect("an attach goal").work {
+            Work::Order(order) => order,
+            _ => panic!("not an order"),
+        }
+    };
+    let to = |hq| Command::AttachTo {
+        organization: 1,
+        hq,
+    };
+    assert_eq!(w.attaches_to(1), Some(70));
+    assert_eq!(order(&w), to(50));
+    w.apply(1, order(&w)).unwrap();
+    assert_eq!(w.organizations[1].hq, Some(50));
+    // The next, once the first is full.
+    w.organizations[1].hq = None;
+    for l in w.rules.logistics.values_mut() {
+        l.attachments = l.attachments.map(|_| 1);
+    }
+    let r = w.add_organization(&testing::raised_company(&mut w.clone(), 1));
+    w.organizations[r].hq = Some(50);
+    assert_eq!(order(&w), to(70));
 }
 
 /// The construct goal `p` makes of `w`, and what it's worth with each of
