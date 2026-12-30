@@ -23,8 +23,8 @@ impl SectionCodec for u32 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MiscData {
     pub used_names: Vec<UsedName>,
-    pub pre_cutscene_game_speed: f32,
-    pub active_weather: String,
+    pub resume_speed: f32,
+    pub weather: String,
     /// Set by the `effect_ui_script_listen` effect.
     pub ui_script_listens: Option<Vec<String>>,
     /// `Some(None)` where the world version has a counter but none is set.
@@ -76,8 +76,8 @@ impl SectionCodec for MiscData {
                         index: cur.u32()?,
                     })
                 })?,
-                pre_cutscene_game_speed: cur.f32()?,
-                active_weather: cur.string()?,
+                resume_speed: cur.f32()?,
+                weather: cur.string()?,
                 ui_script_listens: cur.optional(
                     world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION,
                     Cursor::strings,
@@ -98,8 +98,8 @@ impl SectionCodec for MiscData {
             w.u32(used.index);
             Ok(())
         })?;
-        w.f32(self.pre_cutscene_game_speed);
-        w.string(&self.active_weather)?;
+        w.f32(self.resume_speed);
+        w.string(&self.weather)?;
         w.optional(
             world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION,
             "ui_script_listens",
@@ -145,8 +145,8 @@ pub(super) mod tests {
                 name_list: "names_usa_soldier".into(),
                 index: 3,
             }],
-            pre_cutscene_game_speed: 1.0,
-            active_weather: "snow_light".into(),
+            resume_speed: 1.0,
+            weather: "snow_light".into(),
             ui_script_listens: (world_version >= MiscData::UI_SCRIPT_LISTENS_WORLD_VERSION)
                 .then(|| vec!["on_close".into()]),
             game_counter: (world_version >= MiscData::GAME_COUNTER_WORLD_VERSION).then_some(Some(
@@ -188,7 +188,7 @@ pub(super) mod tests {
         want.extend(string("snow"));
         want.extend([0; 4]);
         let misc = MiscData::parse(&want, Context::world(27, false)).unwrap();
-        assert_eq!(misc.active_weather, "snow");
+        assert_eq!(misc.weather, "snow");
         assert_eq!(misc.ui_script_listens, Some(vec![]));
         assert_eq!(misc.game_counter, None);
         assert_eq!(misc.to_bytes(Context::world(27, false)).unwrap(), want);

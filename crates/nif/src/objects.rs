@@ -139,7 +139,7 @@ pub struct SceneObject {
 }
 
 impl SceneObject {
-    /// Gamebryo's "app culled" flag: hidden unless shown by code.
+    /// Whether bit 0 of its flags is set, which hides it until something shows it.
     pub fn hidden(&self) -> bool {
         self.flags & 1 != 0
     }

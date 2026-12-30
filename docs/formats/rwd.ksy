@@ -106,7 +106,7 @@ types:
       - id: mod_name
         type: string
         doc: The archive's name as a mod. Empty in every shipped archive.
-      - id: source_check
+      - id: release_number
         type: u4
         if: version >= 2
         doc: |

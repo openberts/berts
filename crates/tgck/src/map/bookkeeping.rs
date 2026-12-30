@@ -51,8 +51,8 @@ impl SectionCodec for IdManager {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Updatables {
     pub count: u32,
-    pub delayed: [UpdateQueue; 2],
-    pub periodic: Option<[UpdateQueue; 3]>,
+    pub one_off: [UpdateQueue; 2],
+    pub repeating: Option<[UpdateQueue; 3]>,
 }
 
 /// An `update_queue` of `rmp.ksy`.
@@ -73,8 +73,8 @@ pub struct Update {
 impl Updatables {
     /// The first world version whose UPDATABLES the game reads.
     const MIN_WORLD_VERSION: u32 = 11;
-    /// The first world version with the periodic queues.
-    const PERIODIC_WORLD_VERSION: u32 = 22;
+    /// The first world version with the repeating queues.
+    const REPEATING_WORLD_VERSION: u32 = 22;
 
     fn check_world(world_version: u32) -> Result<u32> {
         check_version(
@@ -94,8 +94,8 @@ impl SectionCodec for Updatables {
         Cursor::whole_in(data, "UPDATABLES", ctx, |cur| {
             Ok(Updatables {
                 count: cur.u32()?,
-                delayed: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
-                periodic: cur.optional(world_version >= Self::PERIODIC_WORLD_VERSION, |cur| {
+                one_off: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
+                repeating: cur.optional(world_version >= Self::REPEATING_WORLD_VERSION, |cur| {
                     Ok([
                         UpdateQueue::parse(cur)?,
                         UpdateQueue::parse(cur)?,
@@ -110,11 +110,11 @@ impl SectionCodec for Updatables {
         let world_version = Self::check_world(ctx.world_version())?;
         let mut w = Writer::new_in(ctx);
         w.u32(self.count);
-        self.delayed.iter().try_for_each(|q| q.write(&mut w))?;
+        self.one_off.iter().try_for_each(|q| q.write(&mut w))?;
         w.optional(
-            world_version >= Self::PERIODIC_WORLD_VERSION,
-            "periodic",
-            self.periodic.as_ref(),
+            world_version >= Self::REPEATING_WORLD_VERSION,
+            "repeating",
+            self.repeating.as_ref(),
             |w, queues| queues.iter().try_for_each(|q| q.write(w)),
         )?;
         Ok(w.buf)
@@ -192,12 +192,12 @@ mod tests {
 
     #[test]
     fn round_trips_updatables() {
-        let periodic = Some([queue(1), queue(16), queue(80)]);
-        for (world_version, periodic) in [(21, None), (28, periodic)] {
+        let repeating = Some([queue(1), queue(16), queue(80)]);
+        for (world_version, repeating) in [(21, None), (28, repeating)] {
             let updatables = Updatables {
                 count: 97,
-                delayed: [queue(97), queue(80)],
-                periodic,
+                one_off: [queue(97), queue(80)],
+                repeating,
             };
             let bytes = updatables
                 .to_bytes(Context::world(world_version, false))
@@ -208,10 +208,10 @@ mod tests {
             );
             assert!(
                 updatables
-                    .to_bytes(if world_version < Updatables::PERIODIC_WORLD_VERSION {
-                        Context::world(Updatables::PERIODIC_WORLD_VERSION, false)
+                    .to_bytes(if world_version < Updatables::REPEATING_WORLD_VERSION {
+                        Context::world(Updatables::REPEATING_WORLD_VERSION, false)
                     } else {
-                        Context::world(Updatables::PERIODIC_WORLD_VERSION - 1, false)
+                        Context::world(Updatables::REPEATING_WORLD_VERSION - 1, false)
                     })
                     .is_err()
             );

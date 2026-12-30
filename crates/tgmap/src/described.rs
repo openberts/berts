@@ -13,9 +13,9 @@ use serde::Deserialize;
 use tgck::map::{
     self, Actor, AiMap, Detail, Element, Favorites, Head, HeightMap, IdManager, Kingdom,
     KingdomSetup, KingdomStats, Kingdoms, MapFile, MapHeader, MiscData, MountainHeightMap,
-    Objectives, Parameter, Placement, Relation, RestrictionGroups, ShoreMesh, State, Sun, Terrain,
-    Thing, Tile, Totals, Trailer, Trigger, Triggers, Updatable, Updatables, UpdateQueue, Value,
-    World, WorldCreator, WorldParameters, WorldRules,
+    Objectives, Parameter, Placement, Relation, RestrictionGroups, ShoreMesh, SideSetup, State,
+    Sun, Terrain, Thing, Tile, Totals, Trailer, Trigger, Triggers, Updatable, Updatables,
+    UpdateQueue, Value, World, WorldCreator, WorldRules,
 };
 
 /// What a map is made of, in world units: two to a tile.
@@ -149,7 +149,7 @@ const START_LOCATION: &str = "start_loc";
 const VIEW_FACING: [f32; 3] = [0.707, -0.707, 0.839];
 /// The `mi_compare` of "at least".
 const AT_LEAST: u32 = 3;
-/// How many slots each queue of updates has: two delayed ones, then those
+/// How many slots each queue of updates has: two one-off ones, then those
 /// that run every tick, every 16 and every 80.
 const QUEUE_SLOTS: [usize; 5] = [1, 1, 1, 16, 80];
 
@@ -163,7 +163,7 @@ impl Description {
         if self.sides.len() < 2 {
             return Err("a map needs two sides to fight".into());
         }
-        let parameters = self.parameters();
+        let sides = self.sides();
         let rules = WorldRules {
             map_type: 0,
             game_type: "NORMAL".into(),
@@ -180,9 +180,9 @@ impl Description {
             header: MapHeader {
                 version: HEADER_VERSION,
                 rules: rules.clone(),
-                parameters: parameters.clone(),
+                sides: sides.clone(),
                 header_version: HEADER_VERSION,
-                checksum: 0,
+                file_check: 0,
                 name: "map_name".into(),
                 name_text: None,
                 description: "map_description".into(),
@@ -201,7 +201,7 @@ impl Description {
                 players: Vec::new(),
                 creator: WorldCreator {
                     rules: rules.clone(),
-                    parameters,
+                    sides,
                     size: [size; 2],
                     biome: self.biome.clone(),
                     weather: String::new(),
@@ -210,11 +210,11 @@ impl Description {
             },
             data_version: 0,
             world: World {
-                game_time_per_tick: TICK,
-                next_player_id: first,
-                next_camera_id: Some(0),
-                next_area_id: Some(0),
-                map_status: Some(2),
+                tick_seconds: TICK,
+                next_player: first,
+                next_camera_number: Some(0),
+                next_area_number: Some(0),
+                verification: Some(2),
                 ..World::empty(WORLD_VERSION)
             },
             rules,
@@ -244,8 +244,8 @@ impl Description {
             sun: self.sun(),
             updatables: Updatables {
                 count: 0,
-                delayed: [queue(QUEUE_SLOTS[0]), queue(QUEUE_SLOTS[1])],
-                periodic: Some([
+                one_off: [queue(QUEUE_SLOTS[0]), queue(QUEUE_SLOTS[1])],
+                repeating: Some([
                     queue(QUEUE_SLOTS[2]),
                     queue(QUEUE_SLOTS[3]),
                     queue(QUEUE_SLOTS[4]),
@@ -253,8 +253,8 @@ impl Description {
             },
             misc_data: MiscData {
                 used_names: Vec::new(),
-                pre_cutscene_game_speed: 1.0,
-                active_weather: String::new(),
+                resume_speed: 1.0,
+                weather: String::new(),
                 ui_script_listens: Some(Vec::new()),
                 game_counter: Some(None),
             },
@@ -266,7 +266,7 @@ impl Description {
     }
 
     /// The sides as the lobby offers them.
-    fn parameters(&self) -> WorldParameters {
+    fn sides(&self) -> SideSetup {
         let kingdoms = (self.sides.iter())
             .map(|side| KingdomSetup {
                 name: side.name.clone(),
@@ -284,14 +284,14 @@ impl Description {
                 team: String::new(),
                 objectives: Vec::new(),
                 technologies: Vec::new(),
-                merge_into: String::new(),
+                joins: String::new(),
                 actors: Vec::new(),
                 removed: false,
                 ai_controlled: false,
                 resources: Some(Vec::new()),
             })
             .collect();
-        WorldParameters {
+        SideSetup {
             version: PARAMETERS_VERSION,
             teams: Vec::new(),
             kingdoms,
@@ -333,7 +333,7 @@ impl Description {
                     nation: side.nation.clone(),
                     objectives: Vec::new(),
                     outcome: 0,
-                    start_technologies: Some(Vec::new()),
+                    opening_technologies: Some(Vec::new()),
                     properties: Vec::new(),
                     required: true,
                     playable: side.playable,
@@ -358,7 +358,7 @@ impl Description {
                     default_victory_condition: Some(false),
                     resigned: Some(false),
                     city_ratio_victory: Some(false),
-                    bonus_stockpile: Some(Vec::new()),
+                    extra_stockpile: Some(Vec::new()),
                 })
             })
             .collect();
