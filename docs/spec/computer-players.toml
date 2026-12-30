@@ -794,7 +794,7 @@ checked = ["k2"]
 text = '''
 The company's slots are then filled one after another in its layout's order ([companies](companies.toml)), the captain's last in stock layouts. A locked slot is passed over, and one choice fills all of a slot's places. The captain's slot is open too, and a hero the settlement offers is a candidate for it beside the ordinary captains, so a company can be recruited with a hero leading it.
 
-The candidates are the units the chosen settlement offers that fit the slot. Each is valued as a candidate by itself, by the same sum as the company ([recruit-choice](#recruit-choice)): a single one of it, whatever the slot's number, with its own `[ActorPriority]`, income penalty and random amount; then + the [preferences](#recruit-preference). The best takes the slot if it's above `[Recruiting]` `empty_slot_value` (0) + the `[CompanyTemplate]`'s priority for that slot, if one leaves it open. With none good enough the slot stays empty, unless it's `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.
+The candidates are the units the chosen settlement offers that fit the slot. Each is valued as a candidate by itself, by the same sum as the company ([recruit-choice](#recruit-choice)): a single one of it, whatever the slot's number, with its own `[ActorPriority]`, income penalty and random amount, and with the [preferences](#recruit-preference) added to its worth at the start. So the preferences count in whether it's above 0, which the excess bonus and random amount need, and are scaled by what's been learnt of the kind. The best takes the slot if it's above `[Recruiting]` `empty_slot_value` (0) + the `[CompanyTemplate]`'s priority for that slot, if one leaves it open. With none good enough the slot stays empty, unless it's `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.
 
 Earlier choices count in later ones only through the preferences.
 '''
@@ -1551,10 +1551,11 @@ tags = ["code", "data"]
 text = '''
 At each planning think, once templates are given out, a settlement needs room for the first item its template lacks when it has as many structures as its level allows and neither the centre nor any structure in it can be upgraded, in one step or several, into that item. Two of that item's values then count:
 - `upgrade_settlement_priority` is added once to each of the centre's upgrades, whatever other items are missing;
-- `destroy_mismatch_priority` is added to the destroy goal ([destroy-priority](#destroy-priority)) of every structure that can be sold or razed and is neither in the template's list nor upgradable into something that is, unless the centre is being upgraded. All get the same, so the goal's other terms settle which one goes.
+- `destroy_mismatch_priority` is added to the destroy goal ([destroy-priority](#destroy-priority)) of everything in the settlement that can be sold or razed and is neither in the template's list nor upgradable into something that is, the centre itself included, unless the centre is being upgraded. All get the same, so the goal's other terms settle which one goes.
 
 Stock templates leave the first unset and set the second to 0, so neither does anything in stock play: a centre is upgraded only for its worth, `[ActorPriority]`, excess bonus and flares, and nothing is cleared to make room.
 '''
+quirk = '''The centre was surely not meant to be cleared: razing it to make room loses the settlement.'''
 
 [[topic.rule]]
 id = "room-made-once"
@@ -1689,7 +1690,7 @@ text = '''Every thing of its side has a destroy goal; it counts only for a thing
 [[topic.rule]]
 id = "destroy-priority"
 tags = ["code"]
-text = '''Priority = `base_priority` (−300) + a random amount from 0 to `fuzzy_factor` (100), drawn every think, + the economic term (with the sale term when it applies) + the denial term + in Kohan II, what the settlement's template adds to clear a structure out ([settlement-needs-room](#settlement-needs-room)).'''
+text = '''Priority = `base_priority` (−300) + a random amount from 0 to `fuzzy_factor` (100), drawn every think, + the economic term (with the sale term when it applies) + the denial term + in Kohan II, what the settlement's template adds to make room ([settlement-needs-room](#settlement-needs-room)).'''
 
 [[topic.rule]]
 id = "economy-in-trouble"
