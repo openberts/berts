@@ -1652,7 +1652,7 @@ fn fighting_with(world: &World, piece: Piece) -> Vec<Piece> {
 pub(super) fn engaging(world: &World, piece: Piece) -> Vec<Piece> {
     let mut out = Vec::new();
     for (e, o) in world.organizations.iter().enumerate() {
-        if o.engaged.contains(&piece) && picture::present(world, e) {
+        if o.engaged.contains(&piece) && !world.destroyed(e) {
             out.push(Piece::Organization(e));
         }
     }

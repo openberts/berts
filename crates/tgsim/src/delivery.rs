@@ -1422,7 +1422,7 @@ crate::hash::digest!(Descent {
 });
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tgdata::{Fall, Id};
 
     use crate::testing::*;
@@ -1430,7 +1430,7 @@ mod tests {
 
     /// [`headquarters`], which can also have a [`raised_company`] flown
     /// in by a plane like the game's, taking a second to send for it.
-    fn airfield() -> World {
+    pub(crate) fn airfield() -> World {
         let mut w = headquarters();
         let mut company = raised_company(&mut w, 1);
         // Three abreast, led by the last one out on the right.

@@ -568,19 +568,14 @@ pub(super) fn morale_share(world: &World, r: usize) -> f32 {
 }
 
 /// Whether the organization at `r` counts in its own right, towards its
-/// side's strength and as a thing to fight: on the map, arrived and not
-/// destroyed, whether or not computer control is on for it. One unpacked
-/// counts as its building does, the building now its member. One out of a
-/// base's stock counts with that
-/// (`computer-players#stock-counted-with-home`).
+/// side's strength and as a thing to fight: on the map and not destroyed,
+/// whether or not computer control is on for it. One being delivered counts
+/// from when it appears, by those of it down or coming down so far
+/// (`computer-players#counted-as-wholes`). One unpacked counts as its
+/// building does, the building now its member. One out of a base's stock
+/// counts with that (`computer-players#stock-counted-with-home`).
 pub(super) fn counted(world: &World, r: usize) -> bool {
-    present(world, r) && !world.out_of_stock(r)
-}
-
-/// Whether the organization at `r` is on the map: arrived and not
-/// destroyed.
-pub(super) fn present(world: &World, r: usize) -> bool {
-    !world.organizations[r].arriving && !world.destroyed(r)
+    !world.destroyed(r) && !world.out_of_stock(r)
 }
 
 /// Whether `player`'s computer player has the organization at `r` to
@@ -715,7 +710,7 @@ mod tests {
         w.apply(1, strike).unwrap();
         let out = w.units[w.sorties[0].plane.unwrap()].organization;
         w.organizations[out].engaged = vec![house];
-        assert!(!super::counted(&w, out) && super::present(&w, out));
+        assert!(!super::counted(&w, out) && !w.destroyed(out));
         assert!(crate::computer::fighting::engaging(&w, house).contains(&Piece::Organization(out)));
     }
 
