@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
@@ -22,9 +22,6 @@ pub(crate) mod game_menu;
 
 /// The most characters the name box takes.
 const LONGEST: usize = 64;
-
-/// How soon a second click on a save counts as a double-click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// The extension of a skirmish's or any single map's saves
 /// ([saved-games#save-folders]).
@@ -642,7 +639,7 @@ fn click_entry(
     mut dialog: ResMut<Dialog>,
     mut fields: Query<&mut Field>,
     time: Res<Time<Real>>,
-    mut last: Local<Option<(usize, Duration)>>,
+    mut last: Local<ui::LastClick<usize>>,
 ) {
     let Ok(SaveEntry(i)) = entries.get(activate.entity) else {
         return;
@@ -650,9 +647,7 @@ fn click_entry(
     let Some(save) = dialog.saves.get(*i) else {
         return;
     };
-    let now = time.elapsed();
-    let again = last.is_some_and(|(at, when)| at == *i && now - when <= DOUBLE_CLICK);
-    *last = Some((*i, now));
+    let again = last.again(*i, time.elapsed());
     let text = match dialog.purpose {
         Purpose::Load(_) => save.name.clone(),
         Purpose::Save(_) => save.header.title.clone(),
@@ -1138,6 +1133,8 @@ fn finish_save(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn header(campaign: Option<&str>, mission: Option<usize>, kind: u32) -> SaveHeader {

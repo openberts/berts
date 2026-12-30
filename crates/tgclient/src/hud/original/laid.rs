@@ -16,8 +16,10 @@ use tgrender::textures;
 use super::Pictures;
 use super::lettering::{LayoutScale, Letters, PLAIN};
 use crate::Screen;
+use crate::hud::Hud;
 
-/// The least a row of a list is.
+/// The least a row of a list is, and how tall a list box's rows are unless
+/// its layout says.
 pub(crate) const ROW: f32 = 20.0;
 
 const ITEMS: &str = "ItemPanel";
@@ -32,6 +34,7 @@ impl Plugin for LaidPlugin {
         let screens = [
             Screen::MainMenu,
             Screen::Options,
+            Screen::Campaign,
             Screen::Debriefing,
             Screen::Score,
         ];
@@ -51,6 +54,15 @@ impl Plugin for LaidPlugin {
                 .run_if(any_with_component::<Stage>),
         )
         .add_systems(
+            PostUpdate,
+            super::file_dialog::draw_over_menu
+                .before(crate::saves::Draw)
+                .before(fit_stage)
+                .run_if(on_one)
+                .run_if(resource_exists_and_equals(Hud::Original))
+                .run_if(resource_exists::<crate::saves::Dialog>),
+        )
+        .add_systems(
             Update,
             (
                 show_buttons,
@@ -59,8 +71,11 @@ impl Plugin for LaidPlugin {
                 let_go,
                 super::widgets::slide,
                 super::widgets::light,
+                super::file_dialog::fill_preview
+                    .run_if(resource_exists_and_changed::<crate::saves::Dialog>),
             )
                 .after(crate::options::Draw)
+                .after(crate::campaigns::Draw)
                 .run_if(on_one)
                 .run_if(resource_exists::<LayoutScale>),
         );
@@ -130,6 +145,8 @@ pub(crate) struct Scrolled {
 #[derive(Component)]
 pub(crate) struct Rows {
     shown: usize,
+    /// How tall a row is, in the layouts' pixels.
+    tall: f32,
     content: Entity,
     /// The first row it shows.
     first: f32,
@@ -139,6 +156,15 @@ pub(crate) struct Rows {
     /// How tall a row was when it last settled, in the interface's
     /// pixels.
     row: f32,
+}
+
+/// How a list box is to show its rows: how many at once, how tall each is
+/// in the layouts' pixels, and which is the first shown.
+#[derive(Clone, Copy)]
+pub(crate) struct Listed {
+    pub shown: usize,
+    pub tall: f32,
+    pub first: usize,
 }
 
 /// A scroll bar's arrow, stepping its box on through the items of
@@ -353,6 +379,23 @@ pub(crate) fn lettered(
     (holder, text)
 }
 
+/// A label's `words` on one line `at` its place, cut off where that ends.
+pub(crate) fn one_line(
+    commands: &mut Commands,
+    parent: Entity,
+    at: Rect,
+    part: &ViewElement,
+    words: &str,
+    kit: &mut Kit,
+) {
+    let laid = Laid::over(at, Vec2::ZERO);
+    let (holder, text) = lettered(commands, parent, laid, part, words.to_string(), kit);
+    (commands.entity(holder).entry::<Node>())
+        .and_modify(|mut node| node.overflow = Overflow::clip_x());
+    (commands.entity(text).entry::<TextLayout>())
+        .and_modify(|mut layout| layout.linebreak = LineBreak::NoWrap);
+}
+
 /// The colours a label's words are drawn in normally and while what they're
 /// on is disabled.
 fn colours(part: &ViewElement) -> Words {
@@ -396,22 +439,8 @@ fn looks_in(
             ..element.clone()
         });
     }
-    let picture = match element.kind.as_deref() {
-        Some("DECAL_TILED_DIRECTIONAL") => stripped(at, element, kit.pictures),
-        _ => (element.texture.as_deref())
-            .and_then(|t| kit.pictures.sized(t))
-            .map(|(image, _)| (image, at)),
-    };
-    if let Some((image, placed)) = picture {
-        commands.spawn((
-            Laid::over(placed, Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-            Look(holds.clone()),
-            Visibility::Hidden,
-            Pickable::IGNORE,
-            ChildOf(button),
-        ));
+    if let Some((image, placed)) = picture(element, at, kit.pictures) {
+        look(commands, button, image, placed, holds.clone());
     } else if element.kind.as_deref() == Some("LABEL")
         && let Some(text) = &element.text
     {
@@ -425,6 +454,42 @@ fn looks_in(
     for child in &element.children {
         looks_in(commands, button, child, at, &holds, said, kit);
     }
+}
+
+/// The picture `element` draws `at` its place, a strip's put together, and
+/// where that goes.
+pub(super) fn picture(
+    element: &ViewElement,
+    at: Rect,
+    pictures: &mut Pictures,
+) -> Option<(Handle<Image>, Rect)> {
+    match element.kind.as_deref() {
+        Some("DECAL_TILED_DIRECTIONAL") => stripped(at, element, pictures),
+        _ => {
+            let (image, _) = pictures.sized(element.texture.as_deref()?)?;
+            Some((image, at))
+        }
+    }
+}
+
+/// Draws `image` over `at` in `button` while the states `button` is in are
+/// those all of `holds` are for.
+pub(super) fn look(
+    commands: &mut Commands,
+    button: Entity,
+    image: Handle<Image>,
+    at: Rect,
+    holds: Vec<ViewElement>,
+) {
+    commands.spawn((
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+        Look(holds),
+        Visibility::Hidden,
+        Pickable::IGNORE,
+        ChildOf(button),
+    ));
 }
 
 /// A row of a list: an icon and words beside it, each placed in a row
@@ -542,9 +607,7 @@ pub(crate) fn tiled(
     ));
 }
 
-/// Draws a strip running across `at`: half its ends' picture at either
-/// end and its centre's repeated between, at the pictures' own height,
-/// halfway down `at`.
+/// Draws a strip over `at`, as [`stripped`] puts it together.
 fn strip(
     commands: &mut Commands,
     parent: Entity,
@@ -564,10 +627,10 @@ fn strip(
     ));
 }
 
-/// A horizontal strip's picture, its ends either side of its centre
-/// repeated, as wide as `at` and as tall as its ends, and where it goes:
-/// across `at`, centred down it, or all the way down it if its ends are a
-/// texel tall, as the grey behind the main menu's buttons is.
+/// A strip's picture, half its ends' either side of its centre repeated, as
+/// long as `at` the way it runs and as thick as its ends, and where it goes:
+/// centred over `at` the other way, or filling it if its ends are a texel
+/// thick, as the grey behind the main menu's buttons is.
 pub(crate) fn stripped(
     at: Rect,
     element: &ViewElement,
@@ -575,33 +638,60 @@ pub(crate) fn stripped(
 ) -> Option<(Handle<Image>, Rect)> {
     let ends = element.fields.image("ends_texture")?;
     let centre = element.fields.image("center_texture")?;
-    if !element.across() {
-        return None;
-    }
     let (ends, centre) = (pixels(pictures, &ends)?, pixels(pictures, &centre)?);
-    let (w, h) = (at.width().round() as u32, ends.size.y);
-    let half = (ends.size.x / 2).min(w / 2);
-    let mut data = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let pixel = match x {
-                x if x < half => ends.at(x, y),
-                x if x >= w - half => ends.at(ends.size.x - (w - x), y),
-                x => centre.at(x - half, y),
+    let across = element.across();
+    let (size, data) = join(at, across, &ends, &centre);
+    let thick = Vec2::new(size.x as f32, size.y as f32);
+    let placed = match across {
+        true if size.y > 1 => {
+            let top = at.top + (at.height() - thick.y) / 2.0;
+            Rect {
+                top,
+                bottom: top + thick.y,
+                ..at
+            }
+        }
+        false if size.x > 1 => {
+            let left = at.left + (at.width() - thick.x) / 2.0;
+            Rect {
+                left,
+                right: left + thick.x,
+                ..at
+            }
+        }
+        _ => at,
+    };
+    Some((pictures.images.add(image(size, data)), placed))
+}
+
+/// A strip's size and pixels, running `across` or down the length of `at`.
+fn join(at: Rect, across: bool, ends: &Pixels, centre: &Pixels) -> (UVec2, Vec<u8>) {
+    let size = match across {
+        true => UVec2::new(at.width().round() as u32, ends.size.y),
+        false => UVec2::new(ends.size.x, at.height().round() as u32),
+    };
+    // Along the way it runs.
+    let (long, end) = match across {
+        true => (size.x, ends.size.x),
+        false => (size.y, ends.size.y),
+    };
+    let half = (end / 2).min(long / 2);
+    let mut data = Vec::with_capacity((size.x * size.y * 4) as usize);
+    for y in 0..size.y {
+        for x in 0..size.x {
+            let (along, over) = if across { (x, y) } else { (y, x) };
+            let (from, along) = match along {
+                i if i < half => (ends, i),
+                i if i >= long - half => (ends, end - (long - i)),
+                i => (centre, i - half),
             };
-            data.extend_from_slice(pixel);
+            data.extend_from_slice(match across {
+                true => from.at(along, over),
+                false => from.at(over, along),
+            });
         }
     }
-    let top = at.top + (at.height() - h as f32) / 2.0;
-    let placed = match h {
-        1 => at,
-        _ => Rect {
-            top,
-            bottom: top + h as f32,
-            ..at
-        },
-    };
-    Some((pictures.images.add(image(UVec2::new(w, h), data)), placed))
+    (size, data)
 }
 
 /// A picture's size and pixels, four bytes each.
@@ -708,15 +798,14 @@ pub(crate) fn scroll_bar(widget: &Widget) -> Option<&Widget> {
 }
 
 /// A scrolling box over `items_at`, and the scroll bar `bar` at its
-/// place, hidden until what's in the box is taller than it: a list box
-/// showing `rows` of its [`ROW`]s, if given. Gives the column its items
-/// go in.
+/// place, hidden until what's in the box is taller than it: a list box, if
+/// `rows` is given. Gives the column its items go in.
 pub(crate) fn scroller(
     commands: &mut Commands,
     stage: Entity,
     items_at: Rect,
     bar: Option<(&Widget, Rect)>,
-    rows: Option<usize>,
+    rows: Option<Listed>,
     pictures: &mut Pictures,
 ) -> Entity {
     let (bar, bar_at) = (bar.map(|b| b.0), bar.map(|b| b.1));
@@ -753,13 +842,22 @@ pub(crate) fn scroller(
             ChildOf(area),
         ))
         .id();
-    if let Some(shown) = rows {
+    if let Some(list) = rows {
+        let first = list.first as f32;
         commands.entity(area).insert(Rows {
-            shown,
+            shown: list.shown,
+            tall: list.tall,
             content,
-            first: 0.0,
+            first,
             carry: 0.0,
             row: 0.0,
+        });
+        // Scrolled from the first it's drawn, ahead of `whole_rows`.
+        commands.queue(move |world: &mut World| {
+            let scale = world.get_resource::<LayoutScale>().map_or(1.0, |s| s.0);
+            if let Some(mut at) = world.get_mut::<ScrollPosition>(area) {
+                at.y = first * list.tall * scale;
+            }
         });
     }
     let mut grip = Entity::PLACEHOLDER;
@@ -1061,7 +1159,7 @@ fn drag(
     grips: Query<&Grip>,
     scale: Res<LayoutScale>,
     ui: Res<UiScale>,
-    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode, Has<Rows>)>,
+    mut areas: Query<(&Scrolled, &mut ScrollPosition, &ComputedNode, Option<&Rows>)>,
 ) {
     drag.propagate(false);
     if drag.button != PointerButton::Primary || ui.0 <= 0.0 {
@@ -1076,8 +1174,8 @@ fn drag(
         let travel = (bottom - top) * scale.0;
         let to = dragged(from, drag.distance.y / ui.0, travel, end);
         // A list box's grip goes from row to row.
-        let row = ROW * scale.0;
-        at.y = match rows && row > 0.0 {
+        let row = rows.map_or(0.0, |rows| rows.tall * scale.0);
+        at.y = match row > 0.0 {
             true => (to / row).round() * row,
             false => to,
         };
@@ -1107,7 +1205,7 @@ fn page(
         let inverse = node.inverse_scale_factor();
         // A list box's page is the rows it shows.
         let page = rows.map_or(node.size().y * inverse, |rows| {
-            rows.shown as f32 * ROW * scale.0
+            rows.shown as f32 * rows.tall * scale.0
         });
         let end = (node.content_size().y - node.size().y).max(0.0) * inverse;
         let [top, bottom] = scrolled.travel;
@@ -1445,11 +1543,12 @@ pub(crate) fn whole_rows(
     mut lists: Query<(&mut Rows, &mut ScrollPosition, &ComputedNode)>,
     holders: Query<&Children>,
 ) {
-    let row = ROW * scale.0;
-    if row <= 0.0 {
-        return;
-    }
     for (mut rows, mut at, node) in &mut lists {
+        let row = rows.tall * scale.0;
+        // Nor before it's been laid out, when it seems to hold nothing.
+        if row <= 0.0 || node.size().y <= 0.0 {
+            continue;
+        }
         let count = holders.get(rows.content).map_or(0, |c| c.len());
         // No further than layout draws it either, where the box is taller
         // than the rows it says it shows.
@@ -1520,6 +1619,34 @@ pub(crate) fn show_bars(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Its ends' halves come at either end and its centre's repeated
+    /// between, whichever way it runs.
+    #[test]
+    fn a_strip_runs_across_or_down() {
+        let row = |of: &[u8]| of.iter().flat_map(|&v| [v; 4]).collect::<Vec<u8>>();
+        let at = |width, height| Rect {
+            left: 0.0,
+            top: 0.0,
+            right: width,
+            bottom: height,
+        };
+        let of = |size, data: &[u8]| Pixels {
+            size,
+            data: row(data),
+        };
+        let expected = row(&[1, 3, 4, 3, 2]);
+        let (ends, centre) = (UVec2::new(2, 1), UVec2::new(2, 1));
+        let across = join(at(5.0, 9.0), true, &of(ends, &[1, 2]), &of(centre, &[3, 4]));
+        assert_eq!(across, (UVec2::new(5, 1), expected.clone()));
+        let down = join(
+            at(9.0, 5.0),
+            false,
+            &of(ends.yx(), &[1, 2]),
+            &of(centre.yx(), &[3, 4]),
+        );
+        assert_eq!(down, (UVec2::new(1, 5), expected));
+    }
 
     #[test]
     fn a_held_buttons_words_keep_to_every_side_its_layout_gives() {
@@ -1729,6 +1856,7 @@ mod tests {
         }
         let rows = Rows {
             shown: 15,
+            tall: 20.0,
             content,
             first: 0.0,
             carry: 0.0,

@@ -44,10 +44,59 @@ checked = ["aa", "k2"]
 text = '''Down the left, a button for each campaign: its name, and its `complete_texture` once every mission in it is complete, its `incomplete_texture` until then (Kohan II's campaigns name the same picture for both). The campaign last chosen is selected on arrival; the first time, the first campaign (the Tutorial in both games). The choice is kept as the campaign's id in the user preferences file, `User/Preferences.rup` in the user folder, which the game writes when it exits.'''
 
 [[topic.rule]]
+id = "campaign-button-places"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The buttons are stacked from the top left of `CampaignButtonsViewport` with no gap between them, each as big as `CampaignButton`'s `[View]`: 257 by 129 in AA, so at 28 across and 88, 217 and 346 down; 470 by 214 in Kohan II, so at 21 across and 52 and 266 down. The viewport's scroll bar, in its last 20 units, shows only when the buttons together are taller than the viewport, which the stock campaigns' never are (AA's three come to exactly its 387).'''
+
+[[topic.rule]]
+id = "campaign-button-contents"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+`CampaignButtonDecalLabel` lies over the whole button: its own `[View]` isn't used, so its `Decal` (the picture) and `Label` (the name) are placed from the button's top left. Both names are white, in the `medium` font.
+
+| Within the button | AA | Kohan II |
+|---|---|---|
+| Picture (left, top, width, height) | 32, 42, 192, 34 | 60, 63, 88, 88 |
+| Name | centred across the button, its line starting 20 down | left-justified from 236, 100, cut off at the button's right edge |
+
+The picture is stretched to its area whatever its own size: AA's are 194 wide and 34 to 38 tall, Kohan II's are the area's size already.
+'''
+
+[[topic.rule]]
+id = "campaign-button-states"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+A campaign is chosen as the left button goes down on it, not on release, so a button is never seen held but not yet selected, and Kohan II's `CampaignButtonPressed` never shows.
+- AA draws `CampaignButtonUnselected`, `CampaignButtonFocused` under the pointer, `CampaignButtonSelected`, and `CampaignButtonSelectedFocused` when selected and under the pointer. The name and picture never move.
+- Kohan II draws `CampaignButtonUnfocused`, `CampaignButtonFocused` under the pointer, and `CampaignButtonSelected` whether the pointer is on it or not. The name and picture sit 4 right and 4 down for as long as the campaign is selected, not only while the button is held.
+'''
+
+[[topic.rule]]
 id = "mission-list"
 tags = ["code"]
 checked = ["aa", "k2"]
 text = '''In the middle, the selected campaign's missions, by `name`, in order. Only missions that have been opened are listed: a fresh campaign shows just its first mission, and the list grows by one each time the newest is completed (see Progress). A row is the name alone: no description, objectives or picture shows anywhere on the screen.'''
+
+[[topic.rule]]
+id = "mission-list-look"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+The missions are in a [list box](interface.toml#list-boxes), `MissionListbox`, whose height the layout fixes, so its `num_visible_items` (26 in AA, 23 in Kohan II) isn't how many show.
+
+| | AA | Kohan II |
+|---|---|---|
+| List (left, top, width, height) | 329, 82, 622, 520 | 553, 124, 410, 347 |
+| First row's top | 92 | 134 |
+| Rows of 20 that fit | 25 | 16 |
+| Names' left | 347 | 571 |
+| Marks, from left to right | 337 to 926 | 561 to 938 |
+
+Names are in the `medium` font, left-justified, each starting at its row's top. A name keeps its [colour](#mission-name-colour) selected or not. The scroll bar takes the list's last 20 units, and shows once more missions are open than fit: never in AA, whose longest campaigns have 16 missions, and from the 17th of Kings of War's 30.
+'''
 
 [[topic.rule]]
 id = "mission-name-colour"
@@ -57,33 +106,34 @@ text = '''A mission's name is drawn in the campaign's `complete_color` once it's
 
 [[topic.rule]]
 id = "mission-selection"
-tags = ["code"]
+tags = ["code", "game"]
 checked = ["aa", "k2"]
-text = '''On arrival and on choosing a campaign, the first open mission that isn't complete is selected. When every mission is complete nothing is selected and there's no Play button until the player picks one.'''
+text = '''On arrival and on choosing a campaign, the first open mission that isn't complete is selected. When every mission is complete nothing is selected and there's no Play button until the player picks one: its place is left empty. The list then scrolls as [any list box's does](interface.toml#list-box-scroll-to-selected) to bring the selected mission into view.'''
 
 [[topic.rule]]
 id = "difficulty-dropdown"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 checked = ["aa", "k2"]
-text = '''Beneath the list, a Difficulty dropdown of the game's difficulty levels ([below](#campaign-difficulty)).'''
+text = '''Beneath the list, a Difficulty dropdown of the game's difficulty levels ([below](#campaign-difficulty)): AA's at 804, 624, 159 by 20, Kohan II's at 716, 483, 119 by 20. It looks and opens as [every dropdown](interface.toml#dropdowns) does, AA's list opening over the Back button. AA's layout asks for 171, but the panel it's in is wider than the mission panel around that, and is [cut](interface.toml#cut-to-parent) at the mission panel's right edge, 963: the arrow and the list end there.'''
 
 [[topic.rule]]
 id = "play-replay"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 checked = ["aa", "k2"]
-text = '''Buttons: Play, Load, Back (along the bottom in AA, down the lower right in Kohan II). There are two Play buttons in the same place, one for a mission not yet complete (play on) and one for a complete one (replay); AA labels both "Play", Kohan II the second "Replay". They differ only in what follows a video or a cutscene (below). Enter plays the selected mission either way, without the [question about another campaign](#dependent-campaign-ids), and Esc is Back.'''
+text = '''Buttons: Play, Load, Back (along the bottom in AA, down the lower right in Kohan II). There are two Play buttons in the same place, one for a mission not yet complete (play on) and one for a complete one (replay); AA labels both "Play", Kohan II the second "Replay". They differ only in what follows a video or a cutscene (below). With no mission selected neither shows. All are the menus' own buttons, `MenuPushButtonWidget`, as on the main menu. Enter plays the selected mission either way, without the [question about another campaign](#dependent-campaign-ids), and Esc is Back. Double-clicking a mission does what clicking Play does, that question included.'''
 
 [[topic.rule]]
 id = "dependent-campaign-ids"
 tags = ["code", "data"]
 only = ["aa"]
 checked = ["aa", "k2"]
-text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Yes plays and turns the warning off for good: the setting `UICampaignConfirmDependentCampaign` (on by default, `UVars.tgi`) is switched off and kept in the user settings file, `User/UVars.tgi` in the user folder, written when the game exits (`flag UICampaignConfirmDependentCampaign = false`). No stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started. Kohan II's campaigns name no other, so it never asks.'''
+text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Ok plays and turns the warning off for good: the setting `UICampaignConfirmDependentCampaign` (on by default, `UVars.tgi`) is switched off and kept in the user settings file, `User/UVars.tgi` in the user folder, written when the game exits (`flag UICampaignConfirmDependentCampaign = false`). Cancel stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started. Kohan II's campaigns name no other, so it never asks.'''
 
 [[topic.rule]]
 id = "load-and-back"
-tags = ["code", "data"]
-text = '''Load opens the saved-game list for campaign saves (below). Back returns to the single-player menu.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Load opens the saved-game list for campaign saves ([dialog](file-dialogs.toml)), with the campaign screen still drawn behind it. Back returns to the single-player menu.'''
 
 [[topic]]
 title = "Progress"

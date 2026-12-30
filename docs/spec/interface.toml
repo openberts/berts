@@ -17,6 +17,17 @@ tags = ["game", "data"]
 text = '''A widget's `L`, `T`, `R` and `B` are measured within its parent's bounds: a plain number from the parent's left or top edge, `Nr` and `Nb` that far in from its right or bottom edge, `N%` that fraction of its width or height, and `+N` for `R` or `B` that far past `L` or `T`.'''
 
 [[topic.rule]]
+id = "cut-to-parent"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''A widget never reaches outside its parent: whatever its layout puts past any of the parent's four edges is cut off, and a widget wholly outside doesn't show. The cut area is then the widget's area for everything in it, so its children's edges, `Nr`, `Nb` and `N%` included, are measured from the cut edges, and they're cut to them in turn. (`+N` still counts from the widget's own `L` or `T`, before any cut.) Text is the exception: when the top or left of what it's in is cut, as when an item is scrolled partly out of its box, its lines stay where they'd have been uncut, and only what falls outside is lost. It holds for every kind of widget and for the parts of its `[View]`. So a dropdown too wide for the panel around it has its arrow at the panel's edge, as [AA's Difficulty dropdown](campaigns.toml#difficulty-dropdown) does. Only the resource bar's preview (`EconomicImpact`) isn't cut at all.'''
+
+[[topic.rule.example]]
+given = { parent_left = 323, parent_right = 963, widget_L = 0, widget_R = "+652", child_L = 481, child_R = "100%" }
+then = { widget_right = 963, child_left = 804, child_right = 963 }
+note = "AA's Difficulty panel in the mission panel, and the dropdown in it."
+
+[[topic.rule]]
 id = "parent-relative-edges"
 tags = ["game", "data"]
 text = '''So a `b` or `r` value only looks screen-relative when the parent reaches the screen's bottom or right edge, as the control panel does: AA's `ObjectDisplay` at `T = 192b` sits 192 above the control panel's bottom, which is the screen's, at 576; its `GameMiniMap` (`T = 42`) and `ActionButtons` (`T = 108`) count down from the control panel's top at 511.'''
@@ -911,7 +922,7 @@ tags = ["code", "data"]
 text = '''
 What a scroll bar moves is the box's scroll position, held between 0 and its most:
 - A viewport's (`VIEWPORT`, as the [debriefing's boxes](campaigns.toml#debriefing-scrolling)) is how far the top of its stacked items is above the viewport's own top, in layout units. Its most is the items' height together less the viewport's height; its page is the viewport's height.
-- A list box's (`LISTBOX`, as the [file dialogs' list](file-dialogs.toml)) is the number of the first row shown, always a whole number. Its most is the number of rows less `num_visible_items`; its page is `num_visible_items` rows.
+- A list box's (`LISTBOX`, as the [file dialogs' list](file-dialogs.toml)) is the number of the first row shown, always a whole number. Its most is the number of rows less those [that fit](#list-box-rows); its page is the rows that fit.
 '''
 
 [[topic.rule]]
@@ -1018,6 +1029,51 @@ given = { slider_length = 300, usage_area_absolute = [55, -55], grip_display_siz
 then = { track_from = 55, track_to = 245, grip_from = 142, grip_to = 158 }
 
 [[topic]]
+title = "List boxes"
+checked = ["aa", "k2"]
+intro = '''What every list box (`LISTBOX`) shares: the campaign screen's missions, the file dialogs' list, a dropdown's list.'''
+
+[[topic.rule]]
+id = "list-box-rows"
+tags = ["code", "game", "data"]
+text = '''
+Rows are `item_height` tall with no gap, the first starting `vertical_item_offset` below the list's top (20 and 10 in the shared lists). How many fit depends on `resize_to_fit`:
+- `true` (the default): the list ignores its layout's `B` and makes itself `num_visible_items` rows tall plus the offset above and below. If its parent is too short for that, it's [cut to the parent's bottom edge](#cut-to-parent), and then to as many whole rows as that leaves.
+- `false`: the list keeps its layout's height, `num_visible_items` is ignored, and the rows that fit are (height − 2 × `vertical_item_offset`) ÷ `item_height`, rounded down.
+
+At least one row always fits. The scroll bar shows only while there are more rows than fit.
+'''
+
+[[topic.rule.example]]
+given = { resize_to_fit = false, height = 347, item_height = 20, vertical_item_offset = 10 }
+then = { rows = 16 }
+
+[[topic.rule.example]]
+given = { resize_to_fit = true, num_visible_items = 20, room_in_parent = 379, item_height = 20, vertical_item_offset = 10 }
+then = { rows = 17, height = 360 }
+note = "AA's Load list: 420 is wanted, but its frame ends 379 below the list's top."
+
+[[topic.rule]]
+id = "list-box-marks"
+tags = ["code", "game", "data"]
+text = '''In the shared lists other than dropdowns', the selected row has a mark behind it, and so does an unselected row under the pointer. A mark is the row's full height, and runs from the `ItemLook`'s left (8 in from the row's, unless the layout moves it) to 25 short of the row's right, stopping short of the scroll bar whether the bar shows or not; the text starts 10 further in than the mark. AA's are strips that fade at the ends, `ListSelected*` and `ListHighlight*` in `UI/<resolution>/Game/ListBox/`; Kohan II's are plain, `Selected.tga` (blue) and `Focused.tga` in `UI/<resolution>/Default/ListBox/`.'''
+
+[[topic.rule]]
+id = "list-box-scroll-to-selected"
+tags = ["code", "game"]
+text = '''When a screen selects a row for the player and it's out of view, the list scrolls to put it about the middle: (rows that fit − 1) ÷ 2 rows, rounded down, are shown above it, as far as the scroll position's 0 and [most](#scroll-position) allow. A row already in view scrolls nothing. The most it's held to is the one from before the list was filled: a list's most is worked out afresh only on the next frame it's drawn with more rows than fit, and is 1 until the first time that happens.'''
+quirk = '''So the first time a list overflows it scrolls by one row at most, and the selected row can be out of view: in Kohan II, with 21 missions of Kings of War open, the campaign screen first shows the 2nd to the 17th while the 21st is selected. Choosing the same campaign again changes nothing; choosing the other and coming back shows it on the last row. Holding it to the new list's most was evidently meant.'''
+
+[[topic.rule.example]]
+given = { rows = 21, rows_that_fit = 16, selected = 20, most_before = 5 }
+then = { first_row = 5 }
+note = "Rows counted from 0."
+
+[[topic.rule.example]]
+given = { rows = 21, rows_that_fit = 16, selected = 20, most_before = 1 }
+then = { first_row = 1 }
+
+[[topic]]
 title = "Edit boxes"
 checked = ["aa", "k2"]
 intro = '''Every one-line box that's typed into (`EDITBOX`: the options' Nickname, the file dialogs' name box, a message box's entry) works the same way.'''
@@ -1054,7 +1110,7 @@ intro = '''Every dropdown (`DROPDOWN`, as `SharedDropDownWidget` in `UI/Shared/s
 [[topic.rule]]
 id = "dropdown-one-control"
 tags = ["code", "game", "data"]
-text = '''A closed dropdown shows the current choice (its `SelectedItem`) with the arrow at its right end, and the whole of it is one control: a left click anywhere on it, on the choice or on the arrow, opens its list, and another left click on it while the list is open closes it. The second click of a double-click counts as a click of its own. The arrow is drawn by the dropdown's own `[View]` (`ArrowDownUnpressed` while closed, `ArrowDownPressed` while open, in its last 16 units); the templates' `[OpenButton]` section is never used, so there's no separate button in it.'''
+text = '''A closed dropdown shows the current choice (its `SelectedItem`) with the arrow at its right end, and the whole of it is one control: a left click anywhere on it, on the choice or on the arrow, opens its list, and another left click on it while the list is open closes it. The second click of a double-click counts as a click of its own. The arrow is drawn by the dropdown's own `[View]` (`ArrowDownUnpressed` while closed, `ArrowDownPressed` while open, in its last 16 units in AA, 20 in Kohan II); the templates' `[OpenButton]` section is never used, so there's no separate button in it.'''
 
 [[topic.rule]]
 id = "dropdown-list-place"
@@ -1093,13 +1149,13 @@ id = "dropdown-list-look"
 tags = ["code", "game", "data"]
 text = '''
 - The list's frame is the `ListBoxTile*` pictures of `UI/<interface>/Default/DropDown/` (corners, edges and a tiled centre) drawn with their transparency: a dark, slightly see-through panel with a thin gold border.
-- Each row's text starts 5 in from the row's left and 3 down from its top, in the `medium` font. The shown choice's text sits the same way within the dropdown, in the `small` font. Both are drawn in the choice's own colour, which is white unless the screen gives it another (the lobby's [red profile entries](multiplayer.toml#computer-player-nation-general)); the black `color` the list's `ItemLook` asks for is never seen.
+- Each row's text starts 5 in from the row's left and 3 down from its top, in the `medium` font. The shown choice's text sits the same way within the dropdown, in the `small` font in AA and `medium` in Kohan II. Both are drawn in the choice's own colour, which is white unless the screen gives it another (the lobby's [red profile entries](multiplayer.toml#computer-player-nation-general)); the black `color` AA's `ItemLook` asks for is never seen.
 '''
 
 [[topic.rule]]
 id = "dropdown-highlight"
 tags = ["game", "data"]
-text = '''The row under the pointer has `Focused.tga` (a flat greyish-green) behind its text, from 5 in from the row's left to 17 short of its right, and from 6 below the row's top down to its bottom. Only that row is marked, and only while the pointer is over it: the current choice has no mark of its own in the list.'''
+text = '''The row under the pointer has `Focused` (in AA a flat greyish-green) behind its text, from 5 in from the row's left to 17 short of its right, and from 6 below the row's top down to its bottom. Only that row is marked, and only while the pointer is over it: the current choice has no mark of its own in the list.'''
 
 [[topic.rule]]
 id = "dropdown-choosing-closing"
