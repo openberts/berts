@@ -25,7 +25,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 - Each game plays like the original: the same rules giving the same results. Anywhere it looks or
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
-- Stay driven by the data files so the originals' maps and mods keep working, and new maps and mods (and even new games) are easier to make.
+- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make. Even new games should be possible through the same engine.
 - Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [driving the game](docs/driving.md),
   [history of the engine](docs/history.md).
 
