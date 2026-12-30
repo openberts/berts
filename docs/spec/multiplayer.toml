@@ -665,7 +665,7 @@ text = '''It moves in steps of its `step_size`: 0.5 in AA, a factor of about 1.4
 [[topic.rule]]
 id = "game-speed-slider-defaults"
 tags = ["code", "data"]
-text = '''The options' Defaults button moves it to `GameSpeed` (`Game/SVars.tgi`, 0: 100%); like any other move, that changes nothing.'''
+text = '''The options' Defaults button moves it to `GameSpeed` (`Game/SVars.tgi`, 0: 100%), greyed or not; like any other move, that changes nothing.'''
 
 [[topic]]
 title = "Chat in a match"

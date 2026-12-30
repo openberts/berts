@@ -9100,3 +9100,55 @@ fn it_never_razes_a_settlements_centre() {
     assert!((0..w.buildings.len()).any(sells), "{orders:?}");
     assert!(!sells(HALL), "{orders:?}");
 }
+
+/// Checks that the company on its way in `w`, which `appeared` finds once
+/// it's there, counts from when it appears, by those of it out so far.
+fn counts_as_it_comes(mut w: World, appeared: impl Fn(&World) -> Option<usize>) {
+    use super::picture::Picture;
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    let strength = |w: &World, player| {
+        let picture = Picture::new(w, player, &mut Vec::new());
+        (0..2).map(|g| picture.strength_of(1, g)).sum::<f32>()
+    };
+    let before = [1, 2].map(|p| strength(&w, p));
+    testing::run_until(&mut w, 60.0, |w| appeared(w).is_some());
+    let r = appeared(&w).unwrap();
+    assert!(w.organizations[r].arriving);
+    assert_eq!(w.survivors(r).count(), 1);
+    // Its own computer player may give it goals.
+    let own = Picture::new(&w, 1, &mut Vec::new());
+    assert!(own.organizations.contains(&r));
+    // An enemy's has it as a target.
+    let enemy = Picture::new(&w, 2, &mut Vec::new());
+    assert!((enemy.known.iter()).any(|k| k.piece == Piece::Organization(r)));
+    let first = [1, 2].map(|p| strength(&w, p));
+    assert!(first[0] > before[0] && first[1] > before[1]);
+    // The rest add theirs as they come out.
+    testing::run_until(&mut w, 60.0, |w| w.survivors(r).count() == 3);
+    assert!(w.organizations[r].arriving);
+    let all = [1, 2].map(|p| strength(&w, p));
+    assert!(all[0] > first[0] && all[1] > first[1]);
+}
+
+#[test]
+fn a_regiment_dropped_counts_from_when_its_first_is_let_go() {
+    // `computer-players#counted-as-wholes`
+    let mut w = crate::delivery::tests::airfield();
+    let drop = Command::Deliver {
+        building: 0,
+        template: Id::from("company"),
+        to: [40.0, 20.0],
+    };
+    w.apply(1, drop).unwrap();
+    counts_as_it_comes(w, |w| w.deliveries.first()?.organization());
+}
+
+#[test]
+fn a_regiment_shipped_in_counts_from_when_its_first_is_ashore() {
+    // `computer-players#counted-as-wholes`
+    let mut w = crate::sealift::tests::coast();
+    let company = Id::from("company");
+    assert!(w.sail_in_named(1, &company, [70.0, 40.0], [30.0, 40.0], ""));
+    counts_as_it_comes(w, |w| w.boats.first()?.organization());
+}

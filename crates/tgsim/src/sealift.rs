@@ -1043,7 +1043,7 @@ fn arriving_distance(at: [f32; 2], to: [f32; 2]) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use tgdata::{DeployPoints, Id, Sealift, Shape};
     use tgmap::{Domain, Pathing, Tile};
 
@@ -1055,7 +1055,7 @@ mod tests {
     /// Open ground whose east, from 60 on, is sea, with a boat that
     /// carries a [`raised_company`] three abreast and a lone
     /// [`truck`] ashore.
-    fn coast() -> World {
+    pub(crate) fn coast() -> World {
         let mut w = headquarters();
         for y in 0..w.pathing.side as i32 {
             for x in 30..w.pathing.side as i32 {
