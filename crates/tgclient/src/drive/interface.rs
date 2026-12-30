@@ -378,10 +378,15 @@ pub(super) fn skip_cutscene(world: &mut World) -> Result<(), String> {
     if !cutscene(world) {
         return Err("no scripted scene is playing".into());
     }
-    let mut orders = playing(world)?;
+    let orders = playing(world)?;
     if !orders.skipping() {
         barred(&orders, &Action::Skip(true))?;
-        orders.act(Action::Skip(true));
+        let scene = world.get_resource::<crate::campaigns::Playing>();
+        if scene.is_some_and(|p| p.scene) {
+            _ = world.run_system_cached(crate::leaving::leave_match);
+        } else {
+            playing(world)?.act(Action::Skip(true));
+        }
     }
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     world.resource_mut::<Driver>().scene_since = Some(now);

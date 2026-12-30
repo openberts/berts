@@ -2302,6 +2302,8 @@ pub struct UVars {
     pub ui_color_option_invalid: Option<[f32; 3]>,
     /// What marks the key for something in its name.
     pub ui_color_highlight: Option<[f32; 3]>,
+    /// What a cutscene's name is drawn in on the campaign screen.
+    pub ui_color_campaign_cutscene: Option<[f32; 3]>,
     /// What tints the icon of a property a side holds, such as a
     /// technology.
     pub ui_color_property_technology: Option<[f32; 3]>,

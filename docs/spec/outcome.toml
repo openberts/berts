@@ -366,7 +366,7 @@ When the outcome of the player's own side is decided, a dialog opens at once (no
 [[topic.rule]]
 id = "outcome-during-cutscene"
 tags = ["code"]
-text = '''Alone or as host, if a map's cutscene mode is on at that moment ([triggers](triggers.toml#scripted-scenes)), no dialog opens: the mission ends at once, as End Mission would.'''
+text = '''Alone or as host, if a map's cutscene mode is on at that moment ([triggers](triggers.toml#scripted-scenes)), no dialog opens: the mission ends at once, as End Mission would. On a map that is itself a cutscene ([campaigns](campaigns.toml#cutscene-missions)) that's so whether the mode is on or not.'''
 
 [[topic.rule]]
 id = "keep-playing"

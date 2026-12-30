@@ -1,11 +1,8 @@
 //! The campaigns: missions played one after another from the campaign
-//! screen, as the data under `Campaign/` lists them.
+//! screen, as the data lists them.
 
 use crate::strings::localized;
-use crate::{GameData, Id, Strings, defs};
-
-/// Where a campaign's pictures are, relative to.
-const FOLDER: &str = "Campaign/";
+use crate::{GameData, Id, Strings, beside, defs, named, scoped};
 
 /// A campaign, as the campaign screen offers it.
 #[derive(Debug, Clone, PartialEq)]
@@ -82,53 +79,61 @@ impl GameData {
     /// The campaigns, in the order the campaign screen lists them.
     pub fn campaigns(&self) -> Vec<Campaign> {
         let strings = self.strings();
-        let read: Vec<defs::Campaign> = self.read_all(
-            |n| n.starts_with("campaign/") || n.starts_with("templates/"),
-            "Campaign",
-        );
         let exists = |path: &str| self.exists(path);
-        (read.into_iter())
-            .filter_map(|c| campaign(c, &strings, &exists))
+        (self.campaign_blocks().into_iter())
+            .filter_map(|(file, c)| campaign(&file, c, &strings, &exists))
             .collect()
     }
 
-    /// The archive path of each map a campaign plays, whichever of the
-    /// games' folders lists it.
+    /// The archive path of each map a campaign plays.
     pub(crate) fn mission_maps(&self) -> Vec<String> {
-        let read: Vec<defs::Campaign> = self.read_all(
-            |n| {
-                let folders = ["campaign/", "campaigns/", "templates/"];
-                folders.iter().any(|f| n.starts_with(f))
-            },
-            "Campaign",
-        );
-        let missions = read.into_iter().flat_map(|c| c.mission);
-        missions
-            .filter_map(|m| crate::archive_path(m.map.as_ref()?))
+        (self.campaign_blocks().iter())
+            .flat_map(|(file, c)| c.mission.iter().map(move |m| (file, m)))
+            .filter_map(|(file, m)| path(file, m.map.as_deref()))
             .collect()
+    }
+
+    /// Every campaign, with the file it's in, in the order they load. No
+    /// folder is theirs alone ([campaigns#campaign-list]).
+    ///
+    /// [campaigns#campaign-list]: ../../../docs/spec/campaigns.toml
+    fn campaign_blocks(&self) -> Vec<(String, defs::Campaign)> {
+        let files = self.parse_tgis(|_| true);
+        (scoped(&files).iter())
+            .flat_map(|f| f.read("Campaign").map(|c| (f.file.to_string(), c)))
+            .collect()
+    }
+
+    /// What a cutscene's name is drawn in on the campaign screen.
+    pub fn cutscene_colour(&self) -> Option<[f32; 3]> {
+        self.uvar(|v| v.ui_color_campaign_cutscene)
     }
 }
 
+/// The archive path of what a campaign in `file` names, if it names
+/// anything.
+fn path(file: &str, given: Option<&str>) -> Option<String> {
+    let given = named(given?)?;
+    (!given.eq_ignore_ascii_case("none")).then(|| beside(file, given))
+}
+
 fn campaign(
+    file: &str,
     c: defs::Campaign,
     strings: &Strings,
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<Campaign> {
-    let given = |path: Option<String>| {
-        let path = crate::named(path.as_deref()?)?;
-        (!path.eq_ignore_ascii_case("none")).then(|| format!("{FOLDER}{path}"))
-    };
     let missions = c
         .mission
         .into_iter()
-        .filter_map(|m| mission(m, strings, exists));
+        .filter_map(|m| mission(file, m, strings, exists));
     let id = c.ids?;
     Some(Campaign {
         name: localized(strings, c.name.as_deref()).unwrap_or_else(|| id.to_string()),
         id,
         depends_on: crate::not_null(c.dependent_campaign_ids),
-        complete_picture: given(c.complete_texture),
-        incomplete_picture: given(c.incomplete_texture),
+        complete_picture: path(file, c.complete_texture.as_deref()),
+        incomplete_picture: path(file, c.incomplete_texture.as_deref()),
         complete_colour: c.complete_color.unwrap_or([0.0, 0.75, 0.0]),
         incomplete_colour: c.incomplete_color.unwrap_or([1.0; 3]),
         missions: missions.collect(),
@@ -136,23 +141,22 @@ fn campaign(
 }
 
 fn mission(
+    file: &str,
     m: defs::CampaignMission,
     strings: &Strings,
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<Mission> {
-    let path = |p: Option<&String>| crate::archive_path(p?);
+    let path = |p: &Option<String>| path(file, p.as_deref());
     let kind = match m.mission_type.as_deref().map(str::trim) {
         Some(t) if t.eq_ignore_ascii_case("CINEMATIC") => {
-            MissionKind::Cinematic(path(m.cinematic.as_ref())?)
+            MissionKind::Cinematic(path(&m.cinematic)?)
         }
-        Some(t) if t.eq_ignore_ascii_case("CUTSCENE") => {
-            MissionKind::Cutscene(path(m.map.as_ref())?)
-        }
-        _ => MissionKind::Playable(path(m.map.as_ref())?),
+        Some(t) if t.eq_ignore_ascii_case("CUTSCENE") => MissionKind::Cutscene(path(&m.map)?),
+        _ => MissionKind::Playable(path(&m.map)?),
     };
     let said = |key: Option<&String>| crate::strings::said(strings, key.map(String::as_str));
     let pictures = [&m.loading_texture_left, &m.loading_texture_right]
-        .map(|p| path(p.as_ref()).and_then(|p| loading_picture(&p, exists)));
+        .map(|p| path(p).and_then(|p| loading_picture(&p, exists)));
     let loading_pictures = match pictures {
         [Some(left), Some(right)] => Some([left, right]),
         _ => None,
@@ -170,7 +174,7 @@ fn mission(
 /// A loading picture's archive path. The `%s` folder, named after a
 /// screen width, is left out, as the data has one size of each.
 fn loading_picture(path: &str, exists: &dyn Fn(&str) -> bool) -> Option<String> {
-    let path = format!("{FOLDER}{}", path.replace("%s/", ""));
+    let path = path.replace("%s/", "");
     exists(&path).then_some(path)
 }
 
@@ -178,8 +182,7 @@ fn loading_picture(path: &str, exists: &dyn Fn(&str) -> bool) -> Option<String> 
 mod tests {
     use super::*;
 
-    fn read(text: &str, exists: &dyn Fn(&str) -> bool) -> Vec<Campaign> {
-        let template = "[template Campaign]\n{\n\tstring ids\n\tlocalized name\n\
+    const TEMPLATE: &str = "[template Campaign]\n{\n\tstring ids\n\tlocalized name\n\
                         \tstring dependent_campaign_ids = null\n\
                         \tPoint3 complete_color = 0,0.75,0\n\
                         \t[list Mission]\n\t{\n\t\tstring map = NULL\n\
@@ -187,19 +190,24 @@ mod tests {
                         \t\tstring mission_type\n\
                         \t\tlocalized debriefing_failure = \"#lost\"\n\
                         \t\tflag is_final_mission = false\n\t}\n}\n";
+
+    fn read(text: &str, exists: &dyn Fn(&str) -> bool) -> Vec<Campaign> {
+        read_from("Campaign/c.tgi", text, exists)
+    }
+
+    fn read_from(file: &str, text: &str, exists: &dyn Fn(&str) -> bool) -> Vec<Campaign> {
         let files = [
-            ("t.tgi".to_string(), tgi::parse(template)),
-            ("c.tgi".to_string(), tgi::parse(text)),
+            ("t.tgi".to_string(), tgi::parse(TEMPLATE)),
+            (file.to_string(), tgi::parse(text)),
         ];
         let strings: Strings = [("allies", "Allies"), ("lost", "Lost")]
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        let scoped = crate::scoped(&files);
-        let read = scoped
-            .iter()
-            .flat_map(|f| f.read::<defs::Campaign>("Campaign"));
-        read.filter_map(|c| campaign(c, &strings, exists)).collect()
+        (scoped(&files).iter())
+            .flat_map(|f| f.read::<defs::Campaign>("Campaign").map(|c| (f.file, c)))
+            .filter_map(|(file, c)| campaign(file, c, &strings, exists))
+            .collect()
     }
 
     #[test]
@@ -246,6 +254,22 @@ mod tests {
         assert_eq!(one.success, "Won");
         assert!(one.last);
         assert!(!allies.missions[0].last);
+    }
+
+    #[test]
+    fn paths_are_beside_the_file_unless_they_start_at_the_root() {
+        let text = "[Campaign template=Campaign]\n{\n\tids = tutorial\n\tname = \"T\"\n\
+                    \tcomplete_texture = UI/Icon.png\n\tincomplete_texture = none\n\
+                    \t[Mission]\n\t{\n\t\tmap = /Maps/one.rmp\n\t\tname = \"One\"\n\
+                    \t\tmission_type = CUTSCENE\n\t}\n}\n";
+        let campaigns = read_from("Campaigns/tutorial.tgi", text, &|_| false);
+        let [c] = &campaigns[..] else {
+            panic!("{campaigns:?}");
+        };
+        assert_eq!(c.complete_picture.as_deref(), Some("Campaigns/UI/Icon.png"));
+        assert_eq!(c.incomplete_picture, None);
+        let map = MissionKind::Cutscene("Maps/one.rmp".into());
+        assert_eq!(c.missions[0].kind, map);
     }
 
     #[test]

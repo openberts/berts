@@ -270,8 +270,9 @@ pub(crate) fn open_from_lobby(
 fn replay(_: On<Activate>, mut commands: Commands) {
     commands.queue(|world: &mut World| {
         let mission = (world.get_resource::<Results>()).is_some_and(|r| r.kind == Kind::Mission);
-        if let Some(&Playing { campaign, mission }) =
-            (world.get_resource::<Playing>()).filter(|_| mission)
+        if let Some(&Playing {
+            campaign, mission, ..
+        }) = (world.get_resource::<Playing>()).filter(|_| mission)
         {
             crate::campaigns::play(world, campaign, mission, true);
             return;

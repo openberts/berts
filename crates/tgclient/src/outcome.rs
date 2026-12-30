@@ -100,6 +100,7 @@ fn tell(
     local: Res<Local>,
     orders: Option<Res<Orders>>,
     words: Res<Words>,
+    playing: Option<Res<crate::campaigns::Playing>>,
     mut told: ResMut<Told>,
 ) {
     let Some(side) = local.0.filter(|&side| told.side != Some(side)) else {
@@ -111,9 +112,10 @@ fn tell(
         Outcome::Lost => false,
     };
     told.side = Some(side);
-    // Decided during a scripted scene, alone or as host, the mission
-    // ends at once, with nothing asked.
-    if sim.0.triggers.cutscene && orders.is_none_or(|o| o.hosts()) {
+    // Decided during a scripted scene, or on a map that is one, alone or
+    // as host, the mission ends at once, with nothing asked.
+    let scene = sim.0.triggers.cutscene || playing.is_some_and(|p| p.scene);
+    if scene && orders.is_none_or(|o| o.hosts()) {
         let ending = commands
             .spawn(DespawnOnExit(Screen::Match))
             .observe(crate::leaving::end_mission)
@@ -241,6 +243,20 @@ mod tests {
             Screen::MainMenu,
             "left, with no match loaded"
         );
+    }
+
+    #[test]
+    fn a_mission_that_is_a_scene_ends_unasked_with_no_scene_mode_on() {
+        let mut app = app();
+        app.insert_resource(crate::campaigns::Playing {
+            campaign: 0,
+            mission: 0,
+            replay: false,
+            scene: true,
+        });
+        app.world_mut().resource_mut::<Sim>().0.win(2);
+        app.update();
+        assert!(shown(&mut app).is_empty(), "no dialog");
     }
 
     #[test]

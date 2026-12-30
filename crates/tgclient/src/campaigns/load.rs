@@ -137,7 +137,7 @@ pub(crate) fn load(world: &mut World) {
         computers: crate::lobby::computer_sides(&brief.players, person),
         ..Default::default()
     };
-    super::launch(world, campaign, mission, brief, person, setup);
+    super::launch(world, campaign, mission, false, brief, person, setup);
 }
 
 #[cfg(test)]

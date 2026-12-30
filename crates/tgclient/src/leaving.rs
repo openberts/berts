@@ -108,8 +108,9 @@ pub(crate) fn end_mission(_: On<Activate>, mut commands: Commands) {
 
 /// Leaves the match for its score, or a campaign mission for its
 /// debriefing, or for the menus if it hasn't begun. A campaign mission
-/// won is complete from here, and a match hosted here for others that's
-/// over ends for everyone.
+/// won is complete from here, as is a cutscene however it's left, which
+/// goes on to what follows it instead. A match hosted here for others
+/// that's over ends for everyone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn leave_match(
     mut commands: Commands,
@@ -118,10 +119,32 @@ pub(crate) fn leave_match(
     loaded: Option<Res<Loaded>>,
     rows: crate::score::Rows,
     opposed: Option<Res<PeopleOpposed>>,
-    campaign: InCampaign<'_>,
+    mut campaign: InCampaign<'_>,
     mut orders: Option<ResMut<Orders>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
+    // Left already this frame: what's played may be the next mission by now.
+    if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    if let (Some(playing), Some(campaigns), Some(progress)) = &mut campaign
+        && playing.scene
+        && sim.is_some()
+    {
+        if let Some(c) = campaigns.list.get(playing.campaign) {
+            progress.completed(&c.id, playing.mission);
+        }
+        let Playing {
+            campaign,
+            mission,
+            replay,
+            ..
+        } = **playing;
+        commands.queue(move |world: &mut World| {
+            crate::campaigns::follow_scene(world, campaign, mission, replay)
+        });
+        return;
+    }
     let (Some(mut sim), Some(loaded)) = (sim, loaded) else {
         next.set(Screen::MainMenu);
         return;
@@ -317,7 +340,9 @@ fn offer(commands: &mut Commands, debriefed: &Debriefed, strings: &tgdata::Strin
     let up = (DebriefingControls, DespawnOnExit(Screen::Debriefing));
     let root = commands.spawn(up).id();
     let control = |part, id: &str, words: String| (Control::new(id, words), part, ControlOf(root));
-    let Playing { campaign, mission } = debriefed.playing;
+    let Playing {
+        campaign, mission, ..
+    } = debriefed.playing;
     if debriefed.next {
         let words = said("debriefing_Client_View_text_4", "Next Mission");
         (commands.spawn(control(Part::Next, "debriefing.next", words))).observe(play(
@@ -541,6 +566,8 @@ mod tests {
                 playing: Playing {
                     campaign: 0,
                     mission: 1,
+                    replay: false,
+                    scene: false,
                 },
                 name: String::new(),
                 said: String::new(),
@@ -581,6 +608,62 @@ mod tests {
         assert!(world.get_entity(screen).is_err());
         assert!(!world.contains_resource::<Mission>());
         assert!(!world.contains_resource::<Kept>());
+    }
+
+    #[test]
+    fn a_cutscene_is_complete_however_it_s_left_and_has_no_debriefing() {
+        let mission = tgdata::Mission {
+            name: String::new(),
+            kind: tgdata::MissionKind::Cutscene("Maps/one.rmp".into()),
+            loading_pictures: None,
+            success: String::new(),
+            failure: String::new(),
+            last: false,
+        };
+        let id = tgdata::Id::from("kow");
+        let mut progress = Progress::beside(None, None, Vec::new(), &id);
+        progress.need(&id, 3);
+        let campaign = tgdata::Campaign {
+            id: id.clone(),
+            name: String::new(),
+            depends_on: None,
+            complete_picture: None,
+            incomplete_picture: None,
+            complete_colour: [0.0; 3],
+            incomplete_colour: [1.0; 3],
+            missions: vec![mission; 3],
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(Screen::Match)
+            .insert_resource(Local(Some(1)))
+            .insert_resource(Sim(crate::orders::testing::fresh()))
+            .insert_resource(Campaigns {
+                list: vec![campaign],
+                difficulties: Vec::new(),
+                default: id.clone(),
+                cutscene_colour: [0.0; 3],
+                folder: None,
+            })
+            .insert_resource(progress)
+            .insert_resource(Playing {
+                campaign: 0,
+                mission: 0,
+                replay: true,
+                scene: true,
+            });
+        // Skipped as it's decided, it's left twice in a frame.
+        let world = app.world_mut();
+        world.run_system_cached(leave_match).unwrap();
+        world.resource_mut::<Playing>().mission = 1;
+        world.run_system_cached(leave_match).unwrap();
+        app.update();
+        let world = app.world();
+        assert_eq!(*world.resource::<State<Screen>>().get(), Screen::Campaign);
+        assert!(!world.contains_resource::<Debrief>());
+        let progress = world.resource::<Progress>();
+        assert_eq!(progress.state(&id, 0), crate::campaigns::COMPLETE);
+        assert_ne!(progress.state(&id, 1), crate::campaigns::COMPLETE);
     }
 
     #[test]
