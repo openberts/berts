@@ -274,6 +274,8 @@ pub struct WeaponEffects {
     /// For each target a shot lands on, and the audio it plays then.
     pub per_target: Vec<VfxCue>,
     pub per_target_sounds: Vec<crate::Cue>,
+    /// For each unit or building it summons, as its target.
+    pub per_summoned: Vec<VfxCue>,
     pub end: Vec<VfxCue>,
     /// The animations its user plays as a shot begins and as it's fired,
     /// e.g. a gun's recoil.

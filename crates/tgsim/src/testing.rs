@@ -215,6 +215,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
             kind: Id::from("gunfire"),
             amount,
         })],
+        summons: Vec::new(),
         centred_on_user: false,
         animation: None,
         idle_animation: None,
@@ -230,6 +231,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         vorpal: false,
         spell: false,
         enchanting: false,
+        healing: false,
         choice: Default::default(),
         shown: Default::default(),
     }
@@ -937,5 +939,6 @@ pub(crate) fn summoning(template: &str) -> tgdata::Operation {
         one_at_a_time: false,
         unique: None,
         controllable: false,
+        property: None,
     })
 }

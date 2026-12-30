@@ -138,7 +138,7 @@ impl World {
 
     /// Whether `t` keeps off every effect of `s`'s `weapon`: each gives a
     /// property of a type `t` is immune to.
-    fn immune_to(&self, s: Target, weapon: &tgdata::Weapon, t: Target) -> bool {
+    pub(crate) fn immune_to(&self, s: Target, weapon: &tgdata::Weapon, t: Target) -> bool {
         let owner = self.owner(s);
         let kept_off = |hit: &tgdata::WeaponHit| match &hit.does {
             tgdata::Does::Give { property, .. } => {

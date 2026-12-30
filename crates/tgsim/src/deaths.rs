@@ -53,6 +53,8 @@ impl World {
         };
         let attackers: Vec<usize> = (0..self.units.len())
             .filter(|&u| self.units[u].alive() && self.units[u].attacking(what))
+            // One healing it is no attacker.
+            .filter(|&u| self.hostile(self.units[u].organization, self.piece(what)))
             .collect();
         let attacking = (attackers.iter())
             .map(|&u| self.full_target_value(Target::Unit(u)))

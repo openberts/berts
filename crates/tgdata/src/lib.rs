@@ -137,7 +137,9 @@ pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, Specia
 pub use stances::Stance;
 pub use strikes::{Affliction, Lookout, Strike, StrikeHit};
 pub use strings::{PingLook, Strings};
-pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules, Theft};
+pub use supply::{
+    Enchantment, Kind, Operation, Summon, Summoning, SupplyEffect, SupplyRules, Theft,
+};
 pub use terrain::{
     AreaRules, DepthColor, TerrainEffect, TerrainKind, TerrainRules, TextureAnimation, Variation,
 };
@@ -294,6 +296,7 @@ impl Definitions {
                 }
             }
         }
+        share_abilities(&mut things, &abilities);
         Definitions {
             things,
             properties,
@@ -301,6 +304,30 @@ impl Definitions {
             abilities,
             factions,
             descriptions,
+        }
+    }
+}
+
+/// Gives each of `things`' abilities that names one of `abilities` that
+/// definition as its own, so what reads them needn't look it up.
+fn share_abilities(things: &mut [Template], abilities: &[(Id, defs::AbilityDefinition)]) {
+    let shared: HashMap<&Id, &defs::AbilityDefinition> =
+        abilities.iter().rev().map(|(id, a)| (id, a)).collect();
+    for t in things {
+        for ability in t.thing.abilities_mut() {
+            let Some(id) = not_null(ability.ability_ids.clone()) else {
+                continue;
+            };
+            let Some(&found) = shared.get(&id) else {
+                log::warn!("{}: no ability {id} is defined for it to use", t.id);
+                continue;
+            };
+            // It goes by its own id, not that of the template it's made
+            // from, which others are made from too.
+            ability.ability_definition = Some(defs::AbilityDefinition {
+                template: None,
+                ..found.clone()
+            });
         }
     }
 }
@@ -1501,6 +1528,11 @@ impl GameData {
     /// `AbilityScoreAttackerBonus`.
     pub fn attacker_bonus(&self) -> Option<f32> {
         self.svar(|v| v.ability_score_attacker_bonus)
+    }
+
+    /// `AbilityScoreHealBonus`.
+    pub fn heal_bonus(&self) -> Option<f32> {
+        self.svar(|v| v.ability_score_heal_bonus)
     }
 
     /// `SAITriggerTeamCommandPriority`.

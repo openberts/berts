@@ -10,6 +10,7 @@ use tgmap::Obstacle;
 
 use crate::abilities::Rating;
 use crate::astray::Errand;
+use crate::summons::Cast;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Attack, Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, Target,
@@ -95,11 +96,12 @@ impl UseKind {
 }
 
 /// What a tick's shots do as they're fired: the hits landing at once,
-/// and the projectiles set flying.
+/// the projectiles set flying, and what's summoned.
 #[derive(Default)]
 pub(crate) struct Fired {
     pub(crate) hits: Vec<Hit>,
     pub(crate) launched: Vec<Projectile>,
+    pub(crate) casts: Vec<Cast>,
 }
 
 /// Damage a shot does to what it lands on, for the side that fired it.
@@ -124,6 +126,8 @@ pub(crate) struct Hit {
     on_user: bool,
     /// A property it gives what it lands on, for so many seconds.
     gives: Option<(Id, f32)>,
+    /// The health and the morale it gives back to what it lands on.
+    helps: [f32; 2],
     /// The side what it lands on was on as the hit was made, if a shot
     /// made it.
     was: Option<u32>,
@@ -183,6 +187,7 @@ impl Hit {
             additive: false,
             on_user: false,
             gives: None,
+            helps: [0.0; 2],
             was: None,
         }
     }
@@ -333,7 +338,20 @@ fn effect_does(
         Does::Main(d) => (damage(d, f, ground, scale, blow), 0.0, Some(d.kind.clone())),
         Does::Add(d) => (added(d, f, ground), 0.0, Some(d.kind.clone())),
         Does::Morale(amount) => (0.0, amount * scale, None),
-        Does::Give { .. } => (0.0, 0.0, None),
+        Does::Give { .. } | Does::Heal(_) | Does::Hearten(_) => (0.0, 0.0, None),
+    }
+}
+
+/// The health and the morale `effect` gives back to what it reaches at
+/// `scale` of its strength, `healing` added to the health
+/// ([combat#heal-amount]).
+///
+/// [combat#heal-amount]: ../../../docs/spec/combat.toml
+fn helps(effect: &WeaponHit, scale: f32, healing: f32) -> [f32; 2] {
+    match effect.does {
+        Does::Heal(health) => [(health + healing) * scale, 0.0],
+        Does::Hearten(morale) => [0.0, morale * scale],
+        _ => [0.0; 2],
     }
 }
 
@@ -495,7 +513,7 @@ impl World {
     }
 
     /// What a target can take and deal, whether or not it's still there.
-    pub(crate) fn any_fighter(&self, t: Target) -> Option<&Fighter> {
+    pub fn any_fighter(&self, t: Target) -> Option<&Fighter> {
         match t {
             Target::Unit(u) => self.units[u].fighter.as_ref(),
             Target::Building(b) => Some(&self.buildings[b].fighter),
@@ -611,12 +629,19 @@ impl World {
         self.told_uses(&mut fired);
         // What's just fired keeps the aim it was launched with till next.
         self.follow_targets();
-        let Fired { mut hits, launched } = fired;
+        let Fired {
+            mut hits,
+            launched,
+            casts,
+        } = fired;
         self.flying.extend(launched);
         self.land_projectiles(&mut hits);
         self.land_strikes(&mut hits);
         let mut fired_on = Vec::new();
         self.land_all(hits, &mut fired_on);
+        for cast in casts {
+            self.conjure(cast);
+        }
         for u in 0..self.units.len() {
             if (self.units[u].target).is_some_and(|t| !self.still_there(u, t)) {
                 self.units[u].target = None;
@@ -669,9 +694,12 @@ impl World {
         {
             return;
         }
-        // Still on a target it's fighting, a new one doesn't hold it up.
-        let was_fighting = (self.units[u].target)
-            .is_some_and(|t| self.fighter(t).is_some() && self.engaged_with(r, t));
+        // Still on a target it's fighting, or a friend it's helping in the
+        // fight, a new one doesn't hold it up.
+        let was_fighting = (self.units[u].target).is_some_and(|t| {
+            self.fighter(t).is_some()
+                && (self.engaged_with(r, t) || !self.hostile(r, self.piece(t)))
+        });
         if !self.lone(r) {
             self.list_candidates(r);
         }
@@ -810,7 +838,7 @@ impl World {
         if pick.rating == Rating::Wait {
             let most = WAIT_SECONDS;
             self.units[u].busy = self.time + self.recharged_in(u, pick.weapon, most);
-            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon);
+            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon, t);
             return;
         }
         let using = self.use_of(u, pick.weapon, ShotAt::Thing(t));
@@ -1288,6 +1316,7 @@ impl World {
     ) -> Vec<Target> {
         let by = self.owner(s);
         self.use_on_user(weapon, (s, by), &mut fired.hits);
+        fired.casts.extend(self.cast_of(s, weapon, aimed));
         if weapon.volley_area > 0.0 {
             return self.volley_of(s, w, weapon, aimed, bombard, fired);
         }
@@ -1494,6 +1523,13 @@ impl World {
                 let kind = self.rules.enchantment_types.get(property).cloned();
                 self.bestow(target.into(), hit.by, property, *seconds, kind.as_ref());
             }
+            let [health, morale] = hit.helps.map(|h| if takes { h } else { 0.0 });
+            if health > 0.0 {
+                self.heal(target, health, hit.from);
+            }
+            if let Target::Unit(u) = target {
+                self.gain_morale(self.units[u].organization, morale);
+            }
             if self.strike_down(hit, follows)
                 && let Target::Unit(u) = target
             {
@@ -1544,6 +1580,12 @@ impl World {
         let mut hits = Vec::new();
         self.strike(&weapon, at, Some(s), (s, by), UseKind::Reaction, &mut hits);
         self.land_all(hits, &mut Vec::new());
+        if let Some(cast) = self.cast_of(s, &weapon, ShotAt::Thing(s)) {
+            self.conjure(Cast {
+                dying: true,
+                ..cast
+            });
+        }
     }
 
     /// Lands a hit, a unit it kills counting as dead at once.
@@ -2030,7 +2072,7 @@ impl World {
 
     /// Whether `weapon` fires on what `t` is, wherever it stands.
     pub(crate) fn can_target(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
-        t != s && self.matches(s, &weapon.targets, t)
+        (t != s || weapon.targets.for_friends()) && self.matches(s, &weapon.targets, t)
     }
 
     /// Whether `t` is still there to fire on and has the target types
@@ -2063,6 +2105,7 @@ impl World {
         let shelter = self.shelter(from);
         let ground = self.protection(from, &shelter);
         let blow = self.blow(Some(from), Some(weapon), from);
+        let healing = self.effect(from).heal;
         for h in weapon.hits.iter().filter(|h| h.on_user) {
             let (amount, morale, kind) = effect_does(h, f, &ground, 1.0, blow);
             hits.push(Hit {
@@ -2070,6 +2113,7 @@ impl World {
                 additive: matches!(h.does, Does::Add(_)),
                 on_user: true,
                 gives: given(h),
+                helps: helps(h, 1.0, healing),
                 ..Hit::strike(from, amount, by, kind)
             });
         }
@@ -2145,6 +2189,12 @@ impl World {
         };
         // Only a direct hit on a wall hurts what's beside it.
         let direct = weapon.area <= 0.0 && weapon.volley_area <= 0.0;
+        // One that would refuse it takes its place and gets nothing
+        // ([combat#area-passes-over]).
+        //
+        // [combat#area-passes-over]: ../../../docs/spec/combat.toml
+        reached.retain(|&(t, _)| weapon.area <= 0.0 || !self.nothing_to_give(weapon, t));
+        let healing = from.map_or(0.0, |s| self.effect(s).heal);
         for &(target, scale) in &reached {
             let beside = match target {
                 Target::Building(b) if direct => self.walls_sharing(b),
@@ -2172,6 +2222,7 @@ impl World {
                     morale,
                     additive: matches!(h.does, Does::Add(_)),
                     gives: given(h),
+                    helps: helps(h, scale, healing),
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, amount, by, kind)
                 });

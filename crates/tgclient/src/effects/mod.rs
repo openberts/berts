@@ -81,6 +81,8 @@ pub struct Effects {
     gravity: f32,
     /// The game time of the last special operation seen carried out.
     operated: Option<f32>,
+    /// The game time the things abilities summoned were last looked at.
+    summoned: Option<f32>,
     /// How damage and heal numbers show.
     numbers: tgdata::DamageNumbers,
     /// The number of the last hit or heal seen dealt.
@@ -339,6 +341,7 @@ impl Effects {
             spreads: game.projectile_spreads(),
             gravity: game.gravity().unwrap_or(0.0),
             operated: None,
+            summoned: None,
             numbers: game.damage_numbers(),
             dealt: 0,
             row: None,
@@ -453,6 +456,15 @@ impl Effects {
             // With no shooter they play where it landed, as its own do.
             let source = landing.from.map_or(Source::Projectile(None), Source::Thing);
             self.queue(when, &per_target, source, on);
+        }
+    }
+
+    /// Queues what `weapon` plays for each of `things`, which `by` has just
+    /// summoned with it.
+    fn conjure(&mut self, by: Target, weapon: &Weapon, things: &[Target], when: When) {
+        for &t in things {
+            let on = Some(Aim::Thing(t));
+            self.queue(when, &weapon.effects.per_summoned, Source::Thing(by), on);
         }
     }
 
@@ -1977,6 +1989,7 @@ mod tests {
             spreads: HashMap::new(),
             gravity: 0.0,
             operated: None,
+            summoned: None,
             numbers: tgdata::DamageNumbers::default(),
             dealt: 0,
             row: None,
@@ -2037,6 +2050,8 @@ mod tests {
             vorpal: false,
             spell: false,
             enchanting: false,
+            healing: false,
+            summons: Vec::new(),
             choice: Default::default(),
             shown: Default::default(),
         }

@@ -51,7 +51,7 @@ tags = ["code", "data"]
 text = '''
 Every use of an ability is one of four kinds, and each hit it makes, landing at once or when its projectile arrives, keeps that kind:
 - an attack: a thing's ordinary use of its weapons, a defending building's included;
-- a reaction: an ability a thing fires because of what happened to it, which is its on-death ability ([death](#death)) and any ability a `REVERSE_ABILITY` modifier it holds names, fired back at whatever hit it (no AA data has such a modifier; Kohan II's storm shield enchantments and its umbral and thorny barrier technologies do);
+- a reaction: an ability a thing fires because of what happened to it, which is its on-death ability ([death](#death)) and any ability a `REVERSE_ABILITY` modifier it holds names, fired back at whatever hit it (no AA data has such a modifier; Kohan II's Storm Shield, Aura of Fear and Plague Shield spells and its umbral and thorny barrier technologies do: [Striking back](#striking-back));
 - a bombardment: a shot started as one ([supply](supply.toml#bombardment-by-how-started)), and a side's special operation;
 - a trigger's: a special operation used by `ability_used_by_kingdom_from_location_at_location` ([triggers](triggers.toml#ability-used-by-kingdom)).
 '''
@@ -59,7 +59,7 @@ Every use of an ability is one of four kinds, and each hit it makes, landing at 
 [[topic.rule]]
 id = "what-the-kind-changes"
 tags = ["code"]
-text = '''Only an attack's hit makes the thing hit fight back: the unit turns on its attacker ([unit-own-target](#unit-own-target)), its regiment engages the attacker ([engagement-triggers](#engagement-triggers)), and, if the hit did damage, the thing fires any `REVERSE_ABILITY` abilities back at the attacker. Only an attack's hit can capture a building ([buildings](buildings.toml#captured-at-no-health)), and only a bombardment's counts against supply ([supply](supply.toml#bombardment)). Otherwise the kind changes nothing: every kind deals its damage alike, is remembered as the last hit, puts buildings under siege and shows its damage number. Kills are credited to whoever used the ability, a reaction's to the thing that fired it, and a trigger's, like a strike's, to the side, which earns no regiment anything ([special operations](special-ops.toml#kill-gains)).'''
+text = '''Only an attack's hit makes the thing hit fight back: the unit turns on its attacker ([unit-own-target](#unit-own-target)), its regiment engages the attacker ([engagement-triggers](#engagement-triggers)), and, if the hit did damage, the thing [strikes back](#strike-back) at the attacker. Only an attack's hit can capture a building ([buildings](buildings.toml#captured-at-no-health)), and only a bombardment's counts against supply ([supply](supply.toml#bombardment)). Otherwise the kind changes nothing: every kind deals its damage alike, is remembered as the last hit, puts buildings under siege and shows its damage number. Kills are credited to whoever used the ability, a reaction's to the thing that fired it, and a trigger's, like a strike's, to the side, which earns no regiment anything ([special operations](special-ops.toml#kill-gains)).'''
 
 [[topic]]
 title = "Attack efficiency"
@@ -162,7 +162,7 @@ id = "area-falloff"
 tags = ["code", "data"]
 text = '''
 Falloff uses the edge distance above. Up to `attenuation_range_min` damage is full; from there it falls linearly to `attenuation_factor_max` times full at `area`. The stock template sets `attenuation_range_min` 1 and `attenuation_factor_max` 1, which is no falloff.
-- Falloff scales main damage and a `MoraleLossEffect`'s amount ([morale](morale.toml#losing-morale)). Additive damage takes no falloff: every target it reaches takes the full amount.
+- Falloff scales main damage, a heal's amount and the amount of a `MoraleLossEffect` or `MoraleGainEffect` ([morale](morale.toml#losing-morale)). Additive damage takes no falloff: every target it reaches takes the full amount.
 - There's no falloff unless `attenuation_range_min` is below `area` and `attenuation_factor_max` below 1, so `banzai2` (area 1, minimum 1, factor 0.25) has none.
 '''
 
@@ -626,9 +626,9 @@ id = "ability-rating"
 tags = ["code", "data"]
 text = '''
 Rating, for one ability against the target:
-- **Can't**: the target is dead or doesn't match the ability's `targets` (Target filters); it's within `min_range`; the weapon is on a turret that can't bear on it; or it's out of `range` and the unit can't move.
+- **Can't**: the target is dead or doesn't match the ability's `targets` (Target filters); it's within `min_range`; the weapon is on a turret that can't bear on it; it's out of `range` and the unit can't move; or all the ability's effects are enchantments and the target, not of the unit's side or an ally's, is [immune](special-ops.toml#immunity-modifier) to every one.
 - **Move into range**: out of `range` (with its modifiers) and the unit can move.
-- **Wait**: in reach but not ready: still recharging, or an enchanting ability that has nothing to give (below).
+- **Wait**: in reach but not ready: still recharging, an ability flagged `heal` on a target at full health, a summoning spell whose [last summons are still there](#spell-summon-again), or an enchanting ability that has nothing to give (below).
 - An enchanting ability is one whose definition's `[Flags]` set `enchantment = true` (a definition with that flag must have an `EnchantmentEffect`). It's the flag that counts, not `ability_type` and not the effect alone. In AA only the special operations set it, so no unit's ability is enchanting: the AT infantry's and tank destroyers' rockets, whose `EnchantmentEffect` stuns, rate and fire as any attack, whether or not the target is already stunned. Kohan II's enchantment spells (`K2EnchantmentSpell`) set it.
 - An enchanting ability that is otherwise ready rates "wait" when the target already holds the property of any one of its `EnchantmentEffect`s: one held is enough, not all. "The property" is the same property id, whoever gave it; a different property doesn't count, even of the same `enchantment_type` (as [enchantments stack](special-ops.toml#giving-and-keeping-the-property)).
 - It also rates "wait", where it would otherwise be "use now", while another unit of the same regiment is in the middle of using that same ability on the same target, so a regiment doesn't double up one enchantment on one target.
@@ -777,6 +777,162 @@ text = '''
 A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged ([recharge-time](#recharge-time)), and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
 - A told use is no exception: one whose shot hasn't gone off yet (its turret still turning, say) is dropped when the unit sets off, and the shot never goes off. The stop that comes before it can itself set a regiment's member walking, back to its place or out of another's way, soon after; that walk drops the told use like any other.
 - Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation keeps it: a paratrooper from the moment he reaches the ground until his `SUMMON` animation ends ([deliveries](deliveries.toml#touchdown)), 1 second in AA. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
+'''
+
+[[topic]]
+title = "Healing and enchanting"
+
+[[topic.rule]]
+id = "heal-amount"
+tags = ["code", "data"]
+text = '''A `HealEffect` or `RepairEffect` gives each thing it reaches its `amount` plus the user's `ABILITY_HEAL` additions, times any [falloff](#area-falloff), up to the thing's maximum health. No Kohan II healing spell has falloff, so each heals everything in its `area` by the full amount. Nothing the target holds changes or refuses a heal: no resistance or immunity counts.'''
+
+[[topic.rule]]
+id = "area-passes-over"
+tags = ["code", "data"]
+checked = ["k2"]
+text = '''A thing caught in an area gets nothing at all from an ability flagged `heal` when it's at full health, or from an [enchanting](#ability-rating) one when it already holds the enchantment, though it still takes one of the `max_targets` places. All the ability's effects pass it by: an unhurt unit in Revive's area brings its company none of the `MoraleGainEffect`'s morale. An ability with a heal but no `heal` flag has no such test, but every Kohan II healing spell has the flag, through `K2HealSpell`.'''
+
+[[topic.rule]]
+id = "company-as-target"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+An ability whose `targets` require `organization` (Inspiration) is used on the company itself, and one use reaches all of it:
+- The company stands at its own position ([movement](movement.toml#regiment-position)), with a circle of radius 1 (its template's `soft_radius`) for its shape. Range is measured to that, edge to edge as to any target.
+- It already holds the enchantment when the company itself does. A unit holding the same property from elsewhere doesn't count.
+- As it lands the company takes the property, for its `duration`, and hands it to every member, those that join in that time included ([enabled-target-flags](#enabled-target-flags)). What belongs to a company, such as `MORALE_LOSS_RATE`, works on the company.
+- Inspiration's `area` of 15 changes nothing: it's centred on the company, and no other company matches `+SAME_ORGANIZATION`.
+'''
+
+[[topic.rule]]
+id = "friendly-spells-earn-nothing"
+tags = ["code"]
+checked = ["k2"]
+text = '''Healing, enchanting or summoning earns no experience for the caster, its company or the company helped, and moves no morale but by a `MoraleGainEffect`, which goes to the target's company ([morale](morale.toml#morale-gain-effect)). Experience comes only as [special operations](special-ops.toml#earning-experience) has it.'''
+
+[[topic]]
+title = "Summoning spells"
+only = ["k2"]
+intro = '''What a Kohan II unit's `SummonEffect` brings. What it shares with AA's operations is in [special operations](special-ops.toml#summons): whose it is, that it can't be commanded, its first target, and the message when there's no room.'''
+
+[[topic.rule]]
+id = "spell-summon-place"
+tags = ["code", "data"]
+text = '''
+A summoned company appears by the caster, whatever the spell was cast at, facing the way the caster faces:
+- The spot is straight ahead of the caster's centre, as far as the caster's `soft_radius`.
+- Its leader takes that spot if it's clear, else the nearest clear one in rings, and the others are placed round it, all as for a [summoned regiment](special-ops.toml#regiment-placement), but with the caster's facing for (0, −1) throughout.
+- Each summon effect of a spell does this in turn. So `summon_undead2`'s second company looks from the same spot and is set down round the first.
+'''
+
+[[topic.rule]]
+id = "spell-summon-building"
+tags = ["code", "data"]
+text = '''
+A building a spell summons (Abaddon's `summon_rift` brings a `lair_dark_rift`) starts from the [same spot ahead of the caster](#spell-summon-place), but room is found for it differently:
+- It goes to the [nearest clear spot](special-ops.toml#nearest-clear-spot): that spot, then rings 1 apart out to 12, each ring starting the way the caster faces instead of (0, −1).
+- Clear means [room](special-ops.toml#clear-spot-test) for its shape with its [padding](objects.toml#building-padding), turned to the caster's facing. Every unit is in the way, the caster and its company included, so it never appears right against the caster.
+- There it's put down as any building is in play: moved to the nearest [half tile](objects.toml#room-at-snapped-spot), facing (0, −1) as it's `axis_locked`, and tested once more as it then stands, by [room-conditions](objects.toml#room-conditions) (buildings and the like still count, but of units only [enemies'](objects.toml#enemy-units-only)) and, for a lair, by what's allowed [near settlements](settlements.toml#other-buildings-near-settlements). If that fails no other spot is tried.
+- With no clear spot, or refused as it's put down, the summon [fails](special-ops.toml#summon-failed).
+'''
+
+[[topic.rule.example]]
+given = { caster = "Abaddon at (100, 100) facing (0, -1), soft_radius 1.5, blocking_radius 0.99", building = "lair_dark_rift, SQUARE 4, padded to 8", around = "open ground, tiles of 2" }
+then = { search_from = "(100, 98.5)", clear_at = "(100, 94.5)", stands_at = "(100, 95)" }
+note = "Nearer spots overlap Abaddon. The fourth ring's first is clear, then it moves to the half tile."
+
+[[topic.rule]]
+id = "summoned-building-in-use"
+tags = ["code", "data"]
+text = '''
+The building belongs to the caster's side and is finished as it appears, never a site: at full health, with its [denizens](settlements.toml#denizen-inventory) inside, and working from then on as any of its kind does. So the dark rift's shadow lord comes out for enemies the rift [notices](settlements.toml#militia-guard-range).
+- Its side can select it but not command it ([controllable](special-ops.toml#controllable)), so it can't be razed. Having no weapon, it does nothing with the [order to attack](special-ops.toml#summon-first-target).
+- It stays until it's destroyed, whatever becomes of the caster: `summon_rift` gives it no `summoned` property.
+'''
+
+[[topic.rule]]
+id = "spell-summon-again"
+tags = ["code", "data"]
+text = '''A summoning spell without `summon_multiple` (none of Kohan II's has it) rates ["wait"](#ability-rating) while anything that same caster summoned with that same spell, company or building, still exists. A destroyed building counts until its [remains](#death-ability-and-remains) are taken off the map. Another caster's summons don't hold it back, even in its own company, nor do its own from another spell. When there's no room for the summon the spell is spent all the same and recharges.'''
+
+[[topic.rule]]
+id = "summon-property"
+tags = ["code"]
+text = '''A summon effect's `property_ids` go to the company itself, for good, and so to every unit in it for as long as it's a member ([enabled-target-flags](#enabled-target-flags)).'''
+
+[[topic.rule]]
+id = "summoned-wear"
+tags = ["code", "data"]
+text = '''The `summoned` property wears down each unit, not the company: 1 `melee` damage a second, times the unit's resistance multiplier, with no defense or minimum. It's nobody's hit, so a unit it kills is credited to the last enemy to hit it within `KillCreditTimeout` (2 seconds), or to no one. The death costs the company morale as any death does; its `BERSERK` spares it only the losses [morale](morale.toml#loss-exemptions) lists.'''
+
+[[topic.rule]]
+id = "summoned-ends-with-fight"
+tags = ["code", "data"]
+text = '''
+The `SUMMONED` flag makes a unit die, an ordinary death, once the fight is over. At each of its looks (every 2 seconds or sooner) it dies unless both of these hold:
+- it's fighting: it has a target of its own, or its company is engaged, chasing, besieging or carrying out an attack order. The attack order a summoned company [starts with](special-ops.toml#summon-first-target) counts;
+- the caster is still on the map and is fighting, or its company is, in the same sense but for the attack order, which doesn't count here. A summon with no caster on record, as from an on-death ability, skips this.
+
+The flag does nothing else. That a summoned company uses no unit limit and no supply, is never refilled and gains no experience comes from its own template ([supply](supply.toml#supply-used), [morale](morale.toml#experience-component)).
+'''
+
+[[topic.rule]]
+id = "dead-summoner"
+tags = ["code", "guess"]
+text = '''A caster that dies fighting goes on counting as fighting until its [remains](#death-ability-and-remains) are taken off the map, so its summons outlive it by that long if they have a fight of their own.'''
+
+[[topic]]
+title = "Paralysed and entangled"
+intro = '''The `PARALYZE` and `ENTANGLE` flags of a property's `FlagModifier`, for as long as a unit holds one. AA has only the first, in its anti-tank weapons' stun.'''
+
+[[topic.rule]]
+id = "paralysed"
+tags = ["code", "data"]
+checked = ["k2"]
+text = '''
+A paralysed unit freezes. It doesn't move, turn, aim a turret or start a use, picks no target and doesn't answer a hit; its animation stops where it is.
+- Nothing under way is lost. A move goes on from there when the paralysis ends. A use keeps its own time meanwhile: a shot (or the use's end) that falls due during the paralysis comes the moment it ends, and one due later comes when it would have anyway. The shot tests its target again as [any does](#target-gone-while-turning). Only the drawn animation is put back by the time held. Recharge runs on.
+- It decides afresh as soon as it's free.
+- It's hurt, healed and enchanted as usual meanwhile.
+'''
+
+[[topic.rule]]
+id = "entangled"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''
+An entangled unit can't walk but can fight. It stops dead where it is, and attacks and casts at whatever is in reach, facing its target as usual ([firing-while-moving](#firing-while-moving)). A use under way isn't disturbed.
+- A move is kept, not given up: it looks once a second whether it's free and then carries on.
+- Its ratings don't change. A target out of range still rates ["move into range"](#ability-rating) rather than "can't", so it may pick one, and then stands waiting to be free as on any move, not noticing if the target comes into reach.
+- Hit by an enemy while it's held on a move, it turns on the attacker if it can, where a unit walking freely wouldn't.
+'''
+
+[[topic.rule]]
+id = "held-unit-and-company"
+tags = ["code"]
+only = ["k2"]
+text = '''The company takes no notice that a member is held. If it's the leader, the company gets no further, as its [position](movement.toml#regiment-position) is the leader's, and the others stop as they get [ahead of their places](movement.toml#ahead-of-place-stops). Any other member is left behind. [Straying](movement.toml#straying-from-the-regiment) then applies as usual to an entangled one, which can so be [jumped back](movement.toml#stray-teleport) to its company; a paralysed one doesn't give up its move until it's free.'''
+
+[[topic.rule]]
+id = "buildings-not-held"
+tags = ["code", "data"]
+only = ["k2"]
+text = '''Buildings are never held. Their `object_building` property makes them [immune](special-ops.toml#immunity-modifier) to every enchantment from an enemy, such as the arctic scorpion's paralysing blow, and the spells that paralyse or entangle have `-BUILDINGS -WALLS` in their `targets` besides.'''
+
+[[topic]]
+title = "Striking back"
+only = ["k2"]
+
+[[topic.rule]]
+id = "strike-back"
+tags = ["code", "data"]
+text = '''
+A thing holding a `REVERSE_ABILITY` modifier (Storm Shield) uses that modifier's ability on whoever hits it, each time an [attack's](#kinds-of-use) damage lands on it, a killing blow included. A melee blow, a missile, a spell and an area attack all set it off alike; [the other kinds of use](#what-the-kind-changes) don't, so one strike-back never sets off another, and nor does damage a property does each second.
+- The holder is the user and the attacker the target, and the ability is tested as any use is: `targets`, `min_range`, `range` edge to edge, recharge. If any fails nothing happens. So Storm Shield, with a `range` of 2, answers only an attacker that close.
+- `recharge_time` counts for each holder separately, from its last strike-back. Two hits within `storm_shock`'s 2 seconds bring one.
+- It takes no time and plays no animation: whatever the holder is doing goes on. It strikes back even while [paralysed](#paralysed).
+- Holding several such modifiers, it uses each one's ability.
 '''
 
 [[topic]]
@@ -2121,6 +2277,11 @@ A city occupant's weight ([buildings](buildings.toml#occupant-weight)) and the c
 given = { own_value = 0, building_health = 0.5, stock = [{ value = 4, health = 1.0 }, { value = 4, health = 0.5 }, { value = 4, health = 0 }] }
 then = { current = 6, full = 12 }
 note = "A lair at half health with one bandit whole, one wounded and one dead."
+
+[[open]]
+q = '''Kohan II: when a caster dies fighting, does what it summoned die at once, or only when the caster's remains are taken off the map ([dead-summoner](#dead-summoner))? Check in the game.'''
+by = "analysis"
+asked = 2026-12-30
 
 [[open]]
 q = '''What else ends an engagement, besides the target dying, changing side or leaving `operational_range`?'''

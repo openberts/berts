@@ -4,12 +4,12 @@
 use std::f32::consts::TAU;
 
 use serde::{Deserialize, Serialize};
-use tgdata::{Id, Shape, Summon};
+use tgdata::{Id, Shape, Summon, Weapon};
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Domain, Obstacle, Tile};
 
 use crate::delivery::{Cargo, spot};
-use crate::{Notice, Piece, Refused, Target, World, bounding_radius};
+use crate::{Notice, Order, Piece, Refused, ShotAt, Target, World, ahead, bounding_radius};
 
 /// The way what's summoned faces.
 pub(crate) const FACING: [f32; 2] = [0.0, -1.0];
@@ -23,14 +23,34 @@ const RING: u32 = 8;
 /// size.
 pub(crate) const REGIMENT_RINGS: u32 = 10;
 
-/// What a special operation put on the map, for one held to one at a
-/// time to wait on.
+/// What a special operation or a unit's ability put on the map, for one
+/// held to one at a time to wait on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Summoned {
     pub player: u32,
     pub operation: Id,
     pub piece: Piece,
+    /// The unit or building whose ability it was; none for a side's
+    /// operation, or an ability used on dying.
+    pub by: Option<Target>,
+    /// When it was put there.
+    pub at: f32,
 }
+
+/// The summons of an ability `by` has just used.
+pub(crate) struct Cast {
+    pub by: Target,
+    pub ability: Id,
+    pub summons: Vec<Summon>,
+    /// What it was used on.
+    pub on: Option<Target>,
+    /// It goes off as its user dies, with nobody left to answer for it.
+    pub dying: bool,
+}
+
+/// The most seconds between the looks of what's bound to its fight at
+/// whether that goes on.
+const LOOK_SECONDS: f32 = 2.0;
 
 impl World {
     /// Whether `player` may summon with `operation` now: nothing it put
@@ -192,7 +212,7 @@ impl World {
             organization.lone(),
             self.rules.airlifts.contains_key(&summon.template),
         ) {
-            (true, _) => self.lone_spot(organization, at),
+            (true, _) => self.lone_spot(organization, at, FACING),
             (false, true) => Some(at),
             (false, false) => self.leader_spot(organization, at, FACING, &self.blocking()),
         }
@@ -216,12 +236,18 @@ impl World {
         self.first_clear(spots, FACING, shape, &self.blocking())
     }
 
-    /// The clear spot nearest `at` for the lone unit of `organization`.
-    fn lone_spot(&self, organization: &tgmap::Organization, at: [f32; 2]) -> Option<[f32; 2]> {
+    /// The clear spot nearest `at` for the lone unit of `organization`,
+    /// facing `facing`.
+    fn lone_spot(
+        &self,
+        organization: &tgmap::Organization,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> Option<[f32; 2]> {
         let shape = organization.members.first()?.shape;
         self.first_clear(
-            rings(at, FACING, 1.0, RINGS),
-            FACING,
+            rings(at, facing, 1.0, RINGS),
+            facing,
             shape,
             &self.blocking(),
         )
@@ -273,7 +299,7 @@ impl World {
         // A regiment looks for room member by member, as it comes down if
         // it's flown in.
         let to = match lone {
-            true => self.lone_spot(&organization, at),
+            true => self.lone_spot(&organization, at, FACING),
             false => Some(at),
         };
         let r = match (to, flown) {
@@ -293,15 +319,13 @@ impl World {
         };
         match r {
             Some(r) => {
-                self.organizations[r].uncommanded = !summon.controllable;
-                self.score_raised(r);
-                self.summoned.push(Summoned {
-                    player,
-                    operation: operation.clone(),
-                    piece: Piece::Organization(r),
-                });
+                self.brought(player, operation, summon, Piece::Organization(r), None);
                 if let Some(on) = on {
-                    self.set_on(r, on);
+                    let struck = match on {
+                        Piece::Organization(o) => self.organizations[o].struck,
+                        Piece::Building(b) => self.buildings[b].struck,
+                    };
+                    self.set_on(r, on, struck);
                 }
             }
             None => self.notices.push(Notice::SummonFailed {
@@ -312,19 +336,250 @@ impl World {
         Ok(())
     }
 
-    /// Orders the organization at `r`, just summoned by an operation given
-    /// on `on`, to attack it if it's an enemy, else whatever last damaged
-    /// it, if that's still there ([special-ops#summon-first-target]).
+    /// Readies `piece`, which `player`'s `operation` has just put down as
+    /// `summon` has it, `by`'s if it's an ability, and keeps a note of it.
+    fn brought(
+        &mut self,
+        player: u32,
+        operation: &Id,
+        summon: &Summon,
+        piece: Piece,
+        by: Option<Target>,
+    ) {
+        match piece {
+            Piece::Organization(r) => {
+                self.organizations[r].uncommanded = !summon.controllable;
+                self.score_raised(r);
+            }
+            Piece::Building(b) => self.buildings[b].uncommanded = !summon.controllable,
+        }
+        if let Some(p) = &summon.property {
+            let kind = self.rules.enchantment_types.get(p).cloned();
+            self.bestow(piece.into(), player, p, f32::INFINITY, kind.as_ref());
+        }
+        self.summoned.push(Summoned {
+            player,
+            operation: operation.clone(),
+            piece,
+            by,
+            at: self.time,
+        });
+    }
+
+    /// Whether anything the unit at `u` summoned with its `weapon` is
+    /// still there, for one held to one summon at a time
+    /// ([combat#spell-summon-again]).
+    ///
+    /// [combat#spell-summon-again]: ../../../docs/spec/combat.toml
+    pub(crate) fn summons_stand(&self, u: usize, weapon: &Weapon) -> bool {
+        let Some(ability) = &weapon.id else {
+            return false;
+        };
+        (weapon.summons.iter()).any(|s| s.summon.one_at_a_time)
+            && (self.summoned.iter()).any(|s| {
+                s.by == Some(Target::Unit(u))
+                    && &s.operation == ability
+                    && self.remains_there(s.piece)
+            })
+    }
+
+    /// Whether `piece` still exists, as a building does till its remains
+    /// are taken off the map.
+    fn remains_there(&self, piece: Piece) -> bool {
+        match piece {
+            Piece::Organization(_) => !self.left(piece),
+            Piece::Building(b) => self.building_on_map(b),
+        }
+    }
+
+    /// What `s` summons using `weapon` on `aimed`, if anything: on the
+    /// ground, only what asks for nothing in particular
+    /// ([combat#ground-target-effects]).
+    ///
+    /// [combat#ground-target-effects]: ../../../docs/spec/combat.toml
+    pub(crate) fn cast_of(&self, s: Target, weapon: &Weapon, aimed: ShotAt) -> Option<Cast> {
+        let goes_off = |x: &&tgdata::Summoning| {
+            x.on_user
+                || match aimed {
+                    ShotAt::Thing(t) => self.reaches(self.user(s), &x.targets, t),
+                    ShotAt::Ground(_) => x.targets.required.is_empty(),
+                }
+        };
+        let summons: Vec<Summon> = (weapon.summons.iter().filter(goes_off))
+            .map(|x| x.summon.clone())
+            .collect();
+        (!summons.is_empty()).then(|| Cast {
+            by: s,
+            ability: weapon.id.clone().unwrap_or_else(|| Id::from("")),
+            summons,
+            on: aimed.thing(),
+            dying: false,
+        })
+    }
+
+    /// Puts down what `cast` summons, one after another, each straight
+    /// ahead of its user or as near there as it finds room, and sets it on
+    /// what the ability was used on ([combat#spell-summon-place]).
+    ///
+    /// [combat#spell-summon-place]: ../../../docs/spec/combat.toml
+    pub(crate) fn conjure(&mut self, cast: Cast) {
+        let Cast {
+            by,
+            ability,
+            summons,
+            on,
+            dying,
+        } = cast;
+        let (player, facing) = (self.owner(by), self.facing(by));
+        let radius = self
+            .any_fighter(by)
+            .map_or(0.0, |f| bounding_radius(f.soft));
+        let at = ahead(self.position(by), facing, radius);
+        let answers = (!dying).then_some(by);
+        // What's gone holds nothing back.
+        let there: Vec<bool> = (self.summoned.iter())
+            .map(|s| self.remains_there(s.piece))
+            .collect();
+        let mut there = there.into_iter();
+        self.summoned.retain(|_| there.next() == Some(true));
+        for summon in summons {
+            let template = &summon.template;
+            let piece = match self.rules.raisable.get(template).cloned() {
+                Some(mut organization) => {
+                    organization.owner = player;
+                    let r = match organization.lone() {
+                        true => self.lone_spot(&organization, at, facing).map(|to| {
+                            organization.place(to, facing);
+                            self.add_new_organization(organization)
+                        }),
+                        false => self.summon_regiment(organization, at, facing),
+                    };
+                    r.map(Piece::Organization)
+                }
+                None => (self.conjure_building(player, template, at, facing)).map(Piece::Building),
+            };
+            let Some(piece) = piece else {
+                self.notices.push(Notice::SummonFailed {
+                    player,
+                    template: template.clone(),
+                });
+                continue;
+            };
+            self.brought(player, &ability, &summon, piece, answers);
+            if let (Some(t), Piece::Organization(r)) = (on, piece) {
+                let struck = match t {
+                    Target::Unit(u) => self.units[u].struck,
+                    Target::Building(b) => self.buildings[b].struck,
+                };
+                self.set_on(r, self.piece(t), struck);
+            }
+        }
+    }
+
+    /// Puts a building of `template` up for `player` at the spot nearest
+    /// `at` with room round it, looked for as though it faced `facing`,
+    /// finished, if it can also stay there
+    /// ([combat#spell-summon-building]).
+    ///
+    /// [combat#spell-summon-building]: ../../../docs/spec/combat.toml
+    fn conjure_building(
+        &mut self,
+        player: u32,
+        template: &Id,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> Option<usize> {
+        let mut building = self.rules.drops.get(template)?.clone();
+        let padding = self.rules.building_padding;
+        let shape = (building.obstacle.as_ref()).map(|o| o.shape.padded(padding));
+        let spots = rings(at, facing, 1.0, RINGS);
+        let to = self.first_clear(spots, facing, shape, &self.blocking())?;
+        let to = self.stood_at(template, to);
+        if !self.room_for_lair(player, &building, to, FACING) {
+            return None;
+        }
+        building.owner = player;
+        Some(self.put_down(building, to))
+    }
+
+    /// The units a summons put down, or the building.
+    pub fn brought_by(&self, summoned: &Summoned) -> Vec<Target> {
+        match summoned.piece {
+            Piece::Organization(r) => {
+                let units = self.organizations[r].units.iter();
+                units.map(|&u| Target::Unit(u)).collect()
+            }
+            Piece::Building(b) => vec![Target::Building(b)],
+        }
+    }
+
+    /// Has each unit bound to its fight look now and then at whether that
+    /// goes on, for it and for what summoned it, and die if not
+    /// ([combat#summoned-ends-with-fight]).
+    ///
+    /// [combat#summoned-ends-with-fight]: ../../../docs/spec/combat.toml
+    pub(crate) fn end_summons(&mut self) {
+        if self.rules.bound_to_fights.is_empty() {
+            return;
+        }
+        for u in 0..self.units.len() {
+            if self.units[u].alive()
+                && crate::staggered(self.time, self.step(), u, LOOK_SECONDS)
+                && self
+                    .rules
+                    .bound_to_fights
+                    .iter()
+                    .any(|p| self.unit_holds(u, p))
+                && !(self.in_fight(u, true) && self.summoner_fights(u))
+            {
+                self.kill(u);
+            }
+        }
+    }
+
+    /// Whether the unit at `u` is fighting, or its organization is: an
+    /// attack order it's still carrying out counts if `ordered`.
+    fn in_fight(&self, u: usize, ordered: bool) -> bool {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let o = &self.organizations[r];
+        let attacking = matches!(o.order, Order::Pursue(_)) && !o.task.onto_enemy;
+        unit.target.is_some()
+            || !o.engaged.is_empty()
+            || o.chasing()
+            || self.besieging(r).is_some()
+            || ordered && attacking
+    }
+
+    /// Whether what summoned the unit at `u`, if that's known, is still
+    /// fighting: one that's died counts till its remains are gone
+    /// ([combat#dead-summoner]).
+    ///
+    /// [combat#dead-summoner]: ../../../docs/spec/combat.toml
+    fn summoner_fights(&self, u: usize) -> bool {
+        let piece = Piece::Organization(self.units[u].organization);
+        let by = (self.summoned.iter())
+            .find(|s| s.piece == piece)
+            .and_then(|s| s.by);
+        match by {
+            None => true,
+            Some(Target::Unit(c)) if self.units[c].alive() => self.in_fight(c, false),
+            Some(Target::Building(b)) if !self.buildings[b].gone() => {
+                self.buildings[b].target.is_some()
+            }
+            Some(t) => self.target_on_map(t),
+        }
+    }
+
+    /// Orders the organization at `r`, just summoned by an ability used on
+    /// `on`, to attack it if it's an enemy, else what last `struck` it, if
+    /// that's still there ([special-ops#summon-first-target]).
     ///
     /// [special-ops#summon-first-target]: ../../../docs/spec/special-ops.toml
-    fn set_on(&mut self, r: usize, on: Piece) {
+    fn set_on(&mut self, r: usize, on: Piece, struck: Option<crate::Struck>) {
         if self.hostile(r, on) {
             return self.order_pursue(r, on, None);
         }
-        let struck = match on {
-            Piece::Organization(o) => self.organizations[o].struck,
-            Piece::Building(b) => self.buildings[b].struck,
-        };
         let from = struck.and_then(|s| s.from);
         let Some(from) = from.filter(|&t| self.fighter(t).is_some()) else {
             return;
@@ -355,28 +610,30 @@ impl World {
             });
             return Ok(());
         };
-        building.id = self.take_ids(1);
         building.owner = player;
         if self.rules.airlifts.contains_key(template) {
+            building.id = self.take_ids(1);
             self.fly_in(player, Cargo::Building(Box::new(building)), to);
             return Ok(());
         }
+        let b = self.put_down(building, to);
+        self.brought(player, operation, summon, Piece::Building(b), None);
+        Ok(())
+    }
+
+    /// Puts `building` down at `to`, clearing what grows there, and returns
+    /// its index.
+    fn put_down(&mut self, mut building: tgmap::Building, to: [f32; 2]) -> usize {
+        building.id = self.take_ids(1);
         self.set_down(&mut building, to, FACING);
         if let Some(o) = &building.obstacle {
             self.clear_under(o);
         }
         let b = self.buildings.len();
         self.add_buildings(&[building]);
-        let building = &mut self.buildings[b];
-        building.uncommanded = !summon.controllable;
         // Its zone waits for its own beat.
-        building.supply.judged = true;
-        self.summoned.push(Summoned {
-            player,
-            operation: operation.clone(),
-            piece: Piece::Building(b),
-        });
-        Ok(())
+        self.buildings[b].supply.judged = true;
+        b
     }
 
     /// Puts a regiment down facing `facing` with its leader at the clear
@@ -481,7 +738,9 @@ pub(crate) fn rings_round(
 crate::hash::digest!(Summoned {
     player,
     operation,
-    piece
+    piece,
+    by,
+    at
 });
 
 #[cfg(test)]
@@ -491,10 +750,10 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        airlift, at_war, battle, building, building_of, kind, rifle, soldier, struck, truck,
-        with_buildings,
+        airlift, at_war, battle, building, building_of, kind, member, organization, rifle, soldier,
+        struck, truck, with_buildings,
     };
-    use crate::{Command, Order, SpecialOp};
+    use crate::{Command, Order, SpecialOp, TICK};
 
     const AT: [f32; 2] = [30.0, 30.0];
 
@@ -510,6 +769,7 @@ mod tests {
             one_at_a_time,
             unique: unique.map(Id::from),
             controllable: true,
+            property: None,
         };
         (w.rules.operations).insert(Id::from("reorganization"), Operation::Summon(summon));
         let ops = vec![SpecialOp::new(Id::from("reorganization"), 100.0, 0.0)];
@@ -538,8 +798,208 @@ mod tests {
             player: 1,
             operation: Id::from("reorganization"),
             piece: Piece::Organization(r),
+            by: None,
+            at: w.time,
         };
         assert_eq!(w.summoned, [summoned]);
+    }
+
+    /// Player 1's caster at 10,10 facing player 2's soldier 10 off, whose
+    /// one spell raises a pair of the summoned, who bite.
+    fn conjurer() -> World {
+        let man = |id, at, weapons| {
+            let mut m = member(id, at, 2.0);
+            m.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+            m.fighter = Some(soldier(weapons));
+            m
+        };
+        let raise = Weapon {
+            id: Some("raise".into()),
+            hits: Vec::new(),
+            summons: vec![tgdata::Summoning {
+                targets: Default::default(),
+                on_user: false,
+                summon: Summon {
+                    template: "bones".into(),
+                    main_land: false,
+                    one_at_a_time: true,
+                    unique: None,
+                    controllable: false,
+                    property: Some("summoned".into()),
+                },
+            }],
+            recharge: 1.0,
+            ..rifle(16.0, 0.0)
+        };
+        let ours = organization(1, "company", 1, man(2, [10.0, 10.0], vec![raise]));
+        let mut foe = man(4, [10.0, 20.0], Vec::new());
+        foe.fighter.as_mut().unwrap().health = 10000.0;
+        foe.speed = 0.0;
+        let mut foe = organization(3, "company", 2, foe);
+        foe.formations[0].aggressive = false;
+        let mut both = [ours, foe];
+        for o in &mut both {
+            (o.operational_range, o.control_range) = (Some(34.0), Some(18.0));
+        }
+        both[0].formations[0].aggressive = true;
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        let mut w = World::from_organizations(at_war(), pathing, &both);
+        w.rules.engage_reaction = 0.0;
+        w.units[0].facing = [0.0, 1.0];
+        let bite = || vec![rifle(2.0, 1.0)];
+        let mut bones = organization(0, "bones", 0, man(0, [0.0, 0.0], bite()));
+        bones.members.push(man(0, [2.0, 0.0], bite()));
+        bones.formations[0].offsets = vec![[0.0, 0.0], [2.0, 0.0]];
+        (bones.operational_range, bones.control_range) = (Some(34.0), Some(18.0));
+        bones.formations[0].aggressive = true;
+        w.rules.raisable.insert("bones".into(), bones);
+        w.rules.bound_to_fights.insert("summoned".into());
+        w
+    }
+
+    /// Plays `w` till something's been summoned.
+    fn conjured(w: &mut World) -> usize {
+        for _ in 0..64 {
+            w.tick();
+            if let Some(s) = w.summoned.last() {
+                let Piece::Organization(r) = s.piece else {
+                    panic!("{s:?}");
+                };
+                return r;
+            }
+        }
+        panic!("nothing's summoned");
+    }
+
+    #[test]
+    fn a_spell_summons_a_company_by_its_caster_and_sets_it_on_its_target() {
+        let mut w = conjurer();
+        let r = conjured(&mut w);
+        assert_eq!(w.summoned[0].by, Some(Target::Unit(0)));
+        let o = &w.organizations[r];
+        assert_eq!((o.owner, o.uncommanded, o.units.len()), (1, true, 2));
+        assert_eq!(o.properties[0].property, Id::from("summoned"));
+        assert_eq!(o.order, crate::Order::Pursue(Piece::Organization(1)));
+        // In front of the caster, where there's room, facing his way.
+        let [_, y] = w.leader_position(r);
+        assert!(y > 10.0 && y < 13.0, "{y}");
+        assert_eq!(w.units[w.organizations[r].units[0]].facing, [0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_caster_waits_to_summon_again_till_its_last_summons_are_gone() {
+        let mut w = conjurer();
+        let r = conjured(&mut w);
+        let spell = w.weapons(Target::Unit(0))[0].clone();
+        for _ in 0..(5.0 / TICK) as usize {
+            w.tick();
+        }
+        assert_eq!(w.summoned.len(), 1);
+        assert!(w.summons_stand(0, &spell));
+        // It's another's doing that others' stand.
+        assert!(!w.summons_stand(1, &spell));
+        w.destroy(r);
+        assert!(!w.summons_stand(0, &spell));
+        assert_ne!(conjured_since(&mut w, r), r);
+    }
+
+    #[test]
+    fn a_spell_raises_a_building_clear_of_its_caster_and_finished() {
+        let mut w = conjurer();
+        let mut rift = building_of("rift", 0, 0, [0.0, 0.0]);
+        let shape = Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        rift.obstacle = Some(Obstacle::new([0.0, 0.0], FACING, shape));
+        w.rules.building_padding = 2.0;
+        w.rules.drops.insert("rift".into(), rift);
+        w.units[0].fighter_mut().weapons[0].summons[0]
+            .summon
+            .template = "rift".into();
+        for _ in 0..64 {
+            w.tick();
+        }
+        // The square of 8 round it just clears the caster's radius of 0.5.
+        let [rift] = &w.buildings[..] else {
+            panic!("{}", w.buildings.len());
+        };
+        assert_eq!((rift.owner, rift.constructing), (1, false));
+        assert_eq!(rift.facing, FACING);
+        let [x, y] = rift.position;
+        assert!(x == 10.0 && (14.5..16.0).contains(&y), "{x} {y}");
+        // Only the one while it stands, or its remains do.
+        assert_eq!(w.summoned.len(), 1);
+        let spell = w.weapons(Target::Unit(0))[0].clone();
+        assert!(w.summons_stand(0, &spell));
+    }
+
+    fn conjured_since(w: &mut World, r: usize) -> usize {
+        for _ in 0..64 {
+            w.tick();
+            if let Some(s) = w
+                .summoned
+                .iter()
+                .find(|s| s.piece != Piece::Organization(r))
+            {
+                let Piece::Organization(r) = s.piece else {
+                    panic!("{s:?}");
+                };
+                return r;
+            }
+        }
+        panic!("nothing more's summoned");
+    }
+
+    #[test]
+    fn the_summoned_die_once_the_fight_is_over() {
+        let mut w = conjurer();
+        let r = conjured(&mut w);
+        for _ in 0..(6.0 / TICK) as usize {
+            w.tick();
+        }
+        assert!(!w.destroyed(r));
+        w.destroy(1);
+        for _ in 0..(5.0 / TICK) as usize {
+            w.tick();
+        }
+        assert!(w.destroyed(r));
+    }
+
+    #[test]
+    fn the_summoned_die_once_their_caster_is_gone_though_they_fight() {
+        let mut w = conjurer();
+        let r = conjured(&mut w);
+        w.kill(0);
+        w.units[0].left = Some(crate::Left::Disbanded(w.time));
+        for _ in 0..(3.0 / TICK) as usize {
+            w.tick();
+        }
+        assert!(w.destroyed(r));
+        // What nobody's down as summoning needs only its own fight.
+        let mut w = conjurer();
+        let r = conjured(&mut w);
+        w.summoned.clear();
+        w.kill(0);
+        w.units[0].left = Some(crate::Left::Disbanded(w.time));
+        for _ in 0..(3.0 / TICK) as usize {
+            w.tick();
+        }
+        assert!(!w.destroyed(r));
+    }
+
+    #[test]
+    fn what_a_dying_unit_summons_has_nobody_to_answer_for_it() {
+        let mut w = conjurer();
+        let mut last = w.units[0].fighter_mut().weapons.remove(0);
+        last.summons[0].on_user = true;
+        last.area = 0.1;
+        w.units[0].fired_ago.clear();
+        w.units[0].fighter_mut().on_death = Some(last);
+        w.kill(0);
+        w.set_off_death(Target::Unit(0));
+        let r = conjured(&mut w);
+        assert_eq!((w.summoned[0].by, w.organizations[r].owner), (None, 1));
     }
 
     /// `w` with its operation summoning three tanks a row, 3 apart, led by

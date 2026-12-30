@@ -242,6 +242,14 @@ impl Thing {
         performs.chain(defends)
     }
 
+    /// [`Thing::abilities`], and the one it uses as it dies, to change.
+    pub(crate) fn abilities_mut(&mut self) -> impl Iterator<Item = &mut Ability> {
+        let performs = (self.performer_component.iter_mut()).flat_map(|p| &mut p.ability);
+        let defends = (self.defender_component.iter_mut()).flat_map(|d| &mut d.ability);
+        let dies = (self.body_component.iter_mut()).flat_map(|b| &mut b.on_death_ability);
+        performs.chain(defends).chain(dies)
+    }
+
     /// The animations its character plays, none for one without a
     /// character.
     pub fn animations(&self) -> &[Animation] {
@@ -1174,6 +1182,9 @@ pub struct Ability {
     /// for no limit.
     pub required_experience_min: Option<i32>,
     pub required_experience_max: Option<i32>,
+    /// The definition on its own it uses, such as a spell, in place of one
+    /// of its own.
+    pub ability_ids: Option<Id>,
     pub ability_definition: Option<AbilityDefinition>,
 }
 
@@ -1216,10 +1227,11 @@ pub struct AbilityDefinition {
     /// The projectile template a shot fires.
     pub projectile_ids: Option<Id>,
     /// Run as a use starts, each time it's used, once for each target a use
-    /// lands on, and as a use ends.
+    /// lands on, once for each unit it summons, and as a use ends.
     pub when_start: Vec<Fxc>,
     pub when_do: Vec<Fxc>,
     pub when_do_per_target: Vec<Fxc>,
+    pub when_do_per_summoned: Vec<Fxc>,
     pub when_end: Vec<Fxc>,
 }
 
@@ -1243,6 +1255,8 @@ pub struct Effect {
     pub resources_amount: Option<Resources>,
     /// The template of what it puts on the map.
     pub object_ids: Option<Id>,
+    /// The property what it puts on the map holds for good.
+    pub property_ids: Option<Id>,
     /// `HEAL` or `REPAIR`, for a heal.
     pub heal_type: Option<String>,
     /// What it lands on, past the ability's own `targets`.
@@ -1277,6 +1291,8 @@ pub struct AbilityFlags {
     pub target_location: bool,
     /// It enchants: it waits rather than give what its target holds.
     pub enchantment: bool,
+    /// It heals: it's scored by how much health it would give back.
+    pub heal: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2124,6 +2140,7 @@ pub struct SVars {
     pub kill_credit_timeout: Option<f32>,
     /// Added to a target's score for a unit it's attacking.
     pub ability_score_attacker_bonus: Option<f32>,
+    pub ability_score_heal_bonus: Option<f32>,
     /// What a computer player makes of a team command a trigger gave.
     #[serde(rename = "SAITriggerTeamCommandPriority")]
     pub trigger_team_command_priority: Option<f32>,
