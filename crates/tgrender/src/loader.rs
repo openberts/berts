@@ -296,6 +296,7 @@ impl<'a> Loader<'a, '_> {
                 alpha_mode,
                 AlphaMode::Blend | AlphaMode::Add | AlphaMode::Multiply
             ),
+            origin: in_world(transform.translation),
             team: false,
         })
     }

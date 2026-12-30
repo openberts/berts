@@ -6,9 +6,11 @@
 use crate::cache::cached;
 use crate::loader::TextureSource;
 use crate::shade::{self, Shade};
+use crate::sorting::Slices;
 use crate::textures;
 use bevy::asset::{AssetMut, RenderAssetUsages, uuid_handle};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::ecs::entity::EntityHashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::math::Affine3A;
@@ -181,6 +183,8 @@ pub struct Draws {
     /// Kept between frames for their room.
     squares: Vec<Square>,
     systems: Vec<Drawn>,
+    /// Where each system came in the order they were last drawn in.
+    order: EntityHashMap<usize>,
 }
 
 /// A mesh drawing systems in one layer, as its camera sees them.
@@ -202,9 +206,10 @@ struct Draw {
     runs: Vec<Range<usize>>,
 }
 
-/// Where a camera is and which way it looks.
+/// Where a camera is, which way it looks and how deep it sees.
 #[derive(Clone, Copy)]
 struct Eye {
+    slices: Option<Slices>,
     at: Vec3,
     forward: Vec3,
     right: Vec3,
@@ -213,8 +218,9 @@ struct Eye {
 
 /// A system's squares this frame.
 struct Drawn {
+    entity: Entity,
     draw: usize,
-    /// How far in front of the camera the middle of its squares is.
+    /// How far in front of the camera it's sorted at.
     depth: f32,
     squares: Range<usize>,
 }
@@ -256,6 +262,7 @@ pub struct DrawStores<'w> {
 /// What [`draw`] needs of a camera.
 type CameraLook = (
     &'static Camera,
+    &'static Projection,
     &'static GlobalTransform,
     Option<&'static RenderLayers>,
 );
@@ -285,6 +292,7 @@ pub fn draw(
         draws,
         squares,
         systems: drawn,
+        order,
     } = &mut *draws;
     let material = material.get_or_insert_with(|| {
         materials.add(ParticleMaterial {
@@ -307,10 +315,11 @@ pub fn draw(
     }
     let eye = |layers: Option<&RenderLayers>| {
         let layers = layers.unwrap_or(&RenderLayers::layer(0)).clone();
-        let (_, camera, _) = cameras.iter().find(|(c, _, seen)| {
+        let (_, projection, camera, _) = cameras.iter().find(|(c, _, _, seen)| {
             c.is_active && seen.unwrap_or(&RenderLayers::layer(0)).intersects(&layers)
         })?;
         Some(Eye {
+            slices: Slices::of(projection),
             at: camera.translation(),
             forward: camera.forward().as_vec3(),
             right: camera.right().as_vec3(),
@@ -405,12 +414,13 @@ pub fn draw(
             },
         }));
         drawn.push(Drawn {
+            entity,
             draw,
-            depth: depth(&squares[start..], &view),
+            depth: depth(to_world.translation.into(), &view),
             squares: start..squares.len(),
         });
     }
-    far_to_near(drawn);
+    far_to_near(drawn, order);
     for system in drawn.iter() {
         draws[system.draw].runs.push(system.squares.clone());
     }
@@ -453,19 +463,22 @@ fn middle(particles: &[Particle]) -> Vec3 {
     (low + high) / 2.0
 }
 
-/// How far in front of `view` the middle of the box around `squares` is,
-/// which systems are drawn far to near by.
-fn depth(squares: &[Square], view: &Eye) -> f32 {
-    let (low, high) = squares.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), s| {
-        (l.min(s.at), h.max(s.at))
-    });
-    ((low + high) / 2.0 - view.at).dot(view.forward)
+/// How far in front of `view` a system whose own origin is `origin` is
+/// sorted at
+/// ([particles](../../../../docs/spec/particles.toml#system-sorting)).
+fn depth(origin: Vec3, view: &Eye) -> f32 {
+    let depth = (origin - view.at).dot(view.forward);
+    view.slices.map_or(depth, |s| s.sorted_at(depth))
 }
 
 /// Puts systems in the order they're drawn: far to near, as blended squares
-/// cover what's drawn before them.
-fn far_to_near(systems: &mut [Drawn]) {
-    systems.sort_by(|a, b| b.depth.total_cmp(&a.depth));
+/// cover what's drawn before them. Those level with each other keep the
+/// `order` they were last drawn in, which this updates, new ones last.
+fn far_to_near(systems: &mut [Drawn], order: &mut EntityHashMap<usize>) {
+    let last = |s: &Drawn| order.get(&s.entity).copied().unwrap_or(usize::MAX);
+    systems.sort_by(|a, b| (b.depth.total_cmp(&a.depth)).then_with(|| last(a).cmp(&last(b))));
+    order.clear();
+    order.extend(systems.iter().enumerate().map(|(i, s)| (s.entity, i)));
 }
 
 /// Spawns the entity drawing the squares in `layers`.
@@ -487,6 +500,7 @@ fn spawn_draw(
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, Vec::<[f32; 4]>::new())
     .with_inserted_indices(Indices::U32(Vec::new()));
     let nowhere = Eye {
+        slices: None,
         at: Vec3::ZERO,
         forward: Vec3::NEG_Z,
         right: Vec3::X,
@@ -632,35 +646,37 @@ mod tests {
     }
 
     #[test]
-    fn systems_draw_far_to_near_by_the_middle_of_their_box() {
+    fn systems_draw_far_to_near_by_their_own_origins() {
+        let slices = Slices::of(&Projection::Perspective(PerspectiveProjection {
+            near: 1.0,
+            far: 513.0,
+            ..default()
+        }));
         let view = Eye {
+            slices,
             at: Vec3::ZERO,
             forward: Vec3::NEG_Z,
             right: Vec3::X,
             up: Vec3::Y,
         };
-        let square = |z: f32| Square {
-            at: Vec3::new(0.0, 0.0, z),
-            half: 1.0,
-            colour: [1.0; 4],
-            uvs: UVS,
-            look: [0.0; 2],
-            extra: [0.0; 4],
-            ambient: [0.0; 3],
+        let mut world = World::new();
+        let [a, b, c] = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut order = EntityHashMap::default();
+        let mut drawn = |origins: &[(Entity, f32)]| -> Vec<Entity> {
+            let mut systems: Vec<Drawn> = (origins.iter())
+                .map(|&(entity, z)| Drawn {
+                    entity,
+                    draw: 0,
+                    depth: depth(Vec3::new(0.0, 0.0, -z), &view),
+                    squares: 0..1,
+                })
+                .collect();
+            far_to_near(&mut systems, &mut order);
+            systems.iter().map(|s| s.entity).collect()
         };
-        // Mostly near, but reaching far: the middle of its box counts, not
-        // of its squares.
-        let spread = [square(-1.0), square(-1.0), square(-1.0), square(-9.0)];
-        assert_eq!(depth(&spread, &view), 5.0);
-        let at = |depth: f32| Drawn {
-            draw: 0,
-            depth,
-            squares: 0..1,
-        };
-        let mut systems = vec![at(2.0), at(5.0), at(3.0)];
-        far_to_near(&mut systems);
-        let order: Vec<f32> = systems.iter().map(|s| s.depth).collect();
-        assert_eq!(order, [5.0, 3.0, 2.0]);
+        assert_eq!(drawn(&[(a, 2.0), (b, 5.1), (c, 3.0)]), [b, c, a]);
+        // In one slice, they keep the order they had.
+        assert_eq!(drawn(&[(a, 5.3), (b, 5.1), (c, 5.2)]), [b, c, a]);
     }
 
     /// A world [`draw`] can run in, with a camera at `at` seeing `layer`.
@@ -674,6 +690,7 @@ mod tests {
         let camera = Transform::from_translation(at);
         world.spawn((
             Camera3d::default(),
+            Projection::default(),
             camera,
             GlobalTransform::from(camera),
             RenderLayers::layer(layer),
@@ -747,6 +764,7 @@ mod tests {
     #[test]
     fn mesh_box_centres_on_camera() {
         let view = Eye {
+            slices: None,
             at: Vec3::new(10.0, 50.0, 10.0),
             forward: Vec3::NEG_Y,
             right: Vec3::X,
