@@ -91,6 +91,22 @@ impl GameData {
             .filter_map(|c| campaign(c, &strings, &exists))
             .collect()
     }
+
+    /// The archive path of each map a campaign plays, whichever of the
+    /// games' folders lists it.
+    pub(crate) fn mission_maps(&self) -> Vec<String> {
+        let read: Vec<defs::Campaign> = self.read_all(
+            |n| {
+                let folders = ["campaign/", "campaigns/", "templates/"];
+                folders.iter().any(|f| n.starts_with(f))
+            },
+            "Campaign",
+        );
+        let missions = read.into_iter().flat_map(|c| c.mission);
+        missions
+            .filter_map(|m| crate::archive_path(m.map.as_ref()?))
+            .collect()
+    }
 }
 
 fn campaign(
