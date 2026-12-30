@@ -102,24 +102,16 @@ fn put_stock(stock: &tgsim::SavedStock, actor: &mut Actor) {
             health,
         })
         .collect();
-    let fresh = Denizen {
-        updatable: idle(),
+    let denizen = Denizen {
+        updatable: actor.denizen().map_or_else(idle, |d| d.updatable),
         version: DENIZEN_VERSION,
-        sallied: Some(false),
-        escort: Some(false),
-        inventory: None,
-        last_takeoff: Some(0.0),
-        waiting: None,
-        sorties: None,
+        sallied: stock.sallies,
+        escort: stock.escort,
+        inventory,
+        last_takeoff: stock.last_takeoff.unwrap_or(0.0),
+        waiting: stock.waiting.clone(),
+        sorties: stock.groups.iter().map(|&g| group_id(g)).collect(),
     };
-    let mut denizen = actor.denizen().cloned().unwrap_or(fresh);
-    denizen.version = denizen.version.max(DENIZEN_VERSION);
-    denizen.sallied = Some(stock.sallies);
-    denizen.escort = Some(stock.escort);
-    denizen.inventory = Some(inventory);
-    denizen.last_takeoff = Some(stock.last_takeoff.unwrap_or(0.0));
-    denizen.waiting = Some(stock.waiting.clone());
-    denizen.sorties = Some(stock.groups.iter().map(|&g| group_id(g)).collect());
     remove_components(actor, &["Denizen"]);
     add_component(actor, Component::Denizen(denizen));
 }
@@ -277,11 +269,11 @@ fn plane_mind(saved: &SavedSortie, share: f32) -> AircraftMind {
             updatable: idle(),
             version: MIND_BASE_VERSION,
             denizen_jobs: 0,
-            target: home,
+            home,
             commands,
-            attack_target: Some(0),
-            states: Some(vec![state.into()]),
-            command: Some(None),
+            attack_target: 0,
+            states: vec![state.into()],
+            command: None,
         },
         states: Some(blocks),
     }
@@ -299,10 +291,10 @@ fn job_order(saved: &SavedSortie) -> Vec<Command> {
         facing: [0.0; 2],
         speed: 0.0,
         queued: 0,
-        option: Some(0),
-        formation: Some(String::new()),
+        option: 0,
+        formation: String::new(),
         layout: None,
-        property: Some(String::new()),
+        property: String::new(),
     };
     let command = match saved.job {
         SavedJob::Attack {
@@ -380,7 +372,7 @@ mod tests {
         let defend = SavedJob::Defend { intruder: None };
         assert_eq!(order(defend), ("guard".into(), 0x49, 50, [0.0; 2]));
         let mind = plane_mind(&waiting(SavedJob::Recon([0.0; 2])), 0.0);
-        assert_eq!(mind.base.states, Some(vec!["aai_queued".into()]));
+        assert_eq!(mind.base.states, ["aai_queued"]);
         let blocks = mind.states.unwrap();
         assert_eq!(
             (blocks.waiting.activity, blocks.recon.activity),
@@ -394,7 +386,7 @@ mod tests {
         saved.phase = SavedPhase::Out;
         let mind = plane_mind(&saved, 1.0);
         assert!(mind.base.commands.is_empty());
-        assert_eq!(mind.base.states, Some(vec!["aai_guard".into()]));
+        assert_eq!(mind.base.states, ["aai_guard"]);
         let blocks = mind.states.unwrap();
         assert_eq!(
             (blocks.guard.state.airfield, blocks.guard.state.intruder),

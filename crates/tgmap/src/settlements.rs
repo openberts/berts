@@ -163,7 +163,7 @@ fn stand(
         return Ok(());
     };
     let trailer = centre.actor().and_then(|a| a.trailer());
-    let on = trailer.and_then(|t| t.required_object).unwrap_or(0);
+    let on = trailer.map_or(0, |t| t.required_object);
     let at = ground_position(centre);
     if let Some(marker) = used.iter_mut().find(|t| on != 0 && t.head.id == on) {
         marker.placement.actor = id;
@@ -200,7 +200,7 @@ pub(crate) fn unpacked(things: &mut Vec<Thing>, gone: &HashSet<u32>) -> Vec<Sett
                 centre: centre.head.id,
                 structures: s.structures().iter().map(|t| t.head.id).collect(),
                 walls: s.wall_pieces().map(|p| Some(p?.head.id)).collect(),
-                layout: s.layout.iter().flatten().next().map(|l| Layout {
+                layout: s.layout.as_ref().map(|l| Layout {
                     id: l.id.as_str().into(),
                     next: l.next as usize,
                 }),

@@ -447,8 +447,8 @@ mod tests {
             names: vec!["grass".into()],
             side: tiles,
             tiles: vec![crate::fixtures::tile(0, 0); tiles * tiles],
-            ai_map: None,
-            shore_mesh: None,
+            ai_map: tgck::map::AiMap { data: None },
+            shore_mesh: tgck::map::ShoreMesh::default(),
         };
         let variations = HashMap::from([(
             Id::from("grass"),

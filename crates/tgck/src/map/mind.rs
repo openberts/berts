@@ -28,15 +28,16 @@ pub struct MindBase {
     pub updatable: Updatable,
     pub version: u32,
     pub denizen_jobs: u32,
-    pub target: u32,
+    /// The building it came from or is to go into, by thing id; 0 for
+    /// none.
+    pub home: u32,
     /// Orders queued after the current one, first to be taken first.
     pub commands: Vec<Command>,
-    pub attack_target: Option<u32>,
+    pub attack_target: u32,
     /// The names of the states it's in.
-    pub states: Option<Vec<String>>,
-    /// The order it's carrying out; the outer `None` where the version
-    /// lacks it, the inner where it has none.
-    pub command: Option<Option<Command>>,
+    pub states: Vec<String>,
+    /// The order it's carrying out, if it has one.
+    pub command: Option<Command>,
 }
 
 /// A `command` of `rmp.ksy`: an order for an actor.
@@ -51,11 +52,11 @@ pub struct Command {
     pub facing: [f32; 2],
     pub speed: f32,
     pub queued: u8,
-    pub option: Option<u8>,
-    pub formation: Option<String>,
+    pub option: u8,
+    pub formation: String,
     /// The layout's record as bytes, where flag 0x20 is set.
     pub layout: Option<Vec<u8>>,
-    pub property: Option<String>,
+    pub property: String,
 }
 
 impl Command {
@@ -66,12 +67,12 @@ impl Command {
     pub const LAYOUT: u32 = 0x20;
     pub const FORMATION: u32 = 0x80;
     pub const OPTION: u32 = 0x200;
-    const MAX_VERSION: u32 = 3;
+    const VERSION: u32 = 3;
 
-    /// An order `name` with nothing set, in the newest version.
+    /// An order `name` with nothing set.
     pub fn new(name: &str) -> Command {
         Command {
-            version: Self::MAX_VERSION,
+            version: Self::VERSION,
             name: name.to_string(),
             flags: 0,
             target: 0,
@@ -80,10 +81,10 @@ impl Command {
             facing: [0.0; 2],
             speed: 0.0,
             queued: 0,
-            option: Some(0),
-            formation: Some(String::new()),
+            option: 0,
+            formation: String::new(),
             layout: None,
-            property: Some(String::new()),
+            property: String::new(),
         }
     }
 
@@ -111,11 +112,12 @@ impl Command {
     /// Its formation's id, where it counts.
     pub fn formation(&self) -> Option<&str> {
         let set = self.flags & Self::FORMATION != 0;
-        self.formation.as_deref().filter(|f| set && !f.is_empty())
+        (set && !self.formation.is_empty()).then_some(&self.formation)
     }
 
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
-        let v = cur.version("command", 0..=Self::MAX_VERSION)?;
+        let v = Self::VERSION;
+        cur.expect("command version", v)?;
         let name = cur.string()?;
         let flags = cur.u32()?;
         Ok(Command {
@@ -128,14 +130,14 @@ impl Command {
             facing: cur.f32s()?,
             speed: cur.f32()?,
             queued: cur.u8()?,
-            option: cur.optional(v >= 3, Cursor::u8)?,
-            formation: cur.optional(v >= 1, Cursor::string)?,
+            option: cur.u8()?,
+            formation: cur.string()?,
             layout: cur.optional(flags & Self::LAYOUT != 0, |cur| {
                 let start = cur.pos();
                 super::flight::Layout::parse(cur)?;
                 Ok(cur.since(start).to_vec())
             })?,
-            property: cur.optional(v >= 2, Cursor::string)?,
+            property: cur.string()?,
         })
     }
 
@@ -150,14 +152,12 @@ impl Command {
         w.f32s(&self.facing);
         w.f32(self.speed);
         w.u8(self.queued);
-        w.optional(v >= 3, "command's option", self.option, Writer::u8)?;
-        let formation = self.formation.as_deref();
-        w.optional(v >= 1, "command's formation", formation, Writer::string)?;
+        w.u8(self.option);
+        w.string(&self.formation)?;
         let layout = self.layout.as_deref();
         let has_layout = self.flags & Self::LAYOUT != 0;
         w.optional(has_layout, "command's layout", layout, Writer::bytes)?;
-        let property = self.property.as_deref();
-        w.optional(v >= 2, "command's property", property, Writer::string)
+        w.string(&self.property)
     }
 }
 
@@ -167,34 +167,33 @@ impl Default for MindBase {
     fn default() -> MindBase {
         MindBase {
             updatable: Updatable { version: 1, id: -1 },
-            version: Self::MAX_VERSION,
+            version: Self::VERSION,
             denizen_jobs: 0,
-            target: 0,
+            home: 0,
             commands: Vec::new(),
-            attack_target: Some(0),
-            states: Some(Vec::new()),
-            command: Some(None),
+            attack_target: 0,
+            states: Vec::new(),
+            command: None,
         }
     }
 }
 
 impl MindBase {
-    const MAX_VERSION: u32 = 3;
+    const VERSION: u32 = 3;
 
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let updatable = Updatable::parse(cur)?;
-        let v = cur.version("mind", 0..=Self::MAX_VERSION)?;
+        let v = Self::VERSION;
+        cur.expect("mind version", v)?;
         Ok(MindBase {
             updatable,
             version: v,
             denizen_jobs: cur.u32()?,
-            target: cur.u32()?,
+            home: cur.u32()?,
             commands: cur.list(Command::parse)?,
-            attack_target: cur.optional(v >= 1, Cursor::u32)?,
-            states: cur.optional(v >= 1, Cursor::strings)?,
-            command: cur.optional(v >= 3, |cur| {
-                cur.flagged("mind's command flag", Command::parse)
-            })?,
+            attack_target: cur.u32()?,
+            states: cur.strings()?,
+            command: cur.flagged("mind's command flag", Command::parse)?,
         })
     }
 
@@ -203,21 +202,11 @@ impl MindBase {
         self.updatable.write(w)?;
         w.u32(v);
         w.u32(self.denizen_jobs);
-        w.u32(self.target);
+        w.u32(self.home);
         w.list("commands", &self.commands, |w, c| c.write(w))?;
-        w.optional(
-            v >= 1,
-            "mind's attack target",
-            self.attack_target,
-            Writer::u32,
-        )?;
-        let states = self.states.as_deref();
-        w.optional(v >= 1, "mind's states", states, |w, s| {
-            w.strings("states", s)
-        })?;
-        w.optional(v >= 3, "mind's command", self.command.as_ref(), |w, c| {
-            w.flagged(c.as_ref(), |w, c| c.write(w))
-        })
+        w.u32(self.attack_target);
+        w.strings("states", &self.states)?;
+        w.flagged(self.command.as_ref(), |w, c| c.write(w))
     }
 }
 
@@ -319,7 +308,7 @@ record! {
     ElementMindRest(v) {
         aggressiveness: u32,
         sleep_activity: u32,
-        sleep_next_pack_check: f32 where v >= 9,
+        sleep_next_pack_check: f32,
         move_activity: u32,
         move_target: u32,
         move_destination: [f32; 2],
@@ -332,12 +321,10 @@ record! {
         move_turn_lead: f32,
         move_last_sidestep: f32 where v >= 12,
         move_path: MovePath,
-        move_blocked: Blocked where v >= 10,
-        old: u8 where (5..7).contains(&v),
-        move_kept_up: f32 where v >= 7,
+        move_blocked: Blocked,
+        move_kept_up: f32,
         kill_activity: u32,
         kill_target: u32,
-        old2: [u8; 29] where v < 4,
         engage_activity: u32,
         engage_target: u32,
         engage_old: u32,
@@ -346,18 +333,17 @@ record! {
         repair_activity: u32,
         repair_approaching: u8,
         repair_target: u32,
-        repair_raze: u8 where v >= 8,
+        repair_raze: u8,
         join_activity: u32,
         join_target: u32,
         reattach_activity: u32,
-        engage_after: f32 where v >= 3,
-        bombard_activity: u32 where v >= 4,
-        old3: u8 where (4..6).contains(&v),
-        bombard_target: u32 where v >= 4,
-        bombard_location: [f32; 2] where v >= 4,
-        bombard_target_name: String where v >= 4,
-        unpack_activity: u32 where v >= 9,
-        unpack_location: [f32; 2] where v >= 9,
+        engage_after: f32,
+        bombard_activity: u32,
+        bombard_target: u32,
+        bombard_location: [f32; 2],
+        bombard_target_name: String,
+        unpack_activity: u32,
+        unpack_location: [f32; 2],
         unpack_facing: [f32; 2] where v >= 13,
         unload_next: f32 where v >= 11,
         deploy_location: [f32; 2] where v >= 11,
@@ -374,9 +360,9 @@ record! {
     OrganizationMindRest(v) {
         actors: Vec<u32>,
         sleep_activity: u32,
-        sleep_placing: u8 where v >= 9,
-        sleep_placings: u32 where v >= 9,
-        sleep_on_leader: u8 where v >= 12,
+        sleep_placing: u8,
+        sleep_placings: u32,
+        sleep_on_leader: u8,
         rampage_activity: u32,
         rampage_gathering: u8,
         move_activity: u32,
@@ -385,31 +371,30 @@ record! {
         move_facing: [f32; 2],
         move_speed: f32,
         move_plans: u32,
-        move_requested_destination: [f32; 2] where v >= 15,
+        move_requested_destination: [f32; 2],
         move_path: MovePath,
-        move_formation: i32 where v >= 3,
+        move_formation: i32,
         kill_activity: u32,
         kill_target: u32,
         bombard_activity: u32,
-        old: u8 where v < 8,
         bombard_target: u32,
-        bombard_target_name: String where v >= 6,
-        bombard_location: [f32; 2] where v >= 6,
-        siege_activity: u32 where v >= 4,
-        siege_target: u32 where v >= 4,
-        siege_city: u32 where v == 4 || v >= 13,
+        bombard_target_name: String,
+        bombard_location: [f32; 2],
+        siege_activity: u32,
+        siege_target: u32,
+        siege_city: u32,
         chasing_activity: u32,
         chasing_target: u32,
         construct_activity: u32,
         construct_approaching: u8,
         construct_template: String,
         construct_location: [f32; 2],
-        construct_value: i32 where v >= 11,
+        construct_value: i32,
         construct_facing: [f32; 2] where v >= 20,
         repair_activity: u32,
         repair_approaching: u8,
         repair_target: u32,
-        repair_raze: u8 where v >= 10,
+        repair_raze: u8,
         guard_activity: u32,
         guard_doing: u32,
         guard_sent_back: u8,
@@ -423,7 +408,7 @@ record! {
         engage_targets: Vec<[u32; 2]>,
         engage_siege_city: u32 where v >= 18,
         engage_all_fighting: u8 where v >= 19,
-        engage_old: u8 where v >= 5,
+        engage_old: u8,
         retreat_activity: u32,
         retreat_location: [f32; 2],
         retreat_started: f32,
@@ -439,14 +424,14 @@ record! {
         join_activity: u32,
         join_target: u32,
         join_arrived: u8,
-        join_portal: u8 where v >= 7,
-        join_through: Vec<u32> where v >= 7,
+        join_portal: u8,
+        join_through: Vec<u32>,
         exhausted_activity: u32,
-        unpack_activity: u32 where v >= 14,
-        unpack_location: [f32; 2] where v >= 14,
+        unpack_activity: u32,
+        unpack_location: [f32; 2],
         unpack_facing: [f32; 2] where v >= 21,
-        unpack_tries: u32 where v >= 16,
-        pack_activity: u32 where v >= 14,
+        unpack_tries: u32,
+        pack_activity: u32,
     }
 }
 
@@ -454,38 +439,36 @@ record! {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ElementMind {
     pub version: u32,
-    pub base: Option<MindBase>,
-    pub rest: Option<ElementMindRest>,
+    pub base: MindBase,
+    pub rest: ElementMindRest,
 }
 
 /// An `organization_mind` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrganizationMind {
     pub version: u32,
-    pub base: Option<MindBase>,
-    pub facing: Option<[f32; 2]>,
-    pub rest: Option<OrganizationMindRest>,
+    pub base: MindBase,
+    pub facing: [f32; 2],
+    pub rest: OrganizationMindRest,
 }
 
 impl ElementMind {
     const MAX_VERSION: u32 = 14;
 
     fn parse(cur: &mut Cursor) -> Result<Self> {
-        let v = cur.version("element mind", 0..=Self::MAX_VERSION)?;
+        let v = cur.version("element mind", 10..=Self::MAX_VERSION)?;
         Ok(ElementMind {
             version: v,
-            base: cur.optional(v >= 1, MindBase::parse)?,
-            rest: cur.optional(v >= 2, |cur| ElementMindRest::parse(cur, v))?,
+            base: MindBase::parse(cur)?,
+            rest: ElementMindRest::parse(cur, v)?,
         })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional(v >= 1, "mind base", self.base.as_ref(), |w, b| b.write(w))?;
-        w.optional(v >= 2, "unit mind", self.rest.as_ref(), |w, r| {
-            r.write(w, v)
-        })
+        self.base.write(w)?;
+        self.rest.write(w, v)
     }
 }
 
@@ -497,17 +480,17 @@ impl Default for ElementMind {
         rest.aggressiveness = 1;
         rest.sleep_activity = ACTIVE;
         rest.move_facing = NO_FACING;
-        rest.move_blocked = Some(Blocked::default());
+        rest.move_blocked = Blocked::default();
         rest.engage_unused = 3;
         rest.unpack_facing = Some(NO_FACING);
         let base = MindBase {
-            states: Some(vec!["uai_sleep".into()]),
+            states: vec!["uai_sleep".into()],
             ..MindBase::default()
         };
         ElementMind {
             version: v,
-            base: Some(base),
-            rest: Some(rest),
+            base,
+            rest,
         }
     }
 }
@@ -518,7 +501,7 @@ impl Default for OrganizationMind {
         let v = Self::MAX_VERSION;
         let mut rest = OrganizationMindRest::empty(v);
         rest.move_facing = NO_FACING;
-        rest.construct_value = Some(-1);
+        rest.construct_value = -1;
         rest.construct_facing = Some(NO_FACING);
         rest.guard_facing = NO_FACING;
         rest.explore_around = NO_FACING;
@@ -528,9 +511,9 @@ impl Default for OrganizationMind {
         rest.unpack_facing = Some(NO_FACING);
         OrganizationMind {
             version: v,
-            base: Some(MindBase::default()),
-            facing: Some([0.0, 0.0]),
-            rest: Some(rest),
+            base: MindBase::default(),
+            facing: [0.0, 0.0],
+            rest,
         }
     }
 }
@@ -539,22 +522,21 @@ impl OrganizationMind {
     const MAX_VERSION: u32 = 21;
 
     fn parse(cur: &mut Cursor) -> Result<Self> {
-        let v = cur.version("organization mind", 0..=Self::MAX_VERSION)?;
+        let v = cur.version("organization mind", 16..=Self::MAX_VERSION)?;
         Ok(OrganizationMind {
             version: v,
-            base: cur.optional(v >= 1, MindBase::parse)?,
-            facing: cur.optional(v >= 1, Cursor::f32s)?,
-            rest: cur.optional(v >= 2, |cur| OrganizationMindRest::parse(cur, v))?,
+            base: MindBase::parse(cur)?,
+            facing: cur.f32s()?,
+            rest: OrganizationMindRest::parse(cur, v)?,
         })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional(v >= 1, "mind base", self.base.as_ref(), |w, b| b.write(w))?;
-        w.optional(v >= 1, "mind's facing", self.facing, |w, f| w.f32s(&f))?;
-        let rest = self.rest.as_ref();
-        w.optional(v >= 2, "organization mind", rest, |w, r| r.write(w, v))
+        self.base.write(w)?;
+        w.f32s(&self.facing);
+        self.rest.write(w, v)
     }
 }
 
@@ -575,24 +557,24 @@ impl Mind {
         }
     }
 
-    pub fn base(&self) -> Option<&MindBase> {
+    pub fn base(&self) -> &MindBase {
         match self {
-            Mind::Organization(m) => m.base.as_ref(),
-            Mind::Element(m) => m.base.as_ref(),
-            Mind::Aircraft(m) => Some(&m.base),
+            Mind::Organization(m) => &m.base,
+            Mind::Element(m) => &m.base,
+            Mind::Aircraft(m) => &m.base,
         }
     }
 
-    pub fn base_mut(&mut self) -> Option<&mut MindBase> {
+    pub fn base_mut(&mut self) -> &mut MindBase {
         match self {
-            Mind::Organization(m) => m.base.as_mut(),
-            Mind::Element(m) => m.base.as_mut(),
-            Mind::Aircraft(m) => Some(&mut m.base),
+            Mind::Organization(m) => &mut m.base,
+            Mind::Element(m) => &mut m.base,
+            Mind::Aircraft(m) => &mut m.base,
         }
     }
 
-    pub(super) fn updatable(&self) -> Option<Updatable> {
-        self.base().map(|b| b.updatable)
+    pub(super) fn updatable(&self) -> Updatable {
+        self.base().updatable
     }
 }
 
@@ -618,31 +600,29 @@ mod tests {
         w.string("layout_id").unwrap();
         w.strings("slots", &["a".into(), String::new()]).unwrap();
         layout.layout = Some(w.buf);
-        let mut old = Command::new("move");
-        (old.version, old.option, old.formation, old.property) = (0, None, None, None);
-        vec![layout, old]
+        vec![layout, Command::new("move")]
     }
 
     #[test]
     fn minds_of_every_version_write_back_as_read() {
-        for v in 0..=OrganizationMind::MAX_VERSION {
+        for v in 16..=OrganizationMind::MAX_VERSION {
             let base = MindBase {
                 commands: queued(),
                 ..Default::default()
             };
             let mind = OrganizationMind {
                 version: v,
-                base: (v >= 1).then_some(base),
-                facing: (v >= 1).then_some([0.0, 1.0]),
-                rest: (v >= 2).then(|| OrganizationMindRest::empty(v)),
+                base,
+                facing: [0.0, 1.0],
+                rest: OrganizationMindRest::empty(v),
             };
             round_trip(&Mind::Organization(mind), true);
         }
-        for v in 0..=ElementMind::MAX_VERSION {
+        for v in 10..=ElementMind::MAX_VERSION {
             let mind = ElementMind {
                 version: v,
-                base: (v >= 1).then(MindBase::default),
-                rest: (v >= 2).then(|| ElementMindRest::empty(v)),
+                base: MindBase::default(),
+                rest: ElementMindRest::empty(v),
             };
             round_trip(&Mind::Element(mind), false);
         }
@@ -651,9 +631,8 @@ mod tests {
     #[test]
     fn a_new_mind_rests_and_writes_back_as_read() {
         let unit = ElementMind::default();
-        let base = unit.base.as_ref().unwrap();
-        assert_eq!(base.states, Some(vec!["uai_sleep".to_string()]));
-        assert_eq!(unit.rest.as_ref().unwrap().sleep_activity, ACTIVE);
+        assert_eq!(unit.base.states, ["uai_sleep"]);
+        assert_eq!(unit.rest.sleep_activity, ACTIVE);
         round_trip(&Mind::Element(unit), false);
         round_trip(&Mind::Organization(OrganizationMind::default()), true);
     }
@@ -661,7 +640,7 @@ mod tests {
     #[test]
     fn a_mind_missing_a_field_its_version_has_is_not_written() {
         let mut mind = OrganizationMind::default();
-        mind.rest.as_mut().unwrap().unpack_tries = None;
+        mind.rest.unpack_facing = None;
         let mut w = Writer::default();
         assert!(Mind::Organization(mind).write(&mut w).is_err());
     }

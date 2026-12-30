@@ -906,7 +906,7 @@ impl Map {
     pub fn stored_numbers(&self) -> HashMap<u32, u32> {
         (self.things.iter())
             .filter_map(|t| {
-                let number = t.actor()?.trailer()?.number?;
+                let number = t.actor()?.trailer()?.number;
                 (number > 0).then_some((t.head.id, number))
             })
             .collect()
@@ -1089,7 +1089,7 @@ fn saved_remembered(
 fn numbers(kingdoms: &tgck::map::Kingdoms) -> std::collections::BTreeMap<(u32, Id), u32> {
     (kingdoms.kingdoms.iter().flatten())
         .flat_map(|k| {
-            let counts = k.instance_numbers.iter().flatten();
+            let counts = k.instance_numbers.iter();
             counts.map(|(template, n)| ((k.head.id, Id::from(template.as_str())), *n))
         })
         .collect()
@@ -1147,10 +1147,7 @@ fn saved_strings<R: std::io::Read + std::io::Seek>(
     for thing in map.things()? {
         for t in std::iter::once(&thing).chain(thing.members()) {
             if let Some(trailer) = t.actor().and_then(tgck::map::Actor::trailer) {
-                put(
-                    trailer.map_string.as_deref().unwrap_or_default(),
-                    trailer.map_text.as_ref(),
-                );
+                put(&trailer.map_string, trailer.map_text.as_ref());
             }
         }
     }
@@ -2260,7 +2257,7 @@ mod tests {
             last_used,
             unused1: 0,
             usable: 1,
-            active_targets: Some(Vec::new()),
+            active_targets: Vec::new(),
         };
         let faction = tgck::map::Faction {
             name: "chuikov".into(),
@@ -2287,8 +2284,8 @@ mod tests {
             names: Vec::new(),
             side: 2,
             tiles: vec![crate::fixtures::tile(0, 0); 4],
-            ai_map: None,
-            shore_mesh: None,
+            ai_map: tgck::map::AiMap { data: None },
+            shore_mesh: tgck::map::ShoreMesh::default(),
         };
         terrain.tiles[1].seen_by = 0b10;
         terrain.tiles[2].seen_by = 0b11;

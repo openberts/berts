@@ -9,18 +9,18 @@ use crate::{Context, Cursor, Error, Field, Result, Writer, record};
 record! {
     /// The GWORLD section, the `gworld` of `rmp.ksy`.
     World(v) {
-        @version("world", 0..=World::MAX_VERSION),
+        @version("world", World::MIN_VERSION..=World::MAX_VERSION),
         rng_seed: u32,
         ticks_run: u32,
         tick_starts_at: f32,
         tick_ends_at: f32,
         tick_seconds: f32,
         next_player: u32,
-        next_camera_number: u32 where v >= 4,
-        next_area_number: u32 where v >= 4,
+        next_camera_number: u32,
+        next_area_number: u32,
         next_queued_id: u32 where v >= 27,
-        verification: u32 where v >= 5,
-        match_progress: u32 where v >= 7,
+        verification: u32,
+        match_progress: u32,
     }
 }
 
@@ -102,6 +102,8 @@ impl RestrictionGroup {
 }
 
 impl World {
+    /// The oldest version a playable map has.
+    pub const MIN_VERSION: u32 = 21;
     /// The newest version the game reads, which it saves at.
     pub const MAX_VERSION: u32 = 28;
 }
@@ -132,7 +134,7 @@ pub struct Team {
     pub kingdom_relations: Vec<u32>,
     /// Each a [`Relation`].
     pub team_relations: Vec<u32>,
-    pub restriction_group: Option<String>,
+    pub restriction_group: String,
 }
 
 /// The TEAMS section, each slot's team if it has one.
@@ -169,7 +171,7 @@ impl Team {
 
     fn parse(cur: &mut Cursor, index: u32) -> Result<Self> {
         let head = parse_head(cur, TEAM)?;
-        let version = cur.version("team", 0..=Self::MAX_VERSION)?;
+        let version = cur.version("team", 1..=Self::MAX_VERSION)?;
         cur.expect("team index", index)?;
         let display_name = cur.string()?;
         Ok(Team {
@@ -179,7 +181,7 @@ impl Team {
             display_name,
             kingdom_relations: cur.u32s()?,
             team_relations: cur.u32s()?,
-            restriction_group: cur.optional(version >= 1, Cursor::string)?,
+            restriction_group: cur.string()?,
         })
     }
 
@@ -191,13 +193,7 @@ impl Team {
         w.shown(&self.display_name, self.display_text.as_deref())?;
         w.u32s("kingdom relations", &self.kingdom_relations)?;
         w.u32s("team relations", &self.team_relations)?;
-        let group = self.restriction_group.as_deref();
-        w.optional(
-            self.version >= 1,
-            "team's restriction group",
-            group,
-            Writer::string,
-        )
+        w.string(&self.restriction_group)
     }
 }
 
@@ -240,7 +236,7 @@ pub struct Kingdom {
     pub nation: String,
     pub objectives: Vec<(String, u32)>,
     pub outcome: u32,
-    pub opening_technologies: Option<Vec<String>>,
+    pub opening_technologies: Vec<String>,
     pub properties: Vec<Property>,
     pub required: bool,
     pub playable: bool,
@@ -249,9 +245,9 @@ pub struct Kingdom {
     /// `None` for an independent kingdom.
     pub stats: Option<KingdomStats>,
     pub saved_groups: Vec<SavedGroup>,
-    pub instance_numbers: Option<Vec<(String, u32)>>,
-    pub used_badges: Option<Vec<u32>>,
-    pub default_victory_condition: Option<bool>,
+    pub instance_numbers: Vec<(String, u32)>,
+    pub used_badges: Vec<u32>,
+    pub default_victory_condition: bool,
     pub resigned: Option<bool>,
     pub city_ratio_victory: Option<bool>,
     pub extra_stockpile: Option<Vec<(String, f32)>>,
@@ -274,15 +270,12 @@ pub enum RecruitKind {
         version: u32,
         /// Its thing id while it's on the map.
         unit: u32,
-        /// The organization it serves in, from version 1.
-        organization: Option<u32>,
+        /// The organization it serves in.
+        organization: u32,
         experience: f32,
-        /// At version 0 only.
-        unused: Option<u8>,
         /// As a share of full.
         health: f32,
-        /// From version 2.
-        unused2: Option<u32>,
+        unused2: u32,
     },
     /// How many more may be recruited.
     Counted(u32),
@@ -365,7 +358,7 @@ pub struct Ability {
     pub last_used: f32,
     pub unused1: u32,
     pub usable: u8,
-    pub active_targets: Option<Vec<u32>>,
+    pub active_targets: Vec<u32>,
 }
 
 /// The world version from which kingdoms save an updatable id.
@@ -395,7 +388,8 @@ impl SectionCodec for Kingdoms {
 }
 
 impl Kingdom {
-    const MIN_VERSION: u32 = 13;
+    /// The oldest version a playable map has.
+    const MIN_VERSION: u32 = 17;
     const MAX_VERSION: u32 = 20;
 
     fn parse(cur: &mut Cursor, index: u32) -> Result<Self> {
@@ -429,7 +423,7 @@ impl Kingdom {
         let nation = cur.string()?;
         let objectives = cur.pairs(Cursor::u32)?;
         let outcome = cur.u32()?;
-        let opening_technologies = cur.optional(v >= 14, Cursor::strings)?;
+        let opening_technologies = cur.strings()?;
         let properties = cur.list(|cur| Property::parse(cur, 0))?;
         let required = cur.bool("required")?;
         let playable = cur.bool("playable")?;
@@ -469,9 +463,9 @@ impl Kingdom {
             restriction_group,
             stats,
             saved_groups,
-            instance_numbers: cur.optional(v >= 15, |cur| cur.pairs(Cursor::u32))?,
-            used_badges: cur.optional(v >= 16, Cursor::u32s)?,
-            default_victory_condition: flag(cur, 17, "default victory condition")?,
+            instance_numbers: cur.pairs(Cursor::u32)?,
+            used_badges: cur.u32s()?,
+            default_victory_condition: cur.bool("default victory condition")?,
             resigned: flag(cur, 18, "resigned")?,
             city_ratio_victory: flag(cur, 19, "city ratio victory")?,
             extra_stockpile: cur.optional(v >= 20, |cur| cur.pairs(Cursor::f32))?,
@@ -518,10 +512,7 @@ impl Kingdom {
         w.string(&self.nation)?;
         w.pairs("objectives", &self.objectives, Writer::u32)?;
         w.u32(self.outcome);
-        let technologies = self.opening_technologies.as_deref();
-        w.optional(v >= 14, "opening technologies", technologies, |w, ts| {
-            w.strings("opening technologies", ts)
-        })?;
+        w.strings("opening technologies", &self.opening_technologies)?;
         if self.properties.iter().any(|p| p.class != 0) {
             return Err(Error::Unwritable(format!(
                 "kingdom {index} has a property of a class other than 0"
@@ -540,22 +531,10 @@ impl Kingdom {
             |w, stats| stats.write(w),
         )?;
         w.list("saved groups", &self.saved_groups, |w, g| g.write(w))?;
-        let numbers = self.instance_numbers.as_deref();
-        w.optional(v >= 15, "instance numbers", numbers, |w, ns| {
-            w.pairs("instance numbers", ns, Writer::u32)
-        })?;
-        w.optional(
-            v >= 16,
-            "used badges",
-            self.used_badges.as_deref(),
-            |w, bs| w.u32s("used badges", bs),
-        )?;
+        w.pairs("instance numbers", &self.instance_numbers, Writer::u32)?;
+        w.u32s("used badges", &self.used_badges)?;
+        w.bool(self.default_victory_condition);
         for (from, what, flag) in [
-            (
-                17,
-                "default victory condition",
-                self.default_victory_condition,
-            ),
             (18, "resigned", self.resigned),
             (19, "city ratio victory", self.city_ratio_victory),
         ] {
@@ -691,15 +670,14 @@ impl Recruit {
         let available = cur.bool("recruit available")?;
         let kind = match kind {
             0 => {
-                let version = cur.version("named recruit", 0..=2)?;
+                let version = cur.version("named recruit", 2..=2)?;
                 RecruitKind::Named {
                     version,
                     unit: cur.u32()?,
-                    organization: cur.optional(version >= 1, Cursor::u32)?,
+                    organization: cur.u32()?,
                     experience: cur.f32()?,
-                    unused: cur.optional(version == 0, Cursor::u8)?,
                     health: cur.f32()?,
-                    unused2: cur.optional(version >= 2, Cursor::u32)?,
+                    unused2: cur.u32()?,
                 }
             }
             1 => {
@@ -729,22 +707,15 @@ impl Recruit {
                 unit,
                 organization,
                 experience,
-                unused,
                 health,
                 unused2,
             } => {
                 w.u32(version);
                 w.u32(unit);
-                w.optional(
-                    version >= 1,
-                    "recruit's organization",
-                    organization,
-                    Writer::u32,
-                )?;
+                w.u32(organization);
                 w.f32(experience);
-                w.optional(version == 0, "recruit's unused byte", unused, Writer::u8)?;
                 w.f32(health);
-                w.optional(version >= 2, "recruit's unused u32", unused2, Writer::u32)?;
+                w.u32(unused2);
             }
             RecruitKind::Counted(n) => {
                 w.u32(0);
@@ -801,14 +772,14 @@ impl Faction {
 
 impl Ability {
     pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
-        let version = cur.version("ability", 0..=1)?;
+        let version = cur.version("ability", 1..=1)?;
         Ok(Ability {
             version,
             use_count: cur.u32()?,
             last_used: cur.f32()?,
             unused1: cur.u32()?,
             usable: cur.u8()?,
-            active_targets: cur.optional(version >= 1, Cursor::u32s)?,
+            active_targets: cur.u32s()?,
         })
     }
 
@@ -818,10 +789,7 @@ impl Ability {
         w.f32(self.last_used);
         w.u32(self.unused1);
         w.u8(self.usable);
-        let targets = self.active_targets.as_deref();
-        w.optional(self.version >= 1, "ability's targets", targets, |w, v| {
-            w.u32s("active targets", v)
-        })
+        w.u32s("active targets", &self.active_targets)
     }
 }
 
@@ -834,9 +802,9 @@ pub(super) mod tests {
         World {
             rng_seed: 0x9e0b_05df,
             tick_seconds: 0.0625,
-            next_camera_number: Some(11),
-            next_area_number: Some(4),
-            verification: Some(2),
+            next_camera_number: 11,
+            next_area_number: 4,
+            verification: 2,
             ..World::empty(version)
         }
     }
@@ -931,10 +899,7 @@ pub(super) mod tests {
         let team = teams[0].as_ref().unwrap();
         assert_eq!((team.head.id, team.display_name.as_str()), (30, "team_0"));
         assert_eq!(team.kingdom_relations, [3, 2]);
-        assert_eq!(
-            team.restriction_group.as_deref(),
-            Some("restriction_group_0000")
-        );
+        assert_eq!(team.restriction_group, "restriction_group_0000");
         assert!(teams[1].is_none());
         assert_eq!(teams.to_bytes(Context::default()).unwrap(), w.buf);
     }
@@ -996,7 +961,7 @@ pub(super) mod tests {
                 last_used: 1.5,
                 unused1: 0,
                 usable: 1,
-                active_targets: Some(vec![9]),
+                active_targets: vec![9],
             }
             .write(w)
             .unwrap();
@@ -1015,10 +980,10 @@ pub(super) mod tests {
             class: 0,
             version: 3,
             gained_at: 1.0,
-            source: Some(2),
+            source: 2,
             id: "tech_armor".into(),
-            duplicate: Some(1),
-            from_actor: Some(0),
+            duplicate: 1,
+            from_actor: 0,
             extra: None,
         }
         .write_body(w)
@@ -1063,42 +1028,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn refuses_fields_their_version_lacks() {
-        let ability = Ability {
-            version: 0,
-            use_count: 0,
-            last_used: -1000.0,
-            unused1: 0,
-            usable: 1,
-            active_targets: Some(Vec::new()),
-        };
-        assert!(ability.write(&mut Writer::default()).is_err());
-
-        let team = |version, restriction_group: Option<&str>| Team {
-            head: Head {
-                template: "team".into(),
-                class: TEAM,
-                id: 30,
-                name: "team_30".into(),
-                created: 0.0,
-                position: [0.0; 3],
-                facing: [0.0, -1.0, 0.0],
-                flags: 0,
-            },
-            version,
-            display_name: String::new(),
-            display_text: None,
-            kingdom_relations: Vec::new(),
-            team_relations: Vec::new(),
-            restriction_group: restriction_group.map(Into::into),
-        };
-        let write = |t: Team| t.write(&mut Writer::default(), 0);
-        assert!(write(team(0, None)).is_ok());
-        assert!(write(team(0, Some("group"))).is_err());
-        assert!(write(team(1, None)).is_err());
-    }
-
-    #[test]
     fn round_trips_recruits() {
         let recruits = [
             Recruit {
@@ -1107,24 +1036,10 @@ pub(super) mod tests {
                 kind: RecruitKind::Named {
                     version: 2,
                     unit: 40,
-                    organization: Some(41),
+                    organization: 41,
                     experience: 120.0,
-                    unused: None,
                     health: 0.25,
-                    unused2: Some(0),
-                },
-            },
-            Recruit {
-                template: "old_hero".into(),
-                available: true,
-                kind: RecruitKind::Named {
-                    version: 0,
-                    unit: 0,
-                    organization: None,
-                    experience: 0.0,
-                    unused: Some(0),
-                    health: 1.0,
-                    unused2: None,
+                    unused2: 0,
                 },
             },
             Recruit {
@@ -1182,7 +1097,7 @@ pub(super) mod tests {
         assert_eq!(first.saved_groups[0].ids, [4]);
         assert_eq!(
             (first.default_victory_condition, first.resigned),
-            (Some(false), Some(true))
+            (false, Some(true))
         );
         assert_eq!(
             first.extra_stockpile,
@@ -1195,7 +1110,7 @@ pub(super) mod tests {
         let last = kingdoms.kingdoms[3].as_ref().unwrap();
         assert_eq!((last.major_index, last.faction.is_none()), (-1, true));
         assert!(last.stats.is_none(), "independents have no stats");
-        assert_eq!(last.instance_numbers.as_ref().unwrap()[0].1, 3);
+        assert_eq!(last.instance_numbers[0].1, 3);
         assert_eq!(kingdoms.to_bytes(Context::world(28, false)).unwrap(), w.buf);
         assert_eq!(
             Kingdoms::parse(&w.buf, Context::world(28, false)).unwrap(),

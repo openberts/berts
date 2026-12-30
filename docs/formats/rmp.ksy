@@ -220,6 +220,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 21
           max: 28
         doc: The world version, which other sections' layouts follow.
       - id: rng_seed
@@ -240,22 +241,18 @@ types:
         type: u4
       - id: next_camera_number
         type: u4
-        if: version >= 4
         doc: The number the editor gives the next camera it names (`camera_3`).
       - id: next_area_number
         type: u4
-        if: version >= 4
         doc: The number the editor gives the next area it names (`area_4`).
       - id: next_queued_id
         type: u4
         if: version >= 27
       - id: verification
         type: u4
-        if: version >= 5
         doc: 0 unverified, 1 repaired, 2 verified; a mission only starts on a verified map.
       - id: match_progress
         type: u4
-        if: version >= 7
         doc: 0 not started, 1 running, 2 won.
   misc_data:
     doc: |
@@ -361,6 +358,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 1
           max: 2
         doc: 1 or 2 in shipped maps.
       - id: updatable
@@ -399,11 +397,9 @@ types:
         doc: The game time of the last fade step; -1 before any.
       - id: letterbox
         type: overlay
-        if: version >= 1
         doc: The cinematic black bars.
       - id: screen_fade
         type: overlay
-        if: version >= 1
   overlay:
     doc: A screen effect scripts turn on and off.
     seq:
@@ -529,7 +525,7 @@ types:
         doc: In HEIGHT_MAP non-zero marks water; all 0 in MOUNTAIN_HEIGHT_MAP.
       - id: cutscene_mode
         type: flag
-        if: is_mountain and _root.world_version >= 10
+        if: is_mountain
         doc: The world's flag for being mid-cutscene, saved here; 0 in every shipped map.
   terrain:
     doc: |
@@ -539,6 +535,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 6
           max: 7
         doc: 6 or 7 in shipped maps.
       - id: resolution_bits
@@ -567,11 +564,9 @@ types:
         doc: Row-major.
       - id: ai_map
         type: ai_map
-        if: version >= 2
         doc: The AI's analysis of the map, which the game can rebuild.
       - id: shore_mesh
         type: shore_mesh
-        if: version >= 6
   tile:
     doc: |
       Version 7 widens the terrain index and reorders the fields; versions
@@ -591,17 +586,14 @@ types:
         if: version < 7
       - id: seen_by
         type: u2
-        if: version >= 4
         doc: |
           The kingdoms that have explored it, as for a placement's
           `seen_by`; only some map types keep it.
       - id: water_body
         type: u1
-        if: version >= 5
         doc: The water body id; 0 for dry land. It matches HEIGHT_MAP's layer.
       - id: padding
         type: u1
-        if: version >= 5
         doc: |
           Never read. Version 7 maps hold 0; some version 6 maps hold leftover
           bytes, mostly in the first rows.
@@ -1343,8 +1335,7 @@ types:
         if: present.value == 1
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
         if: present.value == 1
       - id: index_again
         type: u4
@@ -1367,7 +1358,7 @@ types:
         if: present.value == 1
       - id: restriction_group
         type: string
-        if: present.value == 1 and version >= 1
+        if: present.value == 1
   kingdoms:
     doc: |
       KINGDOMS, the players, human or AI, and the independent powers such
@@ -1411,9 +1402,9 @@ types:
       - id: version
         type: u4
         valid:
-          min: 13
+          min: 17
           max: 20
-        doc: Earlier versions are undecoded.
+        doc: Earlier versions, which only unplayable old maps have, aren't covered.
       - id: index_again
         type: u4
         valid: index
@@ -1477,7 +1468,6 @@ types:
         doc: 0 still playing, 1 won, 2 lost.
       - id: opening_technologies
         type: strings
-        if: version >= 14
         doc: Technologies it's given when the mission starts.
       - id: num_properties
         type: u4
@@ -1511,14 +1501,11 @@ types:
         repeat-expr: num_saved_groups
       - id: instance_numbers
         type: string_u4s
-        if: version >= 15
         doc: The next instance number by actor template.
       - id: used_badges
         type: u4s
-        if: version >= 16
       - id: default_victory_condition
         type: flag
-        if: version >= 17
         doc: Whether the usual victory check applies, which triggers can turn off.
       - id: resigned
         type: flag
@@ -1565,27 +1552,20 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 2
+        valid: 2
       - id: unit
         type: u4
         doc: Its thing id while it's on the map.
       - id: organization
         type: u4
-        if: version >= 1
         doc: The thing id of the organization it serves in.
       - id: experience
         type: f4
-      - id: old
-        type: u1
-        if: version == 0
-        doc: Ignored by the game.
       - id: health
         type: f4
         doc: As a share of full.
       - id: unused
         type: u4
-        if: version >= 2
   relations:
     seq:
       - id: num_items
@@ -1618,8 +1598,7 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: use_count
         type: u4
       - id: last_used
@@ -1637,7 +1616,6 @@ types:
           those change; 1 in every shipped map.
       - id: active_targets
         type: u4s
-        if: version >= 1
         doc: The things it's acting on.
   saved_group:
     doc: A selection of units the player saved, to recall with a key.
@@ -2132,9 +2110,9 @@ types:
       - id: version
         type: u4
         valid:
-          min: 9
+          min: 11
           max: 15
-        doc: Earlier versions are undecoded.
+        doc: Earlier versions, which only unplayable old maps have, aren't covered.
       - id: kingdom
         type: u4
         doc: The owning kingdom's thing id; 0 for none.
@@ -2244,76 +2222,64 @@ types:
         doc: The bit of the component in charge; -1 for none.
       - id: required_object
         type: u4
-        if: version >= 2
         doc: The thing id of the object it needs alongside it; 0 for none.
       - id: old_stance
         type: u4
-        if: version >= 3 and version < 12
+        if: version < 12
         doc: Ignored; the game works the stance out again.
       - id: has_saved_group
         type: flag
-        if: version >= 4
       - id: saved_group
         type: string
-        if: version >= 4 and has_saved_group.value == 1
+        if: has_saved_group.value == 1
         doc: The name of its kingdom's saved group it's in.
       - id: has_group
         type: flag
-        if: version >= 5
       - id: group
         type: u4
-        if: version >= 5 and has_group.value == 1
+        if: has_group.value == 1
         doc: The thing id of the group thing moving it with others.
       - id: map_string
         type: string
-        if: version >= 6
         doc: |
           The MAPSTRINGS key of its own name, such as `name_11542`; empty
           for the template's.
       - id: map_text
         type: string
-        if: version >= 6 and _root.is_saved_game and map_string.len != 0
+        if: _root.is_saved_game and map_string.len != 0
         doc: In a saved game, the text `map_string` stood for (see `is_saved_game`).
       - id: towing
         type: u4
-        if: version >= 8
         doc: The thing id of the trailer it tows; 0 for none.
       - id: towed_by
         type: u4
-        if: version >= 8
         doc: The thing id of what tows it; 0 for none.
       - id: number
         type: u4
-        if: version >= 10
         doc: The ordinal in its name, as in 3rd Infantry Regiment; 0 for none.
       - id: engaged_by
         type: u4s
-        if: version >= 11
         doc: The thing ids of the organizations engaging it.
       - id: approached_by
         type: u4s
-        if: version >= 11
         doc: The thing ids of the units moving to it.
       - id: attacked_by
         type: u4s
-        if: version >= 11
         doc: The thing ids of the actors that have attacked it.
       - id: num_recent_attacks
         type: u4
-        if: version >= 11
       - id: recent_attacks
         type: recent_attack
         repeat: expr
         repeat-expr: num_recent_attacks
-        if: version >= 11
       - id: num_deploying
         type: u4
         if: version >= 13
         doc: How many units are deploying onto it.
-      - id: old
+      - id: summoned_by
         type: u4
         if: version >= 15
-        doc: Of unknown meaning; 0 in the one shipped map that has it.
+        doc: The thing id of the actor that summoned it; 0 for none.
       - id: last_engaged_time
         type: f4
         if: version >= 15
@@ -2334,8 +2300,7 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: id
         type: s4
 
@@ -2348,50 +2313,34 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: progress
         type: f4s
       - id: upgrade_progress
         type: f4s
-        if: version >= 1
       - id: upgrade_template
         type: string
-        if: version >= 1
         doc: The template being upgraded to; empty for none.
-      - id: old_upgrade
-        type: u4
-        repeat: expr
-        repeat-expr: 2
-        if: version == 0
-        doc: |
-          An upgrade under the old upgrading rules; the game refuses a map
-          with either value set.
   body:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 4
+        valid: 4
       - id: updatable
         type: updatable
-        if: version >= 2
       - id: death_time
         type: f4
-        if: version >= 1
         doc: When it died; -1 while alive.
       - id: health
         type: f4
         doc: Its health as a fraction of the template's `health`.
       - id: sink_time
         type: f4
-        if: version >= 3
         doc: |
           How long its remains take to sink into the ground, set when it
           dies.
       - id: last_damage_time
         type: f4
-        if: version >= 4
         doc: When it last took damage; a large negative number for never.
   mover:
     seq:
@@ -2400,6 +2349,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 7
           max: 8
       - id: destination
         type: vec3
@@ -2412,57 +2362,40 @@ types:
         type: f4
         if: version >= 8
         doc: Its top speed as a fraction of the template's `speed_max`.
-      - id: old
-        type: vec3
-        if: version < 4
-        doc: Ignored by the game.
       - id: follow
         type: u4
         doc: The thing id of an actor it's following.
       - id: follow_distance
         type: f4
         doc: How close it keeps to the actor it follows; junk when it follows none.
-      - id: old_flag
-        type: u1
-        if: version >= 1 and version < 7
       - id: turn_instantly
         type: u1
-        if: version >= 2
         doc: Whether it snaps to its target facing rather than turning.
       - id: target_facing
         type: vec3
-        if: version >= 3
       - id: speed_scale
         type: f4
-        if: version >= 3
         doc: A factor on how far it moves for its speed; 1 normally.
       - id: falling
         type: u1
-        if: version >= 5
         doc: |
           Whether it's falling or sliding along a set course, as when it
           leaves a transport; also set in the actor's flags.
       - id: fall_drag
         type: f4
-        if: version >= 5
         doc: How quickly the fall's speed decays; junk when not falling.
       - id: fall_turns
         type: u1
-        if: version >= 6
         doc: Whether it turns to face the way it falls.
       - id: fall_direction
         type: vec3
-        if: version >= 6
       - id: has_landing
         type: u1
-        if: version >= 6
         doc: Whether the fall ends at `landing`.
       - id: landing
         type: vec3
-        if: version >= 6
       - id: landing_offset
         type: vec3
-        if: version >= 6
         doc: From where the fall started to `landing`.
   properties:
     seq:
@@ -2470,8 +2403,7 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: num_properties
         type: u4
       - id: properties
@@ -2499,14 +2431,12 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: gained_at
         type: f4
         doc: The game time the actor gained it.
       - id: source
         type: u4
-        if: version >= 1
         doc: |
           Where it came from, e.g. 1 an ability's effect, 2 granted
           kingdom-wide (technology and the like), 5 the terrain the actor
@@ -2516,21 +2446,19 @@ types:
         doc: The shared property data's id.
       - id: duplicate
         type: u1
-        if: version >= 2
         doc: |
           Set when the actor already held it from the same source, so this
           copy adds nothing.
       - id: from_actor
         type: u4
-        if: version >= 2
         doc: The thing id of the actor it came from; 0 for none.
       - id: extra_version
         type: u4
         valid: 0
-        if: property_class == 1 and version >= 3
+        if: property_class == 1
       - id: extra
         type: u4
-        if: property_class == 1 and version >= 3
+        if: property_class == 1
         doc: A second actor's thing id, set when an ability hands the property over.
   plain_component:
     doc: Economy, Builder, Detection and Portal, which save nothing of their own.
@@ -2546,14 +2474,10 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 2
+        valid: 2
       - id: mode
         type: u4
         doc: What its animation is doing, 0 to 5.
-      - id: old
-        type: u4
-        if: version < 1
       - id: animation
         size: 8
         doc: The animation's type and index.
@@ -2564,7 +2488,6 @@ types:
         size: 13
       - id: pending_stance
         type: s4
-        if: version >= 2
         doc: |
           A stance waiting for the next animation to take effect, when the
           new stance needs other animations: a stance's index, -1 the
@@ -2581,7 +2504,7 @@ types:
           max: 9
       - id: stage
         type: u4
-        doc: The stage of the ability under way, 0 to 5; 3 when idle.
+        doc: How far the use of an ability has got (`saved-state#performer-stage`).
       - id: mana
         type: f4
         doc: A fraction of the template's `mana_max`.
@@ -2596,9 +2519,10 @@ types:
         doc: The index of the ability under way; -1 for none.
       - id: stage_start
         type: f4
-        doc: When the current stage began.
+        doc: When the use began.
       - id: stage_length
         type: f4
+        doc: How long the use's animation lasts; 0 for none.
       - id: num_turrets
         type: u4
       - id: turrets
@@ -2647,7 +2571,7 @@ types:
       - id: target
         type: u4
         if: version >= 9
-        doc: The thing id it's aimed at; ignored on load.
+        doc: The thing id it's aimed at.
   damage:
     doc: A hit an element or organization took; its tail depends on the world version.
     seq:
@@ -2668,38 +2592,25 @@ types:
       - id: time
         type: f4
         doc: The game time it landed.
-      - id: old
-        type: u1
-        if: _root.world_version >= 15 and _root.world_version < 18
-        doc: Read and ignored by the game.
       - id: use_kind
         type: u4
-        if: _root.world_version >= 18
         doc: How the attack was started, as the performer's `use_kind`.
       - id: cause
         type: u4
-        if: _root.world_version >= 20
         doc: What dealt it, e.g. 4 an ability's main damage, 5 its added damage.
   element:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: updatable
         type: updatable
-        if: version >= 1
-      - id: old
-        type: u1
-        if: version <= 1
       - id: num_damages
         type: u4
-        if: version >= 3
       - id: damages
         type: damage
         repeat: expr
         repeat-expr: num_damages
-        if: version >= 3
         doc: |
           The hits it took in the last few seconds (3 by default), kept only
           while it's the regiment member whose fate the regiment watches;
@@ -2712,6 +2623,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 8
           max: 10
       - id: layout_version
         type: u4
@@ -2729,16 +2641,10 @@ types:
         repeat: expr
         repeat-expr: num_positions
         doc: The members where they stand.
-      - id: old
-        type: u4
-        repeat: expr
-        repeat-expr: num_positions
-        if: version >= 2 and version <= 6
       - id: position_templates
         type: string
         repeat: expr
         repeat-expr: num_positions
-        if: version >= 7
       - id: leader
         type: s4
         doc: The position of the member in the lead; -1 for none.
@@ -2750,10 +2656,6 @@ types:
         doc: The index of its formation; -1 for none.
       - id: desired_formation
         type: s4
-        if: version >= 3
-      - id: old_value
-        type: u4
-        if: version == 0
       - id: slot_positions
         type: vec2
         repeat: expr
@@ -2763,38 +2665,30 @@ types:
         type: f4
         repeat: expr
         repeat-expr: num_positions
-        if: version >= 1
         doc: |
           For each position whose member was lost, the health its
           replacement has built up, the member returning at full health; 0
           for a filled position.
       - id: efficiency
         type: f4
-        if: version >= 4
         doc: Its attack efficiency, which eases over time towards `level`.
       - id: formation_aggressive
         type: u1
-        if: version >= 4
         doc: Whether its formation is an aggressive one.
       - id: aggressive
         type: u1
-        if: version >= 4
         doc: Whether it's aggressive now.
       - id: damage
         type: damage
-        if: version >= 4
         doc: The last hit any of its members took.
       - id: level
         type: f4
-        if: version >= 5
         doc: The attack efficiency its properties set; 1 in every map.
       - id: time
         type: f4
-        if: version >= 6
         doc: A time; 0 in every map.
       - id: position
         type: vec2
-        if: version >= 8
         doc: Its position, (x, y), as last recorded.
       - id: hq
         type: u4
@@ -2819,18 +2713,12 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 8
+        valid: 8
       - id: updatable
         type: updatable
-        if: version >= 1
       - id: level
         type: u4
         doc: 0 the first; the game works it out again from the centre.
-      - id: old_centre
-        type: u4
-        if: version >= 2 and version <= 3
-        doc: The centre's thing id.
       - id: centre
         type: actor_thing(3)
       - id: num_structures
@@ -2850,30 +2738,25 @@ types:
           vertex, the pieces of the side after it, the next corner, and so on.
       - id: walls_changed
         type: f4
-        if: version >= 5
         doc: When its walls last changed.
       - id: last_damage
         type: damage
-        if: version >= 6
         doc: The last hit any of it took.
       - id: has_layout
         type: flag
-        if: version >= 7
       - id: layout
         type: string
-        if: version >= 7 and has_layout.value == 1
+        if: has_layout.value == 1
         doc: The layout its structures are placed by; a map's has none.
       - id: layout_next
         type: u4
-        if: version >= 7 and has_layout.value == 1
+        if: has_layout.value == 1
         doc: The next place in its layout to try.
       - id: workers_start
         type: u4
-        if: version >= 8
         doc: The wall place its workers start from.
       - id: workers_way
         type: u1
-        if: version >= 8
         doc: Which way round the wall they go.
   wall_place:
     seq:
@@ -2887,11 +2770,9 @@ types:
     seq:
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: updatable
         type: updatable
-        if: version >= 1
       - id: settlement
         type: u4
         doc: Its settlement's thing id, which the game ignores.
@@ -2902,38 +2783,30 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 4
+        valid: 4
       - id: sallied
         type: u1
-        if: version >= 1
         doc: Whether its denizens have sallied out.
       - id: escort
         type: u1
-        if: version >= 2
         doc: Whether fighter escort is on.
       - id: num_inventory
         type: u4
-        if: version >= 3
       - id: inventory
         type: denizen_item
         repeat: expr
         repeat-expr: num_inventory
-        if: version >= 3
         doc: One per denizen it holds.
       - id: last_takeoff
         type: f4
-        if: version >= 4
         doc: |
           When the last aircraft took off from its runway. It starts at minus
           the runway's `delay`, so the first can go at once.
       - id: waiting
         type: u4s
-        if: version >= 3
         doc: Thing ids of the aircraft waiting their turn to take off.
       - id: sorties
         type: u4s
-        if: version >= 3
         doc: The ids of its sorties under way, as in DENIZEN_GROUPS.
   denizen_item:
     seq:
@@ -2950,10 +2823,10 @@ types:
       - id: version
         type: u4
         valid:
+          min: 1
           max: 2
       - id: updatable
         type: updatable
-        if: version >= 1
       - id: stockpile
         type: f4
         if: version >= 2
@@ -2967,34 +2840,27 @@ types:
       - id: version
         type: u4
         valid:
+          min: 6
           max: 14
       - id: updatable
         type: updatable
-        if: version >= 6
       - id: settlement
         type: u4
         doc: |
           The thing id of the settlement it belongs to, which the game
           ignores: a settlement claims its own structures.
-      - id: old2
-        type: strings
-        if: version < 1
       - id: num_queued
         type: u4
-        if: version >= 2
       - id: queued
         type: queued_item(version)
         repeat: expr
         repeat-expr: num_queued
-        if: version >= 2
         doc: What it's making or researching, the item under way first; none in a shipped map.
       - id: queue_end_time
         type: f4
-        if: version >= 2
         doc: When the item being made is done.
       - id: queue_length
         type: f4
-        if: version >= 2
         doc: How long the item being made takes.
       - id: paused_time
         type: f4
@@ -3045,11 +2911,9 @@ types:
         if: kind == 1
       - id: cost
         type: resource_amounts
-        if: version >= 4
         doc: What was paid, given back if it's cancelled.
       - id: upkeep
         type: resource_amounts
-        if: version >= 4
         doc: What the unit will cost to keep.
       - id: upkeep_held
         type: resource_amounts
@@ -3113,6 +2977,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 1
           max: 3
       - id: health_fraction
         type: f4
@@ -3122,7 +2987,6 @@ types:
           1 for one that never was a building.
       - id: finish_time
         type: f4
-        if: version >= 1
         doc: When packing or unpacking finishes; -1 when not under way.
       - id: old
         type: id_list
@@ -3150,15 +3014,14 @@ types:
       - id: version
         type: u4
         valid:
+          min: 1
           max: 2
       - id: num_abilities
         type: u4
-        if: version >= 1
       - id: abilities
         type: ability
         repeat: expr
         repeat-expr: num_abilities
-        if: version >= 1
       - id: num_engagements
         type: u4
         if: version >= 2
@@ -3196,6 +3059,7 @@ types:
       - id: version
         type: u4
         valid:
+          min: 4
           max: 6
       - id: template
         type: string
@@ -3220,12 +3084,8 @@ types:
         doc: One for each filled place of the layout, or 1 without a layout.
       - id: num_delivered
         type: u4
-      - id: old
-        type: u4s
-        if: version == 0
       - id: last_delivered
         type: u4
-        if: version >= 4
         doc: The thing id of the regiment it's delivering; 0 for a single thing.
       - id: next_slot
         type: u4
@@ -3242,10 +3102,9 @@ types:
         doc: The cargo's upkeep, which the transport charges while it carries it.
       - id: has_summon
         type: u1
-        if: version >= 3
       - id: summon
         type: vec2
-        if: version >= 3 and has_summon != 0
+        if: has_summon != 0
         doc: |
           The point on the map's edge it came in from, (x, y), which it flies
           back to and leaves by once it's delivered.
@@ -3282,11 +3141,9 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 1
+        valid: 1
       - id: buildings
         type: u4s
-        if: version >= 1
         doc: Thing ids of the buildings that make up the city.
   hq:
     seq:
@@ -3522,7 +3379,7 @@ types:
     doc: |
       The mind of a template that flies and isn't an organization: its
       sortie, then the state of each of its flight activities, kept whether
-      current or not. Its base's `target` is its home.
+      current or not. Its base's `home` is its airfield.
     seq:
       - id: version
         type: u4
@@ -3726,17 +3583,18 @@ types:
         type: updatable
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: denizen_jobs
         type: u4
         doc: |
           Flags for what a building's denizens are sent out to do, such as
           defending the building, sallying or flying a mission; 0 for actors
           that aren't denizens.
-      - id: target
+      - id: home
         type: u4
-        doc: The thing id of the enemy it's set on.
+        doc: |
+          The thing id of its home, the building it came from or is to go
+          into; 0 for none.
       - id: num_commands
         type: u4
       - id: commands
@@ -3746,26 +3604,22 @@ types:
         doc: Orders queued after the current one.
       - id: attack_target
         type: u4
-        if: version >= 1
         doc: The thing id of the actor an organization was ordered to attack; 0 for none.
       - id: states
         type: strings
-        if: version >= 1
         doc: The names of the states it's in.
       - id: has_command
         type: u1
-        if: version >= 3
       - id: command
         type: command
-        if: version >= 3 and has_command != 0
+        if: has_command != 0
         doc: The order it's carrying out.
   command:
     doc: An order for an actor.
     seq:
       - id: version
         type: u4
-        valid:
-          max: 3
+        valid: 3
       - id: name
         type: string
         doc: What to do, e.g. `stop`, `move`.
@@ -3797,20 +3651,17 @@ types:
         doc: Whether it goes on the end of the queue instead of replacing what's under way.
       - id: option
         type: u1
-        if: version >= 3
         doc: |
           A yes/no whose meaning depends on the order, counting with flag
           0x200; for `repair`, a raze.
       - id: formation
         type: string
-        if: version >= 1
         doc: A formation's id.
       - id: layout
         type: layout
         if: (flags & 0x20) != 0
       - id: property
         type: string
-        if: version >= 2
         doc: A shared property's id.
   path:
     seq:
@@ -3858,13 +3709,12 @@ types:
       - id: version
         type: u4
         valid:
+          min: 10
           max: 14
       - id: base
         type: mind_base
-        if: version >= 1
       - id: rest
         type: element_mind_rest(version)
-        if: version >= 2
   element_mind_rest:
     doc: Facings are (x, y) directions, (0, -1) for none.
     params:
@@ -3880,7 +3730,6 @@ types:
         type: u4
       - id: sleep_next_pack_check
         type: f4
-        if: version >= 9
         doc: |
           When an idle unit next checks whether to follow its regiment's leader
           in packing or unpacking, every 3 seconds.
@@ -3922,19 +3771,14 @@ types:
         type: path
       - id: move_blocked
         size: 24
-        if: version >= 10
         doc: |
           The last thing that blocked the move: what kind (u4: 0 nothing, 1
           impassable ground, 2 an actor or object, 3 the map's edge), the
           blocker's thing id (u4), the blocked tile's column and row (s4 each) and
           the direction it was moving, (x, y). All zeros, direction (0, -1), for
           none.
-      - id: old
-        type: u1
-        if: version >= 5 and version < 7
       - id: move_kept_up
         type: f4
-        if: version >= 7
         doc: |
           When it was last keeping up with its regiment while moving; it goes
           back to the regiment after a while detached.
@@ -3942,9 +3786,6 @@ types:
         type: u4
       - id: kill_target
         type: u4
-      - id: old2
-        size: 29
-        if: version < 4
       - id: engage_activity
         type: u4
       - id: engage_target
@@ -3967,7 +3808,6 @@ types:
         type: u4
       - id: repair_raze
         type: u1
-        if: version >= 8
         doc: Set for a raze order, which carries on past full health.
       - id: join_activity
         type: u4
@@ -3977,34 +3817,24 @@ types:
         type: u4
       - id: engage_after
         type: f4
-        if: version >= 3
         doc: |
           After falling back to its position, the time before which it won't
           fight again; 0 for none.
       - id: bombard_activity
         type: u4
-        if: version >= 4
-      - id: old3
-        type: u1
-        if: version >= 4 and version < 6
       - id: bombard_target
         type: u4
-        if: version >= 4
       - id: bombard_location
         type: vec2
-        if: version >= 4
       - id: bombard_target_name
         type: string
-        if: version >= 4
         doc: |
           The shelled actor's display name, empty when shelling a place; only
           whether it's empty matters.
       - id: unpack_activity
         type: u4
-        if: version >= 9
       - id: unpack_location
         type: vec2
-        if: version >= 9
       - id: unpack_facing
         type: vec2
         if: version >= 13
@@ -4035,17 +3865,15 @@ types:
       - id: version
         type: u4
         valid:
+          min: 16
           max: 21
       - id: base
         type: mind_base
-        if: version >= 1
       - id: facing
         type: vec2
-        if: version >= 1
         doc: A facing, (x, y), to turn to once it stops.
       - id: rest
         type: organization_mind_rest(version)
-        if: version >= 2
   organization_mind_rest:
     doc: Facings are (x, y) directions, (0, -1) for none.
     params:
@@ -4059,15 +3887,12 @@ types:
         type: u4
       - id: sleep_placing
         type: u1
-        if: version >= 9
         doc: Set while it's sending its members to their formation places.
       - id: sleep_placings
         type: u4
-        if: version >= 9
         doc: How many times it has sent them; it tries twice.
       - id: sleep_on_leader
         type: u1
-        if: version >= 12
         doc: |
           Set to lay the places out around its leader rather than where it
           stands; AA never sets it.
@@ -4094,13 +3919,11 @@ types:
         doc: How many times it has planned its path for this move.
       - id: move_requested_destination
         type: vec2
-        if: version >= 15
         doc: Where it was told to go, before `move_destination` was adjusted.
       - id: move_path
         type: path
       - id: move_formation
         type: s4
-        if: version >= 3
         doc: The index of the formation to move in; -1 for none.
       - id: kill_activity
         type: u4
@@ -4108,29 +3931,20 @@ types:
         type: u4
       - id: bombard_activity
         type: u4
-      - id: old
-        type: u1
-        if: version < 8
-        doc: Ignored by the game.
       - id: bombard_target
         type: u4
       - id: bombard_target_name
         type: string
-        if: version >= 6
         doc: As for a unit's.
       - id: bombard_location
         type: vec2
-        if: version >= 6
       - id: siege_activity
         type: u4
-        if: version >= 4
       - id: siege_target
         type: u4
-        if: version >= 4
         doc: The thing id of the target under siege.
       - id: siege_city
         type: u4
-        if: version == 4 or version >= 13
         doc: The thing id of the city the target belongs to.
       - id: chasing_activity
         type: u4
@@ -4149,7 +3963,6 @@ types:
         type: vec2
       - id: construct_value
         type: s4
-        if: version >= 11
         doc: |
           The number the build order carried, its speed as a whole number; -1
           for none. It's handed on to the building.
@@ -4166,7 +3979,6 @@ types:
         doc: The thing id of the structure.
       - id: repair_raze
         type: u1
-        if: version >= 10
         doc: Set for a raze order.
       - id: guard_activity
         type: u4
@@ -4213,7 +4025,6 @@ types:
         doc: Set while every member is fighting a target it may attack.
       - id: engage_old
         type: u1
-        if: version >= 5
         doc: Ignored by the game.
       - id: retreat_activity
         type: u4
@@ -4264,32 +4075,26 @@ types:
         doc: Set once it has arrived.
       - id: join_portal
         type: u1
-        if: version >= 7
         doc: Set when it's joining a portal, which its members go into one by one.
       - id: join_through
         type: u4s
-        if: version >= 7
         doc: Thing ids of the members already through the portal.
       - id: exhausted_activity
         type: u4
       - id: unpack_activity
         type: u4
-        if: version >= 14
       - id: unpack_location
         type: vec2
-        if: version >= 14
       - id: unpack_facing
         type: vec2
         if: version >= 21
       - id: unpack_tries
         type: u4
-        if: version >= 16
         doc: |
           How many times it has told its leader to unpack; it gives up on the
           second failure.
       - id: pack_activity
         type: u4
-        if: version >= 14
         doc: Ignored on load.
 enums:
   relation:

@@ -144,7 +144,7 @@ mod tests {
             target_dimmer: 1.0,
             dimmer_fade_time: 0.0,
             last_update_time: 0.0,
-            overlays: None,
+            overlays: Default::default(),
         }
     }
 

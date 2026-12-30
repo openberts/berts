@@ -4,7 +4,7 @@
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::{SectionCodec, SectionName};
-use crate::{Context, Cursor, Result, Writer, check_version};
+use crate::{Context, Cursor, Result, Writer};
 
 /// The MAP section: the map resource's data version.
 impl SectionCodec for u32 {
@@ -47,19 +47,8 @@ pub struct GameCounter {
 }
 
 impl MiscData {
-    /// The first world version whose MISC_DATA the game reads from the
-    /// section; older ones read it from wherever the stream happens to be.
-    const MIN_WORLD_VERSION: u32 = 18;
     const UI_SCRIPT_LISTENS_WORLD_VERSION: u32 = 24;
     const GAME_COUNTER_WORLD_VERSION: u32 = 28;
-
-    fn check_world(world_version: u32) -> Result<u32> {
-        check_version(
-            "MISC_DATA world",
-            world_version,
-            Self::MIN_WORLD_VERSION..=u32::MAX,
-        )
-    }
 }
 
 impl SectionCodec for MiscData {
@@ -67,7 +56,7 @@ impl SectionCodec for MiscData {
     const IN_WORLD: bool = true;
 
     fn parse(data: &[u8], ctx: Context) -> Result<Self> {
-        let world_version = Self::check_world(ctx.world_version())?;
+        let world_version = ctx.world_version();
         Cursor::whole_in(data, "MISC_DATA", ctx, |cur| {
             Ok(MiscData {
                 used_names: cur.list(|cur| {
@@ -91,7 +80,7 @@ impl SectionCodec for MiscData {
     }
 
     fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
-        let world_version = Self::check_world(ctx.world_version())?;
+        let world_version = ctx.world_version();
         let mut w = Writer::new_in(ctx);
         w.list("used names", &self.used_names, |w, used| {
             w.string(&used.name_list)?;
@@ -212,10 +201,6 @@ pub(super) mod tests {
         assert!(
             MiscData::parse(&bytes, Context::world(LISTENS, false)).is_err(),
             "too short"
-        );
-        assert!(
-            MiscData::parse(&bytes, Context::world(17, false)).is_err(),
-            "not read from MISC_DATA"
         );
     }
 

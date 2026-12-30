@@ -2,9 +2,11 @@
 //! out as [`tgck.ksy`] specifies.
 //!
 //! [`Section`] keeps the flags' unused bits and the unknown word, though the
-//! game ignores them, so that files write back unchanged.
+//! game ignores them ([map-files#section-flags]), so that files write back
+//! unchanged.
 //!
 //! [`tgck.ksy`]: ../../../docs/formats/tgck.ksy
+//! [map-files#section-flags]: ../../../docs/spec/map-files.toml
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
@@ -120,7 +122,9 @@ impl<R: Read + Seek> Container<R> {
         })
     }
 
-    /// A section by name, ignoring ASCII case as the game does.
+    /// A section by name, ignoring ASCII case ([map-files#sections-by-name]).
+    ///
+    /// [map-files#sections-by-name]: ../../../docs/spec/map-files.toml
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.sections
             .iter()
@@ -211,8 +215,10 @@ pub fn write(out: &mut impl Write, sections: &[(&Section, &[u8])]) -> Result<()>
     Ok(())
 }
 
-/// The game won't load a container whose sections have no name or share one,
-/// and as lookups take the first, a later namesake would be lost on saving.
+/// Refuses a section with no name or another's ([map-files#archive-refused]):
+/// as lookups take the first, a later namesake would be lost on saving.
+///
+/// [map-files#archive-refused]: ../../../docs/spec/map-files.toml
 fn check_name<'a>(
     mut earlier: impl Iterator<Item = &'a str>,
     name: &str,

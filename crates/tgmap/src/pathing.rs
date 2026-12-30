@@ -757,8 +757,8 @@ mod tests {
             side: 2,
             // A defined land tile under water stays land.
             tiles: vec![tile(0, 0), tile(1, 0), tile(1, 2), tile(0, 2)],
-            ai_map: None,
-            shore_mesh: None,
+            ai_map: tgck::map::AiMap { data: None },
+            shore_mesh: tgck::map::ShoreMesh::default(),
         };
         let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);
@@ -789,8 +789,8 @@ mod tests {
             names: vec!["grass".into()],
             side: 2,
             tiles: vec![closed, tile(0, 0), tile(0, 0), tile(0, 0)],
-            ai_map: None,
-            shore_mesh: None,
+            ai_map: tgck::map::AiMap { data: None },
+            shore_mesh: tgck::map::ShoreMesh::default(),
         };
         let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);

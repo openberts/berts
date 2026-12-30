@@ -833,11 +833,11 @@ mod tests {
             updatable: Updatable { version: 1, id: 4 },
             version: 3,
             denizen_jobs: 0,
-            target: 77,
+            home: 77,
             commands: vec![Command::new("air_attack")],
-            attack_target: Some(0),
-            states: Some(vec!["aai_transport".into()]),
-            command: Some(None),
+            attack_target: 0,
+            states: vec!["aai_transport".into()],
+            command: None,
         }
     }
 

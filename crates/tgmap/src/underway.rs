@@ -113,12 +113,12 @@ impl Underway {
 
     /// What `mind` says it was in the middle of, if anything.
     pub fn of_mind(mind: &Mind) -> Option<Underway> {
-        let states = mind.base()?.states.as_deref().unwrap_or_default();
+        let states = &mind.base().states;
         let has = |name: &str| states.iter().any(|s| s == name);
         let underway = match mind {
             Mind::Aircraft(_) => return None,
             Mind::Organization(m) => {
-                let rest = m.rest.as_ref()?;
+                let rest = &m.rest;
                 let spirit = if has("cai_rout") {
                     Some(Spirit::Routing {
                         since: rest.rout_started,
@@ -145,7 +145,7 @@ impl Underway {
                     spirit,
                     engaged,
                     handed: None,
-                    facing: m.facing.filter(|&f| f != [0.0, 0.0]),
+                    facing: Some(m.facing).filter(|&f| f != [0.0, 0.0]),
                     post: (states.first().is_some_and(|s| s == "cai_guard")
                         && rest.guard_doing == AT_POST)
                         .then_some(rest.guard_location),
@@ -154,7 +154,7 @@ impl Underway {
                 }
             }
             Mind::Element(m) => {
-                let rest = m.rest.as_ref()?;
+                let rest = &m.rest;
                 let handed =
                     (has("uai_engage") && rest.engage_target != 0).then_some(rest.engage_target);
                 let deploy = has(DEPLOYING).then(|| deploy(rest)).flatten();
@@ -256,8 +256,8 @@ impl Underway {
             rest.move_destination = route.to;
             rest.move_plans = route.plans;
             rest.move_path = path(route, at);
-            if let (Some(f), Some(saved)) = (route.formation, &mut rest.move_formation) {
-                *saved = f;
+            if let Some(f) = route.formation {
+                rest.move_formation = f;
             }
         }
     }
@@ -303,10 +303,10 @@ impl Underway {
                 &mut rest.repair_activity,
                 &mut rest.join_activity,
                 &mut rest.reattach_activity,
+                &mut rest.bombard_activity,
+                &mut rest.unpack_activity,
             ]
             .into_iter()
-            .chain(rest.bombard_activity.as_mut())
-            .chain(rest.unpack_activity.as_mut())
             .chain(rest.unload_activity.as_mut())
             {
                 *other = 0;
@@ -338,7 +338,7 @@ impl Underway {
             rest.move_activity = ACTIVE;
         }
         if rest.move_activity == ACTIVE {
-            rest.move_kept_up = Some(now);
+            rest.move_kept_up = now;
         }
         if let Some(route) = self.route.as_ref().filter(|_| moves) {
             rest.move_destination = route.to;
@@ -390,7 +390,7 @@ fn moving(states: &[String], prefix: &str) -> bool {
 fn organization_route(rest: &OrganizationMindRest) -> Option<Route> {
     (rest.move_activity != 0).then_some(())?;
     let mut route = route(&rest.move_path, rest.move_destination, rest.move_plans)?;
-    route.formation = rest.move_formation.filter(|&f| f >= 0);
+    route.formation = Some(rest.move_formation).filter(|&f| f >= 0);
     Some(route)
 }
 
@@ -471,8 +471,8 @@ mod tests {
         let Mind::Organization(m) = &mut mind else {
             unreachable!()
         };
-        let states = m.base.as_mut().unwrap().states.as_mut().unwrap();
-        underway.put_organization(m.rest.as_mut().unwrap(), states, [20.0, -5.0]);
+        let states = &mut m.base.states;
+        underway.put_organization(&mut m.rest, states, [20.0, -5.0]);
         mind
     }
 
@@ -498,7 +498,7 @@ mod tests {
         let Mind::Organization(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         let headings: Vec<_> = rest.move_path.points.iter().map(|p| p.heading).collect();
         assert_eq!(headings, [[1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]);
         assert!(
@@ -507,7 +507,7 @@ mod tests {
                 .iter()
                 .all(|p| p.kind == PathPoint::PLANNED)
         );
-        assert_eq!((rest.move_activity, rest.move_formation), (ACTIVE, Some(1)));
+        assert_eq!((rest.move_activity, rest.move_formation), (ACTIVE, 1));
     }
 
     #[test]
@@ -517,17 +517,14 @@ mod tests {
             ..Underway::default()
         };
         let mind = organization_mind(&moving(), &underway);
-        let base = mind.base().unwrap();
-        assert_eq!(
-            base.states.as_deref(),
-            Some(&["cai_engage".to_string(), "cai_move".to_string()][..])
-        );
+        let base = mind.base();
+        assert_eq!(base.states, ["cai_engage", "cai_move"]);
         let read = Underway::of_mind(&mind).unwrap();
         assert_eq!(read.engaged, underway.engaged);
         let Mind::Organization(m) = &mind else {
             unreachable!()
         };
-        assert_eq!(m.rest.as_ref().unwrap().engage_targets, [[5, 77], [3, 78]]);
+        assert_eq!(m.rest.engage_targets, [[5, 77], [3, 78]]);
     }
 
     #[test]
@@ -536,9 +533,9 @@ mod tests {
         let Mind::Organization(m) = &mut mind else {
             unreachable!()
         };
-        let rest = m.rest.as_mut().unwrap();
+        let rest = &mut m.rest;
         (rest.engage_activity, rest.engage_targets) = (ACTIVE, vec![[1, 12]]);
-        let states = m.base.as_mut().unwrap().states.as_mut().unwrap();
+        let states = &mut m.base.states;
         Underway::default().put_organization(rest, states, [20.0, -5.0]);
         assert_eq!((rest.engage_activity, rest.engage_targets.len()), (0, 0));
     }
@@ -550,14 +547,11 @@ mod tests {
             ..Underway::default()
         };
         let mind = organization_mind(&Orders::default(), &underway);
-        assert_eq!(
-            mind.base().unwrap().states.as_deref(),
-            Some(&["cai_engage".to_string()][..])
-        );
+        assert_eq!(mind.base().states, ["cai_engage"]);
         let Mind::Organization(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!((rest.sleep_activity, rest.engage_activity), (0, ACTIVE));
     }
 
@@ -571,12 +565,12 @@ mod tests {
         let Mind::Organization(m) = &mut mind else {
             unreachable!()
         };
-        m.facing = Some([0.0, 0.0]);
+        m.facing = [0.0, 0.0];
         assert_eq!(Underway::of_mind(&mind), Some(reforming.clone()));
         let Mind::Organization(m) = &mut mind else {
             unreachable!()
         };
-        m.facing = Some([1.0, 0.0]);
+        m.facing = [1.0, 0.0];
         let facing = Some([1.0, 0.0]);
         assert_eq!(
             Underway::of_mind(&mind),
@@ -608,7 +602,7 @@ mod tests {
             let Mind::Organization(m) = &mind else {
                 unreachable!()
             };
-            let rest = m.rest.as_ref().unwrap();
+            let rest = &m.rest;
             let exhausted = spirit == Spirit::Exhausted;
             assert_eq!(rest.sleep_activity == ACTIVE, exhausted, "{spirit:?}");
         }
@@ -616,8 +610,8 @@ mod tests {
 
     fn unit_mind(underway: &Underway) -> Mind {
         let mut mind = ElementMind::default();
-        let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
-        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
+        let states = &mut mind.base.states;
+        underway.put_unit(&mut mind.rest, states, &[], [20.0, -5.0], 50.0);
         Mind::Element(mind)
     }
 
@@ -634,17 +628,14 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!(
             (rest.move_activity, rest.move_stage, rest.sleep_activity),
             (ACTIVE, 1, 0)
         );
         // Kept up with its regiment as it was saved, so it doesn't head back.
-        assert_eq!(rest.move_kept_up, Some(50.0));
-        assert_eq!(
-            m.base.as_ref().unwrap().states,
-            Some(vec!["uai_move".into()])
-        );
+        assert_eq!(rest.move_kept_up, 50.0);
+        assert_eq!(m.base.states, ["uai_move"]);
     }
 
     #[test]
@@ -668,9 +659,9 @@ mod tests {
             ..Underway::default()
         };
         let mut mind = ElementMind::default();
-        mind.rest.as_mut().unwrap().kill_activity = ACTIVE;
-        let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
-        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
+        mind.rest.kill_activity = ACTIVE;
+        let states = &mut mind.base.states;
+        underway.put_unit(&mut mind.rest, states, &[], [20.0, -5.0], 50.0);
         let mind = Mind::Element(mind);
         let read = Underway::of_mind(&mind).unwrap();
         assert_eq!((read.deploy, read.handed), (Some(deploy), None));
@@ -678,7 +669,7 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!(
             (
                 rest.deploy_activity,
@@ -688,19 +679,16 @@ mod tests {
             (Some(ACTIVE), ACTIVE, 0)
         );
         assert_eq!(rest.kill_activity, 0);
-        assert_eq!(
-            m.base.as_ref().unwrap().states,
-            Some(vec!["uai_deploy".into()])
-        );
+        assert_eq!(m.base.states, ["uai_deploy"]);
     }
 
     #[test]
     fn a_mind_too_old_to_deploy_walks_out_as_a_move() {
         let mut mind = ElementMind {
-            rest: Some(ElementMindRest::empty(13)),
+            rest: ElementMindRest::empty(13),
             ..ElementMind::default()
         };
-        let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
+        let states = &mut mind.base.states;
         let underway = Underway {
             route: Some(route(None)),
             deploy: Some(Deploy {
@@ -710,7 +698,7 @@ mod tests {
             }),
             ..Underway::default()
         };
-        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
+        underway.put_unit(&mut mind.rest, states, &[], [20.0, -5.0], 50.0);
         assert_eq!(states, &["uai_move".to_string()]);
     }
 
@@ -725,7 +713,7 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!(
             (
                 rest.engage_activity,

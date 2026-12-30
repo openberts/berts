@@ -547,7 +547,7 @@ fn parts(
             target_dimmer: new.dimmer,
             dimmer_fade_time: 0.0,
             last_update_time: 0.0,
-            overlays: None,
+            overlays: Default::default(),
         },
         weather: shaped.weather.clone(),
         players,
@@ -614,17 +614,7 @@ fn actor(
 ) -> Thing {
     let trailer = tgck::map::Trailer {
         main_component: -1,
-        required_object: None,
-        old_stance: None,
-        saved_group: None,
-        group: None,
-        map_string: None,
-        map_text: None,
-        towing: None,
-        number: None,
-        lists: None,
-        num_deploying: None,
-        engaged: None,
+        ..tgck::map::Trailer::empty(14)
     };
     let mut thing = scenery(id, template, at, facing, ground, water_based);
     thing.head.class = tgck::map::ACTOR;

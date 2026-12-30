@@ -93,20 +93,16 @@ impl Orders {
     ///
     /// [saved-games#load-order-vs-states]: ../../../docs/spec/saved-games.toml
     pub fn of_mind(mind: &Mind) -> Option<Orders> {
-        let base = mind.base()?;
-        let command = base.command.as_ref().and_then(Option::as_ref);
-        let states = base.states.as_deref().unwrap_or_default();
+        let base = mind.base();
+        let command = base.command.as_ref();
+        let states = &base.states;
         let current = match mind {
-            Mind::Organization(m) => m.rest.as_ref().and_then(|rest| {
-                (states.iter())
-                    .take_while(|s| *s != "cai_sleep")
-                    .find_map(|s| from_state(s, rest, command))
-            }),
-            Mind::Element(m) => m.rest.as_ref().and_then(|rest| {
-                (states.iter())
-                    .take_while(|s| *s != "uai_sleep")
-                    .find_map(|s| from_unit_state(s, rest, command))
-            }),
+            Mind::Organization(m) => (states.iter())
+                .take_while(|s| *s != "cai_sleep")
+                .find_map(|s| from_state(s, &m.rest, command)),
+            Mind::Element(m) => (states.iter())
+                .take_while(|s| *s != "uai_sleep")
+                .find_map(|s| from_unit_state(s, &m.rest, command)),
             // A plane's are its own ([`crate::Aloft`]).
             Mind::Aircraft(_) => return None,
         };
@@ -125,7 +121,7 @@ impl Orders {
     /// [saved-games#load-order-without-states]: ../../../docs/spec/saved-games.toml
     pub fn put(&self, mind: &mut Mind) {
         let (current, queued) = match (&*mind, &self.current) {
-            (Mind::Element(m), Some(c)) if !c.unit_state() || !unit_state_fits(m, c) => {
+            (Mind::Element(_), Some(c)) if !c.unit_state() => {
                 (None, std::iter::once(c).chain(&self.queued).collect())
             }
             _ => (
@@ -134,9 +130,7 @@ impl Orders {
             ),
         };
         let state = match mind {
-            Mind::Organization(OrganizationMind {
-                rest: Some(rest), ..
-            }) => {
+            Mind::Organization(OrganizationMind { rest, .. }) => {
                 for activity in activities(rest) {
                     *activity = 0;
                 }
@@ -148,9 +142,7 @@ impl Orders {
                     }
                 })
             }
-            Mind::Element(ElementMind {
-                rest: Some(rest), ..
-            }) => {
+            Mind::Element(ElementMind { rest, .. }) => {
                 for activity in unit_activities(rest) {
                     *activity = 0;
                 }
@@ -164,15 +156,11 @@ impl Orders {
             }
             _ => None,
         };
-        let Some(base) = mind.base_mut() else {
-            return;
-        };
+        let base = mind.base_mut();
         base.commands = queued.into_iter().filter_map(Carried::command).collect();
-        if base.command.is_some() {
-            base.command = Some(current.and_then(Carried::command));
-        }
-        if let (Some(states), Some(state)) = (&mut base.states, state) {
-            *states = vec![state.to_string()];
+        base.command = current.and_then(Carried::command);
+        if let Some(state) = state {
+            base.states = vec![state.to_string()];
         }
     }
 }
@@ -199,9 +187,8 @@ impl Carried {
     }
 
     /// Sets the values of the state that carries it out in a unit's
-    /// `rest`, as its activity, and names that state; none where the
-    /// mind is too old to have it. Only for one with a
-    /// [state of its own](Carried::unit_state).
+    /// `rest`, as its activity, and names that state; none for one without
+    /// a [state of its own](Carried::unit_state).
     fn put_unit(&self, rest: &mut ElementMindRest) -> Option<&'static str> {
         Some(match *self {
             Carried::Move { to, facing, .. } | Carried::Run { to, facing } => {
@@ -232,14 +219,14 @@ impl Carried {
                     Carried::BombardPlace(at) => (0, at),
                     _ => unreachable!(),
                 };
-                *rest.bombard_activity.as_mut()? = ACTIVE;
-                *rest.bombard_target.as_mut()? = target;
-                *rest.bombard_location.as_mut()? = at;
+                rest.bombard_activity = ACTIVE;
+                rest.bombard_target = target;
+                rest.bombard_location = at;
                 "uai_bombard"
             }
             Carried::Unpack { at, facing } => {
-                *rest.unpack_activity.as_mut()? = ACTIVE;
-                *rest.unpack_location.as_mut()? = at;
+                rest.unpack_activity = ACTIVE;
+                rest.unpack_location = at;
                 if let Some(f) = &mut rest.unpack_facing {
                     *f = facing;
                 }
@@ -345,9 +332,7 @@ impl Carried {
             Carried::BombardPlace(at) => {
                 rest.bombard_activity = ACTIVE;
                 rest.bombard_target = 0;
-                if let Some(l) = &mut rest.bombard_location {
-                    *l = at;
-                }
+                rest.bombard_location = at;
                 "cai_bombard"
             }
             Carried::Explore(to) => {
@@ -374,11 +359,8 @@ impl Carried {
                 "cai_construct"
             }
             Carried::Unpack { at, facing } => {
-                // A mind too old to unpack keeps the order alone.
-                if let (Some(a), Some(l)) = (&mut rest.unpack_activity, &mut rest.unpack_location) {
-                    *a = ACTIVE;
-                    *l = at;
-                }
+                rest.unpack_activity = ACTIVE;
+                rest.unpack_location = at;
                 if let Some(f) = &mut rest.unpack_facing {
                     *f = facing;
                 }
@@ -421,11 +403,11 @@ fn activities(rest: &mut OrganizationMindRest) -> impl Iterator<Item = &mut u32>
         &mut rest.explore_activity,
         &mut rest.join_activity,
         &mut rest.exhausted_activity,
+        &mut rest.siege_activity,
+        &mut rest.unpack_activity,
+        &mut rest.pack_activity,
     ]
     .into_iter()
-    .chain(rest.siege_activity.as_mut())
-    .chain(rest.unpack_activity.as_mut())
-    .chain(rest.pack_activity.as_mut())
 }
 
 /// The state a unit's mind is in while it puts out what it carries.
@@ -436,15 +418,10 @@ const UNLOADING: &str = "uai_unload";
 ///
 /// [saved-games#load-boat-carries-on]: ../../../docs/spec/saved-games.toml
 pub fn unloading(mind: &Mind) -> Option<f32> {
-    let Mind::Element(ElementMind {
-        base: Some(base),
-        rest: Some(rest),
-        ..
-    }) = mind
-    else {
+    let Mind::Element(ElementMind { base, rest, .. }) = mind else {
         return None;
     };
-    let top = base.states.as_deref()?.first()?;
+    let top = base.states.first()?;
     top.eq_ignore_ascii_case(UNLOADING)
         .then_some(rest.unload_next)
         .flatten()
@@ -456,12 +433,7 @@ pub fn unloading(mind: &Mind) -> Option<f32> {
 ///
 /// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
 pub fn put_unloading(mind: &mut Mind, next: f32) -> bool {
-    let Mind::Element(ElementMind {
-        base: Some(base),
-        rest: Some(rest),
-        ..
-    }) = mind
-    else {
+    let Mind::Element(ElementMind { base, rest, .. }) = mind else {
         return false;
     };
     if rest.unload_next.is_none() || rest.unload_activity.is_none() {
@@ -471,19 +443,16 @@ pub fn put_unloading(mind: &mut Mind, next: f32) -> bool {
         *activity = 0;
     }
     (rest.unload_activity, rest.unload_next) = (Some(ACTIVE), Some(next));
-    base.states = Some(vec![UNLOADING.into()]);
+    base.states = vec![UNLOADING.into()];
     true
 }
 
 /// The thing id a unit's `mind` names as its target, if any.
 pub(crate) fn target(mind: &Mind) -> Option<u32> {
-    let Mind::Element(ElementMind {
-        base: Some(base), ..
-    }) = mind
-    else {
+    let Mind::Element(ElementMind { base, .. }) = mind else {
         return None;
     };
-    (base.target != 0).then_some(base.target)
+    (base.home != 0).then_some(base.home)
 }
 
 /// Names `ship` as the target of a ship's boat's `mind`, and, if
@@ -493,15 +462,10 @@ pub(crate) fn target(mind: &Mind) -> Option<u32> {
 ///
 /// [saved-games#save-boat]: ../../../docs/spec/saved-games.toml
 pub fn put_joining(mind: &mut Mind, ship: u32, home: bool) -> bool {
-    let Mind::Element(ElementMind {
-        base: Some(base),
-        rest: Some(rest),
-        ..
-    }) = mind
-    else {
+    let Mind::Element(ElementMind { base, rest, .. }) = mind else {
         return false;
     };
-    base.target = ship;
+    base.home = ship;
     if !home {
         return true;
     }
@@ -510,7 +474,7 @@ pub fn put_joining(mind: &mut Mind, ship: u32, home: bool) -> bool {
         *activity = 0;
     }
     (rest.move_activity, rest.join_activity, rest.join_target) = (moving, ACTIVE, ship);
-    base.states = Some(vec!["uai_join".into()]);
+    base.states = vec!["uai_join".into()];
     true
 }
 
@@ -519,42 +483,23 @@ pub fn put_joining(mind: &mut Mind, ship: u32, home: bool) -> bool {
 ///
 /// [construction#settlers-on-the-way]: ../../../docs/spec/construction.toml
 pub(crate) fn settling(mind: &Mind) -> Option<u32> {
-    let Mind::Organization(OrganizationMind {
-        base: Some(base),
-        rest: Some(rest),
-        ..
-    }) = mind
-    else {
+    let Mind::Organization(OrganizationMind { base, rest, .. }) = mind else {
         return None;
     };
-    let joining = rest.join_activity == ACTIVE && rest.join_target == base.target;
-    (joining && base.target != 0).then_some(base.target)
+    let joining = rest.join_activity == ACTIVE && rest.join_target == base.home;
+    (joining && base.home != 0).then_some(base.home)
 }
 
 /// Sets a company's `mind` going into the building whose thing id is `home`
 /// for good, on top of what else it does; false, with nothing changed, for
 /// a mind with no company's states.
 pub fn put_settling(mind: &mut Mind, home: u32) -> bool {
-    let Mind::Organization(OrganizationMind {
-        base: Some(base),
-        rest: Some(rest),
-        ..
-    }) = mind
-    else {
+    let Mind::Organization(OrganizationMind { base, rest, .. }) = mind else {
         return false;
     };
-    base.target = home;
+    base.home = home;
     (rest.join_activity, rest.join_target) = (ACTIVE, home);
     true
-}
-
-/// Whether `unit`'s mind is new enough to keep `carried` as its state.
-fn unit_state_fits(unit: &ElementMind, carried: &Carried) -> bool {
-    let mut rest = match &unit.rest {
-        Some(rest) => rest.clone(),
-        None => return false,
-    };
-    carried.put_unit(&mut rest).is_some()
 }
 
 /// Every state's activity in a unit's mind.
@@ -567,10 +512,10 @@ fn unit_activities(rest: &mut ElementMindRest) -> impl Iterator<Item = &mut u32>
         &mut rest.repair_activity,
         &mut rest.join_activity,
         &mut rest.reattach_activity,
+        &mut rest.bombard_activity,
+        &mut rest.unpack_activity,
     ]
     .into_iter()
-    .chain(rest.bombard_activity.as_mut())
-    .chain(rest.unpack_activity.as_mut())
     .chain(rest.unload_activity.as_mut())
     .chain(rest.deploy_activity.as_mut())
 }
@@ -598,11 +543,11 @@ fn from_unit_state(
         ("uai_kill", _) if rest.kill_target != 0 => Carried::Pursue(rest.kill_target),
         ("uai_repair", _) if rest.repair_target != 0 => Carried::Repair(rest.repair_target),
         ("uai_bombard", _) => match rest.bombard_target {
-            Some(0) | None => Carried::BombardPlace(rest.bombard_location?),
-            Some(target) => Carried::Bombard(target),
+            0 => Carried::BombardPlace(rest.bombard_location),
+            target => Carried::Bombard(target),
         },
         ("uai_unpack", _) => Carried::Unpack {
-            at: rest.unpack_location?,
+            at: rest.unpack_location,
             facing: rest
                 .unpack_facing
                 .and_then(self::facing)
@@ -665,7 +610,7 @@ fn from_state(
             target => Carried::GuardThing(target),
         },
         "cai_bombard" => match rest.bombard_target {
-            0 => Carried::BombardPlace(rest.bombard_location.unwrap_or_default()),
+            0 => Carried::BombardPlace(rest.bombard_location),
             target => Carried::Bombard(target),
         },
         "cai_explore" => Carried::Explore(rest.explore_around),
@@ -676,7 +621,7 @@ fn from_state(
             facing: rest.construct_facing.and_then(facing).unwrap_or([0.0, 1.0]),
         },
         "cai_unpack" => Carried::Unpack {
-            at: rest.unpack_location.unwrap_or_default(),
+            at: rest.unpack_location,
             facing: rest.unpack_facing.and_then(facing).unwrap_or([0.0, 1.0]),
         },
         "cai_rampage" => Carried::Rampage {
@@ -800,12 +745,9 @@ mod tests {
         let Mind::Organization(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!((rest.sleep_activity, rest.explore_activity), (ACTIVE, 0));
-        assert_eq!(
-            m.base.as_ref().unwrap().states,
-            Some(vec!["cai_sleep".to_string()])
-        );
+        assert_eq!(m.base.states, ["cai_sleep"]);
         assert_eq!(Orders::of_mind(&mind), None);
     }
 
@@ -827,10 +769,10 @@ mod tests {
             let Mind::Organization(m) = &mind else {
                 unreachable!()
             };
-            let base = m.base.as_ref().unwrap();
-            assert_eq!(base.states, Some(vec!["cai_rampage".to_string()]));
-            assert!(base.command.as_ref().is_none_or(Option::is_none));
-            let rest = m.rest.as_ref().unwrap();
+            let base = &m.base;
+            assert_eq!(base.states, ["cai_rampage"]);
+            assert!(base.command.is_none());
+            let rest = &m.rest;
             let walking = (rest.move_activity, rest.sleep_activity);
             match leg {
                 Some(_) => assert_eq!(walking, (ACTIVE, 0)),
@@ -857,11 +799,8 @@ mod tests {
             let Mind::Organization(m) = mind else {
                 unreachable!()
             };
-            let command = m.base.as_ref().unwrap().command.clone().flatten();
-            (
-                command.unwrap().speed(),
-                m.rest.as_ref().unwrap().move_speed,
-            )
+            let command = m.base.command.clone();
+            (command.unwrap().speed(), m.rest.move_speed)
         };
         let mut mind = Mind::Organization(OrganizationMind::default());
         assert_eq!(put(&mut mind, Some(1.5)), (Some(1.5), 1.5));
@@ -870,7 +809,7 @@ mod tests {
         let Mind::Organization(m) = &mut mind else {
             unreachable!()
         };
-        m.rest.as_mut().unwrap().move_speed = 3.125;
+        m.rest.move_speed = 3.125;
         let read = Orders::of_mind(&mind).unwrap().current;
         assert!(matches!(read, Some(Carried::Move { speed: None, .. })));
     }
@@ -882,10 +821,10 @@ mod tests {
         let mut mind = OrganizationMind::default();
         let mut command = Command::new("move");
         (command.flags, command.target) = (Command::TARGET, 9);
-        let base = mind.base.as_mut().unwrap();
-        base.command = Some(Some(command));
-        base.states = Some(vec!["cai_kill".into()]);
-        let rest = mind.rest.as_mut().unwrap();
+        let base = &mut mind.base;
+        base.command = Some(command);
+        base.states = vec!["cai_kill".into()];
+        let rest = &mut mind.rest;
         (rest.kill_activity, rest.kill_target) = (ACTIVE, 9);
         let read = Orders::of_mind(&Mind::Organization(mind)).unwrap();
         assert_eq!(read.current, Some(Carried::PursueOnto(9)));
@@ -905,8 +844,8 @@ mod tests {
     fn unit_mind() -> Mind {
         Mind::Element(ElementMind {
             version: 14,
-            base: Some(MindBase::default()),
-            rest: Some(ElementMindRest::empty(14)),
+            base: MindBase::default(),
+            rest: ElementMindRest::empty(14),
         })
     }
 
@@ -920,7 +859,7 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        assert_eq!(m.rest.as_ref().unwrap().join_activity, 0);
+        assert_eq!(m.rest.join_activity, 0);
         Orders {
             current: Some(Carried::Move {
                 to: [1.0, 2.0],
@@ -934,9 +873,9 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        let base = m.base.as_ref().unwrap();
-        assert_eq!(base.states, Some(vec!["uai_join".to_string()]));
-        let rest = m.rest.as_ref().unwrap();
+        let base = &m.base;
+        assert_eq!(base.states, ["uai_join"]);
+        let rest = &m.rest;
         let joining = (rest.join_activity, rest.join_target, rest.move_activity);
         assert_eq!(joining, (ACTIVE, 7, ACTIVE));
         assert_eq!(target(&mind), Some(7));
@@ -960,7 +899,7 @@ mod tests {
         let Mind::Element(m) = &mind else {
             unreachable!()
         };
-        let rest = m.rest.as_ref().unwrap();
+        let rest = &m.rest;
         assert_eq!(
             (rest.unload_activity, rest.move_activity),
             (Some(ACTIVE), 0)
@@ -969,8 +908,8 @@ mod tests {
         // One too old to unload is left as it is.
         let mut old = Mind::Element(ElementMind {
             version: 10,
-            base: Some(MindBase::default()),
-            rest: Some(ElementMindRest::empty(10)),
+            base: MindBase::default(),
+            rest: ElementMindRest::empty(10),
         });
         assert!(!put_unloading(&mut old, 12.5));
         assert_eq!(unloading(&old), None);
@@ -981,15 +920,15 @@ mod tests {
         let mut mind = OrganizationMind::default();
         let mut command = Command::new("move");
         (command.flags, command.position) = (Command::POSITION, [5.0, 6.0]);
-        let base = mind.base.as_mut().unwrap();
-        base.command = Some(Some(command));
-        base.states = Some(vec!["cai_sleep".into()]);
-        mind.rest.as_mut().unwrap().move_destination = [5.0, 6.0];
+        let base = &mut mind.base;
+        base.command = Some(command);
+        base.states = vec!["cai_sleep".into()];
+        mind.rest.move_destination = [5.0, 6.0];
         let mut mind = Mind::Organization(mind);
         assert_eq!(Orders::of_mind(&mind), None);
 
-        let base = mind.base_mut().unwrap();
-        base.states = Some(vec!["cai_engage".into(), "cai_move".into()]);
+        let base = mind.base_mut();
+        base.states = vec!["cai_engage".into(), "cai_move".into()];
         let read = Orders::of_mind(&mind).unwrap();
         assert_eq!(
             read.current,
@@ -1016,10 +955,7 @@ mod tests {
             } else {
                 assert_eq!(read.current, None);
                 assert_eq!(read.queued, [current, Carried::Explore([1.0, 1.0])]);
-                assert_eq!(
-                    mind.base().unwrap().states,
-                    Some(vec!["uai_sleep".to_string()])
-                );
+                assert_eq!(mind.base().states, ["uai_sleep"]);
             }
         }
     }
