@@ -10,7 +10,7 @@ use tgdata::{FogSetting, Id, Statistic};
 use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    giving, keeping, learning, operations, structures,
+    giving, heroes, keeping, learning, liking, operations, structures, upgrading,
 };
 use crate::{Command, Piece, Seen, World};
 
@@ -37,6 +37,12 @@ pub(super) enum Key {
     Construct(usize),
     /// A structure for the settlement of this id.
     Build(u32, Id),
+    /// Upgrading the building at this index into one of this template.
+    Upgrade(usize, Id),
+    /// A company for a hero that leads none, and a better one for one that
+    /// does.
+    AttachHero(Id),
+    MoveHero(Id),
     Attack(usize),
     Defend(usize),
     /// Attacking a thing an ally flared.
@@ -70,6 +76,9 @@ impl Key {
             Key::Attach(_) => "ATTACH",
             Key::Construct(_) => "CONSTRUCT",
             Key::Build(..) => "BUILD",
+            Key::Upgrade(..) => "UPGRADE",
+            Key::AttachHero(_) => "ATTACH_HERO",
+            Key::MoveHero(_) => "MOVE_HERO",
             Key::Attack(_) => "ATTACK_REGION",
             Key::Defend(_) => "DEFEND_REGION",
             Key::AttackThing(_) => "ATTACK_ACTOR",
@@ -802,6 +811,7 @@ impl Planner {
         structures::give_out(self, &picture);
         goals.extend(economy::goals(self, &picture));
         goals.extend(structures::goals(self, &picture));
+        goals.extend(upgrading::goals(self, &picture));
         goals.extend(fighting::goals(self, &picture));
         goals.extend(air::goals(self, &picture));
         goals.extend(bombarding::goals(self, &picture));
@@ -810,6 +820,7 @@ impl Planner {
         goals.extend(giving::goals(self, &picture));
         self.fighting.keep_looking(&picture, &goals);
         self.weigh(world, &mut goals);
+        heroes::add(self, &picture, &mut goals);
         self.meet(&picture);
         self.delivering.remember(&goals);
         let (mut orders, gifts) = self.choose(&picture, goals);
@@ -821,35 +832,41 @@ impl Planner {
     /// random amount, dropping the idle, highest first.
     pub(super) fn weigh(&mut self, world: &World, goals: &mut Vec<Goal>) {
         let ego = self.held_ego();
-        let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
         goals.retain(|g| g.priority > 0.0 || g.priority.is_nan() && self.goes_on(world, &g.key));
         self.pending.clear();
         for goal in goals.iter_mut() {
-            let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
-            goal.priority = weighted(&ego, goal.key.kind(), goal.priority);
-            if let Some(w) = engine.weights(goal.key.kind()) {
-                if w.fuzziness >= 0.0 {
-                    fuzziness = w.fuzziness;
-                }
-                if w.inertia >= 0.0 {
-                    inertia = w.inertia;
-                }
-            }
-            if goal.priority <= 0.0 {
-                continue;
-            }
-            // A goal carried out last think keeps its random amount, with
-            // the inertia on top.
-            let carried = (self.carried.get(&goal.key)).filter(|_| goal.key.keeps_inertia());
-            let (random, kept) = match carried {
-                Some(&kept) => (kept, inertia),
-                None => (self.fuzz(fuzziness), 0.0),
-            };
-            goal.priority += random + kept;
-            self.pending.insert(goal.key.clone(), random);
+            goal.priority = self.weigh_one(&ego, &goal.key, goal.priority);
         }
         goals.retain(|g| g.priority > 0.0 || g.priority.is_nan());
         goals.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+    }
+
+    /// What `priority` comes to for goal `key` by the weights of `ego`, its
+    /// mood, with its random amount: 0 or less for one left idle.
+    pub(super) fn weigh_one(&mut self, ego: &Ego, key: &Key, priority: f32) -> f32 {
+        let settings = &ego.goal_engine.general_settings;
+        let (mut fuzziness, mut inertia) = (settings.fuzziness, settings.goal_inertia);
+        let priority = weighted(ego, key.kind(), priority);
+        if let Some(w) = ego.goal_engine.weights(key.kind()) {
+            if w.fuzziness >= 0.0 {
+                fuzziness = w.fuzziness;
+            }
+            if w.inertia >= 0.0 {
+                inertia = w.inertia;
+            }
+        }
+        if priority <= 0.0 {
+            return priority;
+        }
+        // A goal carried out last think keeps its random amount, with the
+        // inertia on top.
+        let carried = (self.carried.get(key)).filter(|_| key.keeps_inertia());
+        let (random, kept) = match carried {
+            Some(&kept) => (kept, inertia),
+            None => (self.fuzz(fuzziness), 0.0),
+        };
+        self.pending.insert(key.clone(), random);
+        priority + random + kept
     }
 
     /// Whether goal `key`, whose priority has no value, is carried out: if
@@ -957,6 +974,7 @@ impl Planner {
         let n = &engine.internal_flares;
         let best = (picture.known.iter())
             .filter(|k| picture.region(k.at) == Some(region))
+            .filter(|k| liking::stands_alone(picture.world, k.piece))
             .map(|k| fighting::target_worth(self.ego(), picture, k.piece))
             .fold(0.0f32, f32::max);
         let priority = match best * n.occluded_target_flare_priority_mult {

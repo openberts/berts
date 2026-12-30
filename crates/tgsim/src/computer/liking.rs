@@ -26,13 +26,16 @@ pub(super) fn owned(picture: &Picture, templates: &[&Id], property: Option<&Id>)
     let world = picture.world;
     let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
     let buildings = picture.buildings.iter().map(|&b| Piece::Building(b));
-    let own = organizations.chain(buildings);
-    own.filter(|&p| {
-        let theirs = picture.templates(p);
-        match property {
-            Some(property) => theirs.iter().any(|t| has(world, t, property)),
-            None => theirs.first().is_some_and(|t| templates.first() == Some(t)),
-        }
+    let settlements = (picture.buildings.iter())
+        .filter_map(|&b| world.settlement_of(b))
+        .map(|s| vec![&world.settlements[s].template]);
+    let own = organizations
+        .chain(buildings)
+        .map(|p| picture.templates(p))
+        .chain(settlements);
+    own.filter(|theirs| match property {
+        Some(property) => theirs.iter().any(|t| has(world, t, property)),
+        None => theirs.first().is_some_and(|t| templates.first() == Some(t)),
     })
     .count()
 }
@@ -169,6 +172,8 @@ pub(super) struct One<'a> {
     pub reach: f32,
     /// Whether it stands yet, rather than being weighed for building.
     pub standing: bool,
+    /// Whether it's a settlement as a whole, or would found one.
+    pub settlement: bool,
     /// What's left out of what it supplies: itself, and its regiment or
     /// settlement.
     pub own: Vec<Piece>,
@@ -181,7 +186,8 @@ pub(super) fn worth(ego: &Ego, picture: &Picture, side: u32, parts: Parts, thing
     let balance = picture.balance_of(side);
     let mut out = 0.0;
     for one in things {
-        let mut brings = brings(ego, picture.world, &balance, one);
+        let mut brings =
+            brings(ego, picture.world, &balance, one) + component_value(ego, picture.world, one);
         if parts.enemy
             && let Some(at) = one.at
         {
@@ -240,6 +246,44 @@ fn brings(ego: &Ego, world: &World, balance: &crate::Balance, one: &One) -> f32 
     }
 }
 
+/// What the mood values `one` at for the components its template has
+/// ([computer-players#component-values]).
+///
+/// [computer-players#component-values]: ../../../../docs/spec/computer-players.toml
+fn component_value(ego: &Ego, world: &World, one: &One) -> f32 {
+    let has = |component: &Id| match *component == "settlement" {
+        true => one.settlement,
+        false => (world.rules.components.get(one.template)).is_some_and(|c| c.contains(component)),
+    };
+    (ego.goal_engine.actor_value.component_value.iter())
+        .filter(|v| !(v.new_construction_only && one.standing))
+        .filter(|v| v.component_ids.as_ref().is_some_and(has))
+        .map(|v| v.value)
+        .sum()
+}
+
+/// What a thing gains for each resource that isn't stockpiled
+/// there'd be plenty of with `upkeep` more used: nothing unless there'd be
+/// some of all of them ([computer-players#economic-excess]).
+///
+/// [computer-players#economic-excess]: ../../../../docs/spec/computer-players.toml
+pub(super) fn excess(ego: &Ego, picture: &Picture, upkeep: &crate::economy::Amounts) -> f32 {
+    let entries = &ego.goal_engine.economic_excess;
+    if entries.is_empty() {
+        return 0.0;
+    }
+    let left = (picture.world.rules.economy.resources.iter())
+        .filter(|r| r.role == tgdata::ResourceRole::Upkeep)
+        .map(|r| picture.balance.net.get(r.id.as_str()) - upkeep.get(r.id.as_str()));
+    let bonus = |left: f32| {
+        (entries.iter())
+            .filter(|e| left >= e.quantity)
+            .max_by(|a, b| a.quantity.total_cmp(&b.quantity))
+            .map(|e| e.bonus)
+    };
+    left.map(bonus).sum::<Option<f32>>().unwrap_or(0.0)
+}
+
 /// What the computer player's own and its enemies' strength in the region
 /// holding `at` make of what a thing there brings
 /// (`computer-players#worth-enemy-strength`).
@@ -279,15 +323,17 @@ fn supplied(ego: &Ego, picture: &Picture, side: u32, one: &One) -> f32 {
     if side != player && !world.sides.friendly(player, side) {
         return 0.0;
     }
+    // Nothing of a settlement counts, nor does it.
     let needs = |&p: &Piece| {
-        world
-            .economy_of(world.template_of(p.into()))
-            .supply_required
+        settlement(world, p).is_none()
+            && world
+                .economy_of(world.template_of(p.into()))
+                .supply_required
     };
     // A source yet to be built counts only what's going without.
     let without = |&p: &Piece| one.standing || !world.supplied(player, position(world, p));
     (near(picture, one, at, range).filter(needs).filter(without))
-        .map(|p| worth(ego, picture, player, Parts::ECONOMIC, &things(picture, p)))
+        .map(|p| worth(ego, picture, player, Parts::ECONOMIC, &whole(picture, p)))
         .sum()
 }
 
@@ -302,6 +348,7 @@ fn near<'a>(
     let buildings = (picture.buildings.iter()).map(|&b| Piece::Building(b));
     let organizations = (picture.organizations.iter()).map(|&r| Piece::Organization(r));
     (buildings.chain(organizations))
+        .filter(|&p| stands_alone(picture.world, p))
         .filter(|p| !one.own.contains(p))
         .filter(move |&p| crate::distance(position(picture.world, p), at) <= range)
 }
@@ -361,7 +408,7 @@ fn defence(ego: &Ego, picture: &Picture, side: u32, one: &One, at: [f32; 2], reg
     };
     scaled += markers as f32 * v.military_value_marker_value;
     for piece in covered {
-        scaled += worth(ego, picture, side, Parts::ECONOMIC, &things(picture, piece));
+        scaled += worth(ego, picture, side, Parts::ECONOMIC, &whole(picture, piece));
     }
     traffic + threat * scaled
 }
@@ -412,6 +459,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                 mobile: false,
                 reach: reach(world, &building.template, building.fighter.notice),
                 standing: building.standing(),
+                settlement: false,
                 own,
             }]
         }
@@ -430,6 +478,7 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
                     mobile: true,
                     reach: 0.0,
                     standing: true,
+                    settlement: false,
                     own: vec![piece],
                 });
             }
@@ -444,6 +493,65 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
     }
 }
 
+/// The things a piece that stands in its own right is weighed as: a
+/// settlement, which its centre stands for, as itself and each of its parts
+/// ([computer-players#settlement-counted-whole]), else as [`things`] has it.
+///
+/// [computer-players#settlement-counted-whole]: ../../../../docs/spec/computer-players.toml
+pub(super) fn whole<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
+    let world = picture.world;
+    let Some(s) = settlement(world, piece) else {
+        return things(picture, piece);
+    };
+    let itself = One {
+        template: &world.settlements[s].template,
+        unpacks: None,
+        at: Some(position(world, piece)),
+        mobile: false,
+        reach: 0.0,
+        standing: true,
+        settlement: true,
+        own: vec![piece],
+    };
+    let parts = world.parts_of(s).map(Piece::Building);
+    std::iter::once(itself)
+        .chain(parts.flat_map(|p| things(picture, p)))
+        .collect()
+}
+
+/// The settlement `piece` stands for as its centre, by index into
+/// [`World::settlements`].
+fn settlement(world: &World, piece: Piece) -> Option<usize> {
+    match piece {
+        Piece::Building(b) => world.settlement_of(b),
+        Piece::Organization(_) => None,
+    }
+}
+
+/// Whether `piece` stands in its own right, or for its settlement, rather
+/// than being only a part of one
+/// ([computer-players#settlement-counted-whole]).
+///
+/// [computer-players#settlement-counted-whole]: ../../../../docs/spec/computer-players.toml
+pub(super) fn stands_alone(world: &World, piece: Piece) -> bool {
+    match piece {
+        Piece::Building(b) => {
+            world.home_settlement(b).is_none() || world.settlement_of(b).is_some()
+        }
+        Piece::Organization(_) => true,
+    }
+}
+
+/// What the mood's `[ActorPriority]` makes of `piece`, one that
+/// [stands in its own right](stands_alone).
+pub(super) fn whole_priority(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    let world = picture.world;
+    match settlement(world, piece) {
+        Some(s) => priority(ego, picture, &[&world.settlements[s].template], true),
+        None => priority(ego, picture, &picture.templates(piece), true),
+    }
+}
+
 /// The unit at `u` weighed on its own, at its spot.
 pub(super) fn unit(world: &World, u: usize) -> One<'_> {
     let unit = &world.units[u];
@@ -455,6 +563,7 @@ pub(super) fn unit(world: &World, u: usize) -> One<'_> {
         mobile: unit.speed_max > 0.0,
         reach: reach(world, &unit.template, notice),
         standing: true,
+        settlement: false,
         own: vec![Piece::Organization(unit.organization)],
     }
 }
@@ -470,6 +579,7 @@ pub(super) fn to_build<'a>(world: &World, template: &'a Id, at: Option<[f32; 2]>
         mobile: false,
         reach: reach(world, template, notice),
         standing: false,
+        settlement: world.rules.zones.centres.contains_key(template),
         own: Vec::new(),
     }
 }

@@ -9,7 +9,7 @@ use super::fighting::Told;
 use super::money::Purse;
 use super::picture::{self, Picture, combat_value};
 use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Work, weighted};
-use super::{air, economy, fighting, giving, liking, route};
+use super::{air, economy, fighting, giving, liking, route, upgrading};
 use crate::{Command, Order, Piece, Refused, Shelled, World};
 
 /// How near an attack's target a unit gives it no direction to come from.
@@ -1577,6 +1577,7 @@ impl<'a> Board<'a> {
         let mut works = HashMap::new();
         let mut recover = Vec::new();
         let mut told = HashMap::new();
+        let mut made = upgrading::Made::default();
         let mut left = self.purse.stockpile;
         // Whether it's saving for a goal, so pays for none below it.
         let mut saving = false;
@@ -1682,7 +1683,12 @@ impl<'a> Board<'a> {
                 });
             }
             told.extend(self.told(g, &back));
-            let (given, sent_at) = self.orders_for(g, explore, &back);
+            let (mut given, sent_at) = self.orders_for(g, explore, &back);
+            if !given.is_empty()
+                && made.already(self.planner, picture.world, &goal.key, self.stored[g])
+            {
+                given.clear();
+            }
             log::debug!(
                 "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders, recovering {:?}",
                 picture.player,

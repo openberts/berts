@@ -310,7 +310,7 @@ pub(crate) mod tests {
     }
 
     /// The town with a finished second structure, which fills it.
-    fn full() -> World {
+    pub(crate) fn full() -> World {
         let mut w = town();
         let mut shrine = w.rules.buildable[&Id::from("shrine")].clone();
         (shrine.id, shrine.owner) = (70, 1);

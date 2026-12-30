@@ -3,7 +3,7 @@
 
 use super::air::fighting;
 use super::choosing::building_bombard_reach;
-use super::fighting::piece_worth;
+use super::fighting::{camps_first, piece_worth};
 use super::flares::attack_on;
 use super::liking::Parts;
 use super::picture::Picture;
@@ -33,6 +33,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if !fights && !planner.carried_out(&Key::Attack(region)) {
             priority *= bombard.unengaged_target_multiplier;
         }
+        priority *= camps_first(ego, picture, known.piece);
         priority += attack_on(planner.flares.heeded(), known.piece);
         if priority <= 0.0 {
             continue;

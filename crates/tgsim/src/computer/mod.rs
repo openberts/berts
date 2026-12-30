@@ -8,6 +8,7 @@ mod economy;
 mod fighting;
 mod flares;
 mod giving;
+mod heroes;
 mod keeping;
 mod learning;
 mod liking;
@@ -21,6 +22,7 @@ mod structures;
 mod targeting;
 #[cfg(test)]
 mod tests;
+mod upgrading;
 
 pub use pacing::{Batch, Gap, Pacing, Turns};
 pub use planner::Planner;

@@ -241,6 +241,8 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let trouble = in_trouble(picture, d);
     let sold = (picture.buildings.iter().copied())
         .filter(|&b| world.may_sell(picture.player, b).is_ok())
+        // It never razes a settlement's centre (`computer-players#destroy-goal`).
+        .filter(|&b| world.settlement_of(b).is_none())
         .map(Riddance::Sell);
     let disbanded = (picture.organizations.iter().copied())
         .filter(|&r| world.may_disband(picture.player, r).is_ok())
@@ -264,7 +266,11 @@ fn destroy(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             economic += sale(planner, picture, d, b, cv);
         }
         let denial = denial(planner, picture, d, riddance, piece, cv);
-        let priority = d.base_priority + planner.fuzz(d.fuzzy_factor) + economic + denial;
+        let room = match riddance {
+            Riddance::Sell(b) => planner.structures.clearing(world, b),
+            Riddance::Disband(_) => 0.0,
+        };
+        let priority = d.base_priority + planner.fuzz(d.fuzzy_factor) + economic + denial + room;
         let work = match riddance {
             Riddance::Sell(b) => Work::Order(Command::Sell { building: b }),
             Riddance::Disband(r) => Work::Order(Command::Disband { organization: r }),

@@ -295,11 +295,16 @@ impl<'w> Picture<'w> {
                 spread(&mut self.allied, &travel, value, reach, reach, weakening);
             }
         }
-        // A city's buildings spread from its centre.
+        // A city's or settlement's buildings spread from its centre.
         let mut centres = HashMap::new();
         for (c, centre) in world.buildings.iter().enumerate() {
             if centre.zone.is_some() && !centre.gone() {
                 centres.extend(centre.members.iter().map(|&id| (id, c)));
+            }
+        }
+        for (s, settlement) in world.settlements.iter().enumerate() {
+            if let Some(c) = world.centre_there(s) {
+                centres.extend(settlement.town().map(|id| (id, c)));
             }
         }
         for b in 0..world.buildings.len() {
@@ -389,6 +394,17 @@ impl<'w> Picture<'w> {
         let out = cache.entry(side);
         out.or_insert_with(|| self.world.balance(side).into())
             .clone()
+    }
+
+    /// What `weigh` comes to with its side's economy at `balance` instead.
+    pub fn as_though<T>(&self, balance: crate::Balance, weigh: impl FnOnce() -> T) -> T {
+        let own = self.balance_of(self.player);
+        self.balances
+            .borrow_mut()
+            .insert(self.player, balance.into());
+        let out = weigh();
+        self.balances.borrow_mut().insert(self.player, own);
+        out
     }
 
     /// Travel from region `from` over land only, which strength spreads

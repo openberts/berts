@@ -11,7 +11,9 @@ use super::liking::Parts;
 use super::picture::{
     self, Known, Picture, combat_value, counted, health_share, morale_share, ours,
 };
-use super::planner::{Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
+use super::planner::{
+    Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work, settlements_held,
+};
 use super::{choosing, learning, liking, targeting};
 use crate::{Command, Piece, Relation, Seen, World};
 
@@ -239,7 +241,15 @@ const LEAST_TARGET: f32 = 0.0001;
 /// What the enemy's `piece` is worth as the target of an attack on its
 /// region.
 pub(super) fn target_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    piece_worth(ego, picture, piece, Parts::TARGET).max(LEAST_TARGET)
+    whole_worth(ego, picture, piece, Parts::TARGET).max(LEAST_TARGET)
+}
+
+/// What [`piece_worth`] makes of a thing that stands in its own right, a
+/// settlement's centre standing for all of it.
+fn whole_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Parts) -> f32 {
+    let side = picture.world.piece_owner(piece);
+    liking::worth(ego, picture, side, parts, &liking::whole(picture, piece))
+        + liking::whole_priority(ego, picture, piece)
 }
 
 /// What a thing is worth with the `parts` its use weighs, reckoned by
@@ -255,7 +265,8 @@ pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece, parts: Par
 /// attacking or defending, and how much is there before any unit is put
 /// on it: its own ([computer-players#strength-assigned]) and, for a
 /// region's goal rather than a `thing`'s, its allies'
-/// ([computer-players#allies-strength-counted]).
+/// ([computer-players#allies-strength-counted]). What it fights counts for
+/// `walls` more than the enemy's strength there.
 ///
 /// [computer-players#strength-assigned]: ../../../../docs/spec/computer-players.toml
 /// [computer-players#allies-strength-counted]: ../../../../docs/spec/computer-players.toml
@@ -265,6 +276,7 @@ pub(super) fn wanted(
     region: usize,
     attack: bool,
     thing: bool,
+    walls: f32,
 ) -> Wanted {
     let engine = &ego.goal_engine;
     let curve = if attack {
@@ -272,7 +284,7 @@ pub(super) fn wanted(
     } else {
         &engine.defensive_cv
     };
-    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    let enemy = picture.enemy[region] + picture.enemy_static[region] + walls;
     let target = curve
         .min_cv_to_assign
         .max(enemy * curve.cv_advantage_target);
@@ -332,6 +344,47 @@ fn walled(world: &World, piece: Piece) -> bool {
         .is_some_and(|plan| !plan.places.is_empty())
 }
 
+/// What attacking `piece` faces besides the enemy's strength, for one of a
+/// settlement ([computer-players#wall-strength]).
+///
+/// [computer-players#wall-strength]: ../../../../docs/spec/computer-players.toml
+fn walls(ego: &Ego, world: &World, piece: Piece) -> f32 {
+    let strength = &ego.goal_engine.combat.wall_strength;
+    let Piece::Building(b) = piece else {
+        return 0.0;
+    };
+    let Some(s) = world.home_settlement(b) else {
+        return 0.0;
+    };
+    let plan = world.rules.zones.plans.get(&world.settlements[s].template);
+    let level = (world.centre_there(s)).and_then(|c| plan?.level_of(&world.buildings[c].template));
+    let (now, full) = world.settlement_value(s);
+    match level {
+        Some(level) if full > 0.0 => strength.at(level) * now / full,
+        _ => 0.0,
+    }
+}
+
+/// What an attack on `piece`, known to be at `at`, is multiplied by while
+/// only camps on settlement sites are to be attacked
+/// ([computer-players#kohan-ii-differences]).
+///
+/// [computer-players#kohan-ii-differences]: ../../../../docs/spec/computer-players.toml
+pub(super) fn camps_first(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    let c = &ego.goal_engine.combat;
+    let world = picture.world;
+    let multiplier = c.attack_camps_only_priority_multiplier;
+    let camps_only = multiplier < 1.0
+        && world.time < c.attack_camps_only_until_time
+        && settlements_held(world, picture.player) < c.attack_camps_only_until_num_settlements
+        && world.sites_left() == (false, true)
+        && !matches!(piece, Piece::Building(b) if world.camped(b));
+    match camps_only {
+        true => multiplier,
+        false => 1.0,
+    }
+}
+
 /// A goal for each region holding enemy things it knows of, aimed at the
 /// one worth most there ([computer-players#region-attack-target]): units
 /// go onto one it sees, and to the region's centre for one it only
@@ -347,6 +400,9 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
+        if !liking::stands_alone(picture.world, known.piece) {
+            continue;
+        }
         let worth = target_worth(ego, picture, known.piece);
         let (at, approach) = match known.seen {
             true => (known.at, Approach::Onto(known.piece)),
@@ -374,7 +430,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             });
             Goal {
                 key: Key::Attack(region),
-                priority: worth + strongest(near),
+                priority: worth * camps_first(ego, picture, piece) + strongest(near),
                 cost: 0.0,
                 work: Work::Force {
                     region,
@@ -382,7 +438,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                     attack: true,
                     walled: walled(world, piece),
                     approach,
-                    strength: wanted(ego, picture, region, true, false),
+                    strength: wanted(ego, picture, region, true, false, walls(ego, world, piece)),
                 },
             }
         })
@@ -410,7 +466,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         let worth = libm::powf(
-            piece_worth(ego, picture, piece, Parts::MILITARY).max(0.0),
+            whole_worth(ego, picture, piece, Parts::MILITARY).max(0.0),
             d.economic_value_exponent,
         ) * d.economic_value_multiplier;
         let best = things.entry(region).or_default();
@@ -470,7 +526,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 attack: false,
                 walled: false,
                 approach,
-                strength: wanted(ego, picture, region, false, false),
+                strength: wanted(ego, picture, region, false, false, 0.0),
             },
         });
     }
@@ -527,7 +583,7 @@ fn defended<'p>(picture: &'p Picture) -> impl Iterator<Item = Piece> + 'p {
         .map(Piece::Organization);
     (own.chain(buildings).chain(organizations)).filter(move |&piece| match piece {
         Piece::Organization(r) => picture::fixed(world, r),
-        Piece::Building(_) => true,
+        Piece::Building(_) => liking::stands_alone(world, piece),
     })
 }
 
@@ -597,7 +653,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 attack: true,
                 walled: walled(world, piece),
                 approach: Approach::Attack,
-                strength: wanted(ego, picture, region, true, true),
+                strength: wanted(ego, picture, region, true, true, walls(ego, world, piece)),
             },
         });
     }
@@ -639,7 +695,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 attack: false,
                 walled: false,
                 approach: Approach::GuardPiece(piece),
-                strength: wanted(ego, picture, region, false, true),
+                strength: wanted(ego, picture, region, false, true, 0.0),
             },
         });
     }

@@ -56,6 +56,14 @@ impl World {
         (free, camped)
     }
 
+    /// Whether the building at `b` holds a settlement site without being a
+    /// settlement's centre.
+    pub(crate) fn camped(&self, b: usize) -> bool {
+        let id = self.buildings[b].id;
+        let under = |p: usize| self.props[p].marker.as_ref().and_then(|m| m.under);
+        !self.centre_built(id) && self.settlement_markers().any(|p| under(p) == Some(id))
+    }
+
     /// Whether the building of id `id` is a settlement's centre, finished
     /// or not.
     fn centre_built(&self, id: u32) -> bool {
