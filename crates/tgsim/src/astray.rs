@@ -466,10 +466,7 @@ impl World {
         let Some(goal) = unit.course.goal else {
             return false;
         };
-        let drift = crate::displacement(goal, at);
-        let way = crate::displacement(unit.position, at);
-        let squared = |[x, y]: [f32; 2]| x * x + y * y;
-        squared(drift) > crate::PURSUIT_DRIFT * squared(way)
+        crate::drifted(goal, at, unit.position)
     }
 }
 

@@ -217,36 +217,35 @@ impl World {
             })
     }
 
-    /// Who should hold the city centred on `c`: its owner while any of its
-    /// own are in the zone or no enemy of its is, else the side there with
-    /// none of its enemies there and no ally there stronger or in danger.
+    /// Who should hold the city centred on `c` ([buildings#city-ownership]).
+    ///
+    /// [buildings#city-ownership]: ../../../docs/spec/buildings.toml
     fn holder(&self, c: usize, zone: f32) -> Option<u32> {
         let owner = self.buildings[c].owner;
+        let sides = &self.sides;
+        let owned = sides.player(owner).is_some();
         let zone = self.pathing.zone(self.buildings[c].position, zone);
-        // Usually its owner is there, which settles it without weighing the
-        // rest.
-        if owner != 0 && self.occupying(c, &zone, |o| o == owner).next().is_some() {
+        // Most cities have something of their owner's in them, which is
+        // quicker to find than to weigh everyone there.
+        let mut defenders = self.occupying(c, &zone, |o| o == owner);
+        if owned && defenders.any(|(_, weight)| weight > 0.0) {
             return Some(owner);
         }
         let occupants = self.occupants_in(c, &zone);
         let weight = |of: &dyn Fn(u32) -> bool| occupants_weight(&occupants, of);
-        let enemy = |of: u32| move |o: u32| self.sides.relation(o, of) == Relation::Enemy;
-        if owner != 0 && weight(&enemy(owner)) <= 0.0 {
+        let threatened = |p| weight(&|o| sides.relation(o, p) == Relation::Enemy) > 0.0;
+        if owned && !threatened(owner) {
             return Some(owner);
         }
-        let players: Vec<u32> = self.sides.players.iter().map(|p| p.id).collect();
-        let present = |p: u32| weight(&|o| o == p);
-        let threat = |p: u32| weight(&|o| self.sides.relation(p, o) == Relation::Enemy);
-        let winner = players.iter().copied().find(|&p| {
-            threat(p) <= 0.0
-                && present(p) > 0.0
-                && !players.iter().any(|&q| {
-                    q != p
-                        && self.sides.relation(p, q) == Relation::Ally
-                        && (present(p) < present(q) || threat(q) > 0.0)
-                })
-        });
-        winner.or((owner != 0).then_some(owner))
+        let held = |p| weight(&|o| o == p);
+        let ids = || sides.players.iter().map(|p| p.id);
+        ids()
+            .filter(|&p| held(p) > 0.0 && !threatened(p))
+            .find(|&p| {
+                ids()
+                    .filter(|&o| o != p && sides.friendly(p, o))
+                    .all(|ally| held(ally) <= held(p) && !threatened(ally))
+            })
     }
 }
 
@@ -533,6 +532,51 @@ mod tests {
         w.units[1].died = Some(w.time);
         w.tick();
         assert_eq!(w.buildings[0].owner, 1);
+    }
+
+    #[test]
+    fn the_stronger_of_two_allies_takes_a_city() {
+        // `buildings#city-ownership`: players 1 and 3 are allies, and
+        // player 2, whose city it is, has nothing there.
+        let holder = |weights: [f32; 2]| {
+            let mut w = battle(
+                &[1, 3],
+                vec![
+                    soldier(vec![rifle(1.0, 30.0)]),
+                    soldier(vec![rifle(1.0, 30.0)]),
+                ],
+                at_war(),
+            );
+            w.add_buildings(&city());
+            rate(&mut w, "soldier", 10.0);
+            for (u, health) in weights.into_iter().enumerate() {
+                w.units[u].position = [38.0 + 4.0 * u as f32, 15.0];
+                w.units[u].health *= health;
+            }
+            w.holder(0, 15.0)
+        };
+        assert_eq!(holder([1.0, 0.5]), Some(1));
+        assert_eq!(holder([0.5, 1.0]), Some(3));
+        // Neither outweighs the other, so it's the first.
+        assert_eq!(holder([1.0, 1.0]), Some(1));
+    }
+
+    #[test]
+    fn an_empty_airfield_doesnt_hold_a_city() {
+        // It's there but weighs nothing (`buildings#occupant-weight`).
+        let mut w = siege(&city());
+        let field = building(40, 2, w.buildings[0].position);
+        w.add_buildings(&[field]);
+        let b = w.buildings.len() - 1;
+        w.buildings[b].airbase.hangar = vec![crate::Berth {
+            template: "fighter".into(),
+            health: 0.0,
+            out: None,
+            outside: None,
+        }];
+        rate(&mut w, "soldier", 10.0);
+        w.units[0].position = [40.0, 15.0];
+        assert_eq!(w.holder(0, 15.0), Some(1));
     }
 
     #[test]

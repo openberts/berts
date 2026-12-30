@@ -103,8 +103,8 @@ fn zoom_to(cam: &mut RtsCamera, level: f32) -> Result<(), String> {
 }
 
 fn set_pitch(cam: &mut RtsCamera, degrees: f32) -> Result<(), String> {
-    if !(5.0..=89.0).contains(&degrees) {
-        return Err("pitch takes 5 to 89 degrees".into());
+    if !(10.0..=85.0).contains(&degrees) {
+        return Err("pitch takes 10 to 85 degrees".into());
     }
     cam.pitch = degrees.to_radians();
     Ok(())
