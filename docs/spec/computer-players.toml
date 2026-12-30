@@ -386,7 +386,7 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | explore (`EXPLORE`) | as many as the mood says | scouts a region |
 | build (`BUILD`) | each structure each of its settlements can offer (Kohan II) | builds it there ([Settlement structures](#settlement-structures)) |
 | construct (`CONSTRUCT`) | every region | builds a building there |
-| upgrade | each upgrade a thing offers | upgrades a building (Kohan II; AA's buildings offer none) |
+| upgrade (`UPGRADE`) | each upgrade a building of its side offers (Kohan II; AA's offer none) | upgrades it ([Upgrading](#upgrading)) |
 | pack (`PACK`), unpack (`UNPACK`) | its mobile buildings | packs one out of supply, unpacks one somewhere useful |
 | recruit (`RECRUIT`) | made afresh each think | recruits a regiment or a thing |
 | research (`RESEARCH`) | each technology it could start | researches it |
@@ -394,7 +394,7 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | destroy (`DESTROY`) | each thing it could sell or raze | sells or razes it |
 | give money (`GIVE_RESOURCES`), give a building (`GIVE_ACTOR`) | each other side; each thing asked for, for each side asking | [team commands](team-commands.toml#computer-allies-giving) |
 | special operations (`GENERAL_POWER`) | one | uses the general's operations |
-| attach or move a hero | each hero (Kohan II) | |
+| attach a hero (`ATTACH_HERO`), move a hero (`MOVE_HERO`) | one of each for every hero of its side (Kohan II) | puts the hero at the head of a company ([Heroes](#heroes)) |
 '''
 
 [[topic.rule]]
@@ -776,10 +776,79 @@ only = ["k2"]
 text = '''A settler is a candidate that can build a settlement centre, itself or through a member. No AA builder can. With `[Recruiting]` `recruit_settlers_when_all_camped` false, no settler is a candidate once no settlement site is free; with `recruit_settlers_when_all_settled` false, none once every site is settled, that is, none is free or held only by a camp. Both games' data set them true and false, so it recruits settlers until every site is settled. A site counts whether or not its side has explored it, though none can be built on until it has ([required-object-ids](#required-object-ids)).'''
 
 [[topic.rule]]
+id = "recruit-company-candidates"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+The companies it chooses among ([recruit-choice](#recruit-choice)) are the company templates one of its settlements can recruit now, as the data has them: the front unit and captain the template names, with the open slots empty. No `[CompanyTemplate]` is needed, and Kohan II's stock moods have none. It never makes up a company from a front unit and a captain of its own choosing.
+
+The company is chosen first, by its worth with those slots empty, then the settlement ([recruiter-choice](#recruiter-choice)), and only then are the slots filled from what that settlement offers ([recruit-empty-slots](#recruit-empty-slots)). So what could go in the slots has no say in which company or which settlement is chosen.
+'''
+
+[[topic.rule]]
 id = "recruit-empty-slots"
 tags = ["code", "data"]
 only = ["k2"]
-text = '''Only recruiting at a settlement does this ([companies](companies.toml)): a company recruited by the computer player has each slot its layout leaves open filled with the unit, among those it could recruit there that fit the slot, that makes the company worth most, as long as that beats `[Recruiting]` `empty_slot_value` (0 in stock data), plus the `[CompanyTemplate]`'s priority for that slot when the template leaves the slot open. With none good enough the slot stays empty, unless the slot is `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.'''
+checked = ["k2"]
+text = '''
+The company's slots are then filled one after another in its layout's order ([companies](companies.toml)), the captain's last in stock layouts. A locked slot is passed over, and one choice fills all of a slot's places. The captain's slot is open too, and a hero the settlement offers is a candidate for it beside the ordinary captains, so a company can be recruited with a hero leading it.
+
+The candidates are the units the chosen settlement offers that fit the slot. Each is valued as a candidate by itself, by the same sum as the company ([recruit-choice](#recruit-choice)): a single one of it, whatever the slot's number, with its own `[ActorPriority]`, income penalty and random amount; then + the [preferences](#recruit-preference). The best takes the slot if it's above `[Recruiting]` `empty_slot_value` (0) + the `[CompanyTemplate]`'s priority for that slot, if one leaves it open. With none good enough the slot stays empty, unless it's `required` or `empty_slot_value` is below 0: then the whole recruit is dropped.
+
+Earlier choices count in later ones only through the preferences.
+'''
+
+[[topic.rule]]
+id = "recruit-preference"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+What a mood's `[RecruitPreference]` adds to a candidate for a slot: for each slot of the company, the `priority` of each `[Match]` naming the candidate in the entry of the unit in that slot.
+- Only that way round counts: the candidate's own entry naming the others adds nothing, so a pair defined both ways isn't doubled.
+- The slots are the company's as it stands: the front unit, those filled so far, those still to come where the template itself names a unit (its captain, say), and the slot being filled with the candidate in it, so an entry that names its own unit counts there.
+- Each slot counts once, however many places it has.
+
+Preferences choose units for slots and [companies for heroes](#hero-company-score). They're no part of what a company is worth. Stock entries are mostly 10 or 25 either way, with −1000 for pairs never wanted.
+'''
+quirk = '''The data's own comment says a pair is checked both ways round and counted double when defined both ways.'''
+
+[[topic.rule.example]]
+given = { entry = "archer, with a Match for cleric of 25", company_has = "archer in the front slot, 4 places", candidate = "cleric" }
+then = { preference = 25 }
+note = "An entry of cleric's naming archer would add nothing here."
+
+[[topic.rule]]
+id = "recruit-filled-company"
+tags = ["code"]
+only = ["k2"]
+checked = ["k2"]
+text = '''The recruit goal is for the company as filled: its price, the limits it must fit and the worth in its priority ([recruit-goal-priority](#recruit-goal-priority)), the income test there included, are all of the filled company, each slot's unit counted for every place.'''
+
+[[topic.rule]]
+id = "economic-excess"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+A mood's `[EconomicExcess]` entries (stock: 10 at a `quantity` of 5, 20 at 10, 50 at 15) add to the weight of a thing it might recruit, build or upgrade to, by how much of each resource that isn't stockpiled would be left over: the side's net income of it less the thing's own upkeep of it (a company's: all its units'). What the thing would make isn't counted.
+- If any one of these resources would be left below the lowest `quantity`, there's no bonus at all.
+- Otherwise each resource gives the `bonus` of the highest `quantity` it reaches, not of the lower ones too, and the resources' bonuses add up.
+- The resources are stone, wood, iron and mana, and the unit limit a side's things provide (`unit_limit_provided`), taken whole with nothing off for the units it has, so that one normally adds the top bonus.
+
+It counts in a settlement's structures ([structure-priority](#structure-priority)), the region's buildings ([building-choice](#building-choice)), upgrades ([upgrade-priority](#upgrade-priority)) and recruit candidates, slots' included. A candidate gets it only when its worth so far is above 0, before the random amount.
+'''
+quirk = '''The data's comment calls it a bonus for things that use a resource there's a large excess of, but a resource the thing doesn't use adds its bonus all the same. Counting the unit limit was surely not meant either.'''
+
+[[topic.rule.example]]
+given = { left_over = { stone = 12, wood = 6, iron = 20, mana = 5, unit_limit_provided = 40 } }
+then = { bonus = 140 }
+note = "20 + 10 + 50 + 10 + 50"
+
+[[topic.rule.example]]
+given = { left_over = { stone = 12, wood = 4, iron = 20, mana = 5, unit_limit_provided = 40 } }
+then = { bonus = 0 }
 
 [[topic.rule]]
 id = "recruit-income-test"
@@ -943,11 +1012,26 @@ id = "thing-worth"
 tags = ["code", "data"]
 text = '''
 A thing's worth is built from these parts, each weighed at a spot (where the thing stands, or where it would be built):
-- E, what it brings: for each resource it makes or uses, a need per point, from the net income of that resource of the side whose worth it is: `short_need` for the part that takes income below 0, `enough_need` up to `plenty_value`, `plenty_need` above (never plenty when `plenty_value` is 0 or less). Money uses the `stockpilable_*` numbers, other resources the `other_*` ones, unless a `[ResourceNeed]` names the resource. A packed mobile building counts the building it unpacks into, if that's worth more. Plus each `[ComponentValue]` entry for a component its template has, one marked `new_construction_only` only while it isn't standing yet (AA lists none);
+- E, what it brings: for each resource it makes or uses, a need per point, from the net income of that resource of the side whose worth it is: `short_need` for the part that takes income below 0, `enough_need` up to `plenty_value`, `plenty_need` above (never plenty when `plenty_value` is 0 or less). Money uses the `stockpilable_*` numbers, other resources the `other_*` ones, unless a `[ResourceNeed]` names the resource. A packed mobile building counts the building it unpacks into, if that's worth more. Plus each `[ComponentValue]` entry for a component its template has, one marked `new_construction_only` only while it isn't standing yet (AA lists none; [component-values](#component-values));
 - I, the enemy-strength factor ([worth-enemy-strength](#worth-enemy-strength));
 - S, the buildings it supplies ([supplied-buildings-worth](#supplied-buildings-worth));
 - M, its military worth ([mobile-military-worth](#mobile-military-worth), [static-military-worth](#static-military-worth));
 - D, the distance factor ([worth-distance](#worth-distance)).
+'''
+
+[[topic.rule]]
+id = "component-values"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+A `[ComponentValue]` entry applies to the things whose data has the component it names. In Kohan II's data:
+
+| `component_IDS` | value | component | things that have it |
+|---|---|---|---|
+| `SETTLEMENT` | 200 | `[SettlementComponent]` | the settlement as a whole, not its centre building or anything else in it. A centre being weighed for building counts it too; a standing centre, or one it would be upgraded to, doesn't |
+| `BUILDER` | 40 | `[BuilderComponent]` | units that can put up new buildings: settlers and engineers, among them the Gauri's, Shadow's and Undead's engineers that also work their mines. Workers that can only repair (`worker`, `laborer`) don't |
+| `DENIZEN` | 100, `new_construction_only` | `[DenizenComponent]` | buildings that house units of their own: centres, outposts, forts, camps, lairs and most races' mines. Only one of `haroun_hard_2`'s moods has it |
 '''
 
 [[topic.rule]]
@@ -968,6 +1052,7 @@ Which parts each use takes:
 | repairing ([repair-goal](#repair-goal)) | ✓ | ✓ | ✓ | |
 | a building weighed for building, at the spot found for it ([Building](#building)) | ✓ | ✓ | ✓ | only for one that must stand on a required object ([required-object-ids](#required-object-ids)): none of AA's, Kohan II's settlement centres and mines |
 | a structure weighed for a settlement ([structure-priority](#structure-priority)) | ✓ | | ✓ | |
+| upgrading a building, for what it is and what it would be ([upgrade-priority](#upgrade-priority)) | ✓ | ✓ | ✓ | |
 | selling or disbanding ([economic-term](#economic-term)), giving a building to an ally ([team commands](team-commands.toml#building-goal)) | ✓ | ✓ | ✓ | ✓ |
 | a request for a particular thing ([specific-request-priority](#specific-request-priority)); weighed at no spot, so even a building counts as one that can move | | | ✓ | |
 | a special operation's `[ActorValue]` ([score-factors](#score-factors)) | | ✓ | ✓ | |
@@ -1127,7 +1212,7 @@ text = '''Each region has a construct goal, which can build once its side has it
 [[topic.rule]]
 id = "building-choice"
 tags = ["code"]
-text = '''Each think, unless it's keeping a building it chose before ([building-kept](#building-kept)), the construct goal weighs every building its side could build ([num-military-goals](#num-military-goals)), including those no builder of its can build now. Each is weighed at the one spot it finds for it in this region ([Finding a spot](#finding-a-spot)): its worth there ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)), then + build flares ([below](#construct-build-flares)). A building with no spot in the region, or whose weight before flares is 0 or less, drops out. All of it counts before choosing, so `[ActorPriority]` and the bonuses can change which building wins; flares, adding the same to every building, can't.'''
+text = '''Each think, unless it's keeping a building it chose before ([building-kept](#building-kept)), the construct goal weighs every building its side could build ([num-military-goals](#num-military-goals)), including those no builder of its can build now. Each is weighed at the one spot it finds for it in this region ([Finding a spot](#finding-a-spot)): its worth there ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)) + Kohan II's excess bonus ([economic-excess](#economic-excess)), then + build flares ([below](#construct-build-flares)). A building with no spot in the region, or whose weight before flares is 0 or less, drops out. All of it counts before choosing, so `[ActorPriority]` and the bonuses can change which building wins; flares, adding the same to every building, can't.'''
 
 [[topic.rule]]
 id = "building-fallback"
@@ -1394,7 +1479,7 @@ A site going up holds back nothing but its own goal and the room it takes.
 id = "structure-priority"
 tags = ["code"]
 text = '''
-A build goal's priority is the structure's worth at its place ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)) + what the settlement's template adds. If that's above 0, build flares on the settlement or its centre are then added: the strongest of the ordinary ones and all of the additive ones.
+A build goal's priority is the structure's worth at its place ([worth-uses](#worth-uses)) + its `[ActorPriority]` + the defence bonuses ([defence-bonuses](#defence-bonuses)) + the excess bonus ([economic-excess](#economic-excess)) + what the settlement's template adds. If that's above 0, build flares on the settlement or its centre are then added: the strongest of the ordinary ones and all of the additive ones.
 
 What the template adds goes by the first item in its order that the settlement lacks and that is this structure, or that this structure can be upgraded into, in one step or several:
 
@@ -1428,6 +1513,122 @@ A build goal takes no units: it's worth its priority, and the settlement itself 
 
 There's no limit of one: every build goal that comes out above 0 and can be paid gives its order, for one settlement or several. Nothing checks them against each other, so orders beyond the settlement's last free place, or for ground another has just taken, are refused when they're carried out. From one think to the next a goal keeps only what any does, its random amount and inertia ([goal-weighing](#goal-weighing)).
 '''
+
+[[topic]]
+title = "Upgrading"
+under = "Building up"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "upgrade-goal"
+tags = ["code"]
+text = '''
+Every building of its side with something to upgrade to ([upgrade-paths](buildings.toml#upgrade-paths)) has an upgrade goal for each of its upgrades: a centre, a settlement's structure, an outpost or a mine, two goals where there's a choice of two. Walls are left to the settlement's workers. The goal is idle while:
+- a player couldn't order the upgrade: it isn't offered ([upgrade-offered](buildings.toml#upgrade-offered)), as under siege, with something in the building's queue, or for a centre whose settlement isn't full; or the new building's requirements or the map's restrictions rule it out;
+- it can't be afforded even with income ([idle-for-money](#idle-for-money)).
+'''
+
+[[topic.rule]]
+id = "upgrade-priority"
+tags = ["code", "data"]
+text = '''
+An upgrade goal's priority is the gain over the building as it is:
+
+(worth of the new − worth of the old) + (`[ActorPriority]` of the new − that of the old) + the excess bonus for the new ([economic-excess](#economic-excess)) + what the settlement's template adds
+
+- Both worths are weighed where the building stands ([worth-uses](#worth-uses)), and both with the old building's own production and upkeep taken out of the side's income first.
+- `[ActorPriority]` counts the new as for building it, and the old as a thing that exists ([existing-thing-liking](#existing-thing-liking)).
+- The defence bonuses ([defence-bonuses](#defence-bonuses)) play no part.
+- The template adds what it does for a build goal ([structure-priority](#structure-priority)), next, later and precursor values alike, the new building being the structure. For a centre it adds `upgrade_settlement_priority` instead when the settlement needs room ([settlement-needs-room](#settlement-needs-room)).
+
+If that's above 0, build flares on the building itself are added: the strongest of the ordinary ones and all of the additive ones.
+'''
+
+[[topic.rule]]
+id = "settlement-needs-room"
+tags = ["code", "data"]
+text = '''
+At each planning think, once templates are given out, a settlement needs room for the first item its template lacks when it has as many structures as its level allows and neither the centre nor any structure in it can be upgraded, in one step or several, into that item. Two of that item's values then count:
+- `upgrade_settlement_priority` is added once to each of the centre's upgrades, whatever other items are missing;
+- `destroy_mismatch_priority` is added to the destroy goal ([destroy-priority](#destroy-priority)) of every structure that can be sold or razed and is neither in the template's list nor upgradable into something that is, unless the centre is being upgraded. All get the same, so the goal's other terms settle which one goes.
+
+Stock templates leave the first unset and set the second to 0, so neither does anything in stock play: a centre is upgraded only for its worth, `[ActorPriority]`, excess bonus and flares, and nothing is cleared to make room.
+'''
+
+[[topic.rule]]
+id = "room-made-once"
+tags = ["code"]
+text = '''In a settlement that [needs room](#settlement-needs-room), the first upgrade or destruction ordered there in a think, whatever it's for, counts as making it. After it, an upgrade or destroy goal there whose worth would be 0 or less without its `upgrade_settlement_priority` or `destroy_mismatch_priority` gives no order that think.'''
+
+[[topic.rule]]
+id = "upgrade-goal-orders"
+tags = ["code", "data"]
+text = '''An upgrade goal takes no units: the building itself gets the player's Upgrade order. Its cost is the new building's whole price, met like any goal's ([goal-payment](#goal-payment)), and it can't use the settlement reserve ([settlement-reserved-resources](#settlement-reserved-resources)). Apart from [room-made-once](#room-made-once) there's no limit on how many are ordered in one think, in one settlement or several. Most stock `UPGRADE` entries have a `minimum` of 60, so an upgrade that gains less isn't made.'''
+
+[[topic]]
+title = "Heroes"
+under = "Building up"
+only = ["k2"]
+checked = ["k2"]
+
+[[topic.rule]]
+id = "hero-goals"
+tags = ["code", "data"]
+text = '''
+Each hero of its side has two goals, from the match's start or from when the side gains it:
+- attach: idle unless the hero is available, alive and not leading a company;
+- move: idle unless the hero leads a company that it could be [detached](companies.toml#attach-detach-refusals) from now.
+
+They're weighed by the mood's `ATTACH_HERO` and `MOVE_HERO` entries, which stock data doesn't have, so by the defaults ([goal-weighing](#goal-weighing)). They take no units and cost nothing, and the company chosen stays on whatever goal it serves.
+'''
+
+[[topic.rule]]
+id = "hero-candidates"
+tags = ["code"]
+text = '''The companies a hero can be given are those of its side that no hero leads and that could take one now ([attach-detach-refusals](companies.toml#attach-detach-refusals)): in supply and with at least two units. One led by an ordinary captain will do, and so will one that's fighting or on the move, or a company of settlers or engineers. The others no hero leads, which can't take one now, matter only to [waiting](#hero-choice).'''
+
+[[topic.rule]]
+id = "hero-company-score"
+tags = ["code", "data"]
+text = '''
+A company scores, for a hero:
+
+`[Heroes]` `base_priority` (0) + the company's full strength × `organization_cv_mult` (2) + the preferences
+
+- Full strength is as in [making room](#disbanding-to-make-room), every place filled and the leader's place counted as the template's own captain. So the hero's own strength makes no difference, and nor do losses.
+- The preferences are those of [recruit-preference](#recruit-preference): each `[Match]` naming the hero in the entry of the unit in each of the company's slots, never the hero's own entry.
+- Nothing random is added but the goal's own random amount ([goal-weighing](#goal-weighing)). `hero_cv_multiplier` isn't used.
+'''
+
+[[topic.rule]]
+id = "hero-choice"
+tags = ["code", "data"]
+text = '''
+The score of the company chosen is the goal's priority:
+- attach: the best-scoring company, if above 0. But the hero waits, its goal idle, while that score × `wait_for_out_of_supply_mult` (1.2) is below the best score, preferences left out, among the companies no hero leads that can't take one now;
+- move: the best-scoring company, if it scores above the hero's present company's score × `move_hero_mult` (1.1). A move never waits.
+'''
+
+[[topic.rule.example]]
+given = { goal = "attach", best_ready_score = 100, best_not_ready_score = 130 }
+then = { outcome = "waits" }
+note = "100 × 1.2 is below 130."
+
+[[topic.rule.example]]
+given = { goal = "move", present_company_score = 100, best_other_score = 109 }
+then = { outcome = "stays" }
+
+[[topic.rule]]
+id = "one-hero-a-think"
+tags = ["code"]
+text = '''At most one hero is attached or moved in a planning think. The hero goals are weighed one after another. Once one has a company, a later one considers only companies that score above that goal's priority as weighed, random amount included, whichever company that goal chose. If it finds one it takes over, and the earlier goal is left idle. So the other heroes wait for later thinks, even with a company to spare for each.'''
+quirk = '''Evidently meant to stop two heroes choosing the same company, the check was to be kept for each company but is kept once for all of them.'''
+
+[[topic.rule]]
+id = "hero-orders"
+tags = ["code"]
+text = '''The order is the player's own Attach, to the company chosen. A move is that same single order: the hero leaves its old company and leads the new one at once ([attaching](companies.toml#attaching)).'''
 
 [[topic]]
 title = "Founding settlements"
@@ -1488,7 +1689,7 @@ text = '''Every thing of its side has a destroy goal; it counts only for a thing
 [[topic.rule]]
 id = "destroy-priority"
 tags = ["code"]
-text = '''Priority = `base_priority` (−300) + a random amount from 0 to `fuzzy_factor` (100), drawn every think, + the economic term (with the sale term when it applies) + the denial term.'''
+text = '''Priority = `base_priority` (−300) + a random amount from 0 to `fuzzy_factor` (100), drawn every think, + the economic term (with the sale term when it applies) + the denial term + in Kohan II, what the settlement's template adds to clear a structure out ([settlement-needs-room](#settlement-needs-room)).'''
 
 [[topic.rule]]
 id = "economy-in-trouble"
@@ -1678,6 +1879,21 @@ tags = ["code", "data"]
 text = '''
 For each attack and defend goal:
 - Strength wanted T = the larger of `min_cv_to_assign` and the enemy's influence in the region (mobile and static, for defending too, though the template says otherwise) × `cv_advantage_target`; enough M = T × `cv_advantage_max` (not the enemy's × it, as the template suggests). Attacks use `[OffensiveCV]`, defence `[DefensiveCV]`.
+'''
+
+[[topic.rule]]
+id = "wall-strength"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+When what an attack goal is to attack, a region's or a thing's, is a settlement or part of one, the enemy's influence in [strength-wanted](#strength-wanted) has this added, before × `cv_advantage_target`:
+
+the mood's `[WallStrength]` value for the settlement's level × the settlement's combat value now ÷ its full combat value
+
+- A settlement's combat values are the sums over its centre, structures and wall pieces, stock included ([stock-value](combat.toml#stock-value)). Stock walls have none, so the share falls as the centre and structures are damaged and their militia lost. With a full value of 0 nothing is added.
+- It goes by level alone, whether or not any walls stand: stock values are 60, 100, 140 and 180 for levels 0 (a village) to 3. A level not listed takes the nearest lower one listed.
+- It changes only the strength sent, not the region's influence, the goal's priority or any defend goal.
 '''
 
 [[topic.rule]]
@@ -2863,13 +3079,13 @@ title = "Kohan II"
 
 [[topic.rule]]
 id = "kohan-ii-differences"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 only = ["k2"]
 checked = ["k2"]
 text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
-- its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them ([Settlement templates](#settlement-templates)), research, wall strength (`[WallStrength]`), mixed forces ([mixed-forces](#mixed-forces)) and heroes (`[Heroes]`), none of which AA's data uses;
-- its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: until that time, while its side has fewer settlements than that, no settlement site is free and it knows of one a camp holds, the priority of an attack goal on anything but a settlement camp is × the multiplier, before flares. Its moods all set 1, so it does nothing in stock play;
+- its moods are built around recruiting companies ([recruit-company-candidates](#recruit-company-candidates)), settlements and what to build in them ([Settlement templates](#settlement-templates)), [upgrading](#upgrading), [wall strength](#wall-strength), [mixed forces](#mixed-forces) and [heroes](#heroes), none of which AA's data uses;
+- its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: until that time, while its side has fewer settlements than that, no settlement site is free and at least one is held by a camp, the priority of a region's attack goal or a bombard goal is × the multiplier unless its target is a camp standing on a settlement site. That comes before flares, and so before the mood's `[GoalPriority]` weights. A thing's attack goal isn't affected, and a multiplier of 1 or more is ignored. Its moods all set 1, so it does nothing in stock play;
 - it rates enemy things that have beaten it higher (`cv_exponent` 1); its longer `cv_duration` (600) changes nothing ([learning-age-weight](#learning-age-weight));
 - it has no air attacks (`UseAirAttacks` false) and stops once defeated (`DisableSAIWhenGameLost` true);
 - its profiles go by race, with an easy profile (`general_easy`, with its own easy mood) beside the hard ones, so in Kohan II a difficulty is a choice of profile.
@@ -2907,11 +3123,6 @@ asked = 2026-12-04
 
 [[open]]
 q = '''How an AA match actually opens: the order of the first recruits should be checked in the game. A computer player can only be added in the lobby, so it takes a skirmish started by hand; the game's `GoalPriorityCSV` user var (a file name, with `SAIDebug` on) then writes every goal's priority at each think, and `SinglePlayerAutoPause` off keeps it running unfocused.'''
-by = "analysis"
-asked = 2026-11-23
-
-[[open]]
-q = '''Kohan II's upgrade goal, its goals to attach or move a hero, and how its destroy goal clears structures a settlement's template doesn't list (`destroy_mismatch_priority`, `upgrade_settlement_priority`).'''
 by = "analysis"
 asked = 2026-11-23
 
