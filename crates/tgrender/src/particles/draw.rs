@@ -1,5 +1,7 @@
-//! Particles' squares drawn, every system's in one mesh for each layer
-//! the cameras draw.
+//! Particles' squares drawn: every system's on the map in one mesh, after
+//! everything else that blends, and each of a model's in a view of its own
+//! in a mesh of its own, sorted in with the shapes that blend there
+//! ([models](../../../../docs/spec/models.toml#models-in-a-view-of-their-own)).
 
 use crate::cache::cached;
 use crate::loader::TextureSource;
@@ -18,6 +20,7 @@ use bevy::shader::ShaderRef;
 use std::collections::HashMap;
 use std::ops::Range;
 
+use super::play::Particle;
 use super::{Blend, ParticleMesh, Particles};
 
 /// The 3D cameras, which aren't particle meshes.
@@ -167,9 +170,10 @@ impl MaterialExtension for ParticleTextures {
     }
 }
 
-/// The meshes every system's squares are drawn in: one for each layer the
-/// cameras draw. A mesh for each system, refilled every frame, cost more to
-/// upload and draw than everything else the systems do.
+/// The meshes the systems' squares are drawn in: one for all those on the
+/// map, as a mesh for each, refilled every frame, cost more to upload and
+/// draw than everything else the systems do; and one for each system in a
+/// view of its own.
 #[derive(Resource, Default)]
 pub struct Draws {
     material: Option<Handle<ParticleMaterial>>,
@@ -179,9 +183,11 @@ pub struct Draws {
     systems: Vec<Drawn>,
 }
 
-/// The mesh drawing the systems in one layer, as its camera sees them.
+/// A mesh drawing systems in one layer, as its camera sees them.
 struct Draw {
     layers: Option<RenderLayers>,
+    /// The one system it draws, for one in a view of its own.
+    system: Option<Entity>,
     entity: Entity,
     mesh: Handle<Mesh>,
     /// Spawned this frame, so its entity isn't there to place yet.
@@ -189,6 +195,9 @@ struct Draw {
     /// Its mesh holds squares, so it has to be emptied once it has none.
     filled: bool,
     view: Option<Eye>,
+    /// Where it's placed, which it's sorted among blended models by: at the
+    /// camera, so after every other, or the middle of its one system.
+    at: Vec3,
     /// Its systems' squares this frame, in the order they're drawn.
     runs: Vec<Range<usize>>,
 }
@@ -216,14 +225,19 @@ struct Square {
     at: Vec3,
     half: f32,
     colour: [f32; 4],
+    uvs: [[f32; 2]; 4],
     /// Its system's look, as the shader takes it: its texture layer and how
     /// it blends and is lit, and its emissive colour and alpha cutoff.
     look: [f32; 2],
     extra: [f32; 4],
+    /// The colour it reflects ambient light in, in place of a normal: the
+    /// shader knows it faces the camera.
+    ambient: [f32; 3],
 }
 
 /// What [`draw`] needs of a system.
 type SystemLook = (
+    Entity,
     &'static Particles,
     &'static GlobalTransform,
     &'static InheritedVisibility,
@@ -305,51 +319,75 @@ pub fn draw(
     };
     for draw in draws.iter_mut() {
         draw.view = eye(draw.layers.as_ref());
+        draw.at = draw.view.map_or(Vec3::ZERO, |v| v.at);
     }
-    // The mesh drawing `layers`, and the camera that sees it.
-    let mut draw_for = |layers: Option<&RenderLayers>| {
-        let i = match draws.iter().position(|d| d.layers.as_ref() == layers) {
+    draws.retain(|draw| {
+        let gone = draw.system.is_some_and(|s| !systems.contains(s));
+        if gone {
+            commands.entity(draw.entity).try_despawn();
+        }
+        !gone
+    });
+    // The mesh drawing `layers`, or the one `system` in them, and the
+    // camera that sees it.
+    let mut draw_for = |layers: Option<&RenderLayers>, system: Option<(Entity, Vec3)>| {
+        let (system, middle) = system.unzip();
+        let same = |d: &Draw| d.layers.as_ref() == layers && d.system == system;
+        let i = match draws.iter().position(same) {
             Some(i) => i,
             None => {
                 let mut draw = spawn_draw(&mut commands, meshes, material, layers);
+                draw.system = system;
                 draw.view = eye(layers);
+                draw.at = draw.view.map_or(Vec3::ZERO, |v| v.at);
                 draws.push(draw);
                 draws.len() - 1
             }
         };
+        if let Some(middle) = middle {
+            draws[i].at = middle;
+        }
         (i, draws[i].view)
     };
     // Made at once, so its pipeline is ready for the first square.
-    draw_for(None);
+    draw_for(None, None);
     drawn.clear();
     squares.clear();
-    for (particles, own, shown, layers) in &systems {
+    for (entity, particles, own, shown, layers) in &systems {
         let (system, state) = (&particles.system, &particles.state);
         // Mesh particles draw as copies of their meshes instead.
         if !system.copies.is_empty() || !shown.get() || state.particles.is_empty() {
             continue;
         }
-        let (draw, Some(view)) = draw_for(layers) else {
-            continue;
-        };
         let own = own.affine();
         let to_world = match system.world_space {
             true => Affine3A::IDENTITY,
             false => own,
         };
+        let alone = (layers.is_some_and(|l| !l.intersects(&RenderLayers::layer(0))))
+            .then(|| (entity, to_world.transform_point3(middle(&state.particles))));
+        let (draw, Some(view)) = draw_for(layers, alone) else {
+            continue;
+        };
         let scale = own.matrix3.x_axis.length();
         let look = &system.look;
-        let (mode, cutoff) = match look.blend {
-            Blend::Over => (0, 0.0),
-            Blend::Add => (1, 0.0),
-            Blend::Opaque { cutoff } => (2, cutoff),
+        let mode = match look.blend {
+            Blend::Over => 0,
+            Blend::Add => 1,
+            Blend::Opaque => 2,
         };
         let flags = mode + if look.lit { 4 } else { 0 };
         let shade = shade::over(particles.root, &shades, &parents).factor();
         let [er, eg, eb] = look.emissive.map(|c| c * shade);
         let [r, g, b, a] = look.colour;
+        let (alpha, moved) = particles.painted();
+        let a = alpha.filter(|_| look.fades).unwrap_or(a);
+        let uvs = moved.map_or(UVS, |m| {
+            UVS.map(|uv| m.transform_point2(uv.into()).to_array())
+        });
         let dimmed = if look.own { shade } else { 1.0 };
         let colour = [r * dimmed, g * dimmed, b * dimmed, a];
+        let ambient = look.ambient.map(|c| c * dimmed);
         let start = squares.len();
         squares.extend(state.particles.iter().map(|p| Square {
             at: to_world.transform_point3(p.position),
@@ -358,8 +396,13 @@ pub fn draw(
                 true => std::array::from_fn(|i| p.colour[i] * colour[i]),
                 false => colour,
             },
+            uvs,
             look: [look.layer as f32, flags as f32],
-            extra: [er, eg, eb, cutoff],
+            extra: [er, eg, eb, look.cutoff],
+            ambient: match look.tinted {
+                true => std::array::from_fn(|i| p.colour[i] * ambient[i]),
+                false => ambient,
+            },
         }));
         drawn.push(Drawn {
             draw,
@@ -377,8 +420,7 @@ pub fn draw(
         let Some(view) = draw.view.filter(|_| !runs.is_empty() || draw.filled) else {
             return true;
         };
-        // At the camera, so it's sorted after every other blended model.
-        let at = Transform::from_translation(view.at);
+        let at = Transform::from_translation(draw.at);
         match placed.get_mut(draw.entity) {
             // Propagation has run, so its place this frame is set here.
             Ok((mut t, mut g)) => (*t, *g) = (at, at.into()),
@@ -392,7 +434,7 @@ pub fn draw(
         }
         let mut ordered = runs.iter().flat_map(|r| &squares[r.clone()]);
         if let Some(mut mesh) = meshes.get_mut(&draw.mesh) {
-            fill(&mut mesh, &mut ordered, &view);
+            fill(&mut mesh, &mut ordered, &view, draw.at);
         }
         draw.filled = !runs.is_empty();
         // Kept for its room.
@@ -400,6 +442,15 @@ pub fn draw(
         draw.runs.clear();
         true
     });
+}
+
+/// The middle of the box around where `particles` are
+/// ([particles](../../../../docs/spec/particles.toml#system-centre)).
+fn middle(particles: &[Particle]) -> Vec3 {
+    let (low, high) = (particles.iter()).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| {
+        (l.min(p.position), h.max(p.position))
+    });
+    (low + high) / 2.0
 }
 
 /// How far in front of `view` the middle of the box around `squares` is,
@@ -441,7 +492,7 @@ fn spawn_draw(
         right: Vec3::X,
         up: Vec3::Y,
     };
-    fill(&mut mesh, &mut std::iter::empty(), &nowhere);
+    fill(&mut mesh, &mut std::iter::empty(), &nowhere, Vec3::ZERO);
     let mesh = meshes.add(mesh);
     let mut entity = commands.spawn((
         Name::new("particles"),
@@ -461,11 +512,13 @@ fn spawn_draw(
     }
     Draw {
         layers: layers.cloned(),
+        system: None,
         entity: entity.id(),
         mesh,
         new: true,
         filled: false,
         view: None,
+        at: Vec3::ZERO,
         runs: Vec::new(),
     }
 }
@@ -474,10 +527,15 @@ fn spawn_draw(
 const CORNERS: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
 const UVS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 
-/// Refills a mesh in place: a square for each of `squares`, facing `view`
-/// and placed from where it is. With no squares it holds one empty
+/// Refills a mesh placed at `home` in place: a square for each of
+/// `squares`, facing `view`. With no squares it holds one empty
 /// triangle, as Bevy can't upload a mesh without vertices.
-fn fill<'a>(mesh: &mut Mesh, squares: &mut (impl Iterator<Item = &'a Square> + Clone), view: &Eye) {
+fn fill<'a>(
+    mesh: &mut Mesh,
+    squares: &mut (impl Iterator<Item = &'a Square> + Clone),
+    view: &Eye,
+    home: Vec3,
+) {
     use bevy::mesh::VertexAttributeValues as V;
     let n = squares.clone().count();
     // Each square's value at each of its corners, or a value for each
@@ -502,14 +560,14 @@ fn fill<'a>(mesh: &mut Mesh, squares: &mut (impl Iterator<Item = &'a Square> + C
             v,
             squares,
             |s| {
-                let at = s.at - view.at;
+                let at = s.at - home;
                 CORNERS.map(|(x, y)| (at + (right * x + up * y) * s.half).to_array())
             },
             [0.0; 3],
         );
         // Bevy sorts a blended mesh by the middle of its box, not where it's
-        // placed, so two vertices no square uses put that middle at the
-        // camera.
+        // placed, so two vertices no square uses put that middle where
+        // it's placed.
         let reach = v
             .iter()
             .fold(Vec3::ZERO, |r, &p| r.max(Vec3::from(p).abs()));
@@ -518,10 +576,10 @@ fn fill<'a>(mesh: &mut Mesh, squares: &mut (impl Iterator<Item = &'a Square> + C
         v[last] = reach.to_array();
     }
     if let Some(V::Float32x3(v)) = mesh.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
-        corners(v, squares, |_| [(-view.forward).to_array(); 4], [0.0; 3]);
+        corners(v, squares, |s| [s.ambient; 4], [0.0; 3]);
     }
     if let Some(V::Float32x2(v)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
-        corners(v, squares, |_| UVS, [0.0; 2]);
+        corners(v, squares, |s| s.uvs, [0.0; 2]);
     }
     if let Some(V::Float32x2(v)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1) {
         corners(v, squares, |s| [s.look; 4], [0.0; 2]);
@@ -585,8 +643,10 @@ mod tests {
             at: Vec3::new(0.0, 0.0, z),
             half: 1.0,
             colour: [1.0; 4],
+            uvs: UVS,
             look: [0.0; 2],
             extra: [0.0; 4],
+            ambient: [0.0; 3],
         };
         // Mostly near, but reaching far: the middle of its box counts, not
         // of its squares.
@@ -601,6 +661,71 @@ mod tests {
         far_to_near(&mut systems);
         let order: Vec<f32> = systems.iter().map(|s| s.depth).collect();
         assert_eq!(order, [5.0, 3.0, 2.0]);
+    }
+
+    /// A world [`draw`] can run in, with a camera at `at` seeing `layer`.
+    fn world_seen(layer: usize, at: Vec3) -> World {
+        let mut world = World::new();
+        world.init_resource::<Draws>();
+        world.init_resource::<TextureArray>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<ParticleMaterial>>();
+        let camera = Transform::from_translation(at);
+        world.spawn((
+            Camera3d::default(),
+            camera,
+            GlobalTransform::from(camera),
+            RenderLayers::layer(layer),
+        ));
+        world
+    }
+
+    /// Where each mesh that draws squares in `layer` is placed.
+    fn drawn_at(world: &World, layer: usize) -> Vec<Vec3> {
+        let draws = &world.resource::<Draws>().draws;
+        let layer = RenderLayers::layer(layer);
+        (draws.iter())
+            .filter(|d| d.filled && d.layers.as_ref().unwrap_or_default() == &layer)
+            .map(|d| world.get::<Transform>(d.entity).unwrap().translation)
+            .collect()
+    }
+
+    #[test]
+    fn systems_in_a_view_of_their_own_are_each_sorted_by_their_middle() {
+        use bevy::ecs::system::RunSystemOnce;
+        let eye = Vec3::new(0.0, 0.0, 10.0);
+        let spots = [
+            vec![Vec3::ZERO, Vec3::new(4.0, 0.0, -2.0)],
+            vec![Vec3::NEG_Z],
+        ];
+        let mut world = world_seen(4, eye);
+        let systems: Vec<Entity> = (spots.iter())
+            .map(|spots| {
+                let playing = (Particles::at(spots), RenderLayers::layer(4));
+                let seen = (GlobalTransform::IDENTITY, InheritedVisibility::VISIBLE);
+                world.spawn((playing, seen)).id()
+            })
+            .collect();
+        world.run_system_once(draw).unwrap();
+        assert_eq!(
+            drawn_at(&world, 4),
+            [Vec3::new(2.0, 0.0, -1.0), Vec3::NEG_Z]
+        );
+
+        // Its mesh goes with it.
+        world.despawn(systems[0]);
+        world.run_system_once(draw).unwrap();
+        assert_eq!(drawn_at(&world, 4), [Vec3::NEG_Z]);
+
+        // On the map they share one, at the camera.
+        let mut world = world_seen(0, eye);
+        for spots in &spots {
+            let seen = (GlobalTransform::IDENTITY, InheritedVisibility::VISIBLE);
+            world.spawn((Particles::at(spots), seen));
+        }
+        world.run_system_once(draw).unwrap();
+        assert_eq!(drawn_at(&world, 0), [eye]);
     }
 
     #[test]
@@ -631,8 +756,10 @@ mod tests {
             at,
             half: 1.0,
             colour: [1.0; 4],
+            uvs: UVS,
             look: [0.0; 2],
             extra: [0.0; 4],
+            ambient: [0.0; 3],
         };
         let squares = [
             square(Vec3::new(30.0, 0.0, 5.0)),
@@ -645,7 +772,7 @@ mod tests {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new())
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, Vec::<[f32; 4]>::new())
         .with_inserted_indices(Indices::U32(Vec::new()));
-        fill(&mut mesh, &mut squares.iter(), &view);
+        fill(&mut mesh, &mut squares.iter(), &view, view.at);
         let positions = mesh
             .attribute(Mesh::ATTRIBUTE_POSITION)
             .unwrap()
@@ -664,7 +791,7 @@ mod tests {
         assert!(indices.iter().all(|&i| (i as usize) < squares.len() * 4));
 
         // With no squares, every attribute still matches the positions.
-        fill(&mut mesh, &mut [].iter(), &view);
+        fill(&mut mesh, &mut [].iter(), &view, view.at);
         let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().len();
         assert_eq!(
             mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().len(),

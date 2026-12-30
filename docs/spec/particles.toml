@@ -225,19 +225,27 @@ text = '''
 Whether a system is lit comes from its vertex colour property, as for any model:
 - Lighting mode 0 (emissive only) with vertex mode 1 (emissive), as in most explosions: unlit, drawn in the particle's colour as it is.
 - Lighting mode 0 with vertex mode 0 or 2: lit, but by no light, so only the material property's emissive colour shows.
-- Lighting mode 1 (emissive, ambient and diffuse), as in the construction dust: lit by the lights reaching the model (those switched on with a dimmer of at least 0.01), with the material property's colours, except that the particle's colour replaces the emissive colour under vertex mode 1, or the ambient and diffuse colours under vertex mode 2 (the dust). Colour is then emissive + the lights' ambient × ambient + each light's diffuse × diffuse × the cosine between the normal and the direction to the light (nothing from a light behind the square). The particle's alpha comes from its colour under vertex mode 2, otherwise from the material.
+- Lighting mode 1 (emissive, ambient and diffuse), as in the construction dust: lit by the lights reaching the model (those switched on with a dimmer of at least 0.01), with the material property's colours, except that the particle's colour replaces the emissive colour under vertex mode 1, or the ambient and diffuse colours under vertex mode 2 (the dust). Colour is then emissive + the lights' ambient × ambient + each light's diffuse × diffuse × the cosine between the normal and the direction to the light (nothing from a light behind the square), capped at 1 per channel before the texture multiplies it ([lighting](lighting.toml#light-cap)). The particle's alpha comes from its colour under vertex mode 2, otherwise from the material.
 - A base texture applied in replace mode overrides all of this: unlit, the texture alone. Which of the map's lights reach effect models (the sun, presumably) is open below.
 '''
 
 [[topic.rule]]
 id = "draw-pass"
 tags = ["code"]
-text = '''Particle systems are drawn after the opaque scene, the water and every other alpha-blended model, and before the interface, so a particle is never hidden behind a nearer alpha-blended model.'''
+checked = ["aa", "k2"]
+text = '''In the world, particle systems are drawn after the opaque scene, the water and every other alpha-blended model, and before the interface, so a particle is never hidden behind a nearer alpha-blended model. In a model the interface shows by itself, they are sorted in with its blending shapes instead ([models](models.toml#models-in-a-view-of-their-own)).'''
 
 [[topic.rule]]
 id = "system-sorting"
 tags = ["code"]
-text = '''Particle systems are sorted back to front among themselves, across all effects, by the camera depth of each system's bounding centre, cut into 1024 equal slices of the camera's depth range. Systems in the same slice draw in no particular order. An effect model with several systems sorts each one on its own.'''
+checked = ["aa", "k2"]
+text = '''In the world, particle systems are sorted back to front among themselves, across all effects, as blending shapes are ([models](models.toml#sort-point)): by the camera depth of each system's own origin, not of its particles. A system with the [world-space flag](#world-space-flag) counts as being at the map's origin (0, 0, 0) wherever its particles are, so all such systems share one depth and draw in the order they joined the scene. An effect model with several systems sorts each one on its own.'''
+
+[[topic.rule]]
+id = "system-centre"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''A system's bounding centre is the middle of the box that just holds the positions of its living particles (their sizes don't count), the box's sides lying along the world's axes with the world-space flag and along the system's own without. It's worked out afresh every frame, after the particles have moved (every stock system asks for no frames to be skipped), so it wanders as particles are born and die. It places the system in the drawing order of [a view of its own](models.toml#view-sort-point).'''
 
 [[topic.rule]]
 id = "particles-unsorted"
@@ -245,14 +253,30 @@ tags = ["code"]
 text = '''Within a system, particles aren't sorted: they draw in the order the system stores them.'''
 
 [[topic.rule]]
-id = "alpha-model-sorting"
-tags = ["code"]
-text = '''Other alpha-blended models are sorted the same way among themselves, in their own pass before the particle systems (`models.toml`, Depth and draw order).'''
-
-[[topic.rule]]
 id = "blend-mode"
 tags = ["code"]
 text = '''How each model blends comes from its own alpha property: stock effect models use both ordinary alpha blending (source alpha over one-minus-source-alpha) and additive (source alpha onto one).'''
+
+[[topic.rule]]
+id = "blend-and-test"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+Blending and the alpha test are separate, and a system with both flags does both: a pixel that fails the test isn't drawn at all, and one that passes blends as usual with its full alpha.
+- What's tested is the alpha the pixel would blend with: the texture's alpha times the square's, which is the material's alpha or the particle's ([system-lighting](#system-lighting)). With a texture in replace mode it's the texture's alone.
+- It's compared with the property's threshold (0 to 255, standing for 0 to 1) by the function in bits 10 to 12 of the flags, numbered as [depth functions](models.toml#depth-functions) are.
+- The dust in Kohan II's menu scene (function 4, threshold 80, material alpha 0.67) draws only where alpha is greater than 80, so only where its texture's own alpha is above about 119 of 255.
+'''
+
+[[topic.rule]]
+id = "property-controllers"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+A system's material and texture follow the controllers on them, as a mesh's do, in the world and in a view alike. They're read at the model's own clock ([in a match](models.toml#thing-model-clock), [in the menu scene](campaigns.toml#menu-scene-clock)), not at each particle's age, so at any moment every particle of the system shows the same value.
+- A material alpha controller fades the whole system, where its alpha comes from the material ([system-lighting](#system-lighting)). The `lightning` system of Kohan II's menu scene is one: its vertex colour mode is 0, so it flickers from 1 to 0.25 and back every third of a second.
+- A texture controller moves, turns or scales the image within each square, every square alike. A turn is about the texture's centre point, so with the usual (0.5, 0.5) the image spins about the middle of each particle while the square itself stays still (`greenSparkles.dds` there, once in 12.5 s).
+'''
 
 [[topic]]
 title = "Older particle systems"

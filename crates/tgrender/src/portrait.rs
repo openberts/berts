@@ -11,7 +11,7 @@ use tgdata::{AnimationKind, Id};
 
 use crate::Playing;
 use crate::light::light_unit;
-use crate::models::{ModelAssets, ModelClock, Models, Plays, idle, root};
+use crate::models::{EffectTiming, ModelAssets, ModelClock, Models, Plays, StartsOver, idle, root};
 use crate::particles::Frames;
 use crate::rig::Nodes;
 use crate::shot;
@@ -358,7 +358,15 @@ impl Models {
         let seen = Seen::through(camera_named(&nif, &frames, camera)?);
         let at = Transform::from_translation(AT);
         let root = self.spawn_effect(commands, assets, path, &[], at)?;
-        commands.entity(root).insert(Sitting(SCENE_LAYER));
+        // Real time, over and over
+        // ([campaigns](../../../docs/spec/campaigns.toml#menu-scene-clock)).
+        let length = EffectTiming::of(&nif).map_or(0.0, |t| t.length);
+        let clock = ModelClock {
+            real: true,
+            ..default()
+        };
+        let playing = (Sitting(SCENE_LAYER), clock, StartsOver::every(length));
+        commands.entity(root).insert(playing);
         let mut eye = seen.transform;
         eye.translation += AT;
         let layer = || RenderLayers::layer(SCENE_LAYER);
@@ -683,6 +691,37 @@ mod tests {
         world.run_system_once(animate).expect("runs");
         let played = world.get::<Animated>(part).expect("animated").time();
         assert!((played - 0.25).abs() < 1e-6, "played {played}");
+    }
+
+    #[test]
+    fn a_scene_starts_over_once_its_played_its_length() {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.insert_resource(Time::<Real>::default());
+        let clock = ModelClock {
+            real: true,
+            ..default()
+        };
+        let root = world.spawn((clock, StartsOver::every(1.0))).id();
+        let animation = Arc::new(Animation::moved(Vec::new(), None));
+        let material = PartMaterial::Lit(Handle::default());
+        let part = Animated::new(animation, 0.0, material);
+        let part = world
+            .spawn((part, Transform::default(), ChildOf(root)))
+            .id();
+        let mut systems = Schedule::default();
+        systems.add_systems((pace, animate).chain());
+        let mut played = |quarters: u64| {
+            let step = Duration::from_millis(250 * quarters);
+            world.resource_mut::<Time<Real>>().advance_by(step);
+            systems.run(&mut world);
+            world.get::<Animated>(part).unwrap().time()
+        };
+        assert_eq!(played(0), 0.0);
+        assert_eq!(played(4), 1.0);
+        // Past its length, from its beginning.
+        assert_eq!(played(1), 0.25);
+        assert_eq!(played(1), 0.5);
     }
 
     #[test]

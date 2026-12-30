@@ -3,7 +3,7 @@
 use crate::models::{Animated, MaterialStores, Pace};
 use crate::screen::OnScreen;
 use crate::space::{bevy_transform, in_world};
-use bevy::math::Affine3A;
+use bevy::math::{Affine2, Affine3A};
 use bevy::prelude::*;
 use nif::BoolKeys;
 use std::f32::consts::TAU;
@@ -72,6 +72,70 @@ impl Particles {
         self.state.phase = phase;
         // Time missed before now is counted in the new start.
         self.state.missed = 0.0;
+    }
+
+    /// Takes its particles away, as when it's just been spawned.
+    pub(crate) fn empty(&mut self) {
+        self.state.particles.clear();
+        self.state.played = false;
+    }
+
+    /// Its material's alpha and its texture's UV transform now, for those
+    /// its controllers change
+    /// ([particles](../../../../docs/spec/particles.toml#property-controllers)).
+    pub(super) fn painted(&self) -> (Option<f32>, Option<Affine2>) {
+        let Some(painting) = &self.system.look.painting else {
+            return (None, None);
+        };
+        // On the model's clock, not the system's own.
+        let clock = self.system.clock;
+        let t = if clock > 0.0 {
+            self.state.time / clock
+        } else {
+            0.0
+        };
+        painting.painted(t, self.state.phase)
+    }
+}
+
+#[cfg(test)]
+impl Particles {
+    /// A world-space system with a particle at each of `spots`.
+    pub(super) fn at(spots: &[Vec3]) -> Particles {
+        let mut state = State::new(1, 0.0);
+        state.particles = (spots.iter())
+            .map(|&position| Particle {
+                position,
+                velocity: Vec3::ZERO,
+                age: 0.0,
+                life: 1.0,
+                radius: 1.0,
+                size: 1.0,
+                colour: [1.0; 4],
+                generation: 0,
+                id: 0,
+                axis: None,
+                angle: 0.0,
+                new: false,
+                left: None,
+            })
+            .collect();
+        Particles {
+            system: Arc::new(System {
+                anchors: Vec::new(),
+                world_space: true,
+                capacity: spots.len(),
+                steps: Vec::new(),
+                look: super::Look::default(),
+                clock: 1.0,
+                copies: Vec::new(),
+            }),
+            root: Entity::PLACEHOLDER,
+            anchors: Vec::new(),
+            state,
+            copies: Vec::new(),
+            pace: Pace::default(),
+        }
     }
 }
 

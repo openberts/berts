@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use nif::{BoolKeys, EmitterShape, Keys, ModifierKind, Nif, ParticleDrive};
 
-use crate::models::{Part, controllers};
+use crate::models::{Animation, Part, controllers};
 use crate::space::in_world;
 
 mod draw;
@@ -43,7 +43,7 @@ pub(crate) struct System {
 }
 
 /// How a particle system's squares are drawn.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Look {
     /// Its texture's layer of [`draw::TEXTURES`].
     pub layer: u32,
@@ -52,13 +52,22 @@ pub(crate) struct Look {
     pub colour: [f32; 4],
     /// The colour they give off, linear, if lit.
     pub emissive: [f32; 3],
+    /// The colour they reflect ambient light in, linear, before their
+    /// texture and their particle's colour.
+    pub ambient: [f32; 3],
     pub lit: bool,
     pub blend: Blend,
+    /// The alpha a texel has to reach to be drawn, however it blends.
+    pub cutoff: f32,
     /// Its squares take each particle's colour, which its lighting may
     /// ignore.
     pub tinted: bool,
     /// The colour is the material's own, so the fog of war dims it.
     pub own: bool,
+    /// Its alpha is the material's, so it fades as that does.
+    pub fades: bool,
+    /// What its material's and texture's controllers do to every square.
+    pub painting: Option<Arc<Animation>>,
 }
 
 impl Look {
@@ -81,8 +90,8 @@ pub(crate) enum Blend {
     Over,
     /// Added, scaled by its alpha.
     Add,
-    /// Covering it, except where its alpha is under `cutoff`.
-    Opaque { cutoff: f32 },
+    /// Covering it.
+    Opaque,
 }
 
 /// Where one of a model's scene objects is.
