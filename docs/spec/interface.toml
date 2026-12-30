@@ -22,6 +22,18 @@ tags = ["game", "data"]
 text = '''So a `b` or `r` value only looks screen-relative when the parent reaches the screen's bottom or right edge, as the control panel does: AA's `ObjectDisplay` at `T = 192b` sits 192 above the control panel's bottom, which is the screen's, at 576; its `GameMiniMap` (`T = 42`) and `ActionButtons` (`T = 108`) count down from the control panel's top at 511.'''
 
 [[topic.rule]]
+id = "text-from-top"
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''A label's text starts at the top of the area the layout gives it: the first line's top is the area's top (until a scroll bar moves it), and room left over stays below. Nothing in a layout centres text up and down, unlike [text shown in the world](effects.toml#text-look); `justify` places it only from side to side. Words that look centred in a button or a box do so because the layout's `T` puts them there. Text is cut off at its area's edges.'''
+
+[[topic.rule]]
+id = "pressed-client"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''While a button is held down, what's on it (its `[Client]`: words or a picture) is placed by the button's `pressed_client_L`, `_T`, `_R` and `_B` instead of the `[Client]`'s own edges, and goes back on release. An edge the button doesn't set is the button's own edge (0, 0, `0r`, `0b`), not the `[Client]`'s, so centred words move sideways by half of what the left and right edges change by.'''
+
+[[topic.rule]]
 id = "draw-order"
 tags = ["code"]
 text = '''Within a parent, widgets are drawn in the order they were added to it, each over those before, apart from the few that [always stay in front](#always-in-front). A menu screen adds its layout file's top-level widgets itself, choosing which and in what order, so the file's order alone doesn't decide what's on top; a widget can also be put behind all its siblings instead of over them. Each screen's spec says its order where it matters, as for the [debriefing](campaigns.toml#debriefing-draw-order).'''
@@ -1013,7 +1025,17 @@ intro = '''Every one-line box that's typed into (`EDITBOX`: the options' Nicknam
 [[topic.rule]]
 id = "edit-box-typing"
 tags = ["code", "game", "data"]
-text = '''A box takes every printable character, up to `max_characters` (0 for no limit) or a limit the screen sets instead ([18 for a nickname](multiplayer.toml#nickname-length)); at the limit further characters are ignored. One with `integer_only` takes digits only. What's typed replaces the selected text. Backspace, Delete, Home, End and the arrows work as in any text box, with Shift extending the selection, and Insert switches between inserting and typing over. Text pasted in (`EditboxPaste` in `hotkeys_ui.txt`) goes in as if typed, stopping at its first line break.'''
+text = '''A box takes every printable character, up to `max_characters` (0 for no limit) or a limit the screen sets instead ([18 for a nickname](multiplayer.toml#nickname-length)); at the limit further characters are ignored. One with `integer_only` takes digits only, and when what's typed comes to more than its `integer_max` (−1 for none) or a cap the screen sets instead, the cap replaces it at once. What's typed replaces the selected text. Backspace, Delete, Home, End and the arrows work as in any text box, with Shift extending the selection, and Insert switches between inserting and typing over. Text pasted in (`EditboxPaste` in `hotkeys_ui.txt`) goes in as if typed, stopping at its first line break.'''
+
+[[topic.rule]]
+id = "edit-box-text-place"
+tags = ["code", "game", "data"]
+text = '''The text is one line at the top left of the box's `[Label]`, whose edges are its `[View]`'s within the box and then its inner `[Label]`'s within that. It's [never centred up and down](#text-from-top), in the label or in the box. So it starts 2 in and 2 down in a `SharedEditBoxWidget`, with the box's right edge as its limit, and 11 in and 9 down in AA's `EditorEditBoxWidget`, ending 9 short of the right edge. In the file dialogs' name box (20 tall, `T = 2`) AA's `medium` line, 19 tall at 768 high, all but fills the box, which is why it looks centred.'''
+
+[[topic.rule]]
+id = "edit-box-scroll"
+tags = ["code"]
+text = '''Text too long for the label slides sideways to keep the insertion point in view, and what's outside the label isn't drawn. When the insertion point passes the right edge, the text moves left by whole characters, leaving at the left edge the first character from which everything up to the insertion point fits. When the insertion point passes the left edge, the text moves so that it's at the left edge. Otherwise the text stays where it is, even if deleting has left room on the right.'''
 
 [[topic.rule]]
 id = "edit-box-clicks"
