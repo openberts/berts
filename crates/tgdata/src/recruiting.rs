@@ -1,7 +1,7 @@
 //! What recruiters list and what each listing needs, costs and takes to
 //! arrive.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{
@@ -257,7 +257,8 @@ impl GameData {
         })
     }
 
-    /// The properties a side can hold, by id.
+    /// The properties a side can hold, by id: those flagged as technologies
+    /// and those a faction gives the side it leads.
     pub fn technologies(&self) -> Arc<HashMap<Id, Technology>> {
         self.kept("technologies", || self.read_technologies())
     }
@@ -266,8 +267,11 @@ impl GameData {
         let strings = self.strings();
         let mut lines = self.property_lines();
         let definitions = self.definitions();
+        let led: HashSet<Id> = (definitions.factions.iter())
+            .flat_map(|f| crate::listed(f.properties.as_deref()))
+            .collect();
         (definitions.properties.iter())
-            .filter(|(_, p)| p.is_technology)
+            .filter(|(id, p)| p.is_technology || led.contains(*id))
             .map(|(id, p)| {
                 let file = definitions
                     .property_files

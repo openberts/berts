@@ -81,6 +81,8 @@ pub struct Faction {
     /// The banner, by id, their side's organizations fly where their
     /// templates say to.
     pub banner: Option<Id>,
+    /// The technologies their side holds for the whole match.
+    pub technologies: Vec<Id>,
 }
 
 /// A computer player's profile, as the lobby offers it.
@@ -498,6 +500,7 @@ impl GameData {
                     portrait: not_null(g.portrait_ids.clone()),
                     computer_name: computer_names.get(&id).cloned(),
                     banner: not_null(g.banner_ids.clone()),
+                    technologies: crate::listed(g.properties.as_deref()),
                     id: id.clone(),
                 };
                 Some((id, faction))
