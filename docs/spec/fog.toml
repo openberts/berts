@@ -190,7 +190,13 @@ Terrain, water and the sky are always drawn; fog only shades the ground. The sha
 id = "shade-edges"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''The edge between two states is soft, and the whole of the softening lies in the brighter tile: the darker tile keeps its own shade right up to the edge. Each darker tile among the eight around a point's tile takes (1 − distance) × (1 − that tile's shade) off the shade at the point, though never taking it below that darker tile's own shade. The distance is in tiles, to the middle of the shared side, or to the shared corner for a diagonal neighbour; from about 0.95 up it takes nothing. So along a straight edge the darker shade reaches about half a tile into visible ground and is gone by the tile's far side; black reaches about three quarters of a tile into explored ground. Beyond the map counts as unexplored, so the outermost tiles darken to black at the map's edge even while they're visible. The game works this out at points just over a quarter of a tile apart, and a thing takes the shade of the point nearest it.'''
+text = '''
+The edge between two states is soft, and the whole of the softening lies in the brighter tile: the darker tile keeps its own shade right up to the edge. Each tile among the eight around a point's own that is darker than the point takes (1 − distance) × (1 − that tile's shade) off the point's shade, though never taking it below that tile's own shade.
+
+The distance is in tiles, to the middle of the shared side, or to the shared corner for a diagonal neighbour. At √0.9 (about 0.949) or more the neighbour takes nothing; nearer than 0.1, the point has the neighbour's shade outright.
+
+So along a straight edge, explored ground's shade holds for about half a tile into visible ground and is gone by the tile's far side, while black leaves almost nothing of explored ground for about three quarters of a tile. Beyond the map counts as unexplored, so the outermost tiles darken to black at the map's edge even while they're visible.
+'''
 
 [[topic.rule.example]]
 given = { tile = "visible", neighbours = "a straight edge of explored tiles", distance_from_edge = 0.25 }
@@ -202,10 +208,70 @@ then = { shade = 0.78 }
 note = "level with the middle of the tile's side"
 
 [[topic.rule]]
+id = "shade-edges-order"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''Where several darker tiles reach the same point, each takes its share from what the ones before it left, and the order shows. The three neighbours at lower x come first, then the two at the same x, then the three at higher x; within each of those, lower y comes before higher y. A neighbour only ever darkens: one that isn't darker than what the point has come down to does nothing, so explored ground never brings back up to 0.5 a point that black has already taken lower.'''
+quirk = '''The same surroundings mirrored give a different shade: explored ground on one side and black on the other leave the middle of a visible tile at 0.25 or 0.5 depending on which lies at lower x. Nothing about the fog calls for that; it looks like an accident of the order.'''
+
+[[topic.rule.example]]
+given = { tile = "visible", explored = "the tile at lower x", unexplored = "the tile at higher x", other_neighbours = "visible", x_in_tile = 0.5, y_in_tile = 0.5 }
+then = { shade = 0.25 }
+note = "explored takes 0.25, leaving 0.75; black then takes 0.5"
+
+[[topic.rule.example]]
+given = { tile = "visible", unexplored = "the tile at lower x", explored = "the tile at higher x", other_neighbours = "visible", x_in_tile = 0.5, y_in_tile = 0.5 }
+then = { shade = 0.5 }
+note = "black takes 0.5, leaving 0.5, and explored has nothing to take"
+
+[[topic.rule.example]]
+given = { tile = "visible", unexplored = "the tile at lower x", explored = "the tile at higher x", other_neighbours = "visible", x_in_tile = 0.25, y_in_tile = 0.5 }
+then = { shade = 0.25 }
+note = "black leaves 0.25, and explored doesn't raise it"
+
+[[topic.rule.example]]
+given = { tile = "visible", unexplored = "the tile at lower x", explored = "the tile at higher x", other_neighbours = "visible", x_in_tile = 0.75, y_in_tile = 0.5 }
+then = { shade = 0.5 }
+note = "black leaves 0.75; explored would take 0.375 but stops at its own 0.5"
+
+[[topic.rule]]
+id = "shade-points"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+The softened shade is worked out only at a grid of points. Each patch of ground `TerrainBlockSize` (8) units square, 4 × 4 tiles counted from the map's corner, has 16 × 16 of them, evenly spaced with the first and last on its sides: 4/15 of a tile apart, at 0, 4/15, 8/15 … 4 tiles across. (The 16 is 8 units × `TerrainFogPixelsPerMeter`, 2, a setting the data files leave alone.)
+- Neighbouring patches both have points along the side they share, in the same places. No other tile edge has points on it.
+- A point exactly on the edge between two tiles is in the one at higher x or y.
+- The map is a whole number of patches, so there are points on its border. At lower x or y they touch unexplored ground beyond, and at higher x or y they are in it, so they're black on every side.
+
+Between the points, the ground and the water show a smooth blend of the four around (linear in x and in y). A thing takes the shade of the single point nearest it, in the patch it stands on, with no blending.
+'''
+
+[[topic.rule.example]]
+given = { tiles_from_patch_side = [0, 1, 2, 3] }
+then = { points_in_tile = [[0, 0.267, 0.533, 0.8], [0.067, 0.333, 0.6, 0.867], [0.133, 0.4, 0.667, 0.933], [0.2, 0.467, 0.733]] }
+note = "positions along one axis within each of a patch's four tiles, in tiles; the sixteenth point, at 4, is in the next patch's first tile"
+
+[[topic.rule]]
 id = "shade-fade"
 tags = ["code"]
 checked = ["aa", "k2"]
-text = '''The shade follows a change of sight over half a second (`TerrainFogFadeTime`, 0.5, another setting the data files leave alone), evenly and in real time whatever the game's speed, both brightening and darkening. It runs separately for each patch of ground `TerrainBlockSize` (8) units square: any change in a patch starts its half second again, from the shades showing at that moment. Ground that wasn't on screen has no fade, and shows its new shade at once. This is only how it looks; the states themselves change at once ([above](#tile-to-explored)).'''
+text = '''
+The shade follows a change of sight over half a second (`TerrainFogFadeTime`, 0.5, another setting the data files leave alone), evenly and in real time whatever the game's speed, both brightening and darkening. What fades is the softened shade at each [point](#shade-points): it goes in a straight line from what the point shows when the change comes to the softened shade the new states give. The softening is never worked out from part-faded tiles.
+
+Each patch fades by itself. A change to any of its tiles, or to any tile touching it from outside, corners included, starts its half second again for all its points, from what they show at that moment. So where a changed tile's softening reaches into a neighbouring patch, that patch fades too, starting at the same moment, and nothing jumps.
+
+Ground that wasn't on screen has no fade, and shows its new shade at once. This is only how it looks; the states themselves change at once ([above](#tile-to-explored)).
+'''
+
+[[topic.rule.example]]
+given = { shown = 1, new_softened_shade = 0.5, seconds_since_change = 0.25 }
+then = { shade = 0.75 }
+
+[[topic.rule.example]]
+given = { shown = 1, new_softened_shade = 0.5, another_tile_of_the_patch_changes_after_seconds = 0.25, seconds_since_first_change = 0.5 }
+then = { shade = 0.625 }
+note = "the second change leaves this point's softened shade at 0.5, but its half second starts again from 0.75"
 
 [[topic.rule]]
 id = "enemy-things-shown"
