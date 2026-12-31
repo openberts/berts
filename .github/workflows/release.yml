@@ -99,4 +99,11 @@ jobs:
         run: |
           options=()
           if [[ $GITHUB_REF_NAME == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" archives/* --draft --verify-tag --generate-notes "${options[@]}"
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body > notes.md
+          # GitHub refuses notes over 125,000 characters, even ones it wrote. Their
+          # last line links to the full list of changes.
+          if (( $(wc -c < notes.md) > 125000 )); then
+            tail -n 1 notes.md > link.md
+            mv link.md notes.md
+          fi
+          gh release create "$GITHUB_REF_NAME" archives/* --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md "${options[@]}"
