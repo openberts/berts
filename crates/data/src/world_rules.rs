@@ -9,7 +9,7 @@ use log::warn;
 use tgck::map::RuleValue;
 
 use crate::strings::localized;
-use crate::{GameData, Id, defs};
+use crate::{GameData, Id, RandomMapSetup, defs};
 
 /// The world rules the engine itself applies to a match, by id.
 pub const FOG_OF_WAR: &str = "FogOfWar";
@@ -235,6 +235,18 @@ impl GameData {
                     }
                 };
                 self.rule_shown(rule, &value, true)
+            })
+            .collect()
+    }
+
+    /// The name of each world rule a random map setup sets to other than its
+    /// default, and what it's set to.
+    pub fn setup_rules_shown(&self, setup: &RandomMapSetup) -> Vec<(String, String)> {
+        let rules = self.world_rules();
+        (setup.rules.iter())
+            .filter_map(|set| {
+                let rule = rules.iter().find(|r| r.ids.as_ref() == Some(&set.id))?;
+                self.rule_shown(rule, set.default.as_deref()?, true)
             })
             .collect()
     }

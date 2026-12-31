@@ -114,8 +114,14 @@ const SLIDER: &str = "slider_bar";
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// The last thing clicked of some that can be double-clicked, and when.
-#[derive(Default)]
 pub struct LastClick<T>(Option<(T, Duration)>);
+
+// Derived, it'd ask the same of `T`.
+impl<T> Default for LastClick<T> {
+    fn default() -> Self {
+        LastClick(None)
+    }
+}
 
 impl<T: PartialEq> LastClick<T> {
     /// Takes a click on `on` at `now`, and says whether it makes a

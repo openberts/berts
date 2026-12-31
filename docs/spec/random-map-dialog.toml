@@ -1,0 +1,188 @@
+subject = "Random Map dialog"
+summary = '''The dialog the custom game lobby's Random Map button opens: how it's laid out, the types it lists, the description, the size, the terrain and object sliders, the hero count, the controls for the world rules, and its buttons. What the choices do to the map is in [random maps](random-maps.toml), what the world rules start at and what becomes of them in [match start](match-start.toml#world-rules-in-the-map-dialogs), and who may open the dialog in [multiplayer](multiplayer.toml#random-map-in-lobby).'''
+checked = ["aa", "k2"]
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)); positions inside the dialog are from its top left, and those inside a frame from the frame's.'''
+
+[[topic]]
+title = "The dialog"
+
+[[topic.rule]]
+id = "layout"
+tags = ["code", "game", "data"]
+text = '''
+The layout is `RandomMapDialog` (`UI/Shared/random_map_dialog.tgi`). What shows of it:
+
+| Left, top, width, height | AA | Kohan II |
+|---|---|---|
+| Dialog, on the screen | 0, 0, 1024, 768 | 71.7, 0, 888, 768 |
+| Types' frame (`SelectPanel`) | 56, 66, 444, 200 | 38, 64, 367, 239 |
+| Description's frame (`MapPreviewPanel`) | 56, 300, 444, 350 | 38, 318, 367, 239 |
+| "Map Size" | from 542, 70 | from 417, 65 |
+| Map Size dropdown | 616, 65, 120, 20 | 487, 60, 120, 20 |
+| Terrain's frame (`TerrainsSlidersPanel`) | 542, 125, 424, 266 | 413, 86, 437, 217 |
+| Objects' frame (`ObjectsSlidersPanel`) | none | 413, 318, 437, 239 |
+| Rules' frame (`WorldRulesPanel`) | 542, 436, 424, 215 | 38, 572, 812, 88 |
+| Ok (`SelectButton`) | 604, 666, 182, 46 | 508, 675, 174, 55 |
+| Cancel (`CancelButton`) | 788, 666, 182, 46 | 682, 675, 174, 55 |
+
+"Map Size" is white, in the `medium` font. The notice (`NoticeDialog`), the title, Delete and the description box never show, nor does [Sides](#no-sides-choice).
+'''
+
+[[topic.rule]]
+id = "headings"
+tags = ["game", "data"]
+text = '''AA has four headings, white and in the `small` font: "Types" from 57, 44, "Description" from 57, 275, "Terrain" from 542, 102 and "World Rules" from 542, 413. Kohan II has none.'''
+
+[[topic.rule]]
+id = "behind"
+tags = ["game", "data"]
+checked = ["aa"]
+text = '''The lobby stays up behind the dialog, not darkened, and shows dimly through its panel. AA's panel fills the screen; Kohan II's leaves a strip of the lobby uncovered at each side.'''
+
+[[topic.rule]]
+id = "no-sides-choice"
+tags = ["code", "game", "data"]
+text = '''The dialog offers no choice of how many sides: the layout's Sides dropdown (`MaxKingdomsPanel`) isn't shown in play and its value is never read when Ok is pressed. How many sides take part is the lobby's business ([setup-sides](random-maps.toml#setup-sides)); the dialog only shows the recommended range ([description-pane](#description-pane)). Only the map editor's own random map dialog reads it.'''
+
+[[topic.rule]]
+id = "lists-over"
+tags = ["code", "game"]
+text = '''The dropdowns, those inside a scrolling frame included, open their [lists](interface.toml#dropdowns) over whatever is below and aren't cut by the frame they're in.'''
+
+[[topic]]
+title = "Types and description"
+
+[[topic.rule]]
+id = "types-list"
+tags = ["code", "game", "data"]
+text = '''Types lists every setup whose `list_in_staging` is true by its `name`, in alphabetical order of the names: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe and Ukraine in AA; Barrens, Frozen Reaches and Midlands in Kohan II. (AA's `mg_rmc_*` setups, for World War II, aren't listed.) It opens on the setup the lobby is set to when that is one of them (which can carry over from an earlier run: [multiplayer](multiplayer.toml#lobby-starts-with-last-launch)), else on the first listed.'''
+
+[[topic.rule]]
+id = "type-chosen"
+tags = ["code", "game"]
+text = '''Choosing a type, the first one included, fills the rest of the dialog from that setup's [remembered settings](random-maps.toml#settings-remembered) and the [remembered world rules](match-start.toml#random-map-rules). Clicking the type already chosen does it again, so it undoes every change made in the dialog.'''
+
+[[topic.rule]]
+id = "types-look"
+tags = ["code", "game", "data"]
+text = '''The list looks as the [Load dialog's](file-dialogs.toml#list-look) does, but starts 2 in and 6 down in AA's frame, its names 12 in, and 8 rows fit, so AA's types just fill it; in Kohan II it starts 19 in and 15 down, its names 29 in, and 10 rows fit. It [scrolls](interface.toml#list-box-rows) as any list does with more.'''
+
+[[topic.rule]]
+id = "description-pane"
+tags = ["code", "game", "data"]
+text = '''
+The description, a line each:
+- the setup's name;
+- "Size", then "320x320", the size chosen;
+- "Sides" (Kohan II: "Kingdoms"), then "2-4 Recommended", the numbers the setup gives for that size, or a single number when the two are equal;
+- in Kohan II, "Heroes", then the number the [Heroes dropdown](#heroes-dropdown) shows, changing as it does;
+- any world rule the setup's `[Rules]` sets to other than its `default`, as in the [Scenario Map dialog](scenario-map-dialog.toml#description-rules); no shipped type has one;
+- each playable side, its gem in its colour, a space and its name;
+- a blank line;
+- the setup's `description`.
+
+Unlike the Scenario Map dialog's, it has no blank line before the sides.
+'''
+
+[[topic.rule]]
+id = "description-pane-look"
+tags = ["code", "game", "data"]
+text = '''It's written as the [Scenario Map dialog's](scenario-map-dialog.toml#description-look), values 115 from the text's left included, but starts 14 in from the frame's left and 9 down, and wraps at 390 wide in AA and 315 in Kohan II. The scroll bar shows once the text is taller than 327 in AA, 220 in Kohan II.'''
+
+[[topic]]
+title = "Size, terrain and objects"
+
+[[topic.rule]]
+id = "size-dropdown"
+tags = ["code", "game", "data"]
+text = '''Map Size lists the setup's [sizes](random-maps.toml#map-sizes-and-scaling), written "320 x 320", and opens on the remembered size if the setup offers it, else the first listed. Both games' types have six, 320 to 640 in AA and 384 to 704 in Kohan II, and the list shows up to eight. They're in order as text, so a "1024 x 1024" would come before "320 x 320". Changing the size keeps the terrain sliders, heroes and world rules as they are.'''
+
+[[topic.rule]]
+id = "terrain-sliders"
+tags = ["code", "game", "data"]
+text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name and spanning its `range`. Each opens at its remembered value. The step is 0.1 when the range spans 1 or less, else 1. None shows its value. Kohan II's have a "-" at the left end and a "+" at the right; AA's have nothing.'''
+
+[[topic.rule]]
+id = "slider-rows"
+tags = ["code", "game", "data"]
+text = '''
+Each slider has a row 25 tall, the first starting 9 below the frame's top, with the name and the [slider](interface.toml#slider-drawing) both at the row's top. From the frame's left:
+
+| | AA | Kohan II |
+|---|---|---|
+| Name, white, `medium` font | 14 | 14 |
+| Track | 229 to 350 | 229 to 363 |
+| Grip | 16 by 16 | 19 by 20 |
+| "-" ends at, "+" starts at | | 224, 368 |
+
+The track is as tall as the grip; "-" and "+" are in the `tiny` font, 3 below the row's top. The grip is `GripUnpressed.png` (`UI/<resolution>/Default/SliderBar/`), and `GripPressed.png` while held, in both games. The rows [scroll](interface.toml#scroll-bars-and-sliders) once they're taller than 246 in AA's terrain frame (ten rows), 199 in Kohan II's (eight) and 220 in its objects frame (nine), which none of the shipped types' are.
+'''
+
+[[topic.rule]]
+id = "slider-locked"
+tags = ["code", "game", "data"]
+text = '''A `locked` slider can't be moved, and only its grip looks different: it's `GripLocked.png` (`UI/<resolution>/Default/SliderBar/`), which AA doesn't have, so there it's the picture for a missing texture, a square of red, green, blue and white quarters. No shipped type locks one.'''
+
+[[topic.rule]]
+id = "object-sliders"
+tags = ["code", "game", "data"]
+text = '''
+Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's [scale](random-maps.toml#map-sizes-and-scaling) for the chosen size. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position.
+
+Every Kohan II type shows five: Independents, Artifacts, Lairs, Techs and Resources. They're in the objects' frame, in [rows like the terrain's](#slider-rows) but with no "-" or "+". Instead each shows its scaled value rounded to a whole number ("3"), in the `tiny` font, 374 from the frame's left and 3 below the row's top, over a slot (`UI/Default/SliderBar/valueslot.png`) from 367 to 398, 2 to 17 down.
+
+AA's types show none. If one did, its sliders would be in a frame of no size and so not be seen.
+'''
+
+[[topic.rule]]
+id = "heroes-dropdown"
+tags = ["code", "game", "data"]
+text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set, starting on the [remembered or default](random-maps.toml#settings-remembered) hero count (4 the first time in Kohan II's types, which run from 0 to 9). It's the last row of the objects' frame, below the sliders: its label is placed like theirs, and the dropdown is 77 by 20, starting at 229 like their tracks. Its list shows seven rows in Kohan II, so it has a scroll bar. Ok makes the number chosen the hero count. With the dropdown hidden, as in all of AA's types, Ok makes it 0 whatever the minimum.'''
+
+[[topic]]
+title = "The world rules"
+
+[[topic.rule]]
+id = "world-rules-panel"
+tags = ["code", "game", "data"]
+text = '''
+The rules offered are the [Scenario Map dialog's](scenario-map-dialog.toml#rules-places), in the same order, less those the setup fixes with `show_ui = false`, which is Difficulty in every shipped type. AA has one to a line: City Control %, Fog of War, Money, Starting Experience, Time of Day. Kohan II goes left, then right: Map Control % and Fog of War, then Gold on the left of the second row.
+
+Rows are 30 apart, the first starting 9 below the frame's top. From the frame's left:
+
+| | AA | Kohan II left | Kohan II right |
+|---|---|---|---|
+| Name | 14 | 14 | 392 |
+| Dropdown or number box | 229 | 190 | 568 |
+| Slider's track | 229 to 326 | 186 to 268 | 564 to 646 |
+| Slider's value | 331 | 275 | 653 |
+'''
+
+[[topic.rule]]
+id = "world-rules-look"
+tags = ["code", "game", "data"]
+text = '''The controls look and work as the [Scenario Map dialog's](scenario-map-dialog.toml#the-world-rules-controls), in the same sizes and fonts, but for the places above and the slider's track, 97 long in AA and 82 in Kohan II. Kohan II's value is in the same slot, 82 from the track's left. The number boxes take [five digits](scenario-map-dialog.toml#rules-typing) in both games.'''
+
+[[topic]]
+title = "Ok, Cancel and tooltips"
+
+[[topic.rule]]
+id = "ok-and-cancel"
+tags = ["code", "game", "data"]
+text = '''The buttons read "Ok" and "Cancel" and look like the [Load dialog's](file-dialogs.toml#buttons). Ok, Enter (in a number box, or with a dropdown's list open, too) and a double-click on a type all make the lobby's map a random one with [the settings shown](random-maps.toml#slider-values-on-ok) and close the dialog; the double-click [chooses its type](#type-chosen) first, so it takes the remembered settings. Cancel and Escape close the dialog and change nothing, but with a dropdown's list open Escape closes only the list.'''
+
+[[topic.rule]]
+id = "nothing-greyed"
+tags = ["code"]
+text = '''Nothing in the dialog is ever greyed but a [locked slider](#slider-locked).'''
+
+[[topic.rule]]
+id = "tooltips"
+tags = ["code", "game"]
+checked = ["aa"]
+text = '''Only the world rules have tooltips, [their descriptions](scenario-map-dialog.toml#rules-tooltip): the sliders, Map Size and Heroes have none.'''
+
+[[open]]
+q = '''How the dialog looks in Kohan II as it runs. Its places and behaviour here come from its data and program, and its sliders and Heroes from putting their layout into AA; the dialog itself hasn't been seen on the screen.'''
+by = "analysis"
+asked = 2026-12-31

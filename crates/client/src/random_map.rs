@@ -1,24 +1,34 @@
 //! The lobby's Random Map dialog: the random map types, the size and
 //! sliders of the one picked, what it makes, and the world rules to play it
-//! under, settled and taken back to the lobby on OK.
+//! under, settled and taken back to the lobby on OK. It's described here,
+//! and drawn by [`modern`] or [`original`].
 
 use std::collections::BTreeMap;
 
-use bevy::ecs::system::If;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
-use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
+use bevy::ui_widgets::{Activate, ValueChange};
 use data::{Id, Name, RandomMapSetup};
 use map::{Brief, RandomMap, Sliders, group_scale, slider_step};
 
+use crate::components::{Control, ControlOf, Level};
+use crate::confirm::Answer;
+use crate::drawn::{self, Drawn};
+use crate::hud::Hud;
 use crate::lan::Staged;
 use crate::lobby::{self, Lobby};
 use crate::rules::{self, RuleChoices, WorldRules};
-use crate::ui::{
-    self, Chosen, Dropdown, Font, Ink, SpawnButton, Surface, called, label, layer, panel, slug,
-    switch, text,
-};
+use crate::saves::{PlayerLine, Shown};
+use crate::ui::{self, Chosen, layer, slug};
 use crate::{Data, Screen, Side, confirm};
+
+mod modern;
+mod original;
+
+const OK: &str = "random.ok";
+const CANCEL: &str = "random.cancel";
+const SIZE: &str = "random.size";
 
 /// What the dialog's words are, as the game has them.
 #[derive(Resource)]
@@ -30,6 +40,7 @@ pub struct Words {
     world_rules: String,
     map_size: String,
     size: String,
+    sides: String,
     recommended: String,
 }
 
@@ -47,6 +58,7 @@ impl Words {
                 "Map Size",
             ),
             size: said("staging_map_preview_map_size", "Size"),
+            sides: said("staging_map_preview_num_kingdoms_format_string", "Sides"),
             recommended: said("staging_map_preview_recommended", "%s Recommended"),
         }
     }
@@ -77,9 +89,13 @@ impl Setups {
         self.0.iter().find(|s| s.id == *id)
     }
 
-    /// Those the dialog lists.
-    fn listed(&self) -> impl Iterator<Item = &RandomMapSetup> {
-        self.0.iter().filter(|s| s.listed)
+    /// Those the dialog lists, by name ([random-map-dialog#types-list]).
+    ///
+    /// [random-map-dialog#types-list]: ../../../docs/spec/random-map-dialog.toml
+    fn listed(&self) -> Vec<&RandomMapSetup> {
+        let mut listed: Vec<_> = self.0.iter().filter(|s| s.listed).collect();
+        listed.sort_by_cached_key(|s| s.name.to_lowercase());
+        listed
     }
 
     /// The sides the size of `random` is recommended for.
@@ -146,47 +162,94 @@ impl Remembered {
     }
 }
 
-/// The dialog while it's up, with what it has picked so far. Escape takes
-/// it down as it does a question.
+/// The dialog while it's up, with what it has picked so far.
 #[derive(Component)]
 pub(crate) struct Rolling {
     setup: Id,
     sliders: Sliders,
     /// Whether the list of sizes is open.
     sizes_open: bool,
+    /// Counts each time a type's settings are taken up, for the sliders to
+    /// be described afresh only then, so as not to take one from under the
+    /// person using it.
+    started: u32,
+    /// The last type clicked, for a second click soon after to accept it.
+    clicked: ui::LastClick<Id>,
 }
 
-/// A type in the dialog's list, by its setup's id.
+/// The type picked and its size in whole metres, which what's said of it
+/// goes by.
+type Picked = (Id, [u32; 2]);
+
+impl Rolling {
+    fn picked(&self) -> Picked {
+        (self.setup.clone(), self.sliders.size.map(|v| v as u32))
+    }
+
+    /// Describes the type picked, at the size chosen
+    /// ([random-map-dialog#description-pane]).
+    ///
+    /// [random-map-dialog#description-pane]: ../../../docs/spec/random-map-dialog.toml
+    fn shown(&self, game: &data::GameData, setups: &Setups, words: &Words) -> Option<Shown> {
+        let setup = setups.find(&self.setup)?;
+        let size = self.sliders.size;
+        let [w, h] = size.map(|v| v as u32);
+        let mut lines = vec![(words.size.clone(), format!("{w}x{h}"))];
+        let sized = setup.sizes.iter().find(|z| [z.width, z.height] == size);
+        if let Some(sized) = sized {
+            lines.push((words.sides.clone(), words.recommended(sized.recommended)));
+        }
+        lines.extend(game.setup_rules_shown(setup));
+        let brief = Brief::random(game, &setup.id).ok();
+        let players = (brief.iter().flat_map(|b| b.sides()))
+            .filter(|player| player.playable)
+            .map(|player| PlayerLine {
+                rgb: player.rgb,
+                spaced: true,
+                name: player.name.clone(),
+            })
+            .collect();
+        Some(Shown {
+            title: setup.name.clone(),
+            lines,
+            players,
+            story: setup.description.clone(),
+        })
+    }
+}
+
+/// On a control, the type it picks, by its setup's id.
 #[derive(Component)]
 struct TypePick(Id);
 
-/// Opens and closes the list of sizes.
-#[derive(Component)]
-struct SizeOpener;
-
-/// A size in its list, in metres.
+/// On a control, the size it picks, in metres.
 #[derive(Component)]
 struct SizePick([f32; 2]);
 
-/// A terrain entry's slider, by its place in the setup.
+/// On the control that opens the list of sizes.
 #[derive(Component)]
-struct TerrainSlider(usize);
+struct SizeOpener;
 
-/// A group's slider, by the group as the setup writes it.
+/// On the control that accepts what's picked.
 #[derive(Component)]
-struct GroupSlider(Name);
+struct Accepts;
 
-/// Where the size is chosen.
-#[derive(Component)]
-struct SizeCell;
+/// On a control, what of the type picked it slides.
+#[derive(Component, Clone, PartialEq, Debug)]
+enum Slides {
+    /// A terrain entry, by its place in the setup.
+    Terrain(usize),
+    /// A group, as the setup writes it.
+    Group(Name),
+}
 
-/// Where the sliders are.
-#[derive(Component)]
-struct SliderList;
+/// On what's drawn of the list of sizes or opens it, for a press anywhere
+/// else to close it.
+#[derive(Component, Clone)]
+struct InSizes;
 
-/// Where the picked type is described.
-#[derive(Component)]
-struct Details;
+/// The dialog, until it's drawn.
+type Undrawn = (With<Rolling>, Without<Drawn>);
 
 pub struct RandomMapPlugin;
 
@@ -194,10 +257,33 @@ impl Plugin for RandomMapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Remembered>()
             .add_systems(OnEnter(Screen::Lobby), read_setups)
-            .add_observer(slide)
+            .add_systems(
+                PreUpdate,
+                escape_sizes
+                    .after(bevy::input::InputSystems)
+                    .before(confirm::Answers),
+            )
             .add_systems(
                 Update,
-                (show_details, show_size, show_sliders, mark_picked)
+                (
+                    (close_sizes, offer_sliders, offer_sizes, tell).chain(),
+                    drawn::redraw::<Rolling>.run_if(resource_changed::<Hud>),
+                    (modern::draw, modern::details, modern::size, modern::sliders)
+                        .chain()
+                        .run_if(resource_exists_and_equals(Hud::Modern)),
+                    (
+                        original::draw,
+                        original::details,
+                        original::sliders,
+                        original::sizes,
+                    )
+                        .chain()
+                        .run_if(resource_exists_and_equals(Hud::Original)),
+                )
+                    .chain()
+                    .after(rules::Describe)
+                    .before(rules::Draw)
+                    .in_set(lobby::Draw)
                     .run_if(in_state(Screen::Lobby)),
             );
     }
@@ -227,14 +313,13 @@ pub(crate) fn open(
     lobby: Option<Res<Lobby>>,
     setups: Res<Setups>,
     remembered: Res<Remembered>,
-    words: Res<Words>,
-    confirm_words: Res<confirm::Words>,
+    words: Res<confirm::Words>,
 ) {
     let playing = (lobby.as_ref())
         .and_then(|l| l.random())
         .and_then(|r| setups.find(&r.setup))
         .filter(|s| s.listed);
-    let Some(setup) = playing.or_else(|| setups.listed().next()) else {
+    let Some(setup) = playing.or_else(|| setups.listed().first().copied()) else {
         warn!("there are no random map types to offer");
         return;
     };
@@ -246,189 +331,54 @@ pub(crate) fn open(
             confirm::Question,
             DespawnOnExit(Screen::Lobby),
             ui::scrim(layer::DIALOG),
-            Rolling {
-                setup: setup.id.clone(),
-                sliders: remembered.offered(setup),
-                sizes_open: false,
-            },
             choices,
         ))
         .id();
-    let dialog = commands
-        .spawn((
-            ChildOf(root),
-            panel(
-                Surface::Panel,
-                Node {
-                    width: px(960),
-                    max_width: percent(95),
-                    height: percent(90),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(24)),
-                    row_gap: px(16),
-                    border: UiRect::all(px(1)),
-                    ..default()
-                },
-            ),
-            ui::Edge::Card,
-        ))
-        .id();
-    let columns = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                flex_grow: 1.0,
-                min_height: px(0),
-                column_gap: px(24),
-                ..default()
-            },
-        ))
-        .id();
-    let column = |commands: &mut Commands| {
-        let node = Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            flex_direction: FlexDirection::Column,
-            min_height: px(0),
-            row_gap: px(6),
-            ..default()
-        };
-        commands.spawn((ChildOf(columns), node)).id()
-    };
-    let heading = |commands: &mut Commands, parent: Entity, words: &str| {
-        let words = label(words.to_string(), Font::Body, Ink::Muted);
-        commands.spawn((ChildOf(parent), words));
-    };
-    // As the game lays it out: the types over the description on the
-    // left, the size, terrain and world rules on the right.
-    let left = column(&mut commands);
-    heading(&mut commands, left, &words.types);
-    let list = commands
-        .spawn((
-            ChildOf(left),
-            ScrollArea,
-            pane(Node {
-                // Tall enough for AA's types, as the game's list is.
-                flex_shrink: 0.0,
-                max_height: percent(45),
-                overflow: Overflow::scroll_y(),
-                row_gap: px(2),
-                ..default()
-            }),
-        ))
-        .id();
-    for setup in setups.listed() {
-        // Close set, as the game's list is.
-        let row = Node {
-            justify_content: JustifyContent::Start,
-            padding: UiRect::axes(px(12), px(2)),
-            ..ui::padded()
-        };
-        commands
-            .spawn((
-                ChildOf(list),
-                switch(row),
-                children![text(setup.name.clone(), Font::Body)],
-                called(format!("random.type.{}", slug(setup.id.as_str()))),
-                TypePick(setup.id.clone()),
-            ))
-            .observe(pick_type);
+    for listed in setups.listed() {
+        let id = format!("random.type.{}", slug(listed.id.as_str()));
+        let control = (Control::new(id, listed.name.clone()), ControlOf(root));
+        let chosen = Chosen(listed.id == setup.id);
+        (commands.spawn((control, chosen, TypePick(listed.id.clone())))).observe(pick_type);
     }
-    heading(&mut commands, left, &words.description);
-    commands.spawn((
-        ChildOf(left),
-        Details,
-        ScrollArea,
-        pane(Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            min_height: px(0),
-            overflow: Overflow::scroll_y(),
-            row_gap: px(4),
-            ..default()
-        }),
-    ));
-    let right = column(&mut commands);
-    commands.spawn((
-        ChildOf(right),
-        Node {
-            column_gap: px(16),
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        // Its list opens over the sliders.
-        GlobalZIndex(layer::DIALOG + 2),
-        children![
-            (
-                label(words.map_size.clone(), Font::Body, Ink::Muted),
-                Node {
-                    width: px(120),
-                    ..default()
-                },
-            ),
-            (SizeCell, Node::default()),
-        ],
-    ));
-    heading(&mut commands, right, &words.terrain);
-    commands.spawn((
-        ChildOf(right),
-        SliderList,
-        ScrollArea,
-        pane(Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            min_height: px(0),
-            overflow: Overflow::scroll_y(),
-            row_gap: px(8),
-            ..default()
-        }),
-    ));
-    heading(&mut commands, right, &words.world_rules);
-    commands.spawn((
-        ChildOf(right),
-        rules::modern::panel(
-            1,
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(12)),
-                row_gap: px(8),
-                ..default()
-            },
-        ),
-    ));
-    let buttons = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                justify_content: JustifyContent::End,
-                column_gap: px(16),
-                ..default()
-            },
-        ))
-        .id();
-    let ok = confirm_words.ok.clone();
-    commands.spawn_button(buttons, ok, Font::Large, "random.ok", confirm);
-    let cancel = confirm_words.cancel();
-    commands.spawn_button(buttons, cancel, Font::Large, "random.cancel", close);
+    let sliders = remembered.offered(setup);
+    let size = (
+        Control::new(SIZE, size_words(sliders.size)),
+        ControlOf(root),
+    );
+    commands.spawn((size, SizeOpener)).observe(open_sizes);
+    let answer = |id: &str, words: String| (Control::new(id, words), ControlOf(root));
+    let accepts = Answer {
+        accepts: true,
+        ..default()
+    };
+    (commands.spawn((answer(OK, words.ok.clone()), accepts, Accepts))).observe(confirm);
+    let cancels = Answer {
+        cancels: true,
+        ..default()
+    };
+    (commands.spawn((answer(CANCEL, words.cancel()), cancels))).observe(close);
+    commands.entity(root).insert(Rolling {
+        setup: setup.id.clone(),
+        sliders,
+        sizes_open: false,
+        started: 0,
+        clicked: default(),
+    });
 }
 
-/// One of the dialog's framed panes, laid out down it.
-fn pane(node: Node) -> impl Bundle {
-    panel(
-        Surface::Panel,
-        Node {
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(12)),
-            ..node
-        },
-    )
-}
-
+/// Picks the type clicked, the one already picked included, taking up its
+/// settings afresh, and accepts it on a second click soon after
+/// ([random-map-dialog#type-chosen]).
+///
+/// [random-map-dialog#type-chosen]: ../../../docs/spec/random-map-dialog.toml
 fn pick_type(
     activate: On<Activate>,
+    mut commands: Commands,
     picks: Query<&TypePick>,
     mut rolling: Single<(&mut Rolling, &mut RuleChoices)>,
+    accepts: Single<Entity, With<Accepts>>,
     (data, setups, remembered): (Res<Data>, Res<Setups>, Res<Remembered>),
+    time: Res<Time<Real>>,
 ) {
     let Ok(TypePick(id)) = picks.get(activate.entity) else {
         return;
@@ -437,15 +387,16 @@ fn pick_type(
         return;
     };
     let (rolling, choices) = &mut *rolling;
-    if rolling.setup == *id {
-        return;
-    }
     rolling.setup = id.clone();
     rolling.sliders = remembered.offered(setup);
     rolling.sizes_open = false;
+    rolling.started += 1;
     // The rules start again from what this type sets.
     let (values, fixed) = setup_rules(&data, id);
     choices.start(values, fixed);
+    if rolling.clicked.again(id.clone(), time.elapsed()) {
+        commands.trigger(Activate { entity: *accepts });
+    }
 }
 
 fn open_sizes(_: On<Activate>, mut rolling: Single<&mut Rolling>) {
@@ -483,38 +434,185 @@ fn share([low, high]: [f32; 2], value: f32) -> f32 {
 /// Sets the value a terrain or group slider's moved to, in its steps.
 fn slide(
     change: On<ValueChange<f32>>,
-    mut commands: Commands,
-    sliders: Query<(Option<&TerrainSlider>, Option<&GroupSlider>)>,
-    // Before any lobby there's no slider of its, nor setups.
-    If(setups): If<Res<Setups>>,
+    sliders: Query<&Slides>,
+    setups: Res<Setups>,
     mut rolling: Single<&mut Rolling>,
 ) {
-    let Ok((terrain, group)) = sliders.get(change.source) else {
+    let (Ok(slides), Some(setup)) = (sliders.get(change.source), setups.find(&rolling.setup))
+    else {
         return;
     };
+    match slides {
+        &Slides::Terrain(i) => {
+            if let Some(brush) = setup.brushes.get(i) {
+                rolling.sliders.terrain[i] = slid(brush.range, 1.0, false, change.value);
+            }
+        }
+        Slides::Group(id) => {
+            if let Some(g) = setup.groups.iter().find(|g| g.setting == *id) {
+                let scale = group_scale(setup, g.area_factor, rolling.sliders.size[0]);
+                let value = slid(g.range, scale, true, change.value);
+                rolling.sliders.groups.insert(id.clone(), value);
+            }
+        }
+    }
+}
+
+/// Where a slider is with the settings at `sliders`: a group's says how many
+/// that places, and a terrain's nothing
+/// ([random-map-dialog#object-sliders]).
+///
+/// [random-map-dialog#object-sliders]: ../../../docs/spec/random-map-dialog.toml
+fn level(slides: &Slides, setup: &RandomMapSetup, sliders: &Sliders) -> Level {
+    let mut words = String::new();
+    let (range, value) = match slides {
+        &Slides::Terrain(i) => (
+            setup.brushes.get(i).map(|b| b.range),
+            sliders.terrain.get(i),
+        ),
+        Slides::Group(id) => {
+            let group = setup.groups.iter().find(|g| g.setting == *id);
+            if let (Some(g), Some(value)) = (group, sliders.groups.get(id)) {
+                let scale = group_scale(setup, g.area_factor, sliders.size[0]);
+                words = (value * scale).round().to_string();
+            }
+            (group.map(|g| g.range), sliders.groups.get(id))
+        }
+    };
+    let share = match (range, value) {
+        (Some(range), Some(&value)) => share(range, value),
+        _ => 0.0,
+    };
+    Level { share, words }
+}
+
+/// Describes a slider for each terrain entry and group the type offers, in
+/// place of the last type's.
+fn offer_sliders(
+    mut commands: Commands,
+    rolling: Single<(Entity, &Rolling), Changed<Rolling>>,
+    last: Query<Entity, With<Slides>>,
+    (data, setups): (Res<Data>, Res<Setups>),
+    mut offered: Local<Option<(Entity, u32)>>,
+) {
+    let (dialog, rolling) = *rolling;
+    let now = Some((dialog, rolling.started));
+    if *offered == now {
+        return;
+    }
+    *offered = now;
+    for slider in &last {
+        commands.entity(slider).despawn();
+    }
     let Some(setup) = setups.find(&rolling.setup) else {
         return;
     };
-    let width = rolling.sliders.size[0];
-    let range = if let Some(&TerrainSlider(i)) = terrain {
-        let Some(brush) = setup.brushes.get(i) else {
-            return;
-        };
-        let value = slid(brush.range, 1.0, false, change.value);
-        rolling.sliders.terrain[i] = value;
-        share(brush.range, value)
-    } else if let Some(GroupSlider(id)) = group {
-        let Some(g) = setup.groups.iter().find(|g| g.setting == *id) else {
-            return;
-        };
-        let scale = group_scale(setup, g.area_factor, width);
-        let value = slid(g.range, scale, true, change.value);
-        rolling.sliders.groups.insert(id.clone(), value);
-        share(g.range, value)
-    } else {
+    let mut offer = |id: String, name: String, slides: Slides, locked: bool| {
+        let level = level(&slides, setup, &rolling.sliders);
+        let control = (Control::new(id, name), ControlOf(dialog), slides, level);
+        let mut control = commands.spawn(control);
+        control.observe(slide);
+        if locked {
+            control.insert(InteractionDisabled);
+        }
+    };
+    let terrains = data.0.painted_terrains();
+    // Numbered as they're shown, from 1.
+    let shown = setup.brushes.iter().enumerate().filter(|(_, b)| b.shown);
+    for (n, (i, brush)) in shown.enumerate() {
+        let name = (terrains.get(&brush.terrain))
+            .map_or_else(|| brush.terrain.to_string(), |t| t.name.clone());
+        let id = format!("random.terrain.{}", n + 1);
+        offer(id, name, Slides::Terrain(i), brush.locked);
+    }
+    // Doodad groups, then actor groups, each once.
+    let mut groups: Vec<_> = setup.groups.iter().filter(|g| g.shown).collect();
+    groups.sort_by_key(|g| g.actor);
+    groups.dedup_by(|a, b| a.setting == b.setting);
+    for g in groups {
+        let id = format!("random.group.{}", slug(g.setting.as_str()));
+        let slides = Slides::Group(g.setting.clone());
+        offer(id, g.name.clone(), slides, g.locked);
+    }
+}
+
+/// Describes the sizes the type can be, in order as text, while their list's
+/// open ([random-map-dialog#size-dropdown]).
+///
+/// [random-map-dialog#size-dropdown]: ../../../docs/spec/random-map-dialog.toml
+fn offer_sizes(
+    mut commands: Commands,
+    rolling: Single<(Entity, &Rolling), Changed<Rolling>>,
+    last: Query<Entity, With<SizePick>>,
+    setups: Res<Setups>,
+) {
+    for size in &last {
+        commands.entity(size).despawn();
+    }
+    let (dialog, rolling) = *rolling;
+    let setup = setups.find(&rolling.setup).filter(|_| rolling.sizes_open);
+    let sizes = setup.iter().flat_map(|s| &s.sizes);
+    let mut sizes: Vec<_> = sizes.map(|z| [z.width, z.height]).collect();
+    sizes.sort_by_cached_key(|&size| size_words(size));
+    for size in sizes {
+        let [w, h] = size.map(|v| v as u32);
+        let id = format!("{SIZE}.{w}x{h}");
+        let control = (Control::new(id, size_words(size)), ControlOf(dialog));
+        let chosen = Chosen(rolling.sliders.size == size);
+        (commands.spawn((control, chosen, SizePick(size)))).observe(pick_size);
+    }
+}
+
+/// Keeps each control as what's chosen has it.
+fn tell(
+    rolling: Single<&Rolling, Changed<Rolling>>,
+    setups: Res<Setups>,
+    mut types: Query<(&TypePick, &mut Chosen)>,
+    mut size: Query<&mut Control, With<SizeOpener>>,
+    mut sliders: Query<(&Slides, &mut Level)>,
+) {
+    for (pick, mut chosen) in &mut types {
+        chosen.set_if_neq(Chosen(pick.0 == rolling.setup));
+    }
+    let words = size_words(rolling.sliders.size);
+    for mut control in &mut size {
+        if control.words != words {
+            control.words.clone_from(&words);
+        }
+    }
+    let Some(setup) = setups.find(&rolling.setup) else {
         return;
     };
-    commands.entity(change.source).insert(SliderValue(range));
+    for (slides, mut at) in &mut sliders {
+        at.set_if_neq(level(slides, setup, &rolling.sliders));
+    }
+}
+
+/// Closes the list of sizes on the cancel key, which then does nothing else
+/// ([random-map-dialog#ok-and-cancel]).
+///
+/// [random-map-dialog#ok-and-cancel]: ../../../docs/spec/random-map-dialog.toml
+fn escape_sizes(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    chords: Res<confirm::Keys>,
+    mut rolling: Single<&mut Rolling>,
+) {
+    if rolling.sizes_open && confirm::take_cancel(&mut keys, &chords) {
+        rolling.sizes_open = false;
+    }
+}
+
+/// Closes the list of sizes on a press anywhere but on it or on what opens
+/// it.
+fn close_sizes(
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    mut rolling: Single<&mut Rolling>,
+    list: Query<&Hovered, With<InSizes>>,
+) {
+    let pressed = mouse.is_some_and(|m| m.just_pressed(MouseButton::Left));
+    if pressed && rolling.sizes_open && !list.iter().any(|h| h.get()) {
+        rolling.sizes_open = false;
+    }
 }
 
 /// Settles what's chosen, keeps it for next time, and takes it back to the
@@ -552,205 +650,6 @@ fn close(_: On<Activate>, mut commands: Commands, rolling: Single<Entity, With<R
 /// The size as "W x H", in whole metres.
 fn size_words([w, h]: [f32; 2]) -> String {
     format!("{} x {}", w as u32, h as u32)
-}
-
-/// Shows the size chosen, with its list while that's open.
-fn show_size(
-    mut commands: Commands,
-    rolling: Single<&Rolling, Changed<Rolling>>,
-    cell: Single<Entity, With<SizeCell>>,
-    setups: Res<Setups>,
-) {
-    let Some(setup) = setups.find(&rolling.setup) else {
-        return;
-    };
-    commands.entity(*cell).despawn_children();
-    let sizes = setup.sizes.iter().map(|z| {
-        let size = [z.width, z.height];
-        let key = format!("{}x{}", z.width as u32, z.height as u32);
-        (key, SizePick(size), size_words(size))
-    });
-    let list = Dropdown {
-        id: "random.size".into(),
-        row: *cell,
-        width: px(160),
-        label: size_words(rolling.sliders.size).into(),
-        open: rolling.sizes_open,
-    };
-    list.spawn(&mut commands, SizeOpener, open_sizes, sizes, pick_size);
-}
-
-/// Lays out a slider for each terrain entry and group the type offers, at
-/// what's chosen. Laid out afresh only once the type or size changes, so
-/// as not to take a slider from under the person using it.
-fn show_sliders(
-    mut commands: Commands,
-    rolling: Single<(Entity, &Rolling), Changed<Rolling>>,
-    list: Single<Entity, With<SliderList>>,
-    (data, setups): (Res<Data>, Res<Setups>),
-    mut shown: Local<Option<(Entity, Id, [u32; 2])>>,
-) {
-    let (dialog, rolling) = *rolling;
-    let size = rolling.sliders.size.map(|v| v as u32);
-    let now = Some((dialog, rolling.setup.clone(), size));
-    if *shown == now {
-        return;
-    }
-    *shown = now;
-    let Some(setup) = setups.find(&rolling.setup) else {
-        return;
-    };
-    let list = *list;
-    commands.entity(list).despawn_children();
-    let terrains = data.0.painted_terrains();
-    let row = |commands: &mut Commands, name: String, locked: bool, slider: Entity| {
-        let ink = if locked { Ink::Muted } else { Ink::Body };
-        let row = Node {
-            column_gap: px(16),
-            align_items: AlignItems::Center,
-            ..default()
-        };
-        let name = (
-            label(name, Font::Body, ink),
-            Node {
-                width: px(180),
-                ..default()
-            },
-        );
-        commands
-            .spawn((ChildOf(list), row, children![name]))
-            .add_child(slider);
-    };
-    let slider = |commands: &mut Commands, at: f32, locked: bool, id: String| {
-        let node = Node {
-            flex_grow: 1.0,
-            ..default()
-        };
-        let mut slider = commands.spawn((ui::slider(node, at), called(id)));
-        if locked {
-            slider.insert(InteractionDisabled);
-        }
-        slider.id()
-    };
-    // Numbered as they're shown, from 1.
-    let shown = setup.brushes.iter().enumerate().filter(|(_, b)| b.shown);
-    for (n, (i, brush)) in shown.enumerate() {
-        let name = (terrains.get(&brush.terrain))
-            .map_or_else(|| brush.terrain.to_string(), |t| t.name.clone());
-        let value = rolling.sliders.terrain.get(i).copied().unwrap_or_default();
-        let id = format!("random.terrain.{}", n + 1);
-        let at = slider(&mut commands, share(brush.range, value), brush.locked, id);
-        commands.entity(at).insert(TerrainSlider(i));
-        row(&mut commands, name, brush.locked, at);
-    }
-    // Doodad groups, then actor groups, each once.
-    let mut groups: Vec<_> = setup.groups.iter().filter(|g| g.shown).collect();
-    groups.sort_by_key(|g| g.actor);
-    groups.dedup_by(|a, b| a.setting == b.setting);
-    for g in groups {
-        let value = (rolling.sliders.groups.get(&g.setting))
-            .copied()
-            .unwrap_or_default();
-        let id = format!("random.group.{}", slug(g.setting.as_str()));
-        let at = slider(&mut commands, share(g.range, value), g.locked, id);
-        commands.entity(at).insert(GroupSlider(g.setting.clone()));
-        row(&mut commands, g.name.clone(), g.locked, at);
-    }
-}
-
-/// Describes the type picked, at the size chosen, as the game does: its
-/// name, size, the sides it's recommended for and has, and its story.
-fn show_details(
-    mut commands: Commands,
-    rolling: Single<(Entity, &Rolling), Changed<Rolling>>,
-    details: Single<Entity, With<Details>>,
-    (data, setups, words): (Res<Data>, Res<Setups>, Res<Words>),
-    gem: Res<ui::Gem>,
-    mut shown: Local<Option<(Entity, Id, [u32; 2])>>,
-) {
-    let (dialog, rolling) = *rolling;
-    let size = rolling.sliders.size;
-    let now = Some((dialog, rolling.setup.clone(), size.map(|v| v as u32)));
-    if *shown == now {
-        return;
-    }
-    *shown = now;
-    let details = *details;
-    commands.entity(details).despawn_children();
-    let Some(setup) = setups.find(&rolling.setup) else {
-        return;
-    };
-    let row = |commands: &mut Commands, name: &str, value: String| {
-        commands.spawn((
-            ChildOf(details),
-            Node {
-                column_gap: px(16),
-                ..default()
-            },
-            children![
-                (
-                    label(name.to_string(), Font::Body, Ink::Muted),
-                    Node {
-                        width: px(160),
-                        ..default()
-                    },
-                ),
-                text(value, Font::Body),
-            ],
-        ));
-    };
-    commands.spawn((ChildOf(details), text(setup.name.clone(), Font::Large)));
-    let [w, h] = size.map(|v| v as u32);
-    row(&mut commands, &words.size, format!("{w}x{h}"));
-    let sized = setup.sizes.iter().find(|z| [z.width, z.height] == size);
-    if let Some(sized) = sized {
-        row(&mut commands, "Sides", words.recommended(sized.recommended));
-    }
-    let marks = commands
-        .spawn((
-            ChildOf(details),
-            Node {
-                flex_direction: FlexDirection::Column,
-                margin: UiRect::vertical(px(8)),
-                row_gap: px(2),
-                ..default()
-            },
-        ))
-        .id();
-    if let Ok(brief) = Brief::random(&data.0, &setup.id) {
-        for player in brief.sides().filter(|p| p.playable) {
-            commands.spawn((
-                ChildOf(marks),
-                Node {
-                    column_gap: px(8),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![
-                    lobby::side_mark(&gem, player.rgb),
-                    text(player.name.clone(), Font::Body)
-                ],
-            ));
-        }
-    }
-    if !setup.description.is_empty() {
-        commands.spawn((
-            ChildOf(details),
-            text(setup.description.clone(), Font::Body),
-        ));
-    }
-}
-
-fn mark_picked(
-    rolling: Option<Single<&Rolling, Changed<Rolling>>>,
-    mut types: Query<(&TypePick, &mut Chosen)>,
-) {
-    let Some(rolling) = rolling else {
-        return;
-    };
-    for (pick, mut chosen) in &mut types {
-        chosen.set_if_neq(Chosen(pick.0 == rolling.setup));
-    }
 }
 
 #[cfg(test)]
@@ -795,5 +694,142 @@ mod tests {
         let mut taken = Remembered::default();
         taken.take(&toml::from_str(&text).unwrap());
         assert_eq!(taken, remembered);
+    }
+
+    /// The dialog on a setup with one terrain slider, over `range`.
+    fn rolling(range: [f32; 2]) -> (RandomMapSetup, Rolling) {
+        let setup = RandomMapSetup {
+            id: "rmc_test".into(),
+            name: "Test".into(),
+            description: String::new(),
+            listed: true,
+            biome: None,
+            reference_size: 320.0,
+            sizes: Vec::new(),
+            suns: Vec::new(),
+            weathers: Vec::new(),
+            max_water: None,
+            max_mountain: None,
+            balanced: true,
+            team_distance: 0.0,
+            noise: Vec::new(),
+            rules: Vec::new(),
+            brushes: vec![data::TerrainBrush {
+                kind: data::BrushKind::Blob,
+                terrain: "grass".into(),
+                range,
+                shown: true,
+                locked: false,
+                override_same: false,
+                first_variation_only: false,
+                attach: Vec::new(),
+                attach_range: 0.0,
+                blob: data::BlobShape {
+                    size: [0.0; 2],
+                    consistency: 0.0,
+                    proximity: 0.0,
+                    fuzzy: 0.0,
+                    bias: None,
+                    bias_factor: 0.0,
+                    micro: None,
+                },
+                streak: data::StreakShape {
+                    count: [0; 2],
+                    length: [0.0; 2],
+                    width: [0.0; 2],
+                    angle: [0.0; 2],
+                },
+            }],
+            kingdoms: Vec::new(),
+            groups: Vec::new(),
+            teams: Vec::new(),
+            heroes: data::RandomMapHeroes {
+                min: 0,
+                max: 0,
+                shown: false,
+            },
+        };
+        let rolling = Rolling {
+            setup: setup.id.clone(),
+            sliders: Sliders::middle(&setup),
+            sizes_open: true,
+            started: 0,
+            clicked: default(),
+        };
+        (setup, rolling)
+    }
+
+    #[test]
+    fn a_slider_moved_goes_to_its_nearest_step() {
+        let (setup, rolling) = rolling([10.0, 20.0]);
+        let grass = Slides::Terrain(0);
+        assert_eq!(level(&grass, &setup, &rolling.sliders).share, 0.5);
+        let mut world = World::new();
+        let dialog = world.spawn(rolling).id();
+        let source = world.spawn(grass.clone()).observe(slide).id();
+        world.insert_resource(Setups(vec![setup.clone()]));
+        world.trigger(ValueChange {
+            source,
+            value: 0.77f32,
+            is_final: true,
+        });
+        world.flush();
+        let sliders = &world.get::<Rolling>(dialog).unwrap().sliders;
+        assert_eq!(sliders.terrain, [18.0]);
+        assert_eq!(level(&grass, &setup, sliders).share, 0.8);
+    }
+
+    #[test]
+    fn a_press_off_the_list_of_sizes_closes_it() {
+        let mut app = App::new();
+        app.add_systems(Update, close_sizes);
+        let mut mouse = ButtonInput::default();
+        mouse.press(MouseButton::Left);
+        app.insert_resource(mouse);
+        let world = app.world_mut();
+        let dialog = world.spawn(rolling([0.0, 1.0]).1).id();
+        let list = world.spawn((InSizes, Hovered(true))).id();
+        let open = |app: &App| app.world().get::<Rolling>(dialog).unwrap().sizes_open;
+        app.update();
+        assert!(open(&app));
+        app.world_mut().entity_mut(list).insert(Hovered(false));
+        app.update();
+        assert!(!open(&app));
+    }
+
+    #[test]
+    fn the_cancel_key_closes_the_list_of_sizes_and_nothing_else() {
+        let mut app = App::new();
+        app.init_resource::<confirm::Keys>()
+            .add_systems(Update, escape_sizes);
+        let world = app.world_mut();
+        let dialog = world.spawn(rolling([0.0, 1.0]).1).id();
+        let open = |app: &App| app.world().get::<Rolling>(dialog).unwrap().sizes_open;
+        let press = |app: &mut App| {
+            let mut keys = ButtonInput::default();
+            keys.press(KeyCode::Escape);
+            app.insert_resource(keys);
+            app.update();
+            let keys = app.world().resource::<ButtonInput<KeyCode>>();
+            keys.just_pressed(KeyCode::Escape)
+        };
+        assert!(!press(&mut app), "the list takes the key");
+        assert!(!open(&app));
+        assert!(press(&mut app), "left for the dialog");
+    }
+
+    #[test]
+    fn types_are_listed_by_name() {
+        let named = |name: &str| RandomMapSetup {
+            name: name.into(),
+            ..rolling([0.0, 1.0]).0
+        };
+        let hidden = RandomMapSetup {
+            listed: false,
+            ..named("Arctic")
+        };
+        let setups = Setups(vec![named("Midlands"), hidden, named("Barrens")]);
+        let names: Vec<_> = setups.listed().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Barrens", "Midlands"]);
     }
 }

@@ -36,6 +36,7 @@ mod groups;
 pub(crate) mod laid;
 pub(crate) mod lettering;
 pub(crate) mod list_box;
+pub(crate) mod map_dialog;
 mod messages;
 mod object;
 mod objectives;

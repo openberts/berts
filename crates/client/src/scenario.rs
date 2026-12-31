@@ -19,7 +19,7 @@ use crate::saves::{PlayerLine, Shown};
 use crate::ui::{self, Chosen, layer, slug};
 use crate::{Data, Screen, Side, confirm};
 
-mod modern;
+pub(crate) mod modern;
 mod original;
 
 const LOAD: &str = "scenario.load";
@@ -101,18 +101,13 @@ impl Plugin for ScenarioPlugin {
                 (modern::draw, modern::details)
                     .chain()
                     .run_if(resource_exists_and_equals(Hud::Modern)),
-                (
-                    original::draw,
-                    original::details,
-                    original::rules,
-                    original::list,
-                )
+                (original::draw, original::details)
                     .chain()
                     .run_if(resource_exists_and_equals(Hud::Original)),
             )
                 .chain()
                 .after(rules::Describe)
-                .before(rules::modern::Draw)
+                .before(rules::Draw)
                 .in_set(lobby::Draw)
                 .run_if(in_state(Screen::Lobby)),
         );
