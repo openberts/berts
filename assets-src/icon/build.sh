@@ -13,8 +13,9 @@ icons=$root/packaging/icons
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# At 8 bits a channel, which is all a window's icon can have.
 draw() {
-    magick -background none "$src/$1.svg" -filter Lanczos -resize "$2x$2" -strip "$3"
+    magick -background none "$src/$1.svg" -filter Lanczos -resize "$2x$2" -strip "PNG32:$3"
 }
 
 mkdir -p "$icons"

@@ -51,7 +51,7 @@ fn show(window: &Shown) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 fn icon() -> Result<winit::window::Icon, String> {
     use bevy::asset::RenderAssetUsages;
     use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
@@ -75,7 +75,7 @@ fn show(_: &Shown) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(test, unix, not(target_os = "macos")))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn the_icon_can_be_read() {
