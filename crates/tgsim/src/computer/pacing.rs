@@ -122,9 +122,9 @@ pub struct Turns {
     /// The game time the next refresh is due at, once there's been one.
     next_refresh: Option<f32>,
     refreshes: u64,
-    /// The orders the player about to think gave at its thinks before this
-    /// that still wait to go.
-    pub(super) waiting: Vec<Command>,
+    /// The orders of the player about to think that have gone out since it
+    /// was last asked to.
+    pub(super) sent: Vec<Command>,
     /// Lines for this machine's message log, which go to no other.
     lines: Vec<String>,
     no_mood: NoMood,
@@ -207,6 +207,9 @@ pub struct Pacing {
     turns: Turns,
     /// In the order they were given.
     waiting: Vec<Waiting>,
+    /// Those that have gone out, each with its player, until that player is
+    /// next asked to think.
+    sent: Vec<(u32, Command)>,
 }
 
 impl Pacing {
@@ -224,9 +227,8 @@ impl Pacing {
         if world.steps == 0 {
             return;
         }
-        self.turns.waiting = (self.waiting.iter())
-            .filter(|w| w.player == player)
-            .map(|w| w.command.clone())
+        self.turns.sent = (self.sent.extract_if(.., |(p, _)| *p == player))
+            .map(|(_, command)| command)
             .collect();
         for batch in computer.think(world, player, &mut self.turns) {
             for k in 0..batch.orders.len() {
@@ -251,9 +253,11 @@ impl Pacing {
             .partition::<Vec<_>, _>(|w| w.at <= now);
         self.waiting = waiting;
         due.sort_by_key(|w| w.at);
-        due.into_iter()
+        let sent: Vec<(u32, Command)> = (due.into_iter())
             .filter_map(|w| Some((w.player, world.less_gone(w.command)?)))
-            .collect()
+            .collect();
+        self.sent.extend(sent.iter().cloned());
+        sent
     }
 
     /// The warnings its computer players have for this machine's message
@@ -468,13 +472,13 @@ mod tests {
         }
     }
 
-    /// Notes the orders waiting as it thinks, giving three more.
+    /// Notes the orders gone out since it last thought, giving three more.
     #[derive(Default)]
     struct Watchful(Vec<Vec<Command>>);
 
     impl ComputerPlayer for Watchful {
         fn think(&mut self, _: &World, _: u32, turns: &mut Turns) -> Vec<Batch> {
-            self.0.push(turns.waiting.clone());
+            self.0.push(turns.sent.clone());
             vec![Batch {
                 orders: vec![moving(0), moving(1), moving(2)],
                 wait: 0.0,
@@ -486,7 +490,7 @@ mod tests {
 
     // computer-players#bombarded-cant-move
     #[test]
-    fn a_think_knows_its_own_sides_orders_still_waiting() {
+    fn a_think_knows_which_of_its_own_sides_orders_have_gone_out_since_the_last() {
         let start = Instant::now();
         let mut pacing = Pacing::default();
         let mut world = crate::testing::skirmish();
@@ -494,11 +498,12 @@ mod tests {
         let one = world.organizations[0].clone();
         world.organizations.resize(3, one);
         let mut computer = Watchful::default();
-        pacing.think(&mut Eager, &world, 2, start + Duration::from_secs(60));
+        pacing.think(&mut Eager, &world, 2, start);
         pacing.think(&mut computer, &world, 1, start);
         pacing.due(&world, start);
         pacing.think(&mut computer, &world, 1, start);
-        assert_eq!(computer.0, [vec![], vec![moving(1), moving(2)]]);
+        pacing.think(&mut computer, &world, 1, start);
+        assert_eq!(computer.0, [vec![], vec![moving(0)], vec![]]);
     }
 
     #[test]

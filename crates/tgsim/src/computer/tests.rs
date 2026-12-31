@@ -3864,13 +3864,11 @@ fn a_hurt_unit_no_goal_takes_isnt_sent_to_recover() {
     assert!(!runs(&orders, 1), "{orders:?}");
 }
 
+// computer-players#recover-priority
 #[test]
-fn a_hurt_supply_truck_waits_where_it_is_on_its_unpack_goal() {
+fn a_hurt_supply_truck_is_unpacked_all_the_same() {
     let mut w = with_flares(hurt(1.0));
-    let mut truck = testing::truck();
-    truck.owner = 1;
-    truck.place([70.0, 70.0], [0.0, 1.0]);
-    let truck = w.add_organization(&truck);
+    let truck = testing::owned_truck(&mut w, 1, [70.0, 70.0]);
     for u in w.organizations[truck].units.clone() {
         w.units[u].health = 0.3 * w.max_health(u);
     }
@@ -3879,17 +3877,10 @@ fn a_hurt_supply_truck_waits_where_it_is_on_its_unpack_goal() {
     let mut p = planner(vec![recovers_only_above_1000()]);
     let orders = p.thought(&w, 1);
     assert_eq!(p.serving_of(truck), Some(&Key::Unpack(truck)));
-    assert!(p.fighting.retreating(truck));
+    assert!(!p.fighting.retreating(truck));
     let unpacks =
         |o: &Command| matches!(*o, Command::Unpack { organization, .. } if organization == truck);
-    assert!(!orders.iter().any(unpacks), "{orders:?}");
-    // A lone unit isn't offered Run, so it stays where it is.
-    for order in orders
-        .into_iter()
-        .filter(|o| runs(std::slice::from_ref(o), truck))
-    {
-        assert!(w.apply(1, order).is_err());
-    }
+    assert!(orders.iter().any(unpacks), "{orders:?}");
 }
 
 #[test]
@@ -5932,7 +5923,7 @@ fn unseen_enemy() -> (World, Planner) {
 #[test]
 fn reacting_sets_units_on_enemies_near_their_fight_seen_or_not() {
     let (w, mut p) = unseen_enemy();
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert_eq!(orders, [testing::pursue(0, 1)]);
 }
 
@@ -5971,7 +5962,7 @@ fn serving(units: &[usize], key: Key) -> Planner {
 
 /// What `p`'s units are ordered at a reacting think, by unit.
 fn reacts(p: &mut Planner, w: &World) -> Vec<Command> {
-    let mut orders = super::fighting::react(p, w, 1, &[]);
+    let mut orders = super::fighting::react(p, w, 1);
     orders.sort_by_key(|o| o.organization());
     orders
 }
@@ -6507,17 +6498,17 @@ fn reacting_puts_a_regiment_in_its_goals_combat_formation_near_an_enemy_it_sees(
     halves(&mut w);
     rate(&mut w, "soldier", 50.0);
     let mut p = planner(vec![formations_mood()]);
-    let orders = formation_orders(super::fighting::react(&mut p, &w, 1, &[]));
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
     assert_eq!(orders, [], "on no goal it keeps to its line");
     p.serve(Member::Organization(0), Key::Attack(0));
     let wide = Command::Formation {
         organization: 0,
         formation: 1,
     };
-    let orders = formation_orders(super::fighting::react(&mut p, &w, 1, &[]));
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
     assert_eq!(orders, std::slice::from_ref(&wide));
     w.apply(1, wide).unwrap();
-    let orders = formation_orders(super::fighting::react(&mut p, &w, 1, &[]));
+    let orders = formation_orders(super::fighting::react(&mut p, &w, 1));
     assert_eq!(orders, [], "it's in it already");
 }
 
@@ -6535,7 +6526,7 @@ fn reacting_puts_a_regiment_in_formation_by_its_regions_strength() {
         if pictured {
             p.refresh_strength(&w, 1);
         }
-        formation_orders(super::fighting::react(&mut p, &w, 1, &[]))
+        formation_orders(super::fighting::react(&mut p, &w, 1))
     };
     assert_eq!(react(f32::MAX, true), [wide], "unthreatened");
     assert_eq!(react(0.0, true), [], "threatened");
@@ -6557,7 +6548,7 @@ fn reacting_counts_an_enemy_next_door_it_knows_of_as_combat() {
     let react = |w: &World| {
         let mut p = planner(vec![formations_mood()]);
         p.serve(Member::Organization(0), Key::Attack(0));
-        formation_orders(super::fighting::react(&mut p, w, 1, &[]))
+        formation_orders(super::fighting::react(&mut p, w, 1))
     };
     let wide = Command::Formation {
         organization: 0,
@@ -6581,7 +6572,7 @@ fn reacting_counts_an_enemy_next_door_it_knows_of_as_combat() {
         at: w.centre(1),
         seen: true,
     });
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert_eq!(formation_orders(orders), [], "out of sight since");
 }
 
@@ -7072,6 +7063,7 @@ fn losing_fight(ego: Ego) -> (World, Planner, usize) {
     enemy.place([70.0, 72.0], [0.0, -1.0]);
     let enemy = w.add_organization(&enemy);
     w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
+    w.organizations[enemy].engaged = vec![crate::Piece::Organization(ours)];
     let mut p = planner(vec![ego]);
     p.serve(Member::Organization(ours), Key::Attack(0));
     (w, p, ours)
@@ -7081,7 +7073,7 @@ fn losing_fight(ego: Ego) -> (World, Planner, usize) {
 fn a_hurt_regiment_losing_its_fight_recovers_with_no_goal_to_leave() {
     let (w, mut p, ours) = losing_fight(mood());
     p.release(Member::Organization(ours));
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(runs(&orders, ours), "{orders:?}");
     assert!(p.fighting.retreating(ours));
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
@@ -7093,10 +7085,116 @@ fn a_ship_losing_its_fight_carries_on_with_its_goal() {
     for u in w.organizations[ours].units.clone() {
         w.units[u].domain = tgmap::Domain::Naval;
     }
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(!runs(&orders, ours), "{orders:?}");
     assert!(!p.fighting.retreating(ours));
     assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+}
+
+#[test]
+fn a_hurt_regiment_retreats_only_from_what_attacks_or_shells_it() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    let Some(&enemy) = w.organizations[ours].engaged.first() else {
+        unreachable!()
+    };
+    let crate::Piece::Organization(e) = enemy else {
+        unreachable!()
+    };
+    w.organizations[e].engaged.clear();
+    super::fighting::react(&mut p, &w, 1);
+    assert!(!p.fighting.retreating(ours), "it's the only one attacking");
+    w.organizations[ours].engaged.clear();
+    w.organizations[ours].bombarded.push(crate::Bombarder {
+        by: enemy,
+        time: w.time,
+        length: 1.0,
+    });
+    super::fighting::react(&mut p, &w, 1);
+    assert!(p.fighting.retreating(ours), "it's shelled");
+}
+
+// computer-players#recover-priority
+#[test]
+fn members_missing_count_against_a_regiments_average_health() {
+    let mut w = hurt(1.0);
+    let units = w.organizations[1].units.clone();
+    assert!(units.len() > 1);
+    let average = |w: &World| super::picture::average_health(w, 1);
+    assert_eq!(average(&w), 1.0);
+    w.units[units[1]].died = Some(w.time);
+    let left = (units.len() - 1) as f32 / units.len() as f32;
+    assert!((average(&w) - left).abs() < 1e-5);
+}
+
+/// Adds a whole regiment of `player`'s that uses supply to `w`.
+fn arrive(w: &mut World, player: u32) -> usize {
+    let mut company = testing::raised_company(w, player);
+    company.place([60.0, 60.0], [0.0, 1.0]);
+    let r = w.add_organization(&company);
+    assert!(w.uses_supply(r) && !w.lone(r));
+    r
+}
+
+// computer-players#arrives-hurt
+#[test]
+fn a_new_regiment_waits_on_its_recover_goal_with_no_orders_until_a_plan() {
+    let mut w = hurt(1.0);
+    let mut p = planner(vec![mood()]);
+    super::fighting::watch(&mut p, &w, 1);
+    assert_eq!(p.serving_of(1), None, "there from the start and whole");
+    let new = arrive(&mut w, 1);
+    super::fighting::watch(&mut p, &w, 1);
+    assert_eq!(p.serving_of(new), Some(&Key::Recover(new)));
+    assert!(p.fighting.retreating(new));
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert!(!runs(&orders, new), "{orders:?}");
+    assert_eq!(p.serving_of(new), Some(&Key::Recover(new)));
+    // Looked at the once.
+    p.release(Member::Organization(new));
+    super::fighting::watch(&mut p, &w, 1);
+    assert_eq!(p.serving_of(new), None);
+}
+
+#[test]
+fn a_plan_lets_go_of_a_new_regiment_waiting_to_recover() {
+    let mut w = hurt(1.0);
+    let mut p = planner(vec![mood()]);
+    super::fighting::watch(&mut p, &w, 1);
+    let new = arrive(&mut w, 1);
+    p.thought(&w, 1);
+    assert_ne!(p.serving_of(new), Some(&Key::Recover(new)));
+    assert!(!p.fighting.retreating(new));
+}
+
+#[test]
+fn a_regiment_changing_sides_or_there_at_the_start_is_judged_by_its_health() {
+    let goes = |health: f32, start: bool| {
+        let mut w = hurt(health);
+        let mut p = planner(vec![mood()]);
+        if !start {
+            w.organizations[1].owner = 2;
+            super::fighting::watch(&mut p, &w, 1);
+            w.organizations[1].owner = 1;
+        }
+        super::fighting::watch(&mut p, &w, 1);
+        p.serving_of(1) == Some(&Key::Recover(1))
+    };
+    for start in [true, false] {
+        assert!(goes(0.2, start) && !goes(1.0, start), "{start}");
+    }
+}
+
+// computer-players#who-recovers
+#[test]
+fn units_there_when_a_side_is_taken_over_never_recover_but_later_ones_do() {
+    let (mut w, p, ours) = losing_fight(mood());
+    let mut p = p.taking_over();
+    super::fighting::watch(&mut p, &w, 1);
+    super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
+    let new = arrive(&mut w, 1);
+    super::fighting::watch(&mut p, &w, 1);
+    assert_eq!(p.serving_of(new), Some(&Key::Recover(new)));
 }
 
 /// Takes away every supply its side could go to.
@@ -7109,7 +7207,7 @@ fn unsupplied(w: &mut World) {
 #[test]
 fn a_hurt_regiment_losing_its_fight_goes_over_to_its_recover_goal() {
     let (w, mut p, ours) = losing_fight(mood());
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(runs(&orders, ours), "{orders:?}");
     assert!(p.fighting.retreating(ours));
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
@@ -7119,11 +7217,11 @@ fn a_hurt_regiment_losing_its_fight_goes_over_to_its_recover_goal() {
 fn a_regiment_that_cant_recover_doesnt_retreat_unless_its_morale_is_critical() {
     let (mut w, mut p, ours) = losing_fight(mood());
     unsupplied(&mut w);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(!p.fighting.retreating(ours));
     let o = &mut w.organizations[ours];
     (o.morale, o.morale_max) = (10.0, 100.0);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.retreating(ours));
 }
 
@@ -7139,7 +7237,7 @@ fn retreating_weighs_the_fight_out_to_its_depth() {
     };
     let (mut w, mut p, ours) = losing_fight(mood());
     add_ally(&mut w, ours);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(
         p.fighting.retreating(ours),
         "one step out sees only its enemy"
@@ -7148,12 +7246,12 @@ fn retreating_weighs_the_fight_out_to_its_depth() {
     ego.reactive_ai.unit_retreat_depth = 2;
     let (mut w, mut p, ours) = losing_fight(ego);
     add_ally(&mut w, ours);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(!p.fighting.retreating(ours), "two steps out sees its ally");
     let mut ego = mood();
     ego.reactive_ai.unit_retreat_depth = 0;
     let (w, mut p, ours) = losing_fight(ego);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(!p.fighting.retreating(ours), "none out sees no enemy");
 }
 
@@ -7167,9 +7265,9 @@ fn heal(w: &mut World, r: usize, share: f32) {
 #[test]
 fn a_recovering_regiment_stays_on_its_recover_goal_while_its_supply_stands() {
     let (mut w, mut p, ours) = losing_fight(mood());
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     heal(&mut w, ours, 1.0);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
     assert!(p.fighting.retreating(ours));
 }
@@ -7178,10 +7276,10 @@ fn a_recovering_regiment_stays_on_its_recover_goal_while_its_supply_stands() {
 fn a_recovering_regiment_rejoins_its_regions_defence_once_its_supply_packs_up() {
     for (health, why) in [(0.31, "healed"), (0.2, "unable to recover")] {
         let (mut w, mut p, ours) = losing_fight(mood());
-        super::fighting::react(&mut p, &w, 1, &[]);
+        super::fighting::react(&mut p, &w, 1);
         heal(&mut w, ours, health);
         unsupplied(&mut w);
-        let orders = super::fighting::react(&mut p, &w, 1, &[]);
+        let orders = super::fighting::react(&mut p, &w, 1);
         let region = w.regions.at(w.centre(ours)).unwrap();
         assert_eq!(p.serving_of(ours), Some(&Key::Defend(region)), "{why}");
         assert!(p.carried_out(&Key::Defend(region)), "{why}");
@@ -7195,12 +7293,12 @@ fn a_recovering_regiment_rejoins_its_regions_defence_once_its_supply_packs_up() 
 #[test]
 fn a_recovering_regiment_still_hurt_with_its_supply_packed_up_recovers_again() {
     let (mut w, mut p, ours) = losing_fight(mood());
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     unsupplied(&mut w);
     // Its morale is critical, so it can still recover.
     let o = &mut w.organizations[ours];
     (o.morale, o.morale_max) = (10.0, 100.0);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
 }
 
@@ -7219,7 +7317,7 @@ fn a_marked_regiment_made_up_to_strength_is_unmarked_and_given_its_goals_orders(
     let to = w.regions.regions[1].centre;
     p.fighting.mark(&w, 0);
     // With no new member, it stays marked.
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.retreating(0) && !explores(&orders), "{orders:?}");
     // It's sent even from where it's already headed for the region.
     let mut w = w;
@@ -7229,7 +7327,7 @@ fn a_marked_regiment_made_up_to_strength_is_unmarked_and_given_its_goals_orders(
     };
     w.apply(1, explore.clone()).unwrap();
     replaced(&mut w, 0);
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(!p.fighting.retreating(0));
     assert!(orders.contains(&explore), "{orders:?}");
 }
@@ -7287,9 +7385,9 @@ fn a_marked_regiment_made_up_on_an_attack_goal_is_only_unmarked() {
     heal(&mut w, ours, 1.0);
     p.fighting.mark(&w, ours);
     // It's sent back to a supply provider, which stands.
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     replaced(&mut w, ours);
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert!(!p.fighting.retreating(ours));
     let ordered = orders.iter().any(|c| c.organization() == Some(ours));
     assert!(!ordered, "{orders:?}");
@@ -7650,7 +7748,7 @@ fn attacks_made_up(p: &mut Planner, w: &mut World, goal: Goal, units: &[usize], 
     if joined {
         p.fighting.mark(w, units[0]);
         replaced(w, units[0]);
-        super::fighting::react(p, w, 1, &[]);
+        super::fighting::react(p, w, 1);
         assert!(!p.fighting.retreating(units[0]));
     }
     p.fighting
@@ -7680,7 +7778,7 @@ fn an_attack_with_a_unit_made_up_sends_hurt_ones_to_recover_between_plans() {
         attacks_made_up(&mut p, &mut w, goal, &[ours], joined);
         heal(&mut w, ours, 0.2);
         for _ in 0..2 {
-            let orders = super::fighting::react(&mut p, &w, 1, &[]);
+            let orders = super::fighting::react(&mut p, &w, 1);
             assert!(!runs(&orders, ours), "{worth}: {orders:?}");
             assert_eq!(p.fighting.holds(ours), recovers, "{worth}");
             assert!(!p.fighting.retreating(ours));
@@ -7703,7 +7801,7 @@ fn a_recover_order_held_for_a_unit_switched_off_is_dropped() {
     strength.enough = strength.target;
     attacks_made_up(&mut p, &mut w, goal, &[ours], true);
     heal(&mut w, ours, 0.2);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.holds(ours));
     let id = w.organizations[ours].id;
     w.triggers.computer.off_for_things.insert(id);
@@ -7878,7 +7976,7 @@ fn recover_orders_given_between_plans_go_out_ahead_of_the_next_plans() {
         w.apply(1, attack.clone()).unwrap();
         heal(&mut w, ours, 0.2);
         for _ in 0..2 {
-            super::fighting::react(&mut p, &w, 1, &[]);
+            super::fighting::react(&mut p, &w, 1);
         }
         let orders = chooses(&mut p, &w, vec![fight(0, true, worth, &w)]);
         assert!(runs(&orders[..1], ours) && runs(&orders[1..2], ours));
@@ -7903,6 +8001,7 @@ fn an_attack_called_back_whole_between_plans_shares_out_no_targets() {
         let fresh = w.add_organization(&fresh);
         // The enemy stands in the region attacked.
         let enemy = fresh - 1;
+        w.organizations[enemy].engaged.clear();
         let at = w.regions.regions[0].centre;
         for u in w.organizations[enemy].units.clone() {
             w.units[u].position = at;
@@ -7925,7 +8024,7 @@ fn an_attack_called_back_whole_between_plans_shares_out_no_targets() {
         let goal = fight(0, true, 1.0, &w);
         attacks_made_up(&mut p, &mut w, goal, &[ours, fresh], true);
         heal(&mut w, ours, 0.2);
-        let orders = super::fighting::react(&mut p, &w, 1, &[]);
+        let orders = super::fighting::react(&mut p, &w, 1);
         assert!(!runs(&orders, ours), "{orders:?}");
         assert!(p.fighting.holds(ours));
         assert_eq!(p.fighting.holds(fresh), whole);
@@ -7942,6 +8041,7 @@ fn an_attack_called_back_whole_between_plans_shares_out_no_targets() {
 fn a_hurt_builder_whose_site_was_placed_since_its_order_isnt_sent_to_recover() {
     let mut p = planner(vec![likes_bunkers()]);
     let mut w = abandoned_site(&mut p);
+    uses_supply(&mut w, 0);
     heal(&mut w, 0, 0.2);
     let o = &mut w.organizations[0];
     (o.morale, o.morale_max) = (10.0, 100.0);
@@ -7973,10 +8073,18 @@ fn a_hurt_builder_whose_site_was_placed_since_its_order_isnt_sent_to_recover() {
     assert!(!p.fighting.retreating(0));
 }
 
+/// Has the organization at `r` be one that uses supply.
+fn uses_supply(w: &mut World, r: usize) {
+    let template = w.organizations[r].template.clone();
+    (w.rules.logistics).insert(template, testing::logistics(None));
+    assert!(!w.lone(r));
+}
+
 // computer-players#recover-before-defence
 #[test]
 fn an_explore_goal_sends_its_hurt_explorer_to_recover_and_keeps_it() {
     let mut w = fogged_allies();
+    uses_supply(&mut w, 0);
     heal(&mut w, 0, 0.2);
     // Its morale is critical, so it can recover with no supply to go to.
     let o = &mut w.organizations[0];
@@ -7992,6 +8100,7 @@ fn an_explore_goal_sends_its_hurt_explorer_to_recover_and_keeps_it() {
 fn a_hurt_builder_is_sent_to_recover_only_before_its_site_is_placed() {
     use super::planner::{Goal, Work};
     let mut w = builder();
+    uses_supply(&mut w, 0);
     heal(&mut w, 0, 0.2);
     // Its morale is critical, so it can recover anywhere.
     let o = &mut w.organizations[0];
@@ -8057,7 +8166,7 @@ fn a_marked_regiment_on_no_goal_stays_marked() {
     let mut p = planner(vec![mood()]);
     p.fighting.mark(&w, ours);
     replaced(&mut w, ours);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.retreating(ours));
 }
 
@@ -8067,7 +8176,7 @@ fn a_marked_regiment_made_up_while_still_hurt_stays_marked() {
     w.organizations[ours].engaged.clear();
     p.fighting.mark(&w, ours);
     replaced(&mut w, ours);
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert!(p.fighting.retreating(ours));
 }
 
@@ -8094,7 +8203,7 @@ fn shelled_unpacking() -> (World, Planner, usize) {
 #[test]
 fn a_bombarded_regiment_that_cant_move_goes_over_to_its_recover_goal() {
     let (w, mut p, ours) = shelled_unpacking();
-    let orders = super::fighting::react(&mut p, &w, 1, &[]);
+    let orders = super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Recover(ours)));
     assert!(p.fighting.retreating(ours));
     // Unpacking, it refuses them once they go out.
@@ -8120,21 +8229,30 @@ fn shelled_hq() -> (World, Planner, usize) {
 }
 
 #[test]
-fn a_bombarded_division_hq_goes_over_to_its_recover_goal_while_unpacked() {
-    for change in [None, Some("packing"), Some("unpacking")] {
-        let (mut w, mut p, hq) = shelled_hq();
-        let times = Some((w.time, w.time + 10.0));
-        match change {
-            Some("packing") => w.buildings[0].packing = times,
-            Some(_) => w.buildings[0].unpacking = times,
-            None => {}
-        }
-        let orders = super::fighting::react(&mut p, &w, 1, &[]);
-        assert_eq!(p.serving_of(hq), Some(&Key::Recover(hq)), "{change:?}");
-        assert!(p.fighting.retreating(hq));
-        assert_eq!(p.served(Member::Building(0)), None);
-        // It can't move, so nothing is sent.
-        assert!(!orders.iter().any(|o| o.organization() == Some(hq)));
+fn a_bombarded_division_hq_goes_over_to_its_recover_goal_only_as_it_first_unpacks() {
+    // On the map as a truck when it's first looked at.
+    let (mut w, mut p, hq) = shelled_hq();
+    let into = w.organizations[hq].unpacked_into.take();
+    super::fighting::watch(&mut p, &w, 1);
+    w.organizations[hq].unpacked_into = into;
+    let times = Some((w.time, w.time + 10.0));
+    w.buildings[0].unpacking = times;
+    super::fighting::watch(&mut p, &w, 1);
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert_eq!(p.serving_of(hq), Some(&Key::Recover(hq)));
+    assert!(p.fighting.retreating(hq));
+    assert_eq!(p.served(Member::Building(0)), None);
+    // It can't move, so nothing is sent.
+    assert!(!orders.iter().any(|o| o.organization() == Some(hq)));
+    // Unpacked, it has no such goal, nor once it packs or unpacks again.
+    w.buildings[0].unpacking = None;
+    super::fighting::watch(&mut p, &w, 1);
+    assert_eq!(p.serving_of(hq), None);
+    for (packing, unpacking) in [(None, None), (times, None), (None, times)] {
+        (w.buildings[0].packing, w.buildings[0].unpacking) = (packing, unpacking);
+        super::fighting::watch(&mut p, &w, 1);
+        super::fighting::react(&mut p, &w, 1);
+        assert_eq!(p.serving_of(hq), None);
     }
 }
 
@@ -8143,7 +8261,7 @@ fn a_division_hq_stays_on_its_goal_when_not_shelled_or_not_the_computers_to_orde
     let stays = |change: fn(&mut World, usize)| {
         let (mut w, mut p, hq) = shelled_hq();
         change(&mut w, hq);
-        super::fighting::react(&mut p, &w, 1, &[]);
+        super::fighting::react(&mut p, &w, 1);
         assert_eq!(p.serving_of(hq), None);
         assert_eq!(p.served(Member::Building(0)), Some(&Key::Attack(0)));
     };
@@ -8158,41 +8276,45 @@ fn a_division_hq_stays_on_its_goal_when_not_shelled_or_not_the_computers_to_orde
 fn a_bombarded_regiment_stays_on_its_goal_while_it_can_move() {
     let (mut w, mut p, ours) = shelled_unpacking();
     w.organizations[ours].task.unpack_again = None;
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
 }
 
 #[test]
-fn a_bombarded_regiment_that_cant_move_stays_on_its_goal_while_an_order_waits() {
-    let serves = |waiting: &[Command]| {
+fn a_bombarded_regiment_that_cant_move_stays_on_its_goal_until_an_order_goes_out_to_it() {
+    let serves = |given: &[Command], sent: &[Command]| {
         let (w, mut p, ours) = shelled_unpacking();
-        super::fighting::react(&mut p, &w, 1, waiting);
+        p.fighting.given(given);
+        for order in sent {
+            p.fighting.sent(order);
+        }
+        super::fighting::react(&mut p, &w, 1);
         p.serving_of(ours).cloned()
     };
     let stop = |organization| Command::Stop { organization };
-    let group = |orders| Command::Group {
-        orders,
+    let formation = Command::Formation {
+        organization: 1,
+        formation: 0,
+    };
+    let both = Command::Group {
+        orders: vec![stop(0), stop(1)],
         selection: None,
     };
-    assert_eq!(serves(&[stop(0)]), Some(Key::Recover(1)));
-    assert_eq!(serves(&[stop(1)]), Some(Key::Attack(0)));
-    let both = group(vec![stop(0), stop(1)]);
-    assert_eq!(serves(&[both]), Some(Key::Attack(0)));
-}
-
-#[test]
-fn a_bombarded_division_hq_stays_on_its_goal_while_an_order_to_pack_waits() {
-    let (w, mut p, hq) = shelled_hq();
-    super::fighting::react(&mut p, &w, 1, &[Command::Pack { building: 0 }]);
-    assert_eq!(p.serving_of(hq), None);
-    assert_eq!(p.served(Member::Building(0)), Some(&Key::Attack(0)));
+    assert_eq!(serves(&[stop(0)], &[]), Some(Key::Recover(1)));
+    for order in [stop(1), formation.clone(), both] {
+        assert_eq!(serves(&[order], &[]), Some(Key::Attack(0)));
+    }
+    // Any one going out will do, with others still to come.
+    let two = [stop(1), formation];
+    assert_eq!(serves(&two, &two[..1]), Some(Key::Recover(1)));
+    assert_eq!(serves(&two, &[stop(0)]), Some(Key::Attack(0)));
 }
 
 #[test]
 fn a_regiment_that_cant_move_stays_on_its_goal_once_the_shelling_is_forgotten() {
     let (mut w, mut p, ours) = shelled_unpacking();
     w.time += 1.0;
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
 }
 
@@ -8203,7 +8325,7 @@ fn a_regiment_that_cant_move_stays_on_its_goal_once_its_bombarder_is_gone() {
     for u in w.organizations[enemy].units.clone() {
         w.units[u].died = Some(w.time);
     }
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_eq!(p.serving_of(ours), Some(&Key::Attack(0)));
 }
 
@@ -8212,7 +8334,7 @@ fn a_bombarded_regiment_that_cant_move_stays_on_its_goal_while_engaged() {
     let (mut w, mut p, ours) = shelled_unpacking();
     let enemy = w.organizations.len() - 1;
     w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
-    super::fighting::react(&mut p, &w, 1, &[]);
+    super::fighting::react(&mut p, &w, 1);
     assert_ne!(p.serving_of(ours), Some(&Key::Recover(ours)));
 }
 
@@ -8574,7 +8696,7 @@ fn it_sends_militia_out_at_bombarders_its_garrison_outmatches() {
         w.buildings[HALL].airbase.sallies = on;
         let mut p = planner(vec![mood()]);
         p.refresh_strength(&w, 1);
-        let mut orders = super::fighting::react(&mut p, &w, 1, &[]);
+        let mut orders = super::fighting::react(&mut p, &w, 1);
         orders.retain(|o| matches!(o, Command::Sally { .. }));
         orders
     };

@@ -425,6 +425,8 @@ pub struct Planner {
     news: News,
     /// Whether its last choice of mood found none whose filters hold.
     no_mood: bool,
+    /// Whether it took its side over from a person mid-match.
+    took_over: bool,
 }
 
 /// What it watches for, to plan out of turn on early in a match
@@ -531,7 +533,24 @@ impl Planner {
             giving: Default::default(),
             news: Default::default(),
             no_mood: false,
+            took_over: false,
         }
+    }
+
+    /// The same, but taking its side over from a person mid-match
+    /// ([computer-players#takeover-mid-match]).
+    ///
+    /// [computer-players#takeover-mid-match]: ../../../../docs/spec/computer-players.toml
+    pub fn taking_over(self) -> Planner {
+        Planner {
+            took_over: true,
+            ..self
+        }
+    }
+
+    /// Whether it took its side over from a person mid-match.
+    pub(super) fn took_over(&self) -> bool {
+        self.took_over
     }
 
     /// The goal `m` served last think.
@@ -939,6 +958,7 @@ impl Planner {
         self.giving.hold(chosen.unpaid);
         // computer-players#recover-orders-held
         let mut orders = self.fighting.take_held();
+        let held = orders.len();
         // Where each unit recovers is chosen as its orders come up, those of
         // the goals above having gone first.
         let mut recover = chosen.recover.into_iter().peekable();
@@ -954,6 +974,7 @@ impl Planner {
         for recovery in recover {
             orders.extend(self.recovery_order(picture, &recovery));
         }
+        self.fighting.given(&orders[held..]);
         // What's cut from the orders given wasn't sent.
         let given = self.profile.max_ge_commands;
         let struck = (chosen.struck.into_iter()).filter(|&(_, n)| up_to[n] <= given);
@@ -1059,6 +1080,10 @@ impl ComputerPlayer for Planner {
         if self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }
+        for order in &turns.sent {
+            self.fighting.sent(order);
+        }
+        fighting::watch(self, world, player);
         // At every turn, not only when it thinks, so that one switched off
         // and on again in between is let go too.
         self.let_go(world);
@@ -1108,9 +1133,7 @@ impl ComputerPlayer for Planner {
         let gap = self.profile.react_gap;
         let first = !self.reacted;
         if turns.reactions.may(player, self.next_react, now, first) {
-            let planned = batches.iter().flat_map(|b: &Batch| &b.orders);
-            let waiting: Vec<Command> = turns.waiting.iter().chain(planned).cloned().collect();
-            let mut orders = fighting::react(self, world, player, &waiting);
+            let mut orders = fighting::react(self, world, player);
             orders.truncate(self.profile.max_rai_commands);
             let wait = self.ego().reactive_ai.reaction_time;
             batches.push(self.batch(orders, wait));

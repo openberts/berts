@@ -139,7 +139,14 @@ impl Profiles {
         let taking_over = self.taking_over.get(&player);
         let profile = taking_over.map(|(profile, _)| profile.clone());
         let name = taking_over.map(|(_, name)| name.clone());
-        (self.planner(profile, seed(setup, player), player), name)
+        let computer: Box<dyn ComputerPlayer> = match profile {
+            Some(profile) => Box::new(
+                self.made(profile, seed(setup, player), player)
+                    .taking_over(),
+            ),
+            None => Box::new(tgsim::Idle),
+        };
+        (computer, name)
     }
 
     /// Side `player`'s computer player, playing by `profile` and drawing
@@ -151,9 +158,13 @@ impl Profiles {
         player: u32,
     ) -> Box<dyn ComputerPlayer> {
         match profile {
-            Some(profile) => Box::new(Planner::new(profile, seed, self.offset(player))),
+            Some(profile) => Box::new(self.made(profile, seed, player)),
             None => Box::new(tgsim::Idle),
         }
+    }
+
+    fn made(&self, profile: Arc<Profile>, seed: u64, player: u32) -> Planner {
+        Planner::new(profile, seed, self.offset(player))
     }
 
     /// How much of a period early side `player`'s computer player thinks
