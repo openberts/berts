@@ -58,6 +58,8 @@ struct Row<'a> {
     moved: Vec2,
     /// Whether the layout's words for the widget are its own.
     own: bool,
+    /// What the column it starts is called, in place of the layout's title.
+    heads: Option<&'a str>,
 }
 
 impl Row<'_> {
@@ -91,18 +93,28 @@ fn suits(widget: &Widget, kind: Kind) -> bool {
         })
 }
 
+/// A setting to place on a page.
+#[derive(Clone, Copy)]
+struct Placing<'a> {
+    setting: Setting,
+    /// The layout's widget for it, if it has one.
+    widget: Option<&'a str>,
+    /// What to call the column it starts, if it starts one.
+    heads: Option<&'a str>,
+}
+
 /// Where each of a group's `settings` goes on `page`, given each one's
 /// widget in the layout: where that is, or else, without one, in place of a
 /// widget like it that nothing here sets, or carrying on down after the
-/// last like it as far as there's room, and then in the next column.
+/// last like it as far as there's room, and then in the next column, which
+/// one that starts a column goes straight to.
 /// `taken` says which widgets are set by something.
-fn rows<'a>(
-    page: &OptionsPage<'a>,
-    settings: &[(Setting, Option<&str>)],
-    taken: &[&str],
-) -> Vec<Row<'a>> {
+fn rows<'a>(page: &OptionsPage<'a>, settings: &[Placing<'a>], taken: &[&str]) -> Vec<Row<'a>> {
     let mut rows: Vec<Row> = Vec::new();
-    for &(setting, widget) in settings {
+    for &Placing {
+        setting, widget, ..
+    } in settings
+    {
         let own = page
             .used
             .iter()
@@ -113,6 +125,7 @@ fn rows<'a>(
                 used,
                 moved: Vec2::ZERO,
                 own: true,
+                heads: None,
             });
         }
     }
@@ -121,7 +134,7 @@ fn rows<'a>(
         return rows;
     };
     let placed = |rows: &[Row], setting| rows.iter().any(|r: &Row| r.setting == setting);
-    for &(setting, _) in settings {
+    for &Placing { setting, heads, .. } in settings {
         if placed(&rows, setting) {
             continue;
         }
@@ -130,7 +143,8 @@ fn rows<'a>(
             .collect();
         alike.sort_by(|a, b| a.at.top.total_cmp(&b.at.top));
         let free = alike.iter().find(|u| {
-            !taken.contains(&u.widget.name.as_str())
+            heads.is_none()
+                && !taken.contains(&u.widget.name.as_str())
                 && !rows.iter().any(|r| r.used.widget.name == u.widget.name)
         });
         if let Some(&used) = free {
@@ -139,6 +153,7 @@ fn rows<'a>(
                 used,
                 moved: Vec2::ZERO,
                 own: false,
+                heads: None,
             });
             continue;
         }
@@ -154,7 +169,8 @@ fn rows<'a>(
             continue;
         };
         let mut moved = after.moved + Vec2::new(0.0, after.used.at.top - last.at.top + pitch);
-        if shifted(last.at, moved).bottom > floor(page, last, moved.x)
+        let full = shifted(last.at, moved).bottom > floor(page, last, moved.x);
+        if (heads.is_some() || full)
             && let Some(across) = next_column(page, first.at)
         {
             moved = Vec2::new(across, first.at.top - last.at.top);
@@ -164,6 +180,7 @@ fn rows<'a>(
             used: last,
             moved,
             own: false,
+            heads,
         });
     }
     rows
@@ -267,17 +284,34 @@ pub(super) fn draw(
         }
 
         let groups = Group::ALL.into_iter().filter(|g| g.tab() == *tab);
-        let groups: Vec<Vec<(Setting, Option<&str>)>> = groups
-            .map(|group| {
-                let settings = group.settings(&options).into_iter();
-                settings.map(|s| (s, s.widget(&options))).collect()
-            })
+        let mut placing: Vec<Vec<Placing>> = Vec::new();
+        for group in groups {
+            let settings = group.settings(&options).into_iter();
+            let mut settings: Vec<Placing> = settings
+                .map(|setting| Placing {
+                    setting,
+                    widget: setting.widget(&options),
+                    heads: None,
+                })
+                .collect();
+            // One the layout has nothing of goes beside the group before it.
+            match placing.last_mut() {
+                Some(before) if settings.iter().all(|s| s.widget.is_none()) => {
+                    if let Some(first) = settings.first_mut() {
+                        first.heads = Some(options.title(group));
+                    }
+                    before.append(&mut settings);
+                }
+                _ => placing.push(settings),
+            }
+        }
+        let taken: Vec<&str> = (placing.iter().flatten())
+            .filter_map(|s| s.widget)
             .collect();
-        let taken: Vec<&str> = groups.iter().flatten().filter_map(|(_, w)| *w).collect();
         let Some(laid_out) = taken.iter().find_map(|w| dialog.page_with(w)) else {
             return;
         };
-        let rows: Vec<Row> = (groups.iter())
+        let rows: Vec<Row> = (placing.iter())
             .flat_map(|settings| rows(&laid_out, settings, &taken))
             .collect();
         draw_page(&mut commands, stage, &laid_out, &rows, kit);
@@ -310,7 +344,15 @@ fn draw_page(
     let there = |widget: &Widget| rows.iter().any(|r| r.used.widget.name == widget.name);
     for drawn in &page.drawn {
         let shown = match (frame(drawn), page.drawn_for(drawn)) {
-            (true, _) => page.beside(drawn).iter().any(|u| there(u.widget)),
+            (true, _) => {
+                let at = drawn.element.bounds.place(drawn.within);
+                let moved_in = |r: &Row| {
+                    let row = r.at();
+                    let level = row.top >= at.top && row.bottom <= at.bottom;
+                    r.moved.x != 0.0 && level && overlap(row, at)
+                };
+                page.beside(drawn).iter().any(|u| there(u.widget)) || rows.iter().any(moved_in)
+            }
             // With its row, below.
             (false, Some(_)) => false,
             (false, None) => page.beside(drawn).is_empty(),
@@ -322,9 +364,15 @@ fn draw_page(
     for &(title, at) in &page.titles {
         let over_moved = |r: &Row| r.moved.x != 0.0 && overlap(r.at(), at) && at.top < r.at().top;
         let shown = page.goes_with(at).is_some_and(there) || rows.iter().any(over_moved);
-        if let Some(part) = title.label_part().filter(|_| shown) {
-            laid::elements(commands, stage, part, at, kit);
-        }
+        let Some(part) = title.label_part().filter(|_| shown) else {
+            continue;
+        };
+        let heads = rows.iter().filter(|r| over_moved(r)).find_map(|r| r.heads);
+        let ours = heads.map(|heads| ViewElement {
+            text: Some(heads.to_string()),
+            ..part.clone()
+        });
+        laid::elements(commands, stage, ours.as_ref().unwrap_or(part), at, kit);
     }
 }
 
@@ -512,9 +560,11 @@ mod tests {
         }
     }
 
+    type At = (Setting, [f32; 2], bool);
+
     /// Where the video settings go on a page `high`, with two dropdowns 60
     /// apart and a title over each of two columns.
-    fn placed(high: f32) -> Vec<(Setting, [f32; 2], bool)> {
+    fn placed(high: f32, heads: Option<&str>) -> Vec<At> {
         let dropdown = |name, top| widget(name, "DROPDOWN", [10.0, top, 100.0, 20.0], vec![]);
         let title = |name, left| widget(name, "LABEL", [left, 10.0, 100.0, 20.0], vec![]);
         let children = vec![
@@ -532,12 +582,17 @@ mod tests {
         let dialog = OptionsDialog(widget("OptionsDialog", "PANEL", whole, vec![page]));
         let page = dialog.page_with("DropDownResolution").unwrap();
         let settings = [
-            (Setting::Window, None),
-            (Setting::Resolution, Some("DropDownResolution")),
-            (Setting::Smoothing, None),
-            (Setting::UiScale, None),
-            (Setting::Interface, None),
+            (Setting::Window, None, None),
+            (Setting::Resolution, Some("DropDownResolution"), None),
+            (Setting::Smoothing, None, None),
+            (Setting::Theme, None, heads),
+            (Setting::UiScale, None, None),
         ];
+        let settings = settings.map(|(setting, widget, heads)| Placing {
+            setting,
+            widget,
+            heads,
+        });
         rows(&page, &settings, &["DropDownResolution"])
             .iter()
             .map(|r| (r.setting, [r.at().left, r.at().top], r.own))
@@ -547,13 +602,13 @@ mod tests {
     #[test]
     fn settings_the_layout_lacks_go_where_there_is_room() {
         assert_eq!(
-            placed(700.0),
+            placed(700.0, None),
             [
                 (Setting::Resolution, [10.0, 100.0], true),
                 (Setting::Window, [10.0, 160.0], false),
                 (Setting::Smoothing, [10.0, 220.0], false),
-                (Setting::UiScale, [10.0, 280.0], false),
-                (Setting::Interface, [10.0, 340.0], false),
+                (Setting::Theme, [10.0, 280.0], false),
+                (Setting::UiScale, [10.0, 340.0], false),
             ]
         );
     }
@@ -561,11 +616,23 @@ mod tests {
     #[test]
     fn settings_there_is_no_room_for_go_in_the_next_column() {
         assert_eq!(
-            placed(260.0)[2..],
+            placed(260.0, None)[2..],
             [
                 (Setting::Smoothing, [10.0, 220.0], false),
-                (Setting::UiScale, [210.0, 100.0], false),
-                (Setting::Interface, [210.0, 160.0], false),
+                (Setting::Theme, [210.0, 100.0], false),
+                (Setting::UiScale, [210.0, 160.0], false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_the_layout_lacks_starts_the_next_column() {
+        assert_eq!(
+            placed(700.0, Some("Interface"))[2..],
+            [
+                (Setting::Smoothing, [10.0, 220.0], false),
+                (Setting::Theme, [210.0, 100.0], false),
+                (Setting::UiScale, [210.0, 160.0], false),
             ]
         );
     }
