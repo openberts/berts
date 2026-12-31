@@ -1,0 +1,104 @@
+subject = "Game Settings dialog"
+summary = '''The dialog the multiplayer lobby's Game Settings button opens: how it's laid out, its boxes, dropdown and toggle, its keys and buttons, and what becomes of it when the match launches. Who may open it, what it's filled from and what its changes do are in [multiplayer](multiplayer.toml#game-settings).'''
+checked = ["aa", "k2"]
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)); positions inside the dialog are from its top left.'''
+
+[[topic]]
+title = "How it looks"
+
+[[topic.rule]]
+id = "layout"
+tags = ["code", "game", "data"]
+text = '''
+The layout is `MultiplayerOptionsDialog` (`UI/Shared/multiplayer_options_dialog.tgi`). Boxes and buttons are given as left, top, width, height, and words by the edge they're set against and their top:
+
+| | AA | Kohan II |
+|---|---|---|
+| Dialog, on the screen | 289, 166, 447, 314 | 308, 267, 408, 265 |
+| "Game Name" | ends 147.35, top 67.4 | ends 161, top 41 |
+| Game Name box | 155.35, 57.4, 223, 28 | 166, 40, 198, 25 |
+| "Password" | ends 147.35, top 109.4 | ends 161, top 78 |
+| Password box | 155.35, 99.4, 109, 26 | 166, 72, 198, 25 |
+| "Max Players" | ends 147.35, top 156.4 | ends 161, top 111 |
+| Max Players dropdown | 159.35, 149.4, 106, 20 | 166, 107, 75, 20 |
+| "Observers" | ends 147.35, top 194.4 | ends 161, top 141 |
+| Observers toggle | 159.35, 187.4, 22, 22 | 166, 138, 20, 20 |
+| "Port" | ends 300.35, top 194.4 | ends 161, top 169 |
+| The port's number | from 305.35, top 194.4 | from 166, top 169 |
+| Ok | 41, 223, 182, 46 | 35, 192, 174, 55 |
+| Cancel | 223, 223, 182, 46 | 211, 192, 174, 55 |
+
+The labels and the port's number are white, in the `small` font in AA and `medium` in Kohan II. So Port shares Observers' line in AA and has a line of its own in Kohan II. The buttons look like the [Load dialog's](file-dialogs.toml#buttons) and read "Ok" and "Cancel" in AA, "OK" and "Cancel" in Kohan II.
+
+Neither game shows a title: AA's layout has one, "Multiplayer Options", that never shows. Ok's name being spelled differently in the two layouts makes no difference ([names ignore case](interface.toml#names-ignore-case)).
+'''
+
+[[topic.rule]]
+id = "frames"
+tags = ["game", "data"]
+text = '''
+AA's frames round the boxes, dropdown and toggle are part of the dialog's background, drawn under the controls, and sit a little right of and below what they surround:
+
+| Frame | Left, top, width, height |
+|---|---|
+| Game Name | 158, 59, 225, 28 |
+| Password | 158, 100, 110, 28 |
+| Max Players | 158, 148, 110, 24 |
+| Observers | 158, 186, 26, 26 |
+
+Each is `EditBoxEnds.tga` at its two ends and `EditBoxCenter.tga` between (`UI/<resolution>/Default/EditBox/`). Clicks go by the controls' own places, not the frames'.
+
+In Kohan II each box draws its own frame, exactly its size, from the `Tile*.png` pictures of the same folder. The dropdown and toggle have none beyond their own pictures.
+'''
+
+[[topic.rule]]
+id = "behind"
+tags = ["game"]
+checked = ["aa"]
+text = '''The lobby stays up behind the dialog, not darkened, shows very dimly through its panel, and goes on updating. None of it can be used until the dialog closes: its buttons don't light up under the pointer or take clicks, and its chat box can't be typed in.'''
+
+[[topic.rule]]
+id = "nothing-greyed"
+tags = ["code", "game", "data"]
+text = '''Nothing in the dialog is ever greyed, during the launch countdown included, and nothing in it has a tooltip.'''
+
+[[topic]]
+title = "Its controls"
+
+[[topic.rule]]
+id = "text-boxes"
+tags = ["code", "game", "data"]
+text = '''The two boxes work as [any text box](interface.toml#edit-box-typing) does, each taking up to 512 characters of any printable kind and [sliding](interface.toml#edit-box-scroll) what's too long to show. Their text is white, in the `medium` font, and runs to the box's right edge, starting 9 in and 9 down in AA and 2 in and 2 down in Kohan II. Neither has the keyboard when the dialog opens, so typing does nothing until one is clicked.'''
+
+[[topic.rule]]
+id = "max-players"
+tags = ["code", "game", "data"]
+text = '''Max Players' [list](interface.toml#dropdowns) has the numbers in order, 2 to 12, all eleven in view, so it never scrolls. It covers whatever of the dialog is below it, buttons included. If the game's most isn't one of the numbers, which the shipped data never leads to, the dropdown is blank.'''
+
+[[topic.rule]]
+id = "observers"
+tags = ["game", "data"]
+text = '''The Observers toggle is a box with a tick while on and an empty one while off (`UI/<resolution>/Default/ToggleButton/`). It looks no different under the pointer or while pressed. Clicking its label does nothing.'''
+
+[[topic.rule]]
+id = "keys"
+tags = ["code", "game", "data"]
+text = '''
+- Escape is Cancel, while typing in a box too. With the Max Players list open it closes only the list.
+- Enter does nothing, whether typing, with the list open or otherwise: only a click presses Ok.
+- Tab and Shift+Tab, while typing in a box, move to the other box and select all its text, with the caret at the end. From neither box they do nothing.
+'''
+
+[[topic]]
+title = "When the match launches"
+
+[[topic.rule]]
+id = "at-launch"
+tags = ["game"]
+checked = ["aa"]
+text = '''The host can't press Launch with the dialog up, but can open it once the [countdown](multiplayer.toml#game-settings-countdown) is running. The countdown goes on behind it, and if it's still up at the launch it goes with the lobby, its list too if open, and nothing in it is applied. It isn't there when the host comes back to the lobby after the match.'''
+
+[[open]]
+q = '''How the dialog looks in Kohan II as it runs. Its places and behaviour here come from its data and program, and from putting its layout into AA; the dialog itself hasn't been seen on the screen.'''
+by = "analysis"
+asked = 2026-12-31
