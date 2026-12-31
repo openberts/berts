@@ -1147,25 +1147,11 @@ fn slid(kind: &tgdata::sai::Explore, n: u32, counted: f32) -> f32 {
 /// explored, `None` for the rest
 /// (`docs/spec/computer-players.toml#explore-regions-counted`).
 pub(super) fn explored_shares(picture: &Picture, island: &[usize]) -> Vec<Option<f32>> {
-    let world = picture.world;
-    let regions = world.regions.regions.len();
-    let own = [picture.player];
-    let (mut explored, mut all) = (vec![0u32; regions], vec![0u32; regions]);
-    let side = world.pathing.side as i32;
-    for y in 0..side {
-        for x in 0..side {
-            let at = crate::Tile { x, y }.centre();
-            let Some(region) = world.regions.at(at) else {
-                continue;
-            };
-            all[region] += 1;
-            if world.seen_with(&own, at) != Seen::Unexplored {
-                explored[region] += 1;
-            }
-        }
-    }
-    (0..regions)
-        .map(|r| (all[r] > 0 && island.contains(&r)).then(|| explored[r] as f32 / all[r] as f32))
+    let counts = (picture.world).region_tiles_seen(picture.player, Seen::Explored);
+    (counts.into_iter().enumerate())
+        .map(|(r, (explored, all))| {
+            (all > 0 && island.contains(&r)).then_some(explored as f32 / all as f32)
+        })
         .collect()
 }
 

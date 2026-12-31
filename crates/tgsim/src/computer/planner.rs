@@ -845,7 +845,6 @@ impl Planner {
             world.stockpile(player),
             picture.money_rate()
         );
-        operations::keep_explored(self, &picture);
         let mut goals = Vec::new();
         structures::give_out(self, &picture);
         goals.extend(economy::goals(self, &picture));
@@ -1052,6 +1051,7 @@ impl ComputerPlayer for Planner {
         // It begins once it's first asked, switched off or not, and sees
         // what happens all the while.
         self.since.get_or_insert(world.time);
+        operations::watch(self, world, player);
         // With no moods it has no numbers, so watches with the defaults.
         let ego = self.profile.moods.get(self.mood);
         let numbers = match ego {

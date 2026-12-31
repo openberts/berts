@@ -132,19 +132,19 @@ impl Fog {
     /// How a tile stands for `player` and the sides it shares sight with,
     /// out of `allies`.
     fn seen_by(&self, allies: &[u32], i: usize) -> Seen {
-        if self.setting == FogSetting::None {
-            return Seen::Visible;
-        }
-        let explored = self.setting == FogSetting::Explored;
-        let seen = allies
-            .iter()
+        let seen = (allies.iter())
             .filter_map(|p| self.sides.get(p))
             .map(|f| f.seen(i));
-        let floor = match explored {
-            true => Seen::Explored,
-            false => Seen::Unexplored,
-        };
-        seen.max().unwrap_or(floor).max(floor)
+        seen.fold(self.least(), Seen::max)
+    }
+
+    /// The least any tile stands as for any side.
+    fn least(&self) -> Seen {
+        match self.setting {
+            FogSetting::None => Seen::Visible,
+            FogSetting::Explored => Seen::Explored,
+            FogSetting::Full => Seen::Unexplored,
+        }
     }
 }
 
@@ -194,6 +194,15 @@ impl World {
     pub(crate) fn seen_with(&self, allies: &[u32], at: [f32; 2]) -> Seen {
         let index = Tile::at(at).index(self.fog.side);
         index.map_or(Seen::Unexplored, |i| self.fog.seen_by(allies, i))
+    }
+
+    /// How many of each region's tiles stand as `least` or better for
+    /// `player` itself, without its allies' sight, and how many it has.
+    pub(crate) fn region_tiles_seen(&self, player: u32, least: Seen) -> Vec<(u32, u32)> {
+        let floor = self.fog.least();
+        let side = self.fog.sides.get(&player);
+        self.regions
+            .count(|i| floor >= least || side.is_some_and(|s| s.seen(i) >= least))
     }
 
     /// Which tiles `player` itself has explored, row-major from the
