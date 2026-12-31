@@ -2,7 +2,7 @@
 //! for the match or for the menus
 //! ([message-boxes](../../../../docs/spec/message-boxes.toml#which)): the
 //! tiled box sized to the question and centred on the screen, the
-//! question's lines, its number box where it has one, and a row of the
+//! question's lines, what it has to fill in, and a row of the
 //! layout's buttons. What's asked, and what each answer does, is the
 //! [`Asking`](crate::confirm::Asking) both interfaces share; the box is
 //! laid out as
@@ -15,7 +15,7 @@ use super::laid::{self, Kit, Laid};
 use super::{Drawing, widgets, windows};
 use crate::Loaded;
 use crate::components::{Described, Part};
-use crate::confirm::{Answer, Asking};
+use crate::confirm::{Answer, Asking, TextBox};
 use crate::drawn::{self, Drawn, Picture};
 use crate::transfer::{self, NumberBox};
 use crate::ui::Surface;
@@ -25,6 +25,7 @@ const MENU_FILE: &str = "UI/Shared/message_box.tgi";
 const MENU_WIDGET: &str = "SharedMessageBox";
 const LABEL: &str = "MessageBoxLabel";
 const NUMBER: &str = "MessageBoxNumericEditbox";
+const TYPED: &str = "MessageBoxEditBox";
 const NUMBER_TYPED: &str = "Editbox";
 const NUMBER_MORE: &str = "UpButton";
 const NUMBER_LESS: &str = "DownButton";
@@ -57,15 +58,15 @@ const STOCK: Sizes = Sizes {
 pub(super) struct Placed {
     pub size: Vec2,
     pub text: Rect,
-    pub number: Option<Rect>,
+    pub entry: Option<Rect>,
     pub buttons: Vec<f32>,
     pub button_top: f32,
 }
 
-/// Lays out a box whose text is `text` across and down, with a number
-/// box `number` big if it has one, and `buttons` buttons
+/// Lays out a box whose text is `text` across and down, with something
+/// to fill in `entry` big if it has one, and `buttons` buttons
 /// ([message-boxes](../../../../docs/spec/message-boxes.toml#size)).
-pub(super) fn place(sizes: Sizes, text: Vec2, number: Option<Vec2>, buttons: usize) -> Placed {
+pub(super) fn place(sizes: Sizes, text: Vec2, entry: Option<Vec2>, buttons: usize) -> Placed {
     let Sizes {
         border,
         spacing,
@@ -77,9 +78,9 @@ pub(super) fn place(sizes: Sizes, text: Vec2, number: Option<Vec2>, buttons: usi
         0 => 0.0,
         _ => button.y + spacing,
     };
-    let entry = number.map_or(0.0, |n| n.y + spacing);
+    let filled = entry.map_or(0.0, |n| n.y + spacing);
     let width = text.x.min(max.x - 2.0 * border);
-    let height = text.y.min(max.y - 2.0 * border - row - entry).max(0.0);
+    let height = text.y.min(max.y - 2.0 * border - row - filled).max(0.0);
     // Two or three spread from the left border to the text's right edge,
     // a button and a spacing apart at least.
     let step = match buttons {
@@ -93,10 +94,10 @@ pub(super) fn place(sizes: Sizes, text: Vec2, number: Option<Vec2>, buttons: usi
     let content = width.max(row_width);
     let size = Vec2::new(
         content + 2.0 * border,
-        border + height + entry + row + border,
+        border + height + filled + row + border,
     )
     .clamp(min, max);
-    let number = number.map(|n| {
+    let entry = entry.map(|n| {
         let left = (size.x - n.x) / 2.0;
         let top = border + height + spacing;
         Rect {
@@ -119,9 +120,9 @@ pub(super) fn place(sizes: Sizes, text: Vec2, number: Option<Vec2>, buttons: usi
             right: size.x - border,
             bottom: border + height,
         },
-        number,
+        entry,
         buttons,
-        button_top: border + height + entry + spacing,
+        button_top: border + height + filled + spacing,
     }
 }
 
@@ -176,6 +177,7 @@ pub(super) struct Look {
     frame: Option<ViewElement>,
     label: Option<ViewElement>,
     number: Option<Widget>,
+    typed: Option<Widget>,
     button: Option<Widget>,
 }
 
@@ -208,6 +210,7 @@ impl Look {
             frame: widget.view.clone(),
             label: widget.child(LABEL).and_then(|l| l.label_part().cloned()),
             number: widget.child(NUMBER).cloned(),
+            typed: widget.child(TYPED).cloned(),
             button,
         })
     }
@@ -220,9 +223,25 @@ pub(super) fn read(mut commands: Commands, loaded: Res<Loaded>) {
     }
 }
 
+/// What a question has to fill in.
+type Entries = (Option<&'static NumberBox>, Option<&'static TextBox>);
+
 /// A question that's up and not drawn yet.
-type Undrawn<'w, 's> =
-    Query<'w, 's, (Entity, &'static Asking, Option<&'static NumberBox>), Without<Drawn>>;
+type Undrawn<'w, 's> = Query<'w, 's, (Entity, &'static Asking, Entries), Without<Drawn>>;
+
+/// What a question has to fill in, and the layout's widget for it.
+enum Entry<'a> {
+    Number(NumberBox, &'a Widget),
+    Typed(TextBox, &'a Widget),
+}
+
+impl Entry<'_> {
+    fn widget(&self) -> &Widget {
+        match self {
+            Entry::Number(_, widget) | Entry::Typed(_, widget) => widget,
+        }
+    }
+}
 
 /// Draws each question that's up over the match and not drawn yet in the
 /// original's look.
@@ -275,17 +294,20 @@ fn draw_in(
     described: Described,
 ) {
     drawing.draw(|kit| {
-        for (root, question, number) in &questions {
+        for (root, question, (number, typed)) in &questions {
             // What has more put in it than the layout has a place for keeps
             // our look, which draws it.
             if bodies.get(question.body).is_ok_and(|b| !b.is_empty()) {
                 continue;
             }
-            let number = match (number, &look.number) {
-                (Some(&number), Some(widget)) => Some((number, widget)),
-                (Some(_), None) => continue,
-                (None, _) => None,
+            let entry = match (number, typed) {
+                (Some(&n), _) => look.number.as_ref().map(|w| Entry::Number(n, w)),
+                (_, Some(&t)) => look.typed.as_ref().map(|w| Entry::Typed(t, w)),
+                _ => None,
             };
+            if entry.is_none() && (number.is_some() || typed.is_some()) {
+                continue;
+            }
             let parts = described.controls(root);
             let words = &question.words;
             let is_answer = |part: &Part| answers.contains(part.entity);
@@ -293,7 +315,7 @@ fn draw_in(
                 &mut commands,
                 root,
                 words,
-                number,
+                entry,
                 (&parts, is_answer),
                 look,
                 kit,
@@ -304,13 +326,13 @@ fn draw_in(
     });
 }
 
-/// Draws `words` over `root` in the original's look, with its number box
-/// if it has one. `parts` are its controls, and which are answers, in order.
+/// Draws `words` over `root` in the original's look, with what it
+/// has to fill in. `parts` are its controls, and which are answers, in order.
 fn boxed(
     commands: &mut Commands,
     root: Entity,
     words: &str,
-    number: Option<(NumberBox, &Widget)>,
+    entry: Option<Entry>,
     (parts, is_answer): (&[Part], impl Fn(&Part) -> bool),
     look: &Look,
     kit: &mut Kit,
@@ -334,11 +356,11 @@ fn boxed(
         .filter_map(|l| Some(kit.letters.measure(font.as_deref()?, l).0))
         .fold(0.0, f32::max);
     let text = Vec2::new(widest, line * broken.len() as f32);
-    let number_size = number.map(|(_, widget)| {
-        let at = widget.bounds(Rect::SCREEN);
+    let entry_size = entry.as_ref().map(|entry| {
+        let at = entry.widget().bounds(Rect::SCREEN);
         Vec2::new(at.width(), at.height())
     });
-    let placed = place(look.sizes, text, number_size, offered.len());
+    let placed = place(look.sizes, text, entry_size, offered.len());
     let corner = (Vec2::from(SCREEN) - placed.size) / 2.0;
     let at = Rect {
         left: corner.x,
@@ -375,8 +397,16 @@ fn boxed(
         let text_at = Laid::over(within(placed.text), Vec2::ZERO);
         laid::label(commands, stage, text_at, &label, words, kit);
     }
-    if let (Some((number, widget)), Some(at)) = (number, placed.number) {
-        number_box(commands, stage, (widget, within(at)), number, parts, kit);
+    if let (Some(entry), Some(at)) = (entry, placed.entry) {
+        let at = within(at);
+        match entry {
+            Entry::Number(number, widget) => {
+                number_box(commands, stage, (widget, at), number, parts, kit);
+            }
+            Entry::Typed(typed, widget) => {
+                text_box(commands, stage, (widget, at), typed, parts, kit)
+            }
+        }
     }
     let Some(button) = &look.button else {
         return;
@@ -439,6 +469,36 @@ fn number_box(
     }
 }
 
+/// Draws `typed` as `widget` over `at`, its control among `parts`.
+fn text_box(
+    commands: &mut Commands,
+    stage: Entity,
+    (widget, at): (&Widget, Rect),
+    typed: TextBox,
+    parts: &[Part],
+    kit: &mut Kit,
+) {
+    let Some(part) = parts.iter().find(|part| part.entity == typed.control) else {
+        return;
+    };
+    // Its size is its layout's, and its place the box's.
+    let own = widget.bounds(Rect::SCREEN);
+    let within = Rect {
+        left: at.left - own.left,
+        top: at.top - own.top,
+        right: at.left - own.left + SCREEN[0],
+        bottom: at.top - own.top + SCREEN[1],
+    };
+    let field = typed.field(&part.control.words);
+    typed.takes(&mut widgets::edit_box(
+        commands,
+        stage,
+        (widget, within),
+        field,
+        kit,
+    ));
+}
+
 /// `label` as a question of `lines` lines is set: one line is centred
 /// whatever the label's own justify
 /// ([message-boxes](../../../../docs/spec/message-boxes.toml#text-place)).
@@ -496,12 +556,57 @@ mod tests {
         assert_eq!(p.text.bottom - p.text.top, 600.0 - 96.0 - 96.0);
     }
 
+    /// The examples of [message-boxes#text-field].
+    ///
+    /// [message-boxes#text-field]: ../../../../docs/spec/message-boxes.toml
+    #[test]
+    fn a_text_field_goes_centred_between_the_text_and_the_buttons() {
+        let aa = Sizes {
+            border: 53.0,
+            spacing: 54.0,
+            ..STOCK
+        };
+        let k2 = Sizes {
+            border: 36.0,
+            spacing: 10.0,
+            min: Vec2::new(417.0, 146.0),
+            button: Vec2::new(174.0, 55.0),
+            ..STOCK
+        };
+        for (sizes, line, field, size, at, buttons, top) in [
+            (
+                aa,
+                15.0,
+                [382.0, 30.0],
+                [524.0, 305.0],
+                [71.0, 122.0],
+                [53.0, 289.0],
+                206.0,
+            ),
+            (
+                k2,
+                17.0,
+                [256.0, 20.0],
+                [430.0, 184.0],
+                [87.0, 63.0],
+                [36.0, 220.0],
+                93.0,
+            ),
+        ] {
+            let p = place(sizes, Vec2::new(100.0, line), Some(field.into()), 2);
+            let entry = p.entry.unwrap();
+            assert_eq!(p.size, Vec2::from(size));
+            assert_eq!([entry.left, entry.top], at);
+            assert_eq!((p.buttons, p.button_top), (buttons.to_vec(), top));
+        }
+    }
+
     #[test]
     fn a_number_box_goes_centred_between_the_text_and_the_buttons() {
         let number = Some(Vec2::new(449.0, 36.0));
         let p = place(STOCK, Vec2::new(100.0, 15.0), number, 2);
         assert_eq!(p.size, Vec2::new(518.0, 293.0));
-        let at = p.number.unwrap();
+        let at = p.entry.unwrap();
         assert_eq!((at.left, at.top), (34.5, 113.0));
         assert_eq!((at.right, at.bottom), (483.5, 149.0));
         assert_eq!(p.button_top, 199.0);

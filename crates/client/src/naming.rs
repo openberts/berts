@@ -6,7 +6,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
-use crate::fields::{Entered, Field, Focused, field};
+use crate::components::Control;
+use crate::confirm::TextBox;
 use crate::lan::Staged;
 use crate::{Nickname, NicknameSet, Screen, confirm};
 
@@ -29,12 +30,11 @@ impl Words {
 
 words_default!(Words);
 
-/// The box a name is typed in, whether it's for a game's lobby, and what
-/// takes its question down.
+/// The question a name is typed in answer to, and whether it's for a
+/// game's lobby.
 #[derive(Component)]
-struct NameBox {
+struct Naming {
     lobby: bool,
-    question: Entity,
 }
 
 /// Asks on the LAN screen for a nickname until one is set, filled in with
@@ -90,54 +90,44 @@ fn ask(
 ) {
     let asked = confirm::ask(commands, screen, question);
     let lobby = screen == Screen::Lobby;
-    let typed = field(
-        Field::new(nickname, longest.unwrap_or(usize::MAX)),
-        percent(100),
-    );
-    let id = commands
-        .spawn((
-            ChildOf(asked.dialog()),
-            typed,
-            NameBox {
-                lobby,
-                question: asked.root(),
-            },
-            crate::ui::called("naming.name"),
-        ))
-        .observe(enter)
-        .id();
-    commands.insert_resource(Focused(Some(id)));
-    confirm::offer(commands, asked, confirm.ok.clone(), "naming.ok", ok);
-    confirm::offer(
+    commands.entity(asked.root()).insert(Naming { lobby });
+    let longest = longest.unwrap_or(usize::MAX);
+    confirm::text_box(commands, asked, "naming.name", nickname, longest);
+    let ok = confirm::offer(commands, asked, confirm.ok.clone(), "naming.ok", ok);
+    confirm::accepts(commands, ok);
+    let cancel = confirm::offer(
         commands,
         asked,
         confirm.cancel(),
         "naming.cancel",
         confirm::nothing,
     );
+    confirm::cancels(commands, cancel);
 }
 
 /// What going by a name changes: the nickname, kept with the options, and
 /// in a lobby the name the host has for the person.
 #[derive(SystemParam)]
 struct Renaming<'w, 's> {
-    boxes: Query<'w, 's, (&'static Field, &'static NameBox)>,
+    asked: Query<'w, 's, (&'static Naming, &'static TextBox)>,
+    controls: Query<'w, 's, &'static Control>,
     nickname: ResMut<'w, Nickname>,
     set: ResMut<'w, NicknameSet>,
     staged: Option<ResMut<'w, Staged>>,
 }
 
 impl Renaming<'_, '_> {
-    /// Goes by the name what's typed in the box `of` makes, if it makes
-    /// one; else the old name stands.
-    fn take(&mut self, of: Entity) {
-        let Ok((field, name_box)) = self.boxes.get(of) else {
+    /// Goes by the name what's typed makes, if it makes one; else the old
+    /// name stands.
+    fn take(&mut self) {
+        let Some((naming, typed)) = self.asked.iter().next() else {
             return;
         };
-        let Some(name) = host::name(&field.text) else {
+        let typed = self.controls.get(typed.control).ok();
+        let Some(name) = typed.and_then(|typed| host::name(&typed.words)) else {
             return;
         };
-        if name_box.lobby
+        if naming.lobby
             && let Some(staged) = &mut self.staged
         {
             let counting = staged.entry.staging().countdown.is_some();
@@ -152,26 +142,19 @@ impl Renaming<'_, '_> {
     }
 }
 
-fn ok(_: On<Activate>, boxes: Query<Entity, With<NameBox>>, mut renaming: Renaming) {
-    if let Some(of) = boxes.iter().next() {
-        renaming.take(of);
-    }
-}
-
-/// Enter in the box answers Ok.
-fn enter(entered: On<Entered>, mut commands: Commands, mut renaming: Renaming) {
-    renaming.take(entered.entity);
-    if let Ok((_, name_box)) = renaming.boxes.get(entered.entity) {
-        commands.entity(name_box.question).try_despawn();
-    }
+fn ok(_: On<Activate>, mut renaming: Renaming) {
+    renaming.take();
 }
 
 #[cfg(test)]
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::state::app::StatesPlugin;
 
     use super::*;
+    use crate::fields::Field;
 
     fn app(set: bool) -> App {
         let mut app = App::new();
@@ -180,6 +163,7 @@ mod tests {
             StatesPlugin,
             bevy::input::InputPlugin,
             crate::fields::FieldsPlugin,
+            confirm::ConfirmPlugin,
         ))
         .insert_state(Screen::Lan)
         .init_resource::<Words>()
@@ -195,13 +179,23 @@ mod tests {
     /// Types `text` in the box and presses Enter, if the box is up.
     fn enter(app: &mut App, text: &str) -> bool {
         let world = app.world_mut();
-        let mut boxes = world.query_filtered::<(Entity, &mut Field), With<NameBox>>();
-        let Some((entity, mut field)) = boxes.iter_mut(world).next() else {
+        let mut boxes = world.query::<&mut Field>();
+        let Some(mut field) = boxes.iter_mut(world).next() else {
             return false;
         };
         field.text = text.into();
-        world.trigger(Entered { entity });
         app.update();
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::Enter,
+                logical_key: Key::Enter,
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
         true
     }
 

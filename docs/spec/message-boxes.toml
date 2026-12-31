@@ -1,5 +1,5 @@
 subject = "Message boxes"
-summary = '''The boxes that come up in the middle of the screen to ask a question or tell the player something: confirmations such as Disband, notices such as being kicked, and the number box of Give and Request Resources. How big a box is, where its text and buttons go, what's drawn, and which keys answer it.'''
+summary = '''The boxes that come up in the middle of the screen to ask a question or tell the player something: confirmations such as Disband, notices such as being kicked, the number box of Give and Request Resources, and prompts for a name or password. How big a box is, where its text and buttons go, what's drawn, and which keys answer it.'''
 checked = ["aa"]
 intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)).'''
 
@@ -43,7 +43,7 @@ title = "Layout"
 [[topic.rule]]
 id = "text-size"
 tags = ["code", "game"]
-text = '''The box is sized for the question with its lines broken to fit the maximum width, 800 layout units ([text-to-layout](interface.toml#text-to-layout)), not the room inside the border. The text area is as wide as the question on one line, but no wider than the maximum width less two borders (704), and as tall as those lines ([text-block-height](interface.toml#text-block-height)). When that's taller than the room the maximum height leaves (600 less two borders, less the button height and a spacing when there are buttons, less the number box's height and a spacing when there's one), the text area is cut to that height.'''
+text = '''The box is sized for the question with its lines broken to fit the maximum width, 800 layout units ([text-to-layout](interface.toml#text-to-layout)), not the room inside the border. The text area is as wide as the question on one line, but no wider than the maximum width less two borders (704), and as tall as those lines ([text-block-height](interface.toml#text-block-height)). When that's taller than the room the maximum height leaves (600 less two borders, less the button height and a spacing when there are buttons, less the number box's or text field's height and a spacing when there's one), the text area is cut to that height.'''
 quirk = '''The text is then drawn with its lines broken to fit its area (next rule), so a question that breaks into more lines at 704 than at 800 is drawn with more lines than the box was sized for. Breaking at 704 for the size as well was evidently meant.'''
 
 [[topic.rule]]
@@ -56,7 +56,7 @@ id = "buttons"
 tags = ["code"]
 checked = ["aa", "k2"]
 text = '''
-The buttons, up to three, sit in one row, left to right in the order the box was given them: a confirmation's are Ok then Cancel (`button_ok`, `button_cancel`). The row's top is a spacing below the text (and below the number box, when there is one). Every button is the same size.
+The buttons, up to three, sit in one row, left to right in the order the box was given them: a confirmation's are Ok then Cancel (`button_ok`, `button_cancel`). The row's top is a spacing below the text (or below the number box or text field, when there is one). Every button is the same size.
 - One button is centred across the box.
 - Two or three start with the first at the left border and are spread evenly so the last one's right edge meets the text's right edge: from one button's left to the next is (text width − button width) ÷ (buttons − 1).
 - That step is never less than a button's width plus a spacing (232): when the text is too narrow for it, the buttons sit 50 apart from the left border and the row, not the text, sets the content's width.
@@ -66,7 +66,7 @@ The buttons, up to three, sit in one row, left to right in the order the box was
 id = "size"
 tags = ["code", "game"]
 checked = ["aa", "k2"]
-text = '''The box is as wide as its content (the text's width, or the button row's when that's wider) plus a border on each side, and as tall as a border, the text, a spacing and the number box when there is one, a spacing and the button row when there are buttons, and another border. Each is then held between `minimum_size` and `maximum_size`. The box grows from its top left: what the minimum adds goes to the right and bottom, so the text stays a border from the top.'''
+text = '''The box is as wide as its content (the text's width, or the button row's when that's wider) plus a border on each side, and as tall as a border, the text, a spacing and the number box or text field when there is one, a spacing and the button row when there are buttons, and another border. Each is then held between `minimum_size` and `maximum_size`. The box grows from its top left: what the minimum adds goes to the right and bottom, so the text stays a border from the top.'''
 quirk = '''Two or three buttons keep the places worked out before the minimum widened the box, so they sit a little left of centre in a box held at 518 (48 from the left edge, 56 from the right, for two). The single button is centred on the final width, which suggests the row was meant to be too.'''
 
 [[topic.rule.example]]
@@ -111,6 +111,30 @@ A box with a number field (Give and Request Resources, [team-commands](team-comm
 '''
 
 [[topic.rule]]
+id = "text-field"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+The prompts "Change Name", "Enter a nickname" and "Enter Game Password" are the menus' box, with Ok and Cancel and a text field (`MessageBoxEditBox`) a spacing below the question, centred across the box. The field adds its height and a spacing to the box's height and moves the buttons down by as much. It never widens the box.
+
+| | AA | Kohan II |
+|---|---|---|
+| Field's size | 382 by 30 | 256 by 20 |
+| Text's top left within the field | 3, 6 | 2, 2 |
+| Frame, the field's size | `EditBoxEnds.tga` at its ends, `EditBoxCenter.tga` between | the `Tile*.png` corners, edges and centre |
+
+The frame's pictures are in `UI/<resolution>/Default/EditBox/`. The text is white, in the `medium` font, and [runs to the field's right edge](interface.toml#edit-box-scroll).
+'''
+
+[[topic.rule.example]]
+given = { game = "aa", text_width = 100, text_height = 15, buttons = 2 }
+then = { width = 524, height = 305, field_left = 71, field_top = 122, button_lefts = [53, 289], button_top = 206 }
+
+[[topic.rule.example]]
+given = { game = "k2", text_width = 100, text_height = 17, buttons = 2 }
+then = { width = 430, height = 184, field_left = 87, field_top = 63, button_lefts = [36, 220], button_top = 93 }
+
+[[topic.rule]]
 id = "centred"
 tags = ["code"]
 checked = ["aa", "k2"]
@@ -141,21 +165,42 @@ text = '''Nothing is drawn behind the box: the screen isn't dimmed or covered. E
 title = "Input"
 
 [[topic.rule]]
-id = "not-modal"
-tags = ["code"]
-text = '''The box doesn't hold the input to itself. It sits on the screen as the windows over the match do, so the rest of the interface and its keys go on working while it's up, as [with a window open](interface.toml#keys-while-window-open).'''
+id = "modal"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''While a box is up, the screen behind it, menu, lobby or match, goes on updating but can't be used. Its buttons don't light up or take clicks, its chat box can't be typed in and its keys do nothing: Enter doesn't open the chat line, nor Esc the game menu. In a match that includes the map and the minimap.'''
 
 [[topic.rule]]
-id = "map-clicks"
-tags = ["guess"]
-text = '''The map takes clicks and orders outside the box while it's up, as it does with no box.'''
+id = "stays-up"
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''A box stays up until it's answered or [another takes its place](#one-at-a-time), whatever happens to the screen it was opened over. One left up in the lobby is still there when the host chooses something else to play, when the host leaves and another player takes over, and when the match launches: it stays over the loading screen and the match, in the menus' art. A name given to "Change Name" once the match has begun changes nothing; the box just closes.'''
+quirk = '''The Load and Game Settings dialogs go with the lobby at the launch, so boxes were probably meant to as well.'''
 
 [[topic.rule]]
 id = "keys"
-tags = ["code", "data"]
-text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel.'''
+tags = ["code", "game", "data"]
+text = '''Enter presses the box's accept button and Esc its cancel button (`map enter MessageBoxAccept`, `map esc MessageBoxCancel` in `hotkeys_ui.txt`). A confirmation's Ok is its accept and Cancel its cancel. For the lobby's [different copy question](multiplayer.toml#different-copy-overwrite), Enter is Overwrite and Esc is Leave Game. On a notice with only Ok, Esc does nothing: the box stays up.'''
 
 [[topic.rule]]
-id = "keys-go-to-the-box"
-tags = ["game"]
-text = '''While a box is up, Enter and Esc go only to it: Enter doesn't also open the chat line, and Esc doesn't also open the game menu, as each does with no box up. On a notice with only Ok, Esc does nothing at all: the box stays up, the game menu doesn't open, and the match carries on behind it until its Ok is pressed.'''
+id = "text-field-opening"
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''A box with a text field opens with the keyboard in it. "Change Name" and "Enter a nickname" are filled in with the present name, all of it selected, so typing replaces it; the caret is before its first letter, not after the last as in [a file dialog](file-dialogs.toml#name-box). "Enter Game Password" opens empty, each time it comes back too.'''
+
+[[topic.rule]]
+id = "text-field-keys"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Enter is Ok and Esc is Cancel, on the first press, whether or not the field has the keyboard. Tab does nothing, there being no other field. A click elsewhere in the box takes the keyboard from the field, after which typing does nothing until the field is clicked; a click outside the box doesn't.'''
+
+[[topic.rule]]
+id = "text-field-limit"
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''The layout's `max_characters` (35) is never used: "Change Name" takes [18 characters](multiplayer.toml#nickname-length), and the other two prompts have no limit.'''
+
+[[open]]
+q = '''A box can come up over a dialog, such as "File missing" over the Load dialog. Can the dialog be used while it's up?'''
+by = "analysis"
+asked = 2026-12-31

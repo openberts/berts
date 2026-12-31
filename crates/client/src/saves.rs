@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
@@ -15,6 +16,7 @@ use map::SaveHeader;
 use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn, Picture};
 use crate::fields::{Entered, Field, Focused, field};
+use crate::lobby::Lobby;
 use crate::ui::{self, Font, Ink, called, label, layer};
 use crate::{Data, Orders, Screen, confirm};
 
@@ -34,9 +36,8 @@ pub struct SavesPlugin;
 impl Plugin for SavesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LastUsed>()
-            .add_systems(OnExit(Screen::Campaign), |mut commands: Commands| {
-                commands.remove_resource::<Dialog>()
-            })
+            .add_systems(OnExit(Screen::Campaign), forget)
+            .add_systems(OnExit(Screen::Lobby), forget)
             .add_systems(OnExit(Screen::Match), |mut commands: Commands| {
                 commands.remove_resource::<Dialog>();
                 commands.remove_resource::<SavedAs>();
@@ -62,6 +63,11 @@ impl Plugin for SavesPlugin {
                     .run_if(resource_exists::<Dialog>),
             );
     }
+}
+
+/// Forgets the dialog as the screen it was up on goes, taking it down.
+fn forget(mut commands: Commands) {
+    commands.remove_resource::<Dialog>();
 }
 
 /// A save the dialog lists.
@@ -906,29 +912,35 @@ pub(crate) fn tell(world: &mut World, message: String) {
     let ok = world.resource::<confirm::Words>().ok.clone();
     let mut commands = world.commands();
     let asked = confirm::ask(&mut commands, screen, message);
-    confirm::offer(
+    let ok = confirm::offer(
         &mut commands,
         asked,
         ok,
         "saves.refused.ok",
         confirm::nothing,
     );
+    confirm::accepts(&mut commands, ok);
     world.flush();
 }
 
 /// The save of the game being played, where the dialog is up over one:
-/// the file it was last saved to, else the one it was loaded from.
-fn being_played(
-    dialog: &Dialog,
-    saved_as: Option<&SavedAs>,
-    orders: Option<&Orders>,
-) -> Option<PathBuf> {
-    if dialog.screen != Screen::Match {
-        return None;
-    }
-    match saved_as {
-        Some(saved_as) => Some(saved_as.0.clone()),
-        None => orders.and_then(|o| o.setup().saved.clone()),
+/// the file it was last saved to, else the one it was loaded from. Over
+/// the lobby, the save chosen there to play.
+#[derive(SystemParam)]
+struct BeingPlayed<'w> {
+    saved_as: Option<Res<'w, SavedAs>>,
+    orders: Option<Res<'w, Orders>>,
+    lobby: Option<Res<'w, Lobby>>,
+}
+
+impl BeingPlayed<'_> {
+    fn save(&self, dialog: &Dialog) -> Option<&Path> {
+        match (dialog.screen, &self.saved_as) {
+            (Screen::Lobby, _) => self.lobby.as_ref()?.saved(),
+            (Screen::Match, Some(saved_as)) => Some(&saved_as.0),
+            (Screen::Match, None) => self.orders.as_ref()?.setup().saved.as_deref(),
+            _ => None,
+        }
     }
 }
 
@@ -959,12 +971,11 @@ fn deletable(save: &Listed, played: Option<&Path>) -> bool {
 fn grey_delete(
     mut commands: Commands,
     dialog: Res<Dialog>,
-    saved_as: Option<Res<SavedAs>>,
-    orders: Option<Res<Orders>>,
+    played: BeingPlayed,
     buttons: Query<(Entity, Has<InteractionDisabled>), With<DeleteControl>>,
 ) {
-    let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
-    let held = (dialog.selection()).is_some_and(|s| !deletable(s, played.as_deref()));
+    let played = played.save(&dialog);
+    let held = (dialog.selection()).is_some_and(|s| !deletable(s, played));
     for (button, greyed) in &buttons {
         crate::components::disable(&mut commands.entity(button), greyed, held);
     }
@@ -978,13 +989,13 @@ fn ask_delete(
     dialog: Res<Dialog>,
     data: Res<Data>,
     confirm_words: Res<confirm::Words>,
-    (saved_as, orders): (Option<Res<SavedAs>>, Option<Res<Orders>>),
+    played: BeingPlayed,
 ) {
     let Some(save) = dialog.selection() else {
         return;
     };
-    let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
-    if !deletable(save, played.as_deref()) {
+    let played = played.save(&dialog);
+    if !deletable(save, played) {
         return;
     }
     let words = Words::of(&data.0.strings());
@@ -1296,6 +1307,35 @@ mod tests {
             previewed(&skirmish, String::new(), &words).title,
             "Battle of El Alamein (Save)"
         );
+    }
+
+    #[test]
+    fn a_dialog_left_up_goes_with_the_lobby() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(Screen::Lobby)
+            .add_systems(OnExit(Screen::Lobby), forget);
+        let root = app.world_mut().spawn_empty().id();
+        app.insert_resource(Dialog {
+            folder: PathBuf::new(),
+            kind: Kind::SingleMap,
+            shown: String::new(),
+            extension: String::new(),
+            saves: Vec::new(),
+            selected: None,
+            purpose: Purpose::Load(|_| ()),
+            screen: Screen::Lobby,
+            filled: None,
+            root,
+            typed: String::new(),
+            field: None,
+        });
+        app.update();
+        assert!(app.world().contains_resource::<Dialog>());
+        let mut next = app.world_mut().resource_mut::<NextState<Screen>>();
+        next.set(Screen::Loading);
+        app.update();
+        assert!(!app.world().contains_resource::<Dialog>());
     }
 
     #[test]

@@ -873,9 +873,11 @@ fn ask_overwrite(commands: &mut Commands, words: &Words, map: String, sum: Optio
         staged.choose(Choice::Holds(map.clone(), Holding::Missing));
         reported.0 = Some((map.clone(), sum, Holding::Missing));
     };
-    confirm::offer(commands, asked, ok, "lobby.overwrite", overwrite);
+    let ok = confirm::offer(commands, asked, ok, "lobby.overwrite", overwrite);
+    confirm::accepts(commands, ok);
     let leave_game = words.overwrite_leave.clone();
-    confirm::offer(commands, asked, leave_game, "lobby.overwrite.leave", leave);
+    let left = confirm::offer(commands, asked, leave_game, "lobby.overwrite.leave", leave);
+    confirm::cancels(commands, left);
 }
 
 /// Logs what the host has told, what's been said for this person to hear
