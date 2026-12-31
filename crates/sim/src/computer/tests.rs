@@ -194,6 +194,30 @@ fn a_side_that_has_lost_plays_on_unless_the_game_stops_it() {
     assert_eq!(p.thought(&w, 1), []);
 }
 
+// computer-players#defeated-keeps-thinking
+#[test]
+fn a_side_with_nothing_left_that_has_not_lost_plays_on_unless_the_game_stops_it() {
+    let mut w = base();
+    w.rules.sustaining.clear();
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    let stops = Profile {
+        stops_when_lost: true,
+        ..profile(vec![ego.clone()])
+    };
+    let mut stopped = Planner::new(Arc::new(stops), 1, 0.0);
+    assert!(w.has_nothing_left(1));
+    assert_eq!(w.outcome(1), crate::Outcome::Playing);
+    let recruits = [testing::commission(0, "truck")];
+    assert_eq!(planner(vec![ego]).thought(&w, 1), recruits);
+    assert_eq!(stopped.thought(&w, 1), []);
+    // It starts once it has something again.
+    let hq = w.buildings[0].template.clone();
+    w.rules.sustaining.insert(hq);
+    assert!(!w.has_nothing_left(1));
+    assert_eq!(stopped.thought(&w, 1), recruits);
+}
+
 #[test]
 fn computer_players_on_one_machine_think_first_a_tick_apart_then_a_gap_apart() {
     let mut w = base();
