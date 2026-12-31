@@ -3033,6 +3033,62 @@ fn a_flare_on_a_truck_that_unpacks_goes_to_its_regions_defence() {
     assert!(region.is_some_and(|r| r >= 99999.0), "{region:?}");
 }
 
+// computer-players#attack-priority
+#[test]
+fn a_flare_on_a_thing_counts_from_where_the_thing_is_now() {
+    use super::flares::{Asks, Own};
+    let mut w = with_flares(strips(&[1, 2, 3], &[(0, 5.0), (1, 5.0), (0, 9.0)]));
+    let enemy = Piece::Organization(1);
+    w.apply(3, flare("team_attack", None, crate::FlareAim::Thing(enemy)))
+        .unwrap();
+    let mut p = planner(vec![mood()]);
+    let own = Own {
+        asks: Asks::Attack,
+        on: Some(enemy),
+        at: w.centre(1),
+        priority: 1000.0,
+        additive: false,
+        ends: 90.0,
+    };
+    p.flares.place(own, w.time);
+    let mut regions = |w: &World| -> Vec<Option<usize>> {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        p.flares.heed(&picture, 0.0, 99999.0);
+        p.flares.heeded().iter().map(|f| f.region).collect()
+    };
+    assert_eq!(regions(&w), [Some(1); 2]);
+    // Gone two strips on, in sight or out of it.
+    let there = w.regions.regions[3].centre;
+    testing::shift(&mut w, 1, there);
+    assert!(w.sees_flare(1, &w.flares[0]));
+    assert_eq!(regions(&w), [Some(3); 2]);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
+    assert!(!w.sees_flare(1, &w.flares[0]));
+    assert_eq!(regions(&w), [Some(3); 2]);
+}
+
+// computer-players#team-command-goals
+#[test]
+fn a_triggers_flare_makes_a_goal_only_for_a_computer_player_there_as_its_placed() {
+    let mut w = allies();
+    w.time = 50.0;
+    let on = crate::FlareAim::Thing(Piece::Organization(1));
+    // However much longer or shorter it lasts than its template says.
+    for seconds in [30.0, 1e9] {
+        w.flares.clear();
+        assert!(w.flare_by_trigger(3, &"defend_actor_flare".into(), on, seconds));
+        let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+        let makes_goal = |since| {
+            let mut flares = super::flares::Flares::default();
+            flares.heed(&picture, since, 99999.0);
+            flares.heeded()[0].own_goal
+        };
+        assert!(makes_goal(0.0) && makes_goal(50.0));
+        assert!(!makes_goal(51.0));
+    }
+}
+
 #[test]
 fn it_attacks_even_an_enemy_it_would_rather_leave_alone() {
     let mut w = testing::skirmish();

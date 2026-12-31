@@ -32,6 +32,8 @@ pub struct Flare {
     pub over: Option<u32>,
     /// Where it was placed; one on a thing is drawn where that is.
     pub at: [f32; 2],
+    /// The game time it was placed.
+    pub placed: f32,
     /// The game time it goes.
     pub ends: f32,
     /// Whether a trigger placed it, which a computer player takes as less
@@ -209,6 +211,7 @@ impl World {
             on,
             over,
             at,
+            placed: self.time,
             ends: self.time + seconds,
             scripted,
             mends: on.is_some_and(|piece| self.wants_mending(piece)),
@@ -296,12 +299,6 @@ impl World {
         Ok(())
     }
 
-    /// The game time a flare was placed.
-    pub fn flare_placed(&self, flare: &Flare) -> f32 {
-        let seconds = self.rules.flares.get(&flare.template).map(|t| t.duration);
-        flare.ends - seconds.unwrap_or(0.0)
-    }
-
     /// The flare `id`, while it's there.
     pub fn flare(&self, id: u32) -> Option<&Flare> {
         self.flares.iter().find(|f| f.id == id)
@@ -319,7 +316,7 @@ impl World {
 
     /// What `piece` is on the map as: an organization that has unpacked is
     /// its building until it packs again.
-    fn standing_as(&self, piece: Piece) -> Piece {
+    pub(crate) fn standing_as(&self, piece: Piece) -> Piece {
         match piece {
             Piece::Organization(r) => {
                 (self.organizations[r].unpacked_into).map_or(piece, Piece::Building)
@@ -462,6 +459,7 @@ crate::hash::digest!(Flare {
     on,
     over,
     at,
+    placed,
     ends,
     scripted,
     mends
@@ -520,7 +518,7 @@ mod tests {
         assert!(w.flare_by_trigger(1, &attack, FlareAim::Place([5.0, 5.0]), 300.0));
         let flare = w.flares.last().unwrap();
         assert!(flare.scripted && flare.to.is_none());
-        assert_eq!(flare.ends, w.time + 300.0);
+        assert_eq!((flare.placed, flare.ends), (w.time, w.time + 300.0));
         // Below 0 it lasts the template's own time.
         let defend = Id::from("defend_actor_flare");
         assert!(w.flare_by_trigger(1, &defend, on(0), -1.0));

@@ -2128,6 +2128,7 @@ mod tests {
             on: None,
             over: None,
             at: [30.0, 40.0],
+            placed: 0.0,
             ends: 1000.0,
             to: None,
             scripted: false,
