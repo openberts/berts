@@ -129,7 +129,7 @@ which rules the code cites.
 - A published source's own words or figures, and its account of how the
   game was built.
 - Anything about our own code: the spec is the game's behaviour, not a
-  description of `tgsim`.
+  description of `sim`.
 
 A check run on every spec before it's committed here catches the
 mechanical leaks; the structural ones need a read-through.
