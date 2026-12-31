@@ -114,6 +114,43 @@ tags = ["code"]
 text = '''The `billboard` user property some model files carry plays no part; only the node's kind does.'''
 
 [[topic]]
+title = "Marked parts"
+checked = ["aa", "k2"]
+intro = '''A model file can mark a part, which is a node or a shape, to give it a special role. The marks here are `Sg` and `Sg2`, for shadow shapes, and `RepColor`, for side colour.'''
+
+[[topic.rule]]
+id = "part-mark-forms"
+tags = ["code", "data"]
+text = '''
+A part carries a mark in either of two forms, which mean the same:
+- extra data named for the mark, spelled exactly so (`Sg`, `Sg2`, `RepColor`). Only the name counts: the data may be a number, zero included, or a string, whatever it says (many stock ones hold stray characters);
+- a line of text in any of the part's string extra data, usually `UserPropBuffer`, in any case (`repcolor`). The text may hold other lines, separated by a carriage return and line feed, but the mark has to be the whole of its line, or all of it before an `=`.
+'''
+
+[[topic.rule]]
+id = "part-mark-run-on"
+tags = ["code", "data"]
+text = '''So text that runs a mark into the next setting, such as `repcolorMass = 0.000000` or `SgMass = 0.000000`, marks nothing: the part shows no side colour, or the shadow shape is drawn like any other untextured shape. It's common in both games' death models, and in AA it also reaches `GERDepotAmmoUnpack.nif` and `GERDepotAmmoPack.nif` (33 `repcolor` parts each), `USATankSPA.NIF` (`TrackLeft Sg01`), `RUSBattleship.nif` (`Barrel Sg`, `Barrel Sg01`) and `RUSBunkerAA.nif` (`Barrel Sg`).'''
+quirk = '''The line break after the mark was lost when the models were made; the parts were evidently meant to be marked.'''
+
+[[topic.rule]]
+id = "part-mark-reach"
+tags = ["code", "data"]
+text = '''A mark on a shape covers that shape. A mark on a node covers the shapes directly under the node and goes no further: a node below it, and that node's shapes, are covered only by marks of their own. That holds for both forms and all three marks. So the textured parts of `CarpetBomber03.nif` that hang from other nodes below an `Sg` node are drawn.'''
+
+[[topic.rule]]
+id = "shadow-shapes-undrawn"
+tags = ["code", "data"]
+text = '''A thing's shapes covered by an `Sg` or `Sg2` mark, their own or that of the node above, are never drawn themselves, textured or not ([one stock shape](#flat-shadow-shape-drawn) apart). They only cast its stencil shadow, if it has one ([lighting](lighting.toml#stencil-shadow)). So neither `Sg2_Tower` in `JPNHQMechanized.nif` nor the shapes under the nodes `Sg2` (textured) and `GrateSG` in `JPNBrigadeArtillery.nif` are seen.'''
+
+[[topic.rule]]
+id = "flat-shadow-shape-drawn"
+tags = ["code", "data"]
+only = ["aa"]
+text = '''A completely flat shape covered by an `Sg` on the node above it, with no mark of its own, casts no shadow and is drawn as usual, without side colour. One stock shape is like this: the textured wall under `Wall_front` in `GBRBrigadeArtilleryUnpack.nif`, whose `RepColor` string happens to read `SG`.'''
+quirk = '''The `SG` is stray text in what was meant as a `RepColor` mark, so the wall was meant to show side colour.'''
+
+[[topic]]
 title = "Texture coordinates"
 
 [[topic.rule]]

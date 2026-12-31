@@ -266,7 +266,13 @@ text = '''The player's settings cap it. With shadows switched off nothing casts 
 [[topic.rule]]
 id = "stencil-shadow"
 tags = ["code", "data"]
-text = '''A `STENCIL` shadow is cast by the model's shadow shape, the part named `Sg`: a plain, untextured copy of the model's outline (600 triangles in `RUSTransportAir.nif`; every nation's transport plane has one). The shape is swept along the sun's direction ([light-direction](#light-direction)), from where it is down to one unit below the lowest ground anywhere on the map, and the ground and solid models inside that sweep are shaded. So the shadow is the shape as the sun sees it, wherever the sun's rays through it meet the ground: it lies on the terrain and follows its slopes and hills, it moves, turns and tilts with the model (a banking plane's shadow banks too), and it doesn't grow or shrink with height. Water's surface is drawn after shadows ([models](models.toml#draw-passes)), so it isn't shaded, though the bed beneath it is.'''
+text = '''A `STENCIL` shadow is cast by the model's shadow shapes, the parts marked `Sg` or `Sg2` ([models](models.toml#marked-parts)): usually one plain, untextured copy of the model's outline (600 triangles in `RUSTransportAir.nif`; every nation's transport plane has one). Each is swept along the sun's direction ([light-direction](#light-direction)), from where it is down to one unit below the lowest ground anywhere on the map, and the ground and solid models inside that sweep are shaded. So the shadow is the shape as the sun sees it, wherever the sun's rays through it meet the ground: it lies on the terrain and follows its slopes and hills, it moves, turns and tilts with the model (a banking plane's shadow banks too), and it doesn't grow or shrink with height. Water's surface is drawn after shadows ([models](models.toml#draw-passes)), so it isn't shaded, though the bed beneath it is.'''
+
+[[topic.rule]]
+id = "stencil-shadow-sg2"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''`Sg` is for closed shapes, which cast by their outline. In an `Sg2` shape every triangle casts a shadow by itself, whichever side of it faces the sun, so flat and open shapes (a grating, a crane's lattice) cast too.'''
 
 [[topic.rule]]
 id = "stencil-shadow-offset"
@@ -280,7 +286,7 @@ then = { shadow_offset = [8.5, 8.5] }
 [[topic.rule]]
 id = "stencil-shadow-no-shape"
 tags = ["guess"]
-text = '''A `STENCIL` thing whose model has no `Sg` shape casts no shadow (the crates' `Pallet.NIF` has none).'''
+text = '''A `STENCIL` thing whose model has no shadow shape casts no shadow (the crates' `Pallet.NIF` has none).'''
 
 [[topic.rule]]
 id = "texture-shadow"
@@ -442,12 +448,14 @@ under = "How the sun lights the scene"
 [[topic.rule]]
 id = "repcolor-parts"
 tags = ["code", "data"]
-text = '''A model part tagged `RepColor` (a string the model file attaches to the part, case not mattering; 633 stock models carry it), and everything below that part, is drawn in its owner's side colour where its texture says so: the base texture's alpha is a mask, so each texel is texture × alpha + side colour × (1 − alpha) (alpha 1 shows the texture, 0 the side colour). The part comes out opaque whatever the mask. Which colour a thing shows (the owner as the viewing player knows it, or the default) is in [object display](object-display.toml).'''
+checked = ["aa", "k2"]
+text = '''A shape covered by a `RepColor` mark, in either form ([models](models.toml#marked-parts)), is drawn in its owner's side colour where its texture says so: the base texture's alpha is a mask, so each texel is texture × alpha + side colour × (1 − alpha) (alpha 1 shows the texture, 0 the side colour). The shape comes out opaque whatever the mask. This goes for every model a thing shows, so a building packing or unpacking shows its side colour through these shapes too. Which colour a thing shows (the owner as the viewing player knows it, or the default) is in [object display](object-display.toml).'''
 
 [[topic.rule]]
 id = "repcolor-opaque"
 tags = ["code"]
-text = '''Because the alpha is the mask, a `repcolor` part can't also be see-through: loading a model turns off alpha blending and alpha testing on such parts. Shadow and track (`tred`) geometry never takes the side colour.'''
+checked = ["aa", "k2"]
+text = '''Because the alpha is the mask, a `repcolor` part can't also be see-through: loading a model turns off alpha blending and alpha testing on such parts. Shadow shapes and tracks (`tred`) never take the side colour, even if marked for it.'''
 
 [[topic.rule]]
 id = "side-colour-lit"
