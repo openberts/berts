@@ -2349,9 +2349,12 @@ id = "return-to-fight"
 tags = ["code"]
 text = '''
 At each reacting think a unit that's on its recover goal, or is marked as retreating on any other goal ([retreat-mark](#retreat-mark)), is looked at again by the supply provider its place was chosen round:
-- none (it stayed where it stood) or the provider is gone: its recover orders are given again, choosing afresh ([recover-place](#recover-place));
+- none (it stayed where it stood, or has never found a place) or the provider is gone: its recover orders are given again, which keep the place it has or choose another ([recover-place](#recover-place));
 - the provider has no supply zone in place (it has packed up, say): it goes back to the fight ([rejoin-defend-goal](#rejoin-defend-goal)) when its morale isn't critical and its health is above `unit_retreat_max_health` (0.3), or when recovering has become impossible; otherwise its recover orders are given again;
-- the provider still gives supply: nothing, unless it has come to a stop exactly on its chosen spot, or its spot is off the map, when its orders are given again.
+- the provider still gives supply: nothing, unless it has stopped exactly on its place, or has no place, when its orders are given again. It has no place when its last orders dropped the one it had and found no other ([recover-place](#recover-place)); the provider it's looked at by is then still the one its last place was round.
+
+Exactly means no distance at all between the place and the unit's own position, a regiment's being the regiment's ([movement](movement.toml#regiment-position)), not its leader's or its members' average. Stopped means that position is at rest: the regiment isn't on a move with its leader driving, and its position isn't still sliding to its leader. Arriving isn't enough: a regiment that ran to its place has arrived anywhere within 0.5 ([movement](movement.toml#regiment-arrival)) and is hardly ever exactly on it, so while its provider gives supply this look gives it nothing, even under fire. Until that provider goes or stops giving supply, it can choose a new place only when the goal it's on sends it to recover again, planning or reacting ([recover-before-defence](#recover-before-defence), [recover-while-reacting](#recover-while-reacting)). The units given orders again at each reacting think are in practice those that stayed where they stood, those with no place, and those whose provider is gone or has stopped giving supply and that aren't sent back to the fight. The last go on getting them while they keep their place, as when another provider still supplies it, and until they choose one round another provider.
+
 So while its provider stands, a reacting think never sends it back. From its recover goal, the next planning think always lets it go ([recover-worth](#recover-worth)). A unit that is routing is left alone.
 '''
 
@@ -2485,7 +2488,8 @@ quirk = '''A Secret Agent near a goal can leave all the goal's units without tar
 [[topic.rule]]
 id = "answering-bombardment"
 tags = ["code"]
-text = '''At every reacting think it goes through all its things (regiments, lone units and buildings). A thing counts as bombarded when it, or one of its members, has a bombarder remembered at that moment ([supply](supply.toml#bombarder-memory)): so it stays bombarded from the first hit until a little after the last, however far off the bombarder is and whether or not anyone sees it. Each bombarder still alive, a unit, regiment or building, is flared for attack ([own-flares](#own-flares)), at each think once for each of its things it has shelled.'''
+text = '''At every reacting think it goes through all its things (regiments, lone units and buildings). A thing counts as bombarded when it, or one of its members, has a bombarder remembered at that moment ([supply](supply.toml#bombarder-memory)): so it stays bombarded from the first hit until a little after the last, however far off the bombarder is and whether or not anyone sees it. Each bombarder still alive, a unit, regiment or building, is flared for attack ([own-flares](#own-flares)), at each think once for each of its things it has shelled. Whose the bombarder is doesn't matter: one of its own or an ally's, whose blast caught its things, is flared like an enemy's. The units sent at it by the goal that makes ([thing-attack-goal](#thing-attack-goal)) are only moved onto it, as onto any thing they can't attack ([movement](movement.toml#regiment-onto-thing)).'''
+quirk = '''The answer was evidently meant for enemies: a stray shell from its own artillery makes the artillery a target to attack.'''
 
 [[topic.rule]]
 id = "bombarded-cant-move"
@@ -2588,7 +2592,9 @@ Where it goes:
 - a unit with no place chosen yet, that nothing is fighting and that stands in its side's supply, stays where it is, unless it's a goal other than its recover goal that's sending it ([recover-before-defence](#recover-before-defence), [recover-whole-goal](#recover-whole-goal)): then it chooses a place all the same;
 - a place it has chosen is kept while nothing is fighting the unit and the place is still in supply; otherwise it chooses again, so a unit under attack chooses afresh each time its orders are given;
 - to choose, it takes `RecoverSupplyZoneCandidates` (5) points round each supply provider of its own or a friendly side that is giving supply, each in a random direction at a random distance from 0 to 0.9 of the provider's supply range, moved to a spot nearby where the unit fits, or dropped if there's none ([recover-spot](#recover-spot)); it keeps those whose ground is in its side's supply ([supply](supply.toml)) and scores them as a routing regiment scores where to run ([morale](morale.toml#routing)), with the `Recover…` SVars in place of the `Rout…` ones: base 201, the angle away from its attackers × 1, less the distance, up to 200, × 1, 500 off in an enemy's control zone and 500 in its guard zone (every enemy counts, seen or not, [as for routing](morale.toml#rout-enemies-unseen)), nothing for supply, and a random 0 to 40. The distance is measured from the unit, except when a goal it stays on sends it to recover (any of the six kinds in [recover-before-defence](#recover-before-defence)): then it's from the centre of that goal's region ([goal-places](#goal-places); an explore goal's is the region just picked). The angle is from the unit either way. Orders that reacting gives, on going over to its recover goal or given again later, measure from the unit, whatever goal it's on;
-- the best point wins if it scores above 0, which rules out any point in an enemy's zone.
+- the best point wins if it scores above 0, which rules out any point in an enemy's zone. If none does, the unit has no place.
+
+Something is fighting the unit while an enemy regiment is engaging it, whether or not it has fired yet, or a building's own weapons have it as their target ([combat](combat.toml#building-counts-as-engaging)). Being shelled by a bombarder, or remembering one, doesn't count, though it does for [retreat](#retreat); nor does an aircraft attacking it, nor the unit's own attacks on something that isn't fighting it.
 '''
 
 [[topic.rule]]
@@ -2599,7 +2605,13 @@ text = '''A candidate point is moved to where the unit fits by trying 17 spots i
 [[topic.rule]]
 id = "recover-orders"
 tags = ["code"]
-text = '''It's ordered to retreat there, and to stop once it stands on the spot; it then waits, healing as supply allows. With no place found it's ordered to rout if something is fighting it (and runs by the routing rules), else to stop. When the provider it chose is gone, it chooses again.'''
+text = '''
+Each time its recover orders are given:
+- with a place, it's ordered to retreat there, or to stop if it's exactly on it, the test in [return-to-fight](#return-to-fight) except that it needn't have stopped. So a regiment that has arrived but isn't exactly on its place is ordered to retreat there again; being within 0.5, it has arrived at once and doesn't move ([movement](movement.toml#regiment-arrival)). It waits there, healing as supply allows;
+- with no place, it's ordered to rout if something is fighting it ([recover-place](#recover-place)), else to stop.
+
+An order the regiment doesn't offer at that moment is dropped, and it goes on with what it was doing. So with no place, one that's shot at while it runs or moves and is in no fight of its own doesn't rout ([morale](morale.toml#rout-order)): it runs or moves on, and isn't told to stop either. It's ordered again the next time its orders are given. One with a place that's in a fight of its own with its morale too low for Run ([morale](morale.toml#run-order)) likewise fights on.
+'''
 
 [[topic.rule]]
 id = "recover-lone-unit"
@@ -2992,7 +3004,7 @@ It flares for itself when (stock durations and priorities, which AA doesn't chan
 | when | flare, and where | seconds / priority | feeds |
 |---|---|---|---|
 | one of its buildings is attacked | defend, on the building | 240 / 500 | that region's defend goal |
-| one of its things beats an enemy regiment | attack, additive, on the place where the regiment was when it fell | 45 / 200 | attack goals of regions within `linked_region_distance` (2) of it |
+| one of its things beats an enemy regiment ([beaten-regiment-flare](#beaten-regiment-flare)) | attack, additive, on the regiment's own position when it fell | 45 / 200 | attack goals of regions within `linked_region_distance` (2) of it |
 | one of its buildings is captured | attack, on the building, to take it back | 90 / 500 | an attack goal on the building, and the region attack, air attack and bombard goals that would take an attack flare on it |
 | it captures a building, a settlement | defend, on it | 180 / 500, 750 | its region's defend goal |
 | it finishes a building, a settlement | defend, on it | 120 / 500 | its region's defend goal |
@@ -3000,6 +3012,22 @@ It flares for itself when (stock durations and priorities, which AA doesn't chan
 | an attack's way is blocked, once for each unit found blocked ([the check](#route-blocked)) | attack, on the blocking region's centre | 45 / ¼ of what the best target it knows in that region is worth (that region's attack goal's priority before flares and the mood's weighting) | attack goals of regions within 2 of it |
 
 Each feeds its goals as a team command's would ([Attacking](#attacking), [Defending](#defending)), at the priority given here: `obey_flare_priority` is only for flares with none, which includes one whose priority works out at 0. Its defend flares are all on things that can't move, so none makes a goal of its own. Like any flare's, their priority is part of the goal's own priority, which the mood's `[GoalPriority]` then scales with the rest ([Goals](#goals)).
+'''
+
+[[topic.rule]]
+id = "beaten-regiment-flare"
+tags = ["code", "data"]
+text = '''
+An enemy regiment is beaten when it dies with its last member, and the win goes by the kill credit for the regiment ([special operations](special-ops.toml#kill-gains)): to the thing whose hit was the last by an enemy on any of its members, if that came within `KillCreditTimeout` (2 seconds) of its death. So a regiment shot at a minute ago that then dies of supply shortfall is nobody's win, and only the side of that last hitter flares, whoever did most of the damage.
+
+The win needs a thing of the computer player's to go to:
+- a strike's hit, or that of a projectile whose shooter was gone when it landed, is the side's alone ([combat](combat.toml#what-the-kind-changes)), so a regiment that falls to one brings no flare, even if a unit of the side had hit it just before;
+- a regiment's unit that has itself died by then, or left the map, brings none either, even if the rest of its regiment lives on;
+- a building, or a unit in no regiment, that has died by then still brings one while its remains lie on the map.
+
+A Division HQ's regiment standing unpacked is beaten like any other: its building is its last member and can't be captured, so the regiment dies when the building is destroyed.
+
+The flare is on the regiment's own position ([movement](movement.toml#regiment-position)), not where its last member died: for a regiment that fell fighting, where it stood when it stopped to fight; for an HQ that had unpacked, its building's spot.
 '''
 
 [[topic.rule]]
@@ -3292,3 +3320,13 @@ asked = 2026-12-15
 q = '''What follows the load error of [filter-unknown-stat](#filter-unknown-stat): whether the game still starts, and with which of the data matched up after it, hasn't been traced.'''
 by = "analysis"
 asked = 2026-12-17
+
+[[open]]
+q = '''Whether a Division HQ destroyed while it's packing or unpacking counts as a beaten regiment ([beaten-regiment-flare](#beaten-regiment-flare)): its regiment doesn't die with it at that moment, as it does with one standing unpacked, and what becomes of the regiment hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-30
+
+[[open]]
+q = '''In Kohan II, what a computer player's company does on beating one that came out of a lair or a settlement ([beaten-regiment-flare](#beaten-regiment-flare)): besides the flare it seems to be sent at the place the beaten company came from once nobody from there is left, which hasn't been traced in full.'''
+by = "analysis"
+asked = 2026-12-30
