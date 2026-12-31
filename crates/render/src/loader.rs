@@ -22,7 +22,6 @@ use crate::models::{Animation, ModelAssets, Part, PartMaterial, motion, painting
 use crate::particles::{self, Blend, Frames, Look, System};
 use crate::rig::Nodes;
 use crate::space::in_world;
-use crate::team;
 use crate::textures;
 
 /// Textures loaded for models: from files by archive path, and those
@@ -172,7 +171,7 @@ impl<'a> Loader<'a, '_> {
             };
             let props = &shape.properties;
             if let Some(mut part) = self.part(g, props, &transform, s.skin.is_some()) {
-                part.team = team::marked(nif, &s.av);
+                part.team = shape.team;
                 part.animation = painting(nif, props).map(Arc::new);
                 meshes.push((part, i));
             }
@@ -381,7 +380,7 @@ impl<'a> Loader<'a, '_> {
                 };
             if let Some(mut part) = self.part(g, props, &mesh_transform, false) {
                 part.animation = animation.map(Arc::new);
-                part.team = team::marked(nif, &placed.shape.av);
+                part.team = nif.shows_side_colour(&placed.path);
                 parts.push(part);
             }
         }

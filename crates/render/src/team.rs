@@ -40,11 +40,6 @@ impl MaterialExtension for Team {
     }
 }
 
-/// Whether a shape is one the owner's colour shows through.
-pub(crate) fn marked(nif: &nif::Nif, shape: &nif::SceneObject) -> bool {
-    nif.extra_flag(shape, "RepColor")
-}
-
 /// Draws the meshes of the model under the entity this is on in their own
 /// colours multiplied by this one, for as long as it's there.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]

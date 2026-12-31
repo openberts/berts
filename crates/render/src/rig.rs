@@ -185,6 +185,8 @@ pub struct RigShape {
     pub transform: nif::Transform,
     /// The properties in effect for it, nearest first.
     pub properties: Vec<nif::Ref>,
+    /// Whether it shows its owner's colour.
+    pub team: bool,
 }
 
 /// Which bones hold each of a mesh's `n` vertices, and how strongly: the
@@ -263,13 +265,14 @@ impl Nodes {
                     turns_to_camera: node.facing() == Some(Billboard::TurnsToCamera),
                 });
             }
-            Object::Shape(_) if !v.hidden() && !nif.casts_shadow_only(v.av) => {
+            Object::Shape(_) if !v.hidden() && !nif.casts_shadow_only(v.path) => {
                 if let Some(node) = parent {
                     self.shapes.push(RigShape {
                         shape: v.index,
                         node,
                         transform: v.transform,
                         properties: v.properties.to_vec(),
+                        team: nif.shows_side_colour(v.path),
                     });
                 }
             }
