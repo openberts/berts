@@ -29,7 +29,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
 | El Alamein | 🟩 | 🟩 | 2026-12-23 |  | <a href="screenshots/missions/allies01_el_alamein.jpg"><img src="screenshots/missions/allies01_el_alamein.jpg" width="96" alt="El Alamein: British mechanized infantry fighting beside the captured oil refinery" title="El Alamein: British mechanized infantry fighting beside the captured oil refinery"></a> |
-| Guadalcanal | 🟩 | 🟩 | 2026-12-25 ([8eb4b16](https://github.com/rowanseymour/aak2/commit/8eb4b16)) |  | <a href="screenshots/missions/allies02_guadalcanal.jpg"><img src="screenshots/missions/allies02_guadalcanal.jpg" width="96" alt="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns" title="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns"></a> |
+| Guadalcanal | 🟩 | 🟩 | 2026-12-25 ([8eb4b16](https://github.com/openberts/berts/commit/8eb4b16)) |  | <a href="screenshots/missions/allies02_guadalcanal.jpg"><img src="screenshots/missions/allies02_guadalcanal.jpg" width="96" alt="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns" title="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns"></a> |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
 | Kursk | ⬜ | ⬜ |  |  |  |
 | Monte Cassino | ⬜ | ⬜ |  |  |  |
@@ -45,7 +45,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Crete | 🟩 | 🟩 | 2026-12-26 ([7c51922](https://github.com/rowanseymour/aak2/commit/7c51922)) |  | <a href="screenshots/missions/axis01_crete.jpg"><img src="screenshots/missions/axis01_crete.jpg" width="96" alt="Crete: German airborne heavy infantry storming the port of Suda" title="Crete: German airborne heavy infantry storming the port of Suda"></a> |
+| Crete | 🟩 | 🟩 | 2026-12-26 ([7c51922](https://github.com/openberts/berts/commit/7c51922)) |  | <a href="screenshots/missions/axis01_crete.jpg"><img src="screenshots/missions/axis01_crete.jpg" width="96" alt="Crete: German airborne heavy infantry storming the port of Suda" title="Crete: German airborne heavy infantry storming the port of Suda"></a> |
 | El Alamein | ⬜ | ⬜ |  |  |  |
 | Suez Canal | ⬜ | ⬜ |  |  |  |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
@@ -64,7 +64,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 |---|:-:|:-:|---|---|:-:|
 | Battle of Kursk | ⬜ | ⬜ |  |  |  |
 | Battle of Stalingrad | ⬜ | ⬜ |  |  |  |
-| Fall of Berlin | ⬜ | 🟩 | 2026-12-26 ([887b14d](https://github.com/rowanseymour/aak2/commit/887b14d)) |  | <a href="screenshots/missions/(2v2)Berlin.jpg"><img src="screenshots/missions/(2v2)Berlin.jpg" width="96" alt="Fall of Berlin: An atomic bomb landing on a Russian base" title="Fall of Berlin: An atomic bomb landing on a Russian base"></a> |
+| Fall of Berlin | ⬜ | 🟩 | 2026-12-26 ([887b14d](https://github.com/openberts/berts/commit/887b14d)) |  | <a href="screenshots/missions/(2v2)Berlin.jpg"><img src="screenshots/missions/(2v2)Berlin.jpg" width="96" alt="Fall of Berlin: An atomic bomb landing on a Russian base" title="Fall of Berlin: An atomic bomb landing on a Russian base"></a> |
 | Normandy Breakout | ⬜ | ⬜ |  |  |  |
 | Operation Market Garden | ⬜ | ⬜ |  |  |  |
 | The Burning of Moscow | ⬜ | ⬜ |  |  |  |

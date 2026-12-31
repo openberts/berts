@@ -3,7 +3,7 @@
 <img src="docs/banner-k2.jpg" width="49%" alt="K2's emblem">
 </p>
 
-[![CI](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml/badge.svg)](https://github.com/rowanseymour/aak2/actions/workflows/ci.yml)
+[![CI](https://github.com/openberts/berts/actions/workflows/ci.yml/badge.svg)](https://github.com/openberts/berts/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Bevy 0.20](https://img.shields.io/badge/bevy-0.20-232326.svg?logo=bevy&logoColor=white)](https://bevy.org)
 
@@ -67,7 +67,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Running
 
-[Releases](https://github.com/rowanseymour/aak2/releases) have builds of AA to download for
+[Releases](https://github.com/openberts/berts/releases) have builds of AA to download for
 Windows, macOS and Linux, each with a `PLAYING.txt` that says how to start.
 
 To build it yourself you need Rust, and on Linux the system packages listed in the
