@@ -1890,6 +1890,10 @@ pub(super) fn unit_orders(
             },
             None => Command::Stop { organization: r },
         }),
+        // Given even to one already shelling it, which takes it out of any
+        // fight that has interrupted it ([computer-players#bombard-order]).
+        //
+        // [computer-players#bombard-order]: ../../../../docs/spec/computer-players.toml
         Work::Bombard { target } => {
             // A building out of sight is shelled where it stood by the order
             // itself.
@@ -1899,13 +1903,10 @@ pub(super) fn unit_orders(
             // ([computer-players#building-bombard-refused]).
             //
             // [computer-players#building-bombard-refused]: ../../../../docs/spec/computer-players.toml
-            let already = organization.task.bombard;
-            (!(goes_on && already.is_some_and(|b| b.target == target))).then_some(
-                Command::Bombard {
-                    organization: r,
-                    target,
-                },
-            )
+            Some(Command::Bombard {
+                organization: r,
+                target,
+            })
         }
         Work::Repair { piece, .. } => (!goes_on || organization.task.mending != Some(*piece))
             .then_some(Command::Repair {
