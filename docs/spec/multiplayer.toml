@@ -1069,7 +1069,8 @@ text = '''When nothing remembered fits, the lobby picks from the setups the Team
 [[topic.rule]]
 id = "multiplayer-only-lobby-items"
 tags = ["code", "data"]
-text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), and the ping marks on slots. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
+checked = ["aa", "k2"]
+text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), the ping marks on slots, and the whole right-hand part of the chat panel (the people list, its toggles and the bar behind them). In a single-player custom game their places are left empty; the Teams dropdown and the rest of the screen are the same. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
 
 [[topic]]
 title = "Who controls what"
@@ -1094,18 +1095,27 @@ text = '''A slot's nation, general and (for a computer player) handicap are set 
 
 [[topic.rule]]
 id = "slot-dropdowns"
-tags = ["code"]
-text = '''A dropdown shows only when there's a choice: where the map fixes a side's nation or general, the slot shows it as text. The nation list is "Random" and then every playable nation.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''A nation or general dropdown shows only when there's a choice: where the map fixes a side's nation or general, the slot shows it alone, with no dropdown. The nation list is "Random" and then every playable nation, by name in alphabetical order. The general list is "Random" and then the chosen nation's playable generals, likewise; a nation without any has neither dropdown nor text. A row has neither nation nor general when it's an observer's or an empty slot, except that an empty slot shows them where the map requires the side or fixes its nation or general.'''
+
+[[topic.rule]]
+id = "slot-nation-flag"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''With `UIStagingUseNationFlagDecal` true (AA), the slot shows the nation as a flag instead of its name: the nation's `flag_icon` (`Nations/*.tgi`), or the row's `default_flag_icon` (`FlagRandom.png`) on "Random". The flag is drawn at the layout's `NationFlagDecalIcon` place, over the closed dropdown's choice, and clicks go through it to the dropdown. A fixed nation is the flag alone. The open list has names only, no flags. With the setting false (Kohan II) there are no flags: the closed dropdown, the list and a fixed nation all show the name.'''
 
 [[topic.rule]]
 id = "handicap-computer-only"
-tags = ["code"]
-text = '''Handicap is offered only on computer players' slots, and not for a saved game or a film; people have no handicap in the lobby.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Handicap is offered only on computer players' slots, and not for a saved game or a film; people have no handicap in the lobby. The dropdown, closed and open, shows each `Handicap` entry's `name` (`Game/handicaps.tgi`), in the file's order, easiest first. In AA a name is one badge character and no words (`&ch_rank1.` easy, `&ch_rank3.` medium, `&ch_rank5.` hard); in Kohan II it's a word ("Tutor", "Easy", "Medium", "Hard", "Impossible"). It starts on the middle entry, medium in both games. A handicap the map fixes is the list's only entry.'''
 
 [[topic.rule]]
 id = "slot-colour-team"
-tags = ["code"]
-text = '''There's no colour control: each side's colour is the map's, shown as a coloured mark at the start of its slot. A slot's team is the team it's listed under (see Moving).'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''There's no colour control: each side's colour is the map's, shown as a mark at the start of its slot, open, closed or held; observers' rows have none. The mark is a character of the row's own font, the glyph `KingdomGlyphInfo` names (`ch_gem`), tinted with the side's colour (white if it has none) and written as left-aligned text in the layout's `KingdomColorIcon` box, so it has the font's size and isn't stretched to the box. In Kohan II's internet games a person's mark is the glyph of their rank (`Scoring/rank.tgi`) instead, tinted the same. A slot's team is the team it's listed under (see Moving).'''
 
 [[topic.rule]]
 id = "film-slots-fixed"
@@ -1164,13 +1174,59 @@ tags = ["code", "data"]
 text = '''During the launch countdown the dialog still opens, but every change is refused: Ok then posts "Cannot issue command while launch is counting down" four times on the host's machine, one for each order (see [changes during the countdown](#changes-during-countdown)), and the countdown goes on.'''
 
 [[topic]]
+title = "The map summary and side buttons"
+under = "The multiplayer lobby"
+
+[[topic.rule]]
+id = "lobby-map-summary"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+The box at the top right (`MapPreviewLabel`) sums up what's chosen, one item to a line:
+- The name: the map's, or a random map's type. A saved game's is "%s (Save)" and a film's "%s (Film)" (`staging_map_preview_append_save`, `staging_map_preview_append_film`).
+- "Official", in an internet game, for a random map or map that is.
+- The size, "%dx%d" (not for a saved game).
+- For a random map, "%s Recommended" with the number of sides its type recommends at that size, "6-8" or a single number, if it gives one. Then, with `UIShouldDisplayRMCHerosInMapPreview` true (Kohan II), "Heroes %d".
+- The world rules ([lobby-map-summary-rules](#lobby-map-summary-rules)).
+- A blank line, always, then the playable sides, each its colour mark, a space and its name in white. A random map or map lists only those the team setup leaves open; a saved game or film lists them all.
+
+A random map's size, recommended and heroes lines each end in ", " (`grammatical_element_separator`), even the last before the blank line; other choices' size has no comma. Text too long for the box scrolls.
+'''
+
+[[topic.rule]]
+id = "lobby-map-summary-rules"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''Only world rules whose value differs from the rule's `default` (`Game/world_rules*.tgi`) are listed, in the files' order. A rule with named values reads name then value ("Fog of War None"), a number value then name ("0 Starting Experience"), and an on/off rule just its `true_name` or `false_name`. Each but the last ends in ", ". With none, there's no line for them.'''
+
+[[topic.rule]]
+id = "lobby-side-buttons"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+Of the buttons down the right:
+- Score opens the results of the last match. It's greyed while there's none to show, as before the first match.
+- Game Settings is greyed except for a multiplayer game's host (see Game Settings).
+- Options always works. It opens the [options](interface.toml) dialog on its Network page.
+- Details shows in Kohan II only (AA's layout sets it `visible = false`). It opens a dialog with the [map summary](#lobby-map-summary)'s items set out as a label, a tab and the value.
+'''
+
+[[topic]]
 title = "Slots"
 under = "The multiplayer lobby"
 
 [[topic.rule]]
 id = "slot-list"
-tags = ["code", "data"]
-text = '''Slots are listed under a header row for each of the map's teams, sides without a team under "Independent", then one row per observing person; there are no empty observer rows.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''
+The list, from the top:
+- For each of the map's teams, in the map's order, a header row and then a row for each of its sides the team setup keeps in play. Sides it leaves out have no row, and a team with none in play has no header.
+- Sides on no team come the same way under one header, so a free for all is a single header and its sides.
+- Last, always, the observers' header and a row per observing person; there are no empty observer rows.
+
+A header reads the team's name, "Independent" (`team_management_no_Team_label`) for sides on no team, or "Observer" (`staging_WorldParamsPanel_kingdom_option_observer_text`). Rows follow one another with no gap, each as tall and as far in as its own layout has it (`TeamSlot`, `PlayerSlot`, `ObserverSlot`: 26 tall at the left edge in AA; in Kohan II 27, with slots 5 further in than headers). The list has a [scroll bar](interface.toml#scroll-position) only while the rows together are taller than its box.
+'''
 
 [[topic.rule]]
 id = "empty-slot"
@@ -1179,11 +1235,12 @@ text = '''An empty slot reads "Open" or "Closed", or "Open (Required)" and "Clos
 
 [[topic.rule]]
 id = "person-slot"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
 A person's slot shows their name, the side's colour mark, nation and general, and:
 - In multiplayer a ping mark: a green, yellow or red icon only, by the same cutoffs as the connection dialog (200 and 500 ms); its tooltip "Ping: %d" gives the milliseconds. It's the host's measure, so the host's slot is always green. Observers' rows have one too.
-- A ready mark on every person's slot but the host's, which shows the host icon ("Game Host") instead. Observers have no ready mark.
+- A ready mark on every person's slot but the host's, which shows the host icon ("Game Host") instead, in a single-player custom game too. It has two pictures, those of `SharedReadyStatusWidget`: one ready, one not. It looks the same on the viewer's own slot as on others'. Nothing is drawn there on an observer's row, a computer player's or an empty slot.
 - While a file is being sent to that person, "%d%%" in place of the ready mark, on an observer's row too (see Changing what's played and sending files).
 - The swap mark ("Slot Swap Offer Pending") while that person and the viewer have a swap offer between them.
 '''
@@ -1241,10 +1298,29 @@ title = "The slot action panel"
 under = "The multiplayer lobby"
 
 [[topic.rule]]
+id = "lobby-row-selection"
+tags = ["code", "game"]
+checked = ["aa", "k2"]
+text = '''One row of the list, a slot or a header, is always selected, and nothing follows the pointer. A click on a row (left or right button, pressed and let go on it) selects it, and so does pressing any dropdown in it. It stays selected when the pointer leaves, until another row is clicked; clicking it again changes nothing. The first header starts selected. The selection is each viewer's own and keeps to the place in the list, not to the player there.'''
+
+[[topic.rule]]
+id = "lobby-row-bars"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''A slot's bar is `PlayerSlotBarUnfocusedUnselected` at rest, `PlayerSlotBarFocused` under the pointer, and `PlayerSlotBarPressed` while pressed and for as long as it's selected, pointer or no pointer. Observers' rows have the same three as `ObserverSlotBar*`. The `Disabled` pictures are never used, and nothing marks the viewer's own row. AA's headers have one picture, `LobbyTeamTitle`, in every state. Kohan II's have `LobbyTeamTitleFocused` under the pointer, `LobbyTeamTitlePressed` when pressed or selected, and no bar at all otherwise. Clicking a row plays its `set_sound`, `push_button`.'''
+
+[[topic.rule]]
+id = "lobby-double-click"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''Double-clicking does the row's move: on a header, Join Team (on the observers' header, Observer); on an empty open slot, Swap to it; on a slot of the viewer's own machine's, a swap with it at once. On a slot held on another machine it asks for the same swap and is refused with "Set Player Side Failed"; on the viewer's own slot it does nothing.'''
+
+[[topic.rule]]
 id = "slot-action-panel"
-tags = ["code", "data", "guess"]
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
 text = '''
-A row of buttons beside a slot offers what the viewer may do there:
+The selected slot's row ([lobby-row-selection](#lobby-row-selection)) has buttons for what the viewer may do there; no other row has any. A button that doesn't apply is hidden, not greyed, and the others keep the layout's places, leaving gaps.
 - Name ("Change player name"): on their own slot or observer row, in a LAN game only; it prompts "Change Name" (see Player names).
 - Kick: the host, on any other person's slot or any computer player's.
 - Ban: the host, in an internet game, on another person's slot.
@@ -1257,9 +1333,16 @@ A row of buttons beside a slot offers what the viewer may do there:
 '''
 
 [[topic.rule]]
+id = "action-panel-place"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''With `UIStagingActionButtonsDynamicLocation` true (AA), the buttons (`KingdomActionPanel` for a slot, `TeamActionPanel` for a header) sit on the selected row: the panel's top is the row's top, the rest its layout place. With it false (Kohan II) they stay at the layout's place, a strip under the list.'''
+
+[[topic.rule]]
 id = "team-header-buttons"
-tags = ["code", "data"]
-text = '''Each team's header has Join Team ("Switch to this team"), greyed unless the team has an open side nobody holds and the viewer isn't already on it. On the observers' header it's enabled while the viewer has a side.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The selected header has Join Team ("Switch to this team"); no other header has it. It's greyed unless the team has an open side nobody holds and the viewer isn't already on it. On the observers' header it's enabled while the viewer has a side. So a lobby just opened shows one Join Team, on the first header, greyed if the viewer is on that team.'''
 
 [[topic]]
 title = "Moving"
@@ -1455,12 +1538,14 @@ under = "The multiplayer lobby"
 [[topic.rule]]
 id = "lobby-chat-panel"
 tags = ["code", "data"]
-text = '''The chat panel runs along the bottom of the lobby screen (stock at 39, 464, 716 by 278, at 1024 by 768): the message log, an edit box (512 characters) and Send on the left; on the right a sorted list of the people in the game (computer players aren't listed) where several can be selected, the filter toggles All, Whisper and Team, and a Buddies button (internet only).'''
+checked = ["aa", "k2"]
+text = '''The chat panel runs along the bottom of the lobby screen (at 1024 by 768, stock AA has it at 39, 464, 716 by 278, and Kohan II at 34, 517, 781 by 222): the message log, an edit box (512 characters) and Send on the left; on the right, in multiplayer only, a sorted list of the people in the game (computer players aren't listed) where several can be selected, the filter toggles All, Whisper and Team (All is on as the lobby opens), and a Buddies button (internet only). In a single-player custom game the box and Send work, and what's typed goes in the log as chat to all.'''
 
 [[topic.rule]]
 id = "lobby-message-log"
-tags = ["code", "guess"]
-text = '''The log is the ordinary message log, so join, quit and kick lines, countdown lines and warnings show in it along with chat.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The log is the ordinary message log, so join, quit and kick lines, countdown lines and warnings show in it along with chat, and after a match the match's lines are still there. Its lines stand on the box's bottom edge: the newest at the bottom, just above the edit box, older ones pushed up. They don't fade. It keeps the newest `MessageLogMaximumLines` (50), with a scroll bar once they're taller than the box. A line is its kind's icon (`SharedClickableMessageLog` gives the places) and its text, white and wrapping in the box's width; chat is coloured as [in a match](messages.toml#chat-lines).'''
 
 [[topic.rule]]
 id = "lobby-chat-channels"
