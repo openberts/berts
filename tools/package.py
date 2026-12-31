@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Packs the built program into an archive to download, with all it needs to run.
 
-The archive holds one folder: the program, this project's data for each game, what tells
+The archive holds one folder: the program, this project's data and its mods of each game, what tells
 people how to play, and the licences of everything built into the program.
 """
 
@@ -102,7 +102,9 @@ def main() -> None:
         folder = Path(temp) / name
         folder.mkdir()
         shutil.copy2(args.program, folder)
-        shutil.copytree(ROOT / "data", folder / "data", ignore=shutil.ignore_patterns(".DS_Store"))
+        for own in ("data", "mods"):
+            # The bench map is only for timing the game.
+            shutil.copytree(ROOT / own, folder / own, ignore=shutil.ignore_patterns(".DS_Store", "bench"))
         shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
         shutil.copy2(ROOT / "packaging" / "PLAYING.txt", folder)
         (folder / "THIRD-PARTY-LICENCES.txt").write_text(licences(dependencies(args.target)), "utf-8")

@@ -15,10 +15,8 @@ fn game() -> Option<GameData> {
         return None;
     };
     let mut game = GameData::open(Path::new(&install)).unwrap();
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    for depot in ["k2", "common"] {
-        game.add_depot(&data.join(depot)).unwrap();
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    game.add_own_data(&root).unwrap();
     Some(game)
 }
 

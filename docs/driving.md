@@ -94,14 +94,14 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 
 To see whether a change draws something differently, make a small map of just that thing, and
 take the same shot of it from two builds. `makemap` makes a map from a description, which
-also sets the opening view; [the bench map's](../data/aa/Maps/Bench/bench.toml) is one to
+also sets the opening view; [the bench map's](../mods/aa/bench/Maps/Bench/bench.toml) is one to
 start from, and [`described.rs`](../crates/map/src/described.rs) says what one can hold. The
-game finds the map in the `data/` of the checkout it was built in, so put it there, without
+game finds the map in the `mods/` of the checkout it was built in, so put it there, without
 committing it:
 
 ```sh
-mkdir data/aa/Maps/Check
-cargo run -p map --bin makemap -- check.toml data/aa/Maps/Check/check.rmp
+mkdir mods/aa/bench/Maps/Check
+cargo run -p map --bin makemap -- check.toml mods/aa/bench/Maps/Check/check.rmp
 ./run.sh aa check --seed 1 --screenshot /tmp/new.png --shot-after 5
 ```
 
@@ -109,7 +109,7 @@ Then the same from `main`:
 
 ```sh
 git worktree add --detach /tmp/main main
-cp -R data/aa/Maps/Check /tmp/main/data/aa/Maps/
+cp -R mods/aa/bench/Maps/Check /tmp/main/mods/aa/bench/Maps/
 (cd /tmp/main && ./run.sh aa check --seed 1 --screenshot /tmp/old.png --shot-after 5)
 ```
 

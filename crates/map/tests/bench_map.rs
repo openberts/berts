@@ -10,15 +10,21 @@ use data::GameData;
 use map::described::Description;
 use map::{Map, Recruits};
 
-/// The map's archive path, as the game finds it among this project's data.
+/// The map's archive path, as the game finds it among this project's own.
 const MAP: &str = "Maps/Bench/bench.rmp";
 
-fn data() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+/// The repository.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The map's folder, laid out as an archive is.
+fn bench() -> PathBuf {
+    root().join("mods/aa/bench")
 }
 
 fn made() -> Vec<u8> {
-    let path = data().join("aa/Maps/Bench/bench.toml");
+    let path = bench().join("Maps/Bench/bench.toml");
     let text = std::fs::read_to_string(&path).unwrap();
     let map = Description::parse(&text).unwrap().make().unwrap();
     map.to_bytes().unwrap()
@@ -26,7 +32,7 @@ fn made() -> Vec<u8> {
 
 #[test]
 fn the_bench_map_is_made_from_its_description() {
-    let saved = std::fs::read(data().join("aa").join(MAP)).unwrap();
+    let saved = std::fs::read(bench().join(MAP)).unwrap();
     assert!(
         made() == saved,
         "{MAP} isn't what its description makes: run makemap on it again"
@@ -40,9 +46,7 @@ fn the_bench_map_loads_for_a_match() {
         return;
     };
     let mut game = GameData::open(&install).unwrap();
-    for depot in ["aa", "common"] {
-        game.add_depot(&data().join(depot)).unwrap();
-    }
+    game.add_own_data(&root()).unwrap();
     assert_eq!(game.find_map("bench").as_deref(), Some(MAP));
     let recruits = Recruits::new(&game);
     let map = Map::load(&game, &recruits, MAP).unwrap();

@@ -182,7 +182,7 @@ mod tests {
             ImagePlugin::default(),
             TextPlugin,
         ));
-        let file = "../../data/common/Fonts/TrueType/LiberationSans-Bold.ttf";
+        let file = "../../data/Fonts/TrueType/LiberationSans-Bold.ttf";
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
         let face = Face::from_bytes(std::fs::read(file).unwrap());
         let face = app.world_mut().resource_mut::<Assets<Face>>().add(face);

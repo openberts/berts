@@ -1276,10 +1276,8 @@ mod tests {
             return;
         };
         let mut game = data::GameData::open(std::path::Path::new(&install)).unwrap();
-        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        for depot in ["k2", "common"] {
-            game.add_depot(&data.join(depot)).unwrap();
-        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        game.add_own_data(&root).unwrap();
         let setup = host::Setup {
             map: game.find_map("(1v1)Battleground").unwrap(),
             ..default()

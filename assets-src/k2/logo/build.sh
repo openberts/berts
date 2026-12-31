@@ -9,9 +9,9 @@ src=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$src/../../.." && pwd)
 emblem=$src/emblem.jpg
 text=K2 pointsize=220
-font=$root/data/k2/Fonts/TrueType/CinzelDecorative-700.ttf
+font=$root/mods/k2/modernui/Fonts/TrueType/CinzelDecorative-700.ttf
 outer=446 inner=225
-logo=$root/data/k2/Modern/logo.png
+logo=$root/mods/k2/modernui/Modern/logo.png
 icons=$root/packaging/k2/icons
 . "$root/assets-src/logo.sh"
 

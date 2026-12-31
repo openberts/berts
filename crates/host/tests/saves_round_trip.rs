@@ -69,10 +69,8 @@ fn folder(var: &str) -> Option<PathBuf> {
 
 fn game(install: &Path) -> GameData {
     let mut game = GameData::open(install).unwrap();
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    for depot in ["aa", "common"] {
-        game.add_depot(&data.join(depot)).unwrap();
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    game.add_own_data(&root).unwrap();
     game
 }
 
