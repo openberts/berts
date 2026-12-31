@@ -1280,6 +1280,9 @@ pub struct Unit {
     /// Whether, walking out as its regiment's replacement member, it goes
     /// on to its place in the regiment once its walk is over.
     pub(crate) rejoins: bool,
+    /// Whether, its walk out over, it has yet to take up the route its
+    /// regiment was handed meanwhile.
+    pub(crate) takes_up_route: bool,
     /// The game time it last worked out a short-range route.
     pub(crate) short_route_at: Option<f32>,
     /// The units standing in its way that it drives through, each till
@@ -2645,7 +2648,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, working_on, handed, shelling, shot, shot_at, applied, mended_ago, mending, mend_started, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, short_route_at, ignoring, footing, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, walked_out_of, stepped_from, set_off, walk_out_checks, rejoins, takes_up_route, short_route_at, ignoring, footing, descent,
     aloft, landed, summoning_till, performing, properties, airbase, defender,
 } skip {
     // Its template's.

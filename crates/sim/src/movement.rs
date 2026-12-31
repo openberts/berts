@@ -338,11 +338,17 @@ impl Unit {
         length_along(self.position, &self.course.sources)
     }
 
+    /// Whether it's still walking out of what made it or brought it.
+    pub(crate) fn on_walk_out(&self) -> bool {
+        self.walked_out_of.is_some() && self.moving()
+    }
+
     /// Sets it off along `path`, next waypoint last, to stop at its end.
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
         (self.walking_out, self.walked_out_of, self.rejoins) = (false, None, false);
+        self.takes_up_route = false;
         // Setting off cuts short what it's using, rather than waiting on it;
         // being sent right where it stands isn't setting off.
         if (path.iter()).any(|&p| !within(p, self.position, SAME_POINT)) {
@@ -1168,11 +1174,15 @@ impl World {
             r.tries = r.tries.saturating_add(1);
         }
         let facing = r.facing;
+        let walking_out = self.leader_walking_out(organization);
         if let Some((l, place)) = lead {
             // A regiment's leader stops where its route ends, and the
             // regiment sends it again from there; one on its own makes for
             // the spot itself.
             match end {
+                // He takes it up at the regiment's first look after his
+                // walk, as one stopped short of his next point does.
+                Some(_) if walking_out => {}
                 Some(end) => {
                     let goal = if lone { place } else { end };
                     let unit = &mut self.units[l];
@@ -1186,6 +1196,16 @@ impl World {
         }
         for (u, place) in places {
             if !self.units[u].alive() || lead.is_some_and(|(l, _)| l == u) {
+                continue;
+            }
+            // Out of formation, one with the regiment finishes its walk out
+            // too, and joins the others on the route after it.
+            if end.is_some()
+                && self.units[u].on_walk_out()
+                && self.unorganized(organization)
+                && self.with_regiment(u)
+            {
+                self.units[u].with = None;
                 continue;
             }
             // One going back is handed the route wherever it is, but only
@@ -1208,14 +1228,24 @@ impl World {
         }
     }
 
+    /// Whether the leader of the regiment at `r` is still walking out of
+    /// what made him, which its moves don't cut short
+    /// ([recruiting#walk-out]).
+    ///
+    /// [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
+    fn leader_walking_out(&self, r: usize) -> bool {
+        !self.lone(r) && (self.leader_unit(r)).is_some_and(|l| self.units[l].on_walk_out())
+    }
+
     /// Has each unit of the organization at `r`, just handed a route, take
     /// its [first look](Self::first_look) at it.
     fn look_at_handed(&mut self, r: usize) {
         let mut around = None;
         for u in self.organizations[r].units.clone() {
             let unit = &self.units[u];
-            // One on an errand of its own was handed nothing.
-            if unit.alive() && unit.moving() && unit.errand.is_none() {
+            // One on an errand of its own was handed nothing, nor was one
+            // finishing its walk out.
+            if unit.alive() && unit.moving() && unit.errand.is_none() && !unit.on_walk_out() {
                 self.first_look(&mut around, u);
             }
         }
@@ -1367,6 +1397,7 @@ impl World {
             if organization.route_end.is_none()
                 || organization.leader_there
                 || self.lost_its_truck(r)
+                || self.leader_walking_out(r)
             {
                 continue;
             }
@@ -1485,7 +1516,7 @@ impl World {
                 let unit = &self.units[u];
                 // Only an order cuts short a member's walk out, not the
                 // regiment going on its way.
-                if u == l || !unit.alive() || unit.astray.is_some() || unit.walking_out {
+                if u == l || !unit.alive() || unit.astray.is_some() || unit.on_walk_out() {
                     continue;
                 }
                 let inside = zone.holds(unit.position);
@@ -1613,9 +1644,12 @@ impl World {
         }
         let organization = &self.organizations[r];
         let given = self.time - organization.sent;
-        // Sending it again would be another try.
+        // Sending it again would be another try, but not setting off at the
+        // end of its walk out on a route it's not yet driven.
+        let left = organization.route.clone();
+        let setting_off = self.units[l].takes_up_route && !left.is_empty();
         let last = organization.tries.saturating_add(1) >= WAYS_TRIED;
-        let tried = last && given >= self.rules.move_fail_seconds;
+        let tried = !setting_off && last && given >= self.rules.move_fail_seconds;
         let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
             let turn_to = self.organizations[r].turn_to;
             self.stay(r, turn_to);
@@ -1624,7 +1658,6 @@ impl World {
         let exact = self.exact_move(r);
         // With route left it's sent along it again; with none, as when
         // it's passed the route's last point, it plans afresh.
-        let left = organization.route.clone();
         let resent = !left.is_empty();
         let route = match resent {
             false if self.right_at(l, place) => None,
@@ -1642,7 +1675,7 @@ impl World {
             return;
         };
         let organization = &mut self.organizations[r];
-        organization.tries = organization.tries.saturating_add(1);
+        organization.tries = (organization.tries).saturating_add(u8::from(!setting_off));
         (organization.stage, organization.stage_area) = (route.stage, route.area);
         let Some(&end) = route.points.first() else {
             return;
