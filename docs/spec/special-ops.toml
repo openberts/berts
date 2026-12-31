@@ -37,7 +37,7 @@ text = '''This replaces whatever experience the map stored for the side, so a sc
 [[topic.rule]]
 id = "starting-experience-setting"
 tags = ["code", "data"]
-text = '''The rule's value is the one chosen when setting up the match. The Scenario Map dialog starts it at the map's own stored rule (0 in every shipped scenario); the Random Map dialog starts it at the default, 200 ([match start](match-start.toml#world-rules)).'''
+text = '''The rule's value is the one chosen when setting up the match. Both map dialogs start it at the player's last choice, 200 at first, whatever the map stores ([match start](match-start.toml#rules-remembered)).'''
 
 [[topic.rule]]
 id = "saved-experience"

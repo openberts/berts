@@ -1,0 +1,184 @@
+subject = "Scenario Map dialog"
+summary = '''The dialog the custom game lobby's Scenario Map button opens: how it's laid out, the maps it lists, the description of the one selected, the controls for the world rules, and its buttons. What the rules start at and what becomes of them is in [match start](match-start.toml#world-rules-in-the-map-dialogs), and who may open it in [multiplayer](multiplayer.toml#choosing-what-to-play).'''
+checked = ["aa", "k2"]
+intro = '''Sizes and positions are layout units, stretched with the window like any other widget's ([layout](interface.toml#layout-units-and-placement)); positions inside the dialog are from its top left.'''
+
+[[topic]]
+title = "The dialog"
+
+[[topic.rule]]
+id = "layout"
+tags = ["code", "data"]
+text = '''
+The layout is `StagingFileDialog` (`UI/Shared/staging_file_dialog.tgi`) in both games, the one [Load](file-dialogs.toml#layouts)'s is built on. What shows of it:
+
+| Left, top, width, height | AA | Kohan II |
+|---|---|---|
+| Dialog, on the screen | 98, 35, 839, 645 | 102.4, 76.8, 826, 622 |
+| List's frame (`SelectPanel`) | 54, 53, 344, 374 | 43, 38, 355, 386 |
+| Description's frame (`MapPreviewPanel`) | 421, 53, 369, 374 | 411, 38, 376, 386 |
+| Rules' frame (`WorldRulesPanel`) | 54, 433, 736, 110 | 43, 430, 744, 88 |
+| Load (`SelectButton`) | 423, 546, 182, 46 | 428, 522, 174, 55 |
+| Cancel (`CancelButton`) | 605, 546, 182, 46 | 621, 522, 174, 55 |
+
+The Delete button and the description box (`DescriptionEditBox`) never show here, and the title (`TitleLabel`) is blank. The notice (`NoticeDialog`) shows only [while maps are being read](#reading-maps).
+'''
+
+[[topic.rule]]
+id = "behind"
+tags = ["game", "data"]
+checked = ["aa"]
+text = '''The lobby stays up around the dialog, not darkened, and shows dimly through the dialog's panel, which is the one the [Save and Load dialogs](file-dialogs.toml#place) have.'''
+
+[[topic]]
+title = "The list of maps"
+
+[[topic.rule]]
+id = "maps-listed"
+tags = ["code", "game", "data"]
+text = '''The list holds every map (`.RMP`) directly in `Maps/`, whether from the game's archives, loose in its data folder or in the player's own; maps in folders inside `Maps/` (the campaigns' among them) aren't listed. Files are found when the game starts, so one added while it runs isn't listed until the next run. A map whose header can't be read is left out.'''
+
+[[topic.rule]]
+id = "map-names"
+tags = ["code", "game", "data"]
+text = '''Each entry is the map's title, not its file name, and the list is in alphabetical order of them. In AA: Battle of Kursk, Battle of Stalingrad, Fall of Berlin, Normandy Breakout, Operation Market Garden, The Burning of Moscow. Kohan II's titles are mostly the file's name over again: "(1v1)Battleground". When several maps have the same title, all but the last of them are told apart by their file name without its extension, "Battle of Stalingrad [zz_stal]", and the last keeps the bare title; their order among themselves follows no useful rule.'''
+quirk = '''Every one of them was probably meant to get its file name.'''
+
+[[topic.rule]]
+id = "list-look"
+tags = ["code", "game", "data"]
+text = '''The list looks as the [Load dialog's](file-dialogs.toml#list-look) does in its own, shorter frame: 16 rows fit in AA (the list 340 tall) and 17 in Kohan II (360 tall).'''
+
+[[topic.rule]]
+id = "map-selected-on-opening"
+tags = ["code", "game"]
+text = '''If the lobby is on a map, the dialog opens with that map selected. With a random map or a saved game there instead, it's the map the player last loaded, which is kept between runs, and if that isn't in the list, the first. The list [scrolls to it](interface.toml#list-box-scroll-to-selected) as any list box does.'''
+
+[[topic.rule]]
+id = "reading-maps"
+tags = ["code", "data"]
+text = '''If the headers of the maps still have to be read as the dialog opens, everything in it is greyed until they have been, and the notice, a panel from 40% to 60% of the dialog each way, says "Scanning Files" (`file_loading_status`). Only then is the list filled and a map selected.'''
+
+[[topic]]
+title = "The description"
+
+[[topic.rule]]
+id = "description-lines"
+tags = ["code", "game", "data"]
+text = '''
+The description of the selected map, a line each:
+- its title;
+- "Official", only in an internet game and for a map that is;
+- "File", then the file's name with its extension;
+- "Size", then "448x448", its width and height;
+- "Sides" (Kohan II: "Kingdoms"), then [how many](#sides-count);
+- [world rules](#description-rules), if any are listed;
+- a blank line;
+- [the sides](#sides-named);
+- a blank line;
+- the map's own description.
+'''
+
+[[topic.rule]]
+id = "sides-count"
+tags = ["code", "game"]
+text = '''The count is of the sides that can be played and aren't independent. Those the map marks as `required` give the least, taken as 1 when there are none, and all of them the most: "1-4" for four sides with none required. When the two are equal it's a single number.'''
+
+[[topic.rule]]
+id = "description-rules"
+tags = ["code", "game", "data"]
+text = '''The world rules listed are those whose value in the map differs from the rule's `default`, fixed ones included, in the order the map stores them: the rule's name, then its value, written as in a [save's preview](saved-games.toml#save-preview-rules). They're the map's stored values, not the ones shown in the controls below, and don't change as those are edited. AA's shipped maps list "Starting Experience 0", and Moscow "Money 1000" before it.'''
+
+[[topic.rule]]
+id = "sides-named"
+tags = ["code", "game", "data"]
+text = '''The sides named are those that can be played, aren't independent, and are `required` or have a colour, in the order the map stores them. Each line is the side's gem in its colour, a space and the name the map gives it, in white: "Side 1" to "Side 4" in Berlin, but "Side 4", "Side 1", "Side 2", "Side 3" in blue, red, green and grey in Market Garden. There's no heading.'''
+
+[[topic.rule]]
+id = "description-look"
+tags = ["code", "game", "data"]
+text = '''The text starts 17 in from the frame's left and 9 down, white, left-justified, in the `medium` font. Values start 115 from the text's left (`UITabWidth`, 100, and 15 more). Lines wrap at 314 wide in AA and 321 in Kohan II, which leaves the scroll bar's 30 free whether it shows or not. The bar shows down the right side once the text is taller than 350 in AA, 362 in Kohan II, as Moscow's is; a line that only partly fits is cut across.'''
+
+[[topic]]
+title = "The world rules' controls"
+
+[[topic.rule]]
+id = "rules-places"
+tags = ["code", "game", "data"]
+text = '''
+The rules offered go left, right, then left on the next row, in the order the data files define them, leaving out those marked `never_editable` and [those the map fixes](match-start.toml#fixed-rules-hidden). So nothing is left empty for a fixed rule: the ones after it move up a place.
+
+| Row | AA left | AA right | Kohan II left | Kohan II right |
+|---|---|---|---|---|
+| 1 | City Control % | Difficulty | Map Control % | Difficulty |
+| 2 | Fog of War | Money | Fog of War | Gold |
+| 3 | Starting Experience | Time of Day | | |
+
+Rows are 30 apart, the first starting 9 below the frame's top. From the frame's left, in AA the names start at 14 and 352 and the controls at 172 and 510; in Kohan II at 14 and 358, and 175 and 519. Names are white, in the `small` font in AA and `medium` in Kohan II. Three rows fit in AA's frame and two in Kohan II's, so it never scrolls with the shipped rules; with more, a scroll bar shows at its right.
+'''
+
+[[topic.rule]]
+id = "rules-choices"
+tags = ["code", "game", "data"]
+text = '''A rule with named values (Difficulty, Fog of War, Time of Day) has a [dropdown](interface.toml#dropdowns), 116 by 20, listing their names in the order the data gives them.'''
+
+[[topic.rule]]
+id = "rules-number-box"
+tags = ["code", "game", "data"]
+text = '''Money, Starting Experience and Gold have a [box to type in](interface.toml#edit-boxes), 116 by 27 in AA and 116 by 22 in Kohan II, with the text in the `medium` font, 3 in and 5 down in AA, 2 in and 2 down in Kohan II. It opens showing the value with no decimals it doesn't need ("500").'''
+
+[[topic.rule]]
+id = "rules-typing"
+tags = ["code", "game", "data"]
+text = '''A number box takes digits only, up to five of them in AA, and a number over the rule's `editbox_max_value` (Money 99999, Starting Experience 5000, Gold 9999) turns into that most [as it's typed](interface.toml#edit-box-typing): typing "12a3456.7" leaves 12345 in Money, and a fourth 9 after 999 makes Starting Experience 5000. A box can be left empty, and stays so; loading then takes it as 0.'''
+
+[[topic.rule]]
+id = "rules-slider"
+tags = ["code", "game", "data"]
+text = '''
+City Control % (Map Control % in Kohan II) has a [slider](interface.toml#slider-drawing) from 0 to 100, with its value written as a plain number to its right in the `tiny` font. The layout's Min and Max labels never show.
+
+| | AA | Kohan II |
+|---|---|---|
+| Slider's left, from the frame's | 171 and 509 | 174 and 518 |
+| Height | 16 | 20 |
+| Track | 100 long | 72 long |
+| Grip | 16 long | 19 long |
+| Value, from the slider's left and top | 103, 0 | 85, 3, in a slot picture (`valueslot.png`) 39 by 15 at 78, 2 |
+
+It moves in steps of 1.
+'''
+quirk = '''The rule's `step_size` is 10, but it's only heeded for rules that can hold a fraction, so steps of 10 were evidently meant.'''
+
+[[topic.rule]]
+id = "rules-on-off"
+tags = ["code", "data"]
+text = '''An on or off rule would have a check box with no words beside it, starting 203 from the frame's left in AA's left column and 175 in Kohan II's. Neither game shows one: its only on or off rules are never editable.'''
+
+[[topic.rule]]
+id = "rules-no-lock"
+tags = ["code", "game"]
+text = '''The lock button the layout puts at the end of each rule shows only in the map editor.'''
+
+[[topic.rule]]
+id = "rules-tooltip"
+tags = ["code", "game"]
+text = '''Each rule's tooltip is its `description` ("Starting Money").'''
+
+[[topic]]
+title = "Loading and leaving"
+
+[[topic.rule]]
+id = "load-and-cancel"
+tags = ["code", "game", "data"]
+text = '''The buttons read "Load" (`staging_file_load_button`) and "Cancel", and look like the [Load dialog's](file-dialogs.toml#buttons). Load, Enter (in a number box too) and a double-click on a map all load it with [the rules as shown](match-start.toml#scenario-rules-changed) and close the dialog; the double-click selects its map first, so its rules are the [remembered ones](match-start.toml#scenario-map-rules). Cancel and Escape close the dialog and change nothing; one Escape does it even while a number box is being typed in.'''
+
+[[topic.rule]]
+id = "load-never-greyed"
+tags = ["code", "data"]
+text = '''Load is greyed only [while maps are being read](#reading-maps). With no map selected, or one whose header can't be read, it brings up the ["File missing" message box](saved-games.toml#load-refusals) and the dialog stays open.'''
+
+[[open]]
+q = '''How the dialog looks in Kohan II as it runs. Its places and behaviour here come from its data and program; it hasn't been seen on the screen.'''
+by = "analysis"
+asked = 2026-12-31
