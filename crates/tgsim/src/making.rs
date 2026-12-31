@@ -259,11 +259,13 @@ pub fn made_templates(triggers: &tgmap::Triggers) -> impl Iterator<Item = Id> + 
 /// template the effect offers.
 pub(crate) fn made_template(p: Option<&Parameter>) -> Option<Id> {
     match p.map(|p| (p.source.as_str(), &p.value))? {
-        ("mi_actor_data_named" | "mi_unit_data" | "mi_organization_data", Value::String(n))
-            if !n.is_empty() =>
-        {
-            Some(Id::from(n.as_str()))
-        }
+        (
+            "mi_actor_data_named"
+            | "mi_transported_actor_data"
+            | "mi_unit_data"
+            | "mi_organization_data",
+            Value::String(n),
+        ) if !n.is_empty() => Some(Id::from(n.as_str())),
         _ => None,
     }
 }
