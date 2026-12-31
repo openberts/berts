@@ -12,10 +12,12 @@ pub(crate) use draw::{
     LogBox, LogControls, Paged, Shade, WholeLog, cycle, list, log_node, offer, our_window, relist,
     show, spawn, spawn_window,
 };
-pub(crate) use log::{About, MessageLog, TUTORIAL, colour_markup, filled, start};
+pub(crate) use log::{
+    About, Fill, MessageLog, TUTORIAL, Words, colour_markup, fill_all, filled, start,
+};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
 pub(crate) use told::{
-    By, Failed, Refused, ToldOff, not_given, refuse, tell, tell_computers, tell_leaving,
+    By, ChatInks, Failed, Refused, ToldOff, not_given, refuse, tell, tell_computers, tell_leaving,
 };
 
 use bevy::prelude::*;

@@ -321,7 +321,7 @@ pub(super) fn difficulties(
     }
     let choices: Vec<_> = (described.controls(*screen).into_iter())
         .filter(|part| choices.contains(part.entity))
-        .map(|part| (part.entity, part.control.words.as_str()))
+        .map(|part| (part.entity, part.control.words.as_str().into()))
         .collect();
     for (opens, mut opened) in &mut openers {
         let opener = (&*opens, &mut opened);

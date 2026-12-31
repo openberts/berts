@@ -127,14 +127,14 @@ pub(super) fn list(
         return;
     };
     let choices: Vec<_> = (offered.iter())
-        .map(|offer| (offer.control, offer.name.as_str()))
+        .map(|offer| (offer.control, offer.name.as_str().into()))
         .collect();
     let FilterList {
         bar, at, dropdown, ..
     } = &*list;
     let frame = drawing.draw(|kit| {
         let dropdown = (dropdown, *at);
-        widgets::list(&mut commands, *bar, dropdown, &choices, InList, kit)
+        widgets::list(&mut commands, *bar, dropdown, (&choices, 0), InList, kit)
     });
     list.drawn = frame.flatten();
 }

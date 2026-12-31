@@ -1990,6 +1990,8 @@ pub struct Brief {
     /// by player id: none for one listed with no side, watching. One
     /// listed with a side the map hasn't is left out.
     pub named: Vec<(String, Option<u32>)>,
+    /// What the map's own text calls its sides, by player id.
+    pub titles: std::collections::BTreeMap<u32, String>,
 }
 
 impl Brief {
@@ -2018,9 +2020,23 @@ impl Brief {
                 false => Some((l.name.clone(), Some(side(&l.kingdom)?))),
             })
             .collect();
+        let mut titles = std::collections::BTreeMap::new();
+        for player in &players {
+            if let Some(title) = map.string(&player.name).map_err(err)? {
+                titles.insert(player.id, title);
+            }
+        }
+        // As a saved game keeps them.
+        for kingdom in map.kingdoms().map_err(err)?.kingdoms.iter().flatten() {
+            let player = players.iter().find(|p| p.name == kingdom.name);
+            if let (Some(player), Some(title)) = (player, &kingdom.name_text) {
+                titles.insert(player.id, game.shown(title));
+            }
+        }
         Ok(Brief {
             local,
             named,
+            titles,
             // A saved game keeps the text with the id rather than in a table.
             name: match header.name_text.clone() {
                 Some(text) => text,
@@ -2051,6 +2067,11 @@ impl Brief {
     /// the rest are independent.
     pub fn sides(&self) -> impl Iterator<Item = &Player> {
         sides(&self.players)
+    }
+
+    /// What `player` is called until someone takes it.
+    pub fn title<'a>(&'a self, player: &'a Player) -> &'a str {
+        self.titles.get(&player.id).unwrap_or(&player.name)
     }
 }
 

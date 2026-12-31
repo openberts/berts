@@ -46,11 +46,12 @@ pub(super) struct About;
 
 /// The buttons down the right, those of a game between machines under a
 /// place of their own.
-const BUTTONS: [Button; 4] = [
+const BUTTONS: [Button; 5] = [
     Button::Random,
     Button::Scenario,
     Button::Saved,
     Button::Score,
+    Button::Options,
 ];
 const ALONE: [Button; 2] = [Button::Launch, Button::Exit];
 
@@ -114,9 +115,7 @@ pub(super) fn draw(
             },
         ),
     ));
-    if staged.is_some() {
-        crate::staging::draw_log(&mut commands, left);
-    }
+    crate::staging::draw_log(&mut commands, left, staged.is_some());
     let right = commands
         .spawn((
             ChildOf(root),

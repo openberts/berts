@@ -172,6 +172,34 @@ impl GameData {
             .collect()
     }
 
+    /// What the lobby's summary of the map says of each world rule `values`
+    /// sets otherwise than its default ([multiplayer#lobby-map-summary-rules]).
+    ///
+    /// [multiplayer#lobby-map-summary-rules]: ../../../docs/spec/multiplayer.toml
+    pub fn rules_summed(&self, values: &RuleValues) -> Vec<String> {
+        let strings = self.strings();
+        let rules = self.world_rules();
+        (rules.iter())
+            .filter_map(|rule| {
+                let value = values.get(rule.ids.as_ref()?)?.trim();
+                let (name, shown) = self.rule_shown(rule, value, false)?;
+                Some(match rule.kind.as_deref()?.to_ascii_lowercase().as_str() {
+                    "bool" => {
+                        let on = tgi::parse_bool(value)?;
+                        let named = if on {
+                            &rule.true_name
+                        } else {
+                            &rule.false_name
+                        };
+                        localized(&strings, named.as_deref())?
+                    }
+                    "fixed" | "int" => format!("{shown} {name}"),
+                    _ => format!("{name} {shown}"),
+                })
+            })
+            .collect()
+    }
+
     /// Each of a save's world rules, `stored` in the order the save lists
     /// them, that's set otherwise than its default, as the Load dialog's
     /// preview lists them ([saved-games#save-preview-rules]): its name and
@@ -316,6 +344,41 @@ mod tests {
         };
         let values: RuleValues = [(Id::from(FOG_OF_WAR), "none".into())].into();
         assert_eq!(fog.shown(&values), "None");
+    }
+
+    #[test]
+    fn the_rules_set_otherwise_than_usual_are_summed_up() {
+        let rule = |ids: &str, kind: &str, more: &str| {
+            format!(
+                "[WorldRule]\n{{\n\tids = {ids}\n\tname = \"{ids}\"\n\ttype = {kind}\n{more}}}\n"
+            )
+        };
+        let choice = "\tdefault = EXPLORED\n[enum_value]\n{\nids = NONE\nname = \"None\"\n}\n";
+        let rules = [
+            rule("Experience", "int", "\tstring default = 200\n"),
+            rule(
+                "Allied",
+                "bool",
+                "\tdefault = false\n\ttrue_name = \"Allies win\"\n",
+            ),
+            rule("Fog", "enum", choice),
+        ];
+        let files = [
+            ("index.lst", "Game/world_rules.tgi\n"),
+            ("Game/world_rules.tgi", &*rules.concat()),
+        ];
+        let folder = crate::tests::folder("rules-summed", &files);
+        let mut game = crate::tests::empty();
+        game.add_depot(&folder).unwrap();
+        let sum = |set: &[(&str, &str)]| {
+            let set = set.iter().map(|(id, v)| (Id::from(*id), v.to_string()));
+            game.rules_summed(&set.collect())
+        };
+        // In the data's order, whatever theirs.
+        let set = [("Fog", "NONE"), ("Allied", "true"), ("Experience", "0")];
+        assert_eq!(sum(&set), ["0 Experience", "Allies win", "Fog None"]);
+        assert!(sum(&[("Fog", "EXPLORED"), ("Experience", "200.0")]).is_empty());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

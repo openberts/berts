@@ -351,6 +351,36 @@ pub(crate) enum Told {
     Words(&'static str, Words),
 }
 
+/// What chat is coloured: who said it, and what they said by who hears it
+/// ([messages#chat-lines]).
+///
+/// [messages#chat-lines]: ../../../../docs/spec/messages.toml
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChatInks {
+    pub name: [f32; 3],
+    pub all: [f32; 3],
+    pub team: [f32; 3],
+    pub whisper: [f32; 3],
+}
+
+impl ChatInks {
+    pub(crate) fn of(vars: &data::InterfaceVars) -> ChatInks {
+        let ink = |var, stock| vars.rgb(var).unwrap_or(stock);
+        ChatInks {
+            name: ink("UIChatPlayerColorNormal", [1.0; 3]),
+            all: ink("ChatPublicColor", [1.0, 1.0, 0.0]),
+            team: ink("ChatTeamColor", [0.0, 1.0, 0.0]),
+            whisper: ink("ChatWhisperColor", [0.0, 0.9, 0.9]),
+        }
+    }
+}
+
+impl Default for ChatInks {
+    fn default() -> Self {
+        ChatInks::of(&data::InterfaceVars::default())
+    }
+}
+
 /// The line chat from the person playing `from`, or watching for none,
 /// is posted as for `local`, the side here, with its kind, if it reaches
 /// them.
@@ -378,12 +408,12 @@ pub(crate) fn chat(
     if !hears {
         return None;
     }
+    let inks = ChatInks::of(&look.vars);
     let (key, channel_ink) = match to {
-        Channel::All => ("public_chat|ss", ("ChatPublicColor", [1.0, 1.0, 0.0])),
-        Channel::Team => ("team_chat|ss", ("ChatTeamColor", [0.0, 1.0, 0.0])),
-        Channel::To(_) => ("private_chat|ss", ("ChatWhisperColor", [0.0, 0.9, 0.9])),
+        Channel::All => ("public_chat|ss", inks.all),
+        Channel::Team => ("team_chat|ss", inks.team),
+        Channel::To(_) => ("private_chat|ss", inks.whisper),
     };
-    let ink = |(var, stock): (&str, [f32; 3])| look.vars.rgb(var).unwrap_or(stock);
     let name = match from.and_then(|f| sim.sides.player(f)) {
         // The person, who may have renamed themselves since their side
         // took its name.
@@ -392,8 +422,8 @@ pub(crate) fn chat(
         None => observer(look),
     };
     let with = [
-        Fill::inked(name, ink(("UIChatPlayerColorNormal", [1.0; 3]))),
-        Fill::inked(words, ink(channel_ink)),
+        Fill::inked(name, inks.name),
+        Fill::inked(words, channel_ink),
     ];
     let friendly = from
         .zip(local)

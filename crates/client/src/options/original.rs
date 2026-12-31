@@ -465,7 +465,7 @@ pub(super) fn list(
         commands.entity(list).despawn();
     }
     let choices: Vec<_> = (picks.iter())
-        .map(|(pick, control)| (pick, control.words.as_str()))
+        .map(|(pick, control)| (pick, control.words.as_str().into()))
         .collect();
     for (opens, &Lists(setting), mut opened) in &mut openers {
         let up = open.0 == Some(setting);

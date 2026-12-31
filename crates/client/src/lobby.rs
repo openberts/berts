@@ -5,8 +5,10 @@
 mod again;
 mod listed;
 mod modern;
+mod original;
 
 pub(crate) use modern::button;
+pub(crate) use original::has_background;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -18,6 +20,7 @@ use bevy::ui_widgets::Activate;
 use data::{Handicap, Id, Nation, RuleValues, Sai};
 use map::{Brief, Player, RandomMap};
 
+use crate::hud::Hud;
 use crate::lan::Staged;
 use crate::last_launch::{Launches, Start, hand_out, in_side_order};
 use crate::loading::Pending;
@@ -27,6 +30,10 @@ use crate::saves::game_menu::UserFolder;
 use crate::ui::GLYPH_DIR;
 use crate::ui::Shown;
 use crate::{Data, Screen, Seed, Side, confirm};
+
+/// What the sides on no team are listed under, with teams or without any.
+const NO_TEAM: &str = "No team";
+const FREE_FOR_ALL: &str = "Free For All";
 
 /// Who plays a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,6 +388,11 @@ impl Lobby {
         &self.map
     }
 
+    /// The side the person here plays, by player id; none while they watch.
+    pub(crate) fn person(&self) -> Option<u32> {
+        self.person
+    }
+
     /// The random map played, if it's one.
     pub(crate) fn random(&self) -> Option<&RandomMap> {
         self.random.as_ref()
@@ -524,7 +536,7 @@ impl Lobby {
                 let mut named = named(teams);
                 let alone: Vec<u32> = on(None);
                 if !alone.is_empty() {
-                    named.push(("No team".into(), alone));
+                    named.push((NO_TEAM.into(), alone));
                 }
                 named
             }
@@ -539,9 +551,9 @@ impl Lobby {
                 let alone = alone.concat();
                 if !alone.is_empty() {
                     let heading = if named.is_empty() {
-                        "Free For All"
+                        FREE_FOR_ALL
                     } else {
-                        "No team"
+                        NO_TEAM
                     };
                     named.push((heading.into(), alone));
                 }
@@ -797,16 +809,39 @@ impl Plugin for LobbyPlugin {
             .init_resource::<listed::Listed>()
             .add_systems(
                 OnEnter(Screen::Lobby),
-                (load_pictures, enter, describe).chain(),
+                (load_pictures, enter, describe, original::enter).chain(),
             )
+            .init_resource::<original::Selected>()
+            .init_resource::<original::Clicked>()
             .add_systems(
                 Update,
                 (
-                    listed::describe.run_if(resource_exists_and_changed::<Lobby>),
-                    modern::draw,
-                    modern::teams,
-                    modern::slots,
-                    modern::about,
+                    original::close_list,
+                    // An interface may have hidden some of what's listed.
+                    listed::describe.run_if(
+                        |lobby: Option<Res<Lobby>>, hud: Res<Hud>, name: Res<crate::Nickname>| {
+                            let other = hud.is_changed() || name.is_changed();
+                            lobby.is_some_and(|l| l.is_changed() || other)
+                        },
+                    ),
+                    crate::drawn::redraw::<LobbyScreen>.run_if(resource_changed::<Hud>),
+                    (modern::draw, modern::teams, modern::slots, modern::about)
+                        .chain()
+                        .distributive_run_if(|hud: Res<Hud>| *hud == Hud::Modern),
+                    (
+                        crate::background::start.run_if(original::wants_background),
+                        original::draw,
+                        original::teams,
+                        original::rows,
+                        original::actions,
+                        original::about,
+                        original::info,
+                        original::log,
+                        original::people,
+                        (original::follow, original::bars),
+                    )
+                        .chain()
+                        .distributive_run_if(|hud: Res<Hud>| *hud == Hud::Original),
                 )
                     .chain()
                     .in_set(Draw)
@@ -985,6 +1020,8 @@ pub(crate) enum Button {
     /// settings though nothing shows it can be.
     Bar,
     Settings,
+    /// The options, on those for playing with others.
+    Options,
     Launch,
     Abort,
     Ready,
@@ -999,7 +1036,8 @@ fn describe(
     (data, results): (Res<Data>, Option<Res<crate::score::Results>>),
 ) {
     let on_screen = DespawnOnExit(Screen::Lobby);
-    commands.spawn((Camera2d, on_screen.clone()));
+    let drawer = crate::hud::original::laid::Drawer;
+    commands.spawn((Camera2d, drawer, on_screen.clone()));
     let whole = Node {
         width: percent(100),
         height: percent(100),
@@ -1022,6 +1060,10 @@ fn describe(
             .spawn(control("lobby.saved", "Saved Game", Button::Saved))
             .observe(open_saved);
     }
+    commands
+        .spawn(control("lobby.options", "Options", Button::Options))
+        .observe(open_options);
+    crate::staging::describe_send(&mut commands, screen);
     if staged.is_some() {
         crate::staging::describe(&mut commands, screen);
         return;
@@ -1039,6 +1081,15 @@ fn describe(
     commands
         .spawn(control("lobby.exit", "Exit", Button::Exit))
         .observe(ask_exit);
+}
+
+/// Opens the options over the lobby, on those for playing with others
+/// ([multiplayer#lobby-side-buttons]).
+///
+/// [multiplayer#lobby-side-buttons]: ../../../docs/spec/multiplayer.toml
+fn open_options(_: On<Activate>, mut commands: Commands, options: Res<crate::options::Options>) {
+    let page = crate::options::network_page(&mut commands, &options);
+    commands.entity(page).insert(DespawnOnExit(Screen::Lobby));
 }
 
 /// Asks whether to leave the lobby, and goes back to the new game menu if so.
@@ -1722,7 +1773,7 @@ mod tests {
     }
 
     /// A lobby for a map called Field with [`players`], the person on 12.
-    fn field_lobby() -> Lobby {
+    pub(super) fn field_lobby() -> Lobby {
         Lobby {
             map: "field".into(),
             random: None,
@@ -1736,6 +1787,7 @@ mod tests {
                 rules: Default::default(),
                 local: None,
                 named: Vec::new(),
+                titles: Default::default(),
             }),
             preset: Preset::Custom,
             person: Some(12),

@@ -43,8 +43,17 @@ pub(super) struct TeamHeader {
     pub join: Entity,
     /// Whether it can be joined now.
     pub joinable: bool,
+    /// Whether it's over sides on no team, or those watching.
+    pub kind: Heading,
     /// What it's called and takes dropped on it, but for those watching.
     pub team: Option<(String, TeamRow)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Heading {
+    Team,
+    NoTeam,
+    Observers,
 }
 
 /// A side, or someone with none.
@@ -58,6 +67,10 @@ pub(super) struct Slot {
     pub handicap: Option<Pick>,
     /// The person there, in a game between machines.
     pub guest: Option<host::Guest>,
+    /// Whether it's the person whose machine runs the game.
+    pub runs: bool,
+    /// Whether it's the viewer's own.
+    pub own: bool,
     /// Whether they and the viewer have an offer to trade sides between
     /// them.
     pub offered: bool,
@@ -77,6 +90,8 @@ pub(super) struct Place {
 #[derive(Default)]
 pub(super) struct Pick {
     pub shown: Shown,
+    /// Whether the map settles it, for nobody to choose.
+    pub settled: bool,
     pub list: Option<List>,
 }
 
@@ -100,7 +115,15 @@ impl Pick {
     fn fixed(shown: impl Into<Shown>) -> Pick {
         Pick {
             shown: shown.into(),
-            list: None,
+            ..default()
+        }
+    }
+
+    /// One the map settles.
+    fn settled(shown: Shown) -> Pick {
+        Pick {
+            settled: true,
+            ..Pick::fixed(shown)
         }
     }
 }
@@ -164,8 +187,12 @@ struct Describing<'a, 'w, 's> {
 
 impl Describing<'_, '_, '_> {
     fn control(&mut self, id: impl Into<String>, words: impl Into<String>) -> EntityCommands<'_> {
-        self.commands
-            .spawn((Control::new(id, words), ForListed, ControlOf(self.screen)))
+        self.commands.spawn((
+            Control::new(id, words),
+            ForListed,
+            ControlOf(self.screen),
+            Visibility::default(),
+        ))
     }
 
     /// A control that `on` answers.
@@ -223,6 +250,7 @@ impl Describing<'_, '_, '_> {
                 opener,
                 choices,
             }),
+            ..default()
         }
     }
 }
@@ -246,7 +274,7 @@ pub(super) fn describe(
     (data, labels): (Res<Data>, Res<TeamLabels>),
     (nations, flags): (Res<Nations>, Res<Flags>),
     (handicaps, sais): (Res<Handicaps>, Res<Sais>),
-    staged: Option<Res<Staged>>,
+    (staged, nickname): (Option<Res<Staged>>, Res<crate::Nickname>),
 ) {
     for control in &old {
         commands.entity(control).despawn();
@@ -286,6 +314,7 @@ pub(super) fn describe(
         sides: brief.sides().collect(),
         staging: staged.as_ref().map(|s| (s.entry.staging(), s.entry.me())),
         hosting,
+        nickname: &nickname.0,
     };
     let mut rows = Vec::new();
     for (heading, members) in lobby.teams() {
@@ -347,6 +376,8 @@ struct View<'a> {
     /// The game being staged over the network, and the viewer's client in it.
     staging: Option<(&'a host::Staging, u32)>,
     hosting: bool,
+    /// What the person playing alone goes by.
+    nickname: &'a str,
 }
 
 impl View<'_> {
@@ -384,6 +415,10 @@ fn team_header(on: &mut Describing, view: &View, heading: String, members: &[u32
     let free = members.iter().find(|&&p| lobby.empty(p) && view.movable(p));
     let free = free.copied();
     let called = slug(&heading);
+    let kind = match heading.as_str() {
+        super::NO_TEAM | super::FREE_FOR_ALL => Heading::NoTeam,
+        _ => Heading::Team,
+    };
     let to = free.filter(|_| !joined).map(|side| SideChoice(Some(side)));
     let (join, joinable) = join(on, format!("lobby.join.{called}"), to);
     let row = TeamRow {
@@ -394,6 +429,7 @@ fn team_header(on: &mut Describing, view: &View, heading: String, members: &[u32
         heading,
         join,
         joinable,
+        kind,
         team: Some((format!("lobby.team.{called}"), row)),
     }
 }
@@ -413,7 +449,7 @@ fn side(on: &mut Describing, view: &View, i: usize) -> Slot {
     // own; others' are shown with whose machine they belong to.
     let who = match (holder, lobby.theirs.get(&id)) {
         (Some(guest), _) => Pick::fixed(guest.name.clone()),
-        (None, _) if !computer && !empty => Pick::fixed("Player"),
+        (None, _) if !computer && !empty => Pick::fixed(view.nickname),
         (None, Some(owner)) => {
             let name = profile.map_or("Random", |s| s.name.as_str());
             Pick::fixed(format!("{name} ({owner})"))
@@ -430,9 +466,16 @@ fn side(on: &mut Describing, view: &View, i: usize) -> Slot {
             },
         }),
         who,
-        // Nobody plays a side left open, so nothing is chosen for it.
-        plays: (!empty).then(|| nation_and_faction(on, view, (player, &side), profile)),
+        // Nobody plays a side left open, so nothing is chosen for it, but
+        // one the map requires or settles anything of says what it has.
+        plays: (!empty || player.required || player.nation.is_some() || player.faction.is_some())
+            .then(|| nation_and_faction(on, view, (player, &side), profile)),
         guest: holder.cloned(),
+        runs: match staging {
+            Some(_) => holder.is_some_and(|g| g.host),
+            None => lobby.person == Some(id),
+        },
+        own: lobby.person == Some(id),
         ..default()
     };
     if let Some(guest) = holder {
@@ -497,8 +540,10 @@ fn nation_and_faction(
     let owned = profile.filter(|_| lobby.mine(id));
     // Only what's the viewer's to choose opens a list.
     let ours = view.staging.is_none() || lobby.person == Some(id) || lobby.mine(id);
+    let ours = ours && !lobby.empty(id);
     let plays = match (&player.nation, ours) {
-        (Some(_), _) | (None, false) => Pick::fixed(flag),
+        (Some(_), _) => Pick::settled(flag),
+        (None, false) => Pick::fixed(flag),
         (None, true) => nations(on, lobby, (id, side, owned), flag, all),
     };
     // A random nation's faction is random too.
@@ -509,15 +554,22 @@ fn nation_and_faction(
         (!ours).then_some(chosen).flatten()
     });
     let led = match (fixed, nation) {
+        // None to choose between, or to name.
+        (None, Some(nation)) if !nation.factions.iter().any(|f| f.public) => {
+            Pick::settled(Shown::default())
+        }
         (None, Some(nation)) if ours => factions(on, lobby, (id, side, owned), &nation.factions),
         (fixed, nation) => {
             let faction =
                 fixed.and_then(|f| nation.and_then(|n| n.factions.iter().find(|g| g.id == f)));
-            Pick::fixed(Shown {
-                words: faction.map_or("Random".into(), |g| g.short_name.clone()),
-                ink: Some(Ink::Muted),
-                ..default()
-            })
+            Pick {
+                settled: player.faction.is_some(),
+                ..Pick::fixed(Shown {
+                    words: faction.map_or("Random".into(), |g| g.short_name.clone()),
+                    ink: Some(Ink::Muted),
+                    ..default()
+                })
+            }
         }
     };
     [plays, led]
@@ -533,13 +585,15 @@ fn observers(on: &mut Describing, view: &View, rows: &mut Vec<Row>) {
         heading: "Observers".into(),
         join,
         joinable,
+        kind: Heading::Observers,
         team: None,
     }));
     let Some((staging, me)) = view.staging else {
         // Played alone, the one person.
         if lobby.person.is_none() {
             rows.push(Row::Slot(Box::new(Slot {
-                who: Pick::fixed("Player"),
+                who: Pick::fixed(view.nickname),
+                own: true,
                 ..default()
             })));
         }
@@ -548,7 +602,8 @@ fn observers(on: &mut Describing, view: &View, rows: &mut Vec<Row>) {
     for guest in staging.guests.iter().filter(|g| g.side.is_none()) {
         let mut slot = person(guest);
         kick(on, &mut slot, guest, view.hosting);
-        if guest.client == me {
+        slot.own = guest.client == me;
+        if slot.own {
             rename(on, &mut slot, "lobby.observers.name".into());
         } else {
             let id = format!("lobby.observers.{}.whisper", slug(&guest.name));
@@ -562,6 +617,7 @@ fn observers(on: &mut Describing, view: &View, rows: &mut Vec<Row>) {
 fn person(guest: &host::Guest) -> Slot {
     Slot {
         who: Pick::fixed(guest.name.clone()),
+        runs: guest.host,
         guest: Some(guest.clone()),
         ..default()
     }
