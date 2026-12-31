@@ -7,6 +7,7 @@ use bevy::ui_widgets::ScrollArea;
 use super::{CANCEL, LOAD, MapPick, Picking, Undrawn};
 use crate::components::Described;
 use crate::drawn::{self, Drawn, Picture};
+use crate::saves::Shown;
 use crate::ui::{self, Font, Ink, Surface, button, label, layer, panel, switch, text};
 use crate::{Data, lobby, rules};
 
@@ -119,9 +120,12 @@ pub(super) fn details(
     if !picking.is_changed() && !added.is_added() {
         return;
     }
-    let details = *details;
+    describe(&mut commands, *details, picking.shown(&data.0), &gem);
+}
+
+/// Puts what's `shown` of a map in `details`, in place of what was.
+pub(crate) fn describe(commands: &mut Commands, details: Entity, shown: Shown, gem: &ui::Gem) {
     commands.entity(details).despawn_children();
-    let shown = picking.shown(&data.0);
     commands.spawn((ChildOf(details), text(shown.title, Font::Large)));
     for (name, value) in shown.lines {
         let row = Node {
@@ -149,7 +153,7 @@ pub(super) fn details(
             align_items: AlignItems::Center,
             ..default()
         };
-        let mark = lobby::side_mark(&gem, player.rgb);
+        let mark = lobby::side_mark(gem, player.rgb);
         let name = text(player.name, Font::Body);
         commands.spawn((ChildOf(marks), line, children![mark, name]));
     }

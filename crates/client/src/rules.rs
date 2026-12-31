@@ -1,6 +1,6 @@
 //! The world rules a dialog of the lobby's sets: the scenario map
 //! dialog's, or the random map dialog's. Each is a control of the dialog's,
-//! and [`modern`] draws them in our look.
+//! and [`modern`] or [`original`] draws them.
 
 use bevy::ecs::system::If;
 use bevy::picking::hover::Hovered;
@@ -11,10 +11,12 @@ use data::{Id, LobbyRule, RuleKind, RuleValues};
 use crate::components::{Control, ControlOf, Level};
 use crate::drawn::Draws;
 use crate::fields::Field;
+use crate::hud::Hud;
 use crate::ui::{Chosen, slug};
-use crate::{Data, Screen};
+use crate::{Data, Screen, confirm};
 
 pub(crate) mod modern;
+pub(crate) mod original;
 
 /// The world rules a dialog sets, on the dialog.
 #[derive(Component)]
@@ -131,11 +133,21 @@ pub(crate) struct InList;
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Describe;
 
+/// Where the rules are drawn, after the dialog they're drawn in.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
+
 pub struct RulesPlugin;
 
 impl Plugin for RulesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::Lobby), read_rules)
+            .add_systems(
+                PreUpdate,
+                escape_list
+                    .after(bevy::input::InputSystems)
+                    .before(confirm::Answers),
+            )
             .add_systems(
                 Update,
                 (
@@ -148,9 +160,15 @@ impl Plugin for RulesPlugin {
                     )
                         .chain()
                         .in_set(Describe),
-                    (modern::draw, modern::lists)
-                        .chain()
-                        .in_set(modern::Draw)
+                    (
+                        (modern::draw, modern::lists)
+                            .chain()
+                            .run_if(resource_exists_and_equals(Hud::Modern)),
+                        (original::draw, original::lists)
+                            .chain()
+                            .run_if(resource_exists_and_equals(Hud::Original)),
+                    )
+                        .in_set(Draw)
                         .after(Describe),
                 )
                     .run_if(in_state(Screen::Lobby)),
@@ -357,6 +375,20 @@ fn close_list(
 ) {
     let pressed = mouse.is_some_and(|m| m.just_pressed(MouseButton::Left));
     if pressed && choices.open.is_some() && !list.iter().any(|h| h.get()) {
+        choices.open = None;
+    }
+}
+
+/// Closes whichever list is open on the cancel key, which then does nothing
+/// else ([interface#dropdown-choosing-closing]).
+///
+/// [interface#dropdown-choosing-closing]: ../../../docs/spec/interface.toml
+fn escape_list(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    chords: Res<confirm::Keys>,
+    mut choices: Single<&mut RuleChoices>,
+) {
+    if choices.open.is_some() && confirm::take_cancel(&mut keys, &chords) {
         choices.open = None;
     }
 }

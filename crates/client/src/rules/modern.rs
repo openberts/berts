@@ -15,10 +15,6 @@ const NAME_WIDTH: f32 = 180.0;
 const WIDTH: f32 = 200.0;
 const SLIDER_WIDTH: f32 = 160.0;
 
-/// Where the rules are drawn, after the dialog they're drawn in.
-#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Draw;
-
 /// Where the world rules are set, and how many a line of it holds.
 #[derive(Component)]
 pub(crate) struct Panel {

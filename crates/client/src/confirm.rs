@@ -123,6 +123,19 @@ pub(crate) struct Answer {
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Draw;
 
+/// Where the keys answer questions, for what's to have them first to run
+/// before.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Answers;
+
+/// Takes the press of the cancel key, if there's one, from everything else.
+pub(crate) fn take_cancel(keys: &mut ButtonInput<KeyCode>, chords: &Keys) -> bool {
+    let Some(key) = (chords.cancel.iter().find(|c| c.pressed(keys))).map(|c| c.key) else {
+        return false;
+    };
+    keys.clear_just_pressed(key)
+}
+
 pub struct ConfirmPlugin;
 
 impl Plugin for ConfirmPlugin {
@@ -131,7 +144,7 @@ impl Plugin for ConfirmPlugin {
         // cancels a question doesn't also close what it was asked over.
         app.init_resource::<Confirming>()
             .init_resource::<Keys>()
-            .add_systems(PreUpdate, answer_keys.after(InputSystems))
+            .add_systems(PreUpdate, answer_keys.in_set(Answers).after(InputSystems))
             .add_systems(
                 PostUpdate,
                 draw.in_set(Draw).before(bevy::ui::UiSystems::Prepare),
