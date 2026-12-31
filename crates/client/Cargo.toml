@@ -1,6 +1,6 @@
 [package]
 name = "client"
-version = "0.1.0-alpha"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -44,6 +44,9 @@ axum = { version = "0.8", default-features = false, features = ["tokio", "http1"
 schemars = "1"
 base64 = "0.23"
 open = "5.4.5"
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 # Names the systems and components a failing test reports.

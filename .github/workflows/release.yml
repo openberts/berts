@@ -69,7 +69,12 @@ jobs:
         run: |
           mkdir unpacked && cd unpacked
           if [[ $RUNNER_OS == Windows ]]; then 7z x ../target/package/*.zip; else tar xzf ../target/package/*.tar.gz; fi
-          ./*/berts --mcp-tools > /dev/null
+          program=(./*/berts)
+          if [[ $RUNNER_OS == macOS ]]; then
+            codesign --verify --strict ./*/berts.app
+            program=(./*/berts.app/Contents/MacOS/berts)
+          fi
+          "${program[0]}" --mcp-tools > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}
