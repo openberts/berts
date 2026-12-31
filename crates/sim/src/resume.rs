@@ -123,6 +123,7 @@ impl World {
                     && !matches!(organization.order, Order::Pursue(_))
                 {
                     organization.task.resume = Some((p.to, p.facing));
+                    organization.task.held_up = true;
                 }
                 for (enemy, tier) in engaged {
                     organization.engaged.push(enemy);
@@ -521,7 +522,7 @@ impl World {
             let attacked = o.order == Order::Pursue(p) && o.task.quarry.is_none();
             self.can_engage(r, p)
                 && self.within_range(r, p)
-                && (attacked || self.piece_tier(r, p) != 1)
+                && (attacked || self.ordered_tier(r, p) != 1)
                 && (attacked || inside(p))
         })
     }

@@ -59,7 +59,53 @@ fn queued_for(command: &Command) -> Option<usize> {
     }
 }
 
+/// What `command` is on, if it's a thing, with the one unit of it that's
+/// named if one is.
+fn named_thing(world: &World, command: &Command) -> Option<(Piece, Option<usize>)> {
+    match *command {
+        Command::Queued { ref command } => named_thing(world, command),
+        Command::Pursue { enemy, unit, .. } => Some((enemy, unit)),
+        Command::MoveOnto { piece, .. }
+        | Command::GuardPiece { piece, .. }
+        | Command::Repair { piece, .. } => Some((piece, None)),
+        Command::Bombard { target, .. } => match target {
+            Shelled::Thing(piece) => Some((piece, None)),
+            Shelled::Unit(u) => {
+                let r = world.units.get(u)?.organization;
+                Some((Piece::Organization(r), Some(u)))
+            }
+            Shelled::Place(_) => None,
+        },
+        _ => None,
+    }
+}
+
 impl World {
+    /// The thing `command` is on, if it's on one, or on a flare that is,
+    /// with the one unit of it that's named if one is.
+    pub(crate) fn order_on(&self, command: &Command) -> Option<(Piece, Option<usize>)> {
+        named_thing(self, &self.under_flare(command)?)
+    }
+
+    /// The enemy the queue of the organization at `r` makes its attack
+    /// target while it's engaged, with the one unit of it that's named if
+    /// one is: what the first order in it is on, passing over those whose
+    /// thing is gone ([combat#queued-attack-target]). An attack order it's
+    /// already carrying out has its own target instead.
+    ///
+    /// [combat#queued-attack-target]: ../../../docs/spec/combat.toml
+    pub(crate) fn queued_target(&self, r: usize) -> Option<(Piece, Option<usize>)> {
+        let organization = &self.organizations[r];
+        if organization.engaged.is_empty() {
+            return None;
+        }
+        let first = (organization.queue.iter())
+            .filter_map(|c| self.under_flare(c))
+            .map(|c| named_thing(self, &c))
+            .find(|on| on.is_none_or(|(piece, unit)| !self.quarry_gone(piece, unit)))?;
+        first.filter(|&(e, unit)| self.hostile(r, e) && self.may_target(r, e, unit))
+    }
+
     /// The orders the regiment at `r` has, as the map marks them: the one
     /// it's carrying out, if it's aimed anywhere, then those waiting in its
     /// queue, then, for its group's lead, those waiting in its group's.
@@ -117,7 +163,12 @@ impl World {
                 g.of.map_or(Aimed::Place(g.post), Aimed::Thing),
             )
         } else if let Some(piece) = organization.task.follow {
-            (CommandId::Move, Aimed::Thing(piece))
+            // An attack on the ground a chase has put onto an enemy stays one.
+            let command = match organization.order {
+                Order::Attack => CommandId::Kill,
+                _ => CommandId::Move,
+            };
+            (command, Aimed::Thing(piece))
         } else if let Order::Pursue(e) = organization.order {
             (CommandId::Kill, Aimed::Thing(e))
         } else if self.underway(r) {

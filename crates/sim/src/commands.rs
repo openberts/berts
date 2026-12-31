@@ -596,7 +596,7 @@ impl World {
     }
 
     /// Whether `enemy`, or its `unit`, is no longer there to attack.
-    fn quarry_gone(&self, enemy: Piece, unit: Option<usize>) -> bool {
+    pub(crate) fn quarry_gone(&self, enemy: Piece, unit: Option<usize>) -> bool {
         let member = |u: usize| {
             (self.units.get(u))
                 .is_some_and(|v| Piece::Organization(v.organization) == enemy && v.alive())
@@ -971,7 +971,7 @@ impl World {
 
     fn order_guard(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
         let r = &self.organizations[organization];
-        let kept = r.task.guard.filter(|_| r.engaged.is_empty());
+        let kept = r.task.guard.filter(|_| !r.interrupted());
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return;
         }
@@ -1008,7 +1008,7 @@ impl World {
 
     fn order_guard_piece(&mut self, organization: usize, piece: Piece) {
         let r = &self.organizations[organization];
-        if r.engaged.is_empty() && r.task.guard.and_then(|g| g.of) == Some(piece) {
+        if !r.interrupted() && r.task.guard.and_then(|g| g.of) == Some(piece) {
             return;
         }
         let (post, facing) = self.beside(organization, piece);

@@ -145,16 +145,18 @@ impl World {
     /// go back to moving once it's done fighting and standing, and end its
     /// engagements with what's gone out of its reach.
     fn keep_up_fight(&mut self, r: usize) {
-        if let Order::Pursue(e) = self.organizations[r].order {
-            if self.lost(r, e) {
-                self.give_up(r);
-            } else if self.on_beat(r) {
-                self.keep_chasing(r, e);
-            }
+        if let Order::Pursue(e) = self.organizations[r].order
+            && self.lost(r, e)
+        {
+            self.give_up(r);
+        }
+        if self.on_beat(r) {
+            self.keep_chasing(r);
         }
         let organization = &self.organizations[r];
         if !matches!(organization.order, Order::Move | Order::Pursue(_))
-            && organization.engaged.is_empty()
+            && !organization.interrupted()
+            && organization.task.follow.is_none()
             && !organization.hand_out
             && organization.task.pending.is_none()
             && organization.route_end.is_none()
@@ -177,10 +179,8 @@ impl World {
         if !done {
             return;
         }
-        // However the fight ended, the next is handed out afresh, and a
-        // chase it held back may start again.
+        // However the fight ended, the next is handed out afresh.
         self.organizations[r].joined_tiers.clear();
-        self.organizations[r].task.chase_held = false;
         for &u in &self.organizations[r].units {
             self.units[u].handed = None;
         }
@@ -205,11 +205,15 @@ impl World {
         let mut run_into = Vec::new();
         for (u, unit) in self.units.iter().enumerate() {
             let r = unit.organization;
-            // One standing runs into nothing.
+            // One standing runs into nothing, and one on a chase takes
+            // nothing on for it ([combat#chase-no-fire]).
+            //
+            // [combat#chase-no-fire]: ../../../docs/spec/combat.toml
             if !unit.alive()
                 || unit.in_air()
                 || !unit.moving()
                 || self.lone(r)
+                || self.organizations[r].chasing()
                 || !self.aggressive(r)
             {
                 continue;
@@ -289,15 +293,21 @@ impl World {
         units.chain(buildings).chain(swept).find(|&t| can(t))
     }
 
-    /// The enemy the organization at `r`'s attack order names, if it
+    /// The enemy the organization at `r`'s attack order names, or while
+    /// it's engaged its queue's [does](World::queued_target), if it
     /// names a whole regiment or a building: an order naming one unit of
     /// a regiment makes that regiment no attack target.
     fn named_enemy(&self, r: usize) -> Option<Piece> {
         let organization = &self.organizations[r];
-        match organization.order {
-            Order::Pursue(e) if organization.task.quarry.is_none() => Some(e),
+        let intruder = match organization.order {
+            Order::Pursue(e) => Some((e, organization.task.quarry)),
             _ => None,
-        }
+        };
+        (organization.sent_to_attack())
+            .or_else(|| self.queued_target(r))
+            .or(intruder)
+            .filter(|(_, unit)| unit.is_none())
+            .map(|(e, _)| e)
     }
 
     /// What stands in `zone`, the control zone of the organization at `r`, by
@@ -339,13 +349,17 @@ impl World {
             {
                 continue;
             }
-            let (first, chasing) = (organization.engaged.is_empty(), organization.chasing());
-            self.join(r, enemy);
-            // A fight ends a chase, the attack order going on beneath it.
-            self.organizations[r].task.chased = None;
-            if chasing {
-                self.organizations[r].task.chase_held = true;
+            // Only what outranks the one it's chasing draws it off
+            // ([combat#chase-no-fire]).
+            //
+            // [combat#chase-no-fire]: ../../../docs/spec/combat.toml
+            if let Some(e) = organization.task.chased
+                && self.piece_tier(r, enemy) <= self.piece_tier(r, Piece::Organization(e))
+            {
+                continue;
             }
+            let first = organization.engaged.is_empty();
+            self.join(r, enemy);
             if first {
                 self.hold(r, enemy);
                 self.hand_out_target(r, true);
@@ -356,11 +370,12 @@ impl World {
     /// Adds `enemy` to what the organization at `r` is engaged with, with
     /// its tier as it joins.
     pub(crate) fn join(&mut self, r: usize, enemy: Piece) {
+        // Engaged, as what its queue is on ranks only then.
+        self.organizations[r].engaged.push(enemy);
         let tier = self.piece_tier(r, enemy);
         let organization = &mut self.organizations[r];
         organization.joined_tiers.retain(|&(p, _)| p != enemy);
         organization.joined_tiers.push((enemy, tier));
-        organization.engaged.push(enemy);
     }
 
     /// Whether the enemy organization `e` has pulled out of the control
@@ -368,7 +383,9 @@ impl World {
     /// operational range, and is on the move: one to chase.
     fn slipped(&self, r: usize, e: usize) -> bool {
         let enemy = Piece::Organization(e);
-        !self.pursued_in_control(r, enemy) && self.within_range(r, enemy) && self.on_the_move(e)
+        let zone = self.control_zone(r);
+        let inside = (self.survivors(e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
+        !inside && self.within_range(r, enemy) && self.on_the_move(e)
     }
 
     /// Whether the organization at `e` is moving, retreating or routing:
@@ -406,53 +423,108 @@ impl World {
         }
     }
 
-    /// Looks at how the organization at `r` stands to the enemy `e` it's
-    /// pursuing: breaking off a fight to chase it once it's slipped away,
-    /// or ending a chase once it's back in reach, gone too far or no longer
-    /// on the move, else
-    /// turning after it. Only what it was ordered to attack is chased: not
-    /// a building, which doesn't get away, nor a guard's intruder.
-    fn keep_chasing(&mut self, r: usize, enemy: Piece) {
+    /// Has the organization at `r` break off its fight to chase the only
+    /// enemy in it, once that's slipped away and is what it was ordered to
+    /// attack or what the first order in its queue is on; or keep after
+    /// the one it's chasing, until that's back in reach, gone too far, no
+    /// longer on the move, or its queued order isn't the next. A
+    /// building doesn't get away, and a guard's intruder isn't chased
+    /// ([combat#chase-start], [combat#chase-end]).
+    ///
+    /// [combat#chase-start]: ../../../docs/spec/combat.toml
+    /// [combat#chase-end]: ../../../docs/spec/combat.toml
+    fn keep_chasing(&mut self, r: usize) {
         let organization = &self.organizations[r];
-        let Piece::Organization(e) = enemy else {
+        if let Some(e) = organization.task.chased {
+            let after = (Piece::Organization(e), None);
+            // One whose thing is gone ahead of it in the queue counts.
+            let next = || organization.queue.first().and_then(|c| self.order_on(c));
+            let ordered = !organization.chasing_queued() || next() == Some(after);
+            match ordered && self.slipped(r, e) {
+                true => _ = self.head_after(r, self.middle(after.0), false),
+                false => self.end_chase(r),
+            }
+            return;
+        }
+        let [enemy @ Piece::Organization(e)] = organization.engaged[..] else {
             return;
         };
-        if organization.task.guard.is_some() {
-            return;
-        }
-        let (chasing, fighting) = (organization.chasing(), !organization.engaged.is_empty());
-        if !chasing && !fighting {
-            return;
-        }
-        // A fight that drew it off the chase holds it there, unless what
-        // it chased is in it as the target it hands out.
-        let held = organization.task.chase_held && self.handed(r) != Some(enemy);
-        match (chasing, self.slipped(r, e)) {
-            (false, true) if held => {}
-            (false, true) => self.break_off(r, e),
-            (true, true) => _ = self.chase(r, enemy, false),
-            (true, false) => {
-                // Back to the attack order's approach, in formation.
-                self.organizations[r].task.chased = None;
-                self.chase(r, enemy, true);
-            }
-            (false, false) => {}
+        let named = Some((enemy, None));
+        let ordered = organization.sent_to_attack() == named || self.queued_target(r) == named;
+        if ordered && self.slipped(r, e) {
+            self.break_off(r, e);
         }
     }
 
-    /// Has the organization at `r` drop every fight and run after the
+    /// Has the organization at `r` drop its fight and run after the
     /// enemy `e`, out of formation, each member where it stood from its
     /// leader and none firing.
     fn break_off(&mut self, r: usize, e: usize) {
         self.organizations[r].engaged.clear();
         self.organizations[r].task.chased = Some(e);
+        if self.organizations[r].chasing_queued() {
+            self.put_off_order(r, e);
+        }
         for u in self.survivors(r).collect::<Vec<_>>() {
             let unit = &mut self.units[u];
             unit.target = None;
             unit.closing = None;
         }
         self.break_formation(r);
-        self.chase(r, Piece::Organization(e), true);
+        self.judge_siege(r);
+        self.head_after(r, self.middle(Piece::Organization(e)), true);
+    }
+
+    /// Settles what becomes of what the organization at `r` was doing as
+    /// it sets off after `e`, which a queued order is on: a move or an
+    /// attack on the ground is onto `e` from now on, and any other order
+    /// waits ([combat#chase-loses-move]).
+    ///
+    /// [combat#chase-loses-move]: ../../../docs/spec/combat.toml
+    fn put_off_order(&mut self, r: usize, e: usize) {
+        let organization = &mut self.organizations[r];
+        let task = &mut organization.task;
+        let resume = task.resume.take();
+        let other = matches!(organization.order, Order::Pursue(_))
+            || task.guard.is_some()
+            || task.explore.is_some()
+            || task.build.is_some()
+            || task.mending.is_some()
+            || task.unpack_at.is_some()
+            || task.bombarding;
+        if other {
+            task.put_off = resume;
+            return;
+        }
+        let going = organization.order == Order::Attack || task.held_up || task.follow.is_some();
+        task.held_up = false;
+        if going {
+            task.follow = Some(Piece::Organization(e));
+            (task.on_flare, task.rally) = (None, None);
+            // Nor is its place in its group's order its aim any more.
+            if let Some(id) = organization.group
+                && self.find_group(id).is_some()
+            {
+                self.set_aim(id, r, None);
+            }
+        }
+    }
+
+    /// Ends the chase the organization at `r` is on: back to its attack
+    /// order's approach, in formation, or after a queued order's enemy
+    /// stopping where it is to go on by what the fight interrupted.
+    pub(crate) fn end_chase(&mut self, r: usize) {
+        let queued = self.organizations[r].chasing_queued();
+        let task = &mut self.organizations[r].task;
+        task.chased = None;
+        task.resume = task.put_off.take();
+        if queued {
+            // Not underway, for the stop to be where it is.
+            let resume = self.organizations[r].task.resume.take();
+            self.stand_here(r);
+            self.organizations[r].task.resume = resume;
+        }
+        self.disengage(r);
     }
 
     /// Moves each unit that's chosen to go after its target until it's
@@ -731,12 +803,16 @@ impl World {
     pub(crate) fn give_up(&mut self, r: usize) {
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
+        if !organization.chasing_queued() {
+            organization.task.chased = None;
+        }
         organization.order = Order::Move;
-        (organization.task.resume, organization.task.siege) = (None, None);
+        let task = &mut organization.task;
+        (task.resume, task.put_off, task.siege) = (None, None, None);
         if let Some(guard) = &mut organization.task.guard {
             guard.step = Step::Unsent;
         }
-        if organization.engaged.is_empty() {
+        if !organization.interrupted() {
             let facing = organization.facing;
             self.send(r, here, facing);
         }
@@ -802,6 +878,12 @@ impl World {
     pub(crate) fn chase(&mut self, r: usize, enemy: Piece, afresh: bool) -> bool {
         self.judge_siege(r);
         let there = (self.siege_approach(r)).unwrap_or_else(|| self.pursued_at(r, enemy));
+        self.head_after(r, there, afresh)
+    }
+
+    /// Sends an organization toward `there`, where what it's after stands,
+    /// `afresh` or as [`World::chase`] has it. Returns whether it was sent.
+    fn head_after(&mut self, r: usize, there: [f32; 2], afresh: bool) -> bool {
         let here = self.centre(r);
         if !afresh && !drifted(self.sent_to(r), there, here) {
             return false;
@@ -831,7 +913,7 @@ impl World {
     /// [combat#city-not-engaged]: ../../../docs/spec/combat.toml
     /// [combat#engageable-enemies]: ../../../docs/spec/combat.toml
     pub(crate) fn can_engage(&self, r: usize, enemy: Piece) -> bool {
-        if self.piece_tier(r, enemy) == 1 {
+        if self.ordered_tier(r, enemy) == 1 {
             return false;
         }
         match enemy {
@@ -977,8 +1059,11 @@ impl World {
         let here = self.standing_point(r);
         let there = self.middle(enemy);
         let organization = &mut self.organizations[r];
-        // A pursuit takes up its enemy afresh instead.
-        if !matches!(organization.order, Order::Pursue(_)) {
+        // Drawn off a chase, it's what the chase put off that it carries on
+        // with, and a pursuit takes up its enemy afresh instead.
+        if organization.task.chased.take().is_some() {
+            organization.task.resume = organization.task.put_off.take();
+        } else if !matches!(organization.order, Order::Pursue(_)) {
             // A move it's yet to plan is the one it carries on with.
             let sent = (organization.task.pending).map_or(
                 (
@@ -987,8 +1072,9 @@ impl World {
                 ),
                 |p| (p.to, p.facing),
             );
+            let moving = organization.route_end.is_some() || organization.task.pending.is_some();
             organization.task.resume = Some(sent);
-            organization.task.held_up = organization.route_end.is_some();
+            organization.task.held_up = moving;
         }
         let facing = heading(here, there);
         let facing = facing.unwrap_or(organization.facing);
@@ -1023,15 +1109,10 @@ impl World {
     /// formation it was put in, or after the enemy it's pursuing.
     pub(crate) fn disengage(&mut self, r: usize) {
         if let Order::Pursue(enemy) = self.organizations[r].order {
-            // A guard goes back at its intruder in formation, never chasing.
-            let guard = self.organizations[r].task.guard.is_some();
             if let Some(siege) = &mut self.organizations[r].task.siege {
                 siege.look_again();
             }
-            match enemy {
-                Piece::Organization(e) if !guard && self.slipped(r, e) => self.break_off(r, e),
-                _ => _ = self.chase(r, enemy, true),
-            }
+            self.chase(r, enemy, true);
             return;
         }
         // A guard picks an intruder or its post afresh.
@@ -1040,12 +1121,20 @@ impl World {
             self.organizations[r].task.resume = None;
             return;
         }
+        // What it was moved onto may have gone while it fought.
+        self.company(r);
         match self.organizations[r].task.resume.take() {
             Some((target, facing)) => {
                 let held_up = std::mem::take(&mut self.organizations[r].task.held_up);
                 let now = held_up.then(|| self.place_now(r)).flatten();
                 let target = now.unwrap_or(target);
                 self.send(r, target, facing)
+            }
+            // Its move is onto what it chased.
+            None if let Some(piece) = self.organizations[r].task.follow => {
+                self.take_places(r);
+                let (to, facing) = self.near(r, piece);
+                self.send(r, to, facing);
             }
             None if self.organizations[r].mind == crate::Mind::Exhausted => self.rest_exhausted(r),
             None => self.take_places(r),
@@ -1614,8 +1703,6 @@ mod tests {
         w.units[1].fighter = Some(tough);
         w.units[1].health = 1e6;
         w.organizations[0].task.chased = Some(1);
-        // Only a pursuit of the enemy it broke off for is a chase.
-        assert!(!w.organizations[0].chasing());
         w.organizations[0].order = Order::Pursue(Piece::Organization(1));
         assert!(w.organizations[0].chasing());
         w.units[1].position = [10.0, 60.0];
@@ -1739,43 +1826,202 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_that_ends_a_chase_holds_it_until_the_fight_is_over() {
-        // The other enemy fires on it from outside its control zone,
-        // drawing it in.
+    fn nothing_draws_a_regiment_off_chasing_its_attack_orders_target() {
+        // The other enemy fires on it from outside its control zone.
         let mut w = chase_with_another_enemy([26.0, 10.0], true);
+        run(&mut w, 3.0);
+        assert!(w.organizations[0].chasing());
+        assert!(w.organizations[0].engaged.is_empty());
+        // Where the attack target is no tier of its own, one armed is above
+        // one that isn't.
+        let mut w = chase_with_another_enemy([26.0, 10.0], true);
+        w.rules.attack_target_first = false;
         run_until(&mut w, 2.0, |w| !w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
-        // What it chased is still on the move out of its zone and in its
-        // reach, but it fights on.
-        for _ in 0..crate::testing::steps_in(4.0) {
-            w.tick();
-            assert!(!w.organizations[0].chasing());
-        }
+        assert!(!w.organizations[0].chasing());
+    }
+
+    #[test]
+    fn a_chase_starts_only_with_no_other_enemy_in_the_fight() {
+        let mut w = chase_with_another_enemy([26.0, 10.0], false);
+        w.organizations[0].task.chased = None;
+        let both = vec![Piece::Organization(1), Piece::Organization(2)];
+        engage(&mut w, 0, both.clone());
+        run(&mut w, 3.0);
         assert!(w.slipped(0, 1));
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
-        // Once the fight's over, the chase starts again.
-        let kill = crate::combat::Hit::strike(crate::Target::Unit(2), 1e7, 1, None);
+        assert_eq!(w.organizations[0].engaged, both);
+        let kill = crate::combat::Hit::strike(Target::Unit(2), 1e7, 1, None);
         w.land(kill);
         run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
     }
 
-    #[test]
-    fn an_order_given_mid_fight_lets_a_held_chase_go() {
-        let mut w = chase_with_another_enemy([26.0, 10.0], true);
-        run_until(&mut w, 2.0, |w| !w.organizations[0].engaged.is_empty());
-        assert!(w.organizations[0].task.chase_held);
-        w.apply(1, pursue(0, 1)).unwrap();
-        assert!(!w.organizations[0].task.chase_held);
+    /// `chase_with_another_enemy`'s regiment, the other enemy far off, in a
+    /// fight with the one walking off on `order`, with `queue` waiting.
+    fn fighting_with_queued(order: Option<Command>, queue: Vec<Command>) -> crate::World {
+        let mut w = chase_with_another_enemy([60.0, 60.0], false);
+        w.organizations[0].task = crate::Task::default();
+        w.organizations[0].order = Order::Move;
+        if let Some(order) = order {
+            w.apply(1, order).unwrap();
+            w.plan_pending();
+        }
+        w.organizations[0].queue = queue;
+        let enemy = Piece::Organization(1);
+        w.join(0, enemy);
+        w.hold(0, enemy);
+        w
+    }
+
+    fn walk(to: [f32; 2]) -> Command {
+        Command::Move {
+            organization: 0,
+            to,
+            facing: None,
+        }
+    }
+
+    /// Has the enemy `fighting_with_queued`'s regiment chases stop where it
+    /// is.
+    fn stop_enemy(w: &mut crate::World) {
+        w.apply(2, Command::Stop { organization: 1 }).unwrap();
     }
 
     #[test]
-    fn a_fight_that_ends_a_chase_lets_it_start_again_over_what_it_chased() {
-        let mut w = chase_with_another_enemy([60.0, 60.0], false);
-        w.organizations[0].task.chased = None;
-        w.organizations[0].task.chase_held = true;
-        // What it chased is the target it hands out.
-        engage(&mut w, 0, vec![Piece::Organization(1)]);
+    fn a_chase_of_what_a_queued_attack_is_on_takes_the_place_of_a_move() {
+        let enemy = Piece::Organization(1);
+        let mut w = fighting_with_queued(Some(walk([60.0, 10.0])), vec![pursue(0, 1)]);
+        assert_eq!(w.organizations[0].joined_tiers, [(enemy, 6)]);
         run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        assert_eq!(w.state(0), Some(data::CHASING));
+        assert!(w.organizations[0].engaged.is_empty());
+        stop_enemy(&mut w);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].chasing());
+        // It goes on after the enemy as a move, its own place lost and the
+        // queued attack still waiting.
+        let r = &w.organizations[0];
+        assert_eq!((r.order, r.task.follow), (Order::Move, Some(enemy)));
+        assert_eq!(r.queue, [pursue(0, 1)]);
+        assert!(!r.broken());
+        assert!(distance(w.destination(0), w.centre(1)) < 5.0);
+        // With the enemy gone the queue goes on, dropping the attack on it.
+        w.organizations[0].queue.push(walk([10.0, 5.0]));
+        w.land(crate::combat::Hit::strike(Target::Unit(1), 1e7, 1, None));
+        run_until(&mut w, 3.0, |w| w.organizations[0].queue.is_empty());
+        assert!(near(w.destination(0), [10.0, 5.0]));
+    }
+
+    #[test]
+    fn a_chase_leaves_an_attack_on_the_ground_one_onto_the_enemy() {
+        let attack = Command::Attack {
+            organization: 0,
+            to: [60.0, 10.0],
+            facing: None,
+        };
+        let mut w = fighting_with_queued(Some(attack), vec![pursue(0, 1)]);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        stop_enemy(&mut w);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].chasing());
+        let r = &w.organizations[0];
+        assert_eq!(r.order, Order::Attack);
+        assert_eq!(r.task.follow, Some(Piece::Organization(1)));
+        assert!(w.aggressive(0));
+    }
+
+    #[test]
+    fn a_guard_goes_back_to_its_post_after_chasing_for_a_queued_attack() {
+        let guard = Command::Guard {
+            organization: 0,
+            to: [10.0, 8.0],
+            facing: None,
+        };
+        let mut w = fighting_with_queued(Some(guard), vec![pursue(0, 1)]);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        run(&mut w, 1.0);
+        assert!(w.organizations[0].chasing());
+        stop_enemy(&mut w);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].chasing());
+        w.tick();
+        let r = &w.organizations[0];
+        assert!(r.task.guard.is_some() && r.task.follow.is_none());
+        assert!(near(w.destination(0), [10.0, 8.0]));
+    }
+
+    #[test]
+    fn standing_it_takes_the_queued_attack_once_its_chase_ends() {
+        let mut w = fighting_with_queued(None, vec![pursue(0, 1)]);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        stop_enemy(&mut w);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].chasing());
+        w.tick();
+        let r = &w.organizations[0];
+        assert_eq!(r.order, Order::Pursue(Piece::Organization(1)));
+        assert!(r.queue.is_empty());
+    }
+
+    #[test]
+    fn only_the_first_queued_order_gives_an_attack_target() {
+        let one_man = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: Some(1),
+        };
+        let target = |queue| fighting_with_queued(None, queue).queued_target(0);
+        let enemy = Piece::Organization(1);
+        assert_eq!(target(vec![pursue(0, 1)]), Some((enemy, None)));
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: enemy,
+        };
+        assert_eq!(target(vec![onto]), Some((enemy, None)));
+        assert_eq!(target(vec![one_man.clone()]), Some((enemy, Some(1))));
+        assert_eq!(target(vec![walk([5.0, 5.0]), pursue(0, 1)]), None);
+        // One man named leads to no chase.
+        let mut w = fighting_with_queued(None, vec![one_man]);
+        for _ in 0..crate::testing::steps_in(3.0) {
+            w.tick();
+            assert!(!w.organizations[0].chasing());
+        }
+        // One on what's gone is passed over, but ends a chase while it's
+        // still ahead.
+        let mut w = fighting_with_queued(None, vec![pursue(0, 2), pursue(0, 1)]);
+        assert_eq!(w.queued_target(0), Some((Piece::Organization(2), None)));
+        w.land(crate::combat::Hit::strike(Target::Unit(2), 1e7, 1, None));
+        assert_eq!(w.queued_target(0), Some((enemy, None)));
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        run(&mut w, 1.1);
+        assert!(!w.organizations[0].chasing());
+        // Nor has it one once it's out of the fight.
+        assert_eq!(w.queued_target(0), None);
+    }
+
+    #[test]
+    fn a_fight_that_ends_a_queued_chase_leaves_the_move_onto_the_enemy() {
+        let mut w = fighting_with_queued(Some(walk([60.0, 10.0])), vec![pursue(0, 1)]);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+        // An armed one outranks the unarmed one it's after.
+        w.units[2].fighter = Some(soldier(vec![rifle(25.0, 1e-3)]));
+        let beside = w.centre(0);
+        shift(&mut w, 2, [beside[0] + 5.0, beside[1]]);
+        w.join_fights(vec![(0, Piece::Organization(2))]);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
+        assert!(!w.organizations[0].chasing());
+        w.land(crate::combat::Hit::strike(Target::Unit(2), 1e7, 1, None));
+        run_until(&mut w, 2.0, |w| w.organizations[0].engaged.is_empty());
+        let r = &w.organizations[0];
+        assert_eq!(r.task.follow, Some(Piece::Organization(1)));
+        assert!(distance(w.destination(0), w.centre(1)) < 5.0);
+    }
+
+    #[test]
+    fn a_move_onto_what_dies_during_a_fight_is_over() {
+        let mut w = fighting_with_queued(Some(walk([60.0, 10.0])), Vec::new());
+        w.organizations[0].task.follow = Some(Piece::Organization(2));
+        for u in [2, 1] {
+            w.land(crate::combat::Hit::strike(Target::Unit(u), 1e7, 1, None));
+        }
+        run_until(&mut w, 2.0, |w| w.organizations[0].engaged.is_empty());
+        assert_eq!(w.organizations[0].task.follow, None);
+        assert!(!w.on_its_way(0));
     }
 
     #[test]

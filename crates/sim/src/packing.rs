@@ -157,8 +157,11 @@ impl World {
             return;
         }
         let lone = self.lone(r);
-        // Still on its way, its leader stopped short or not.
-        let on_way = self.on_its_way(r) || self.organizations[r].route_end.is_some();
+        // Still on its way, its leader stopped short or not, or off on a
+        // chase.
+        let organization = &self.organizations[r];
+        let on_way =
+            self.on_its_way(r) || organization.route_end.is_some() || organization.chasing();
         if on_way || !(lone || self.looking(r)) {
             return;
         }

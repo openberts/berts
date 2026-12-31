@@ -1037,6 +1037,9 @@ impl World {
     /// [movement#regiment-move-failure]: ../../../docs/spec/movement.toml
     /// [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
     pub(crate) fn stay(&mut self, organization: usize, facing: Option<[f32; 2]>) {
+        // It's the chase that's over, not what that put off, but for a move
+        // it's put onto what it chased.
+        let chased = self.organizations[organization].chasing_queued();
         let here = self.standing_point(organization);
         let beside = self.lone(organization)
             && (self.organizations[organization].task.follow)
@@ -1053,14 +1056,14 @@ impl World {
         // An attack on the way to its target is over, though a guard's is
         // tried again in a while.
         let after = match r.order {
-            Order::Pursue(e) => Some(e),
+            Order::Pursue(e) if !chased => Some(e),
             _ => None,
         };
         if after.is_some() || r.order == Order::Attack {
             (r.order, r.task.siege) = (Order::Move, None);
         }
         if let Some(e) = after {
-            r.task.resume = None;
+            (r.task.resume, r.task.chased) = (None, None);
             self.found_no_way(organization, e);
         }
         let r = &mut self.organizations[organization];
@@ -1070,6 +1073,9 @@ impl World {
         // Those in place stay put, turning only to a way the move was to
         // face, as they would on arriving.
         self.rest_places(organization, facing.is_some(), false);
+        if chased {
+            self.end_chase(organization);
+        }
     }
 
     pub(crate) fn set_formation(

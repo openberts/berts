@@ -111,12 +111,12 @@ impl World {
                 self.call_off(r);
                 self.organizations[r].task.guard = None;
                 // On its way to the post or not, it rests where it is.
-                if self.organizations[r].engaged.is_empty() && self.underway(r) {
+                if !self.organizations[r].interrupted() && self.underway(r) {
                     self.stand_here(r);
                 }
                 continue;
             }
-            if !self.organizations[r].engaged.is_empty() {
+            if self.organizations[r].interrupted() {
                 continue;
             }
             let after = self.going_after(r);

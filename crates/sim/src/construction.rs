@@ -361,7 +361,7 @@ impl World {
                 organization.task.at_work = false;
                 continue;
             }
-            if !organization.engaged.is_empty() {
+            if organization.interrupted() {
                 // It looks again once the fight's over, wherever that
                 // leaves it.
                 self.organizations[r].task.at_work = false;

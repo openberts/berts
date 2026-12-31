@@ -518,7 +518,7 @@ impl World {
     }
 
     /// Notes `aim` as where the regiment at `r` of the group `id` heads.
-    fn set_aim(&mut self, id: u32, r: usize, aim: Option<[f32; 2]>) {
+    pub(crate) fn set_aim(&mut self, id: u32, r: usize, aim: Option<[f32; 2]>) {
         let g = self.group_mut(id);
         if let Some(i) = g.slot(r) {
             g.aims[i] = aim;
@@ -1048,8 +1048,8 @@ impl World {
 
     /// What the organization at `r` was sent to attack: the enemy it's
     /// pursuing or was moved onto, itself or by its group on the way
-    /// there, or failing those while it's engaged, the first of its queued
-    /// orders on an enemy.
+    /// there, or failing those what its [queue](Self::queued_target) has it
+    /// attack.
     fn attack_target(&self, r: usize) -> Option<Piece> {
         let o = &self.organizations[r];
         let enemy = |p: Piece| self.hostile(r, p).then_some(p);
@@ -1061,17 +1061,9 @@ impl World {
             let g = o.group.and_then(|id| self.find_group(id))?;
             (g.orders.iter())
                 .filter(|c| crate::commands::ordered(c) == Some(r))
-                .find_map(|c| queued_target(&self.under_flare(c)?).and_then(enemy))
+                .find_map(|c| self.order_on(c).and_then(|(p, _)| enemy(p)))
         };
-        let queued = || {
-            (!o.engaged.is_empty())
-                .then(|| {
-                    o.queue
-                        .iter()
-                        .find_map(|c| queued_target(c).and_then(enemy))
-                })
-                .flatten()
-        };
+        let queued = || self.queued_target(r).map(|(p, _)| p);
         ordered.or_else(grouped).or_else(queued)
     }
 
@@ -1149,16 +1141,6 @@ impl World {
         self.organizations[r]
             .group_speed
             .is_some_and(|s| s < self.rules.group_speed_minimum)
-    }
-}
-
-/// What a queued `command` would attack, if it's an order on a thing.
-fn queued_target(command: &Command) -> Option<Piece> {
-    match *command {
-        Command::Queued { ref command } => queued_target(command),
-        Command::Pursue { enemy, .. } => Some(enemy),
-        Command::MoveOnto { piece, .. } => Some(piece),
-        _ => None,
     }
 }
 
@@ -1342,6 +1324,11 @@ mod tests {
             let mut enemy = w.organizations[0].clone();
             enemy.owner = 8;
             enemy.group = None;
+            enemy.units = vec![w.units.len()];
+            let mut man = w.units[0].clone();
+            man.organization = w.organizations.len();
+            man.fighter = Some(soldier(Vec::new()));
+            w.units.push(man);
             w.organizations.push(enemy);
         }
         w
@@ -1352,6 +1339,7 @@ mod tests {
         use crate::Piece::Organization;
         let mut w = grouped_with_enemies();
         assert!(w.hostile(0, Organization(2)));
+        w.units[0].fighter = Some(soldier(vec![rifle(12.0, 1.0)]));
         w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(!w.group_in_fight(id));
