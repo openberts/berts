@@ -12,8 +12,8 @@ use tgdata::Id;
 use super::actions::{GAP, PAD, write};
 use crate::actions::{Said, Tip};
 use crate::company_editor::{
-    self, Candidate, Candidates, Drafted, Editor, Filling, Listed, Looks, Model, Open, Panel, Part,
-    Placed, RecruitButton, Shell, UnitIcon,
+    self, Candidates, Drafted, Editor, Filling, Listed, Looks, Model, Open, Panel, Part, Shell,
+    UnitIcon,
 };
 use crate::intent::LeftOnly;
 use crate::ui::{self, Blocks, Edge, Font, Ink, Shade, Surface, label};
@@ -111,9 +111,6 @@ fn beside(window: &mut ChildSpawnerCommands, looks: &Looks) {
             (&looks.cancel, Part::Cancel),
         ] {
             let mut button = beside.spawn(ui::button(words.clone(), Font::Small));
-            if part == Part::Recruit {
-                button.insert(RecruitButton);
-            }
             company_editor::draws(&mut button, part);
         }
     });
@@ -184,27 +181,16 @@ pub(crate) fn fill(
     let Some(open) = &editor.0 else {
         return;
     };
-    let panel = |slot: usize| open.panels.iter().find(|p| p.slot == slot);
     for (entity, mut list) in &mut lists {
-        let Some(panel) = panel(list.slot) else {
-            continue;
-        };
-        let showing = (open.listed(panel), panel.pages());
-        if list.shown.as_ref() != Some(&showing) {
+        if let Some((panel, showing)) = list.changed(open) {
             (commands.entity(entity).despawn_children())
-                .with_children(|list| candidates(list, panel, &showing));
-            list.shown = Some(showing);
+                .with_children(|list| candidates(list, panel, showing));
         }
     }
     for (entity, mut filling) in &mut fillings {
-        let Some(panel) = panel(filling.slot) else {
-            continue;
-        };
-        let unit = open.placed(panel).cloned();
-        if filling.shown.as_ref() != Some(&unit) {
+        if let Some((panel, _)) = filling.changed(open) {
             (commands.entity(entity).despawn_children())
                 .with_children(|filling| placed(filling, open, panel));
-            filling.shown = Some(unit);
         }
     }
 }
@@ -261,13 +247,7 @@ fn candidates(
     for candidate in listed {
         let Listed { unit, offered, .. } = candidate;
         let place = at(across(candidate.column), candidate.row as f32 * step.y);
-        let mut button = list.spawn((
-            unit_button(place, UNIT),
-            Candidate {
-                unit: unit.clone(),
-                offered: *offered,
-            },
-        ));
+        let mut button = list.spawn(unit_button(place, UNIT));
         company_editor::draws(&mut button, Part::Candidate(panel.slot, unit.clone()));
         button.with_children(|button| {
             button.spawn(icon(unit, !offered));
@@ -314,8 +294,7 @@ fn placed(filling_in: &mut ChildSpawnerCommands, open: &Open, panel: &Panel) {
         return;
     };
     if panel.primary {
-        let button = (unit_button(Node::default(), MODEL), Placed(panel.slot));
-        let mut button = filling_in.spawn(button);
+        let mut button = filling_in.spawn(unit_button(Node::default(), MODEL));
         company_editor::draws(&mut button, Part::Placed(panel.slot));
         button.with_children(|button| {
             button.spawn((Model, filling()));
@@ -323,8 +302,7 @@ fn placed(filling_in: &mut ChildSpawnerCommands, open: &Open, panel: &Panel) {
         return;
     }
     for _ in 0..panel.number {
-        let button = (unit_button(Node::default(), UNIT), Placed(panel.slot));
-        let mut button = filling_in.spawn(button);
+        let mut button = filling_in.spawn(unit_button(Node::default(), UNIT));
         company_editor::draws(&mut button, Part::Placed(panel.slot));
         button.with_children(|button| {
             button.spawn(icon(unit, false));
@@ -333,11 +311,9 @@ fn placed(filling_in: &mut ChildSpawnerCommands, open: &Open, panel: &Panel) {
 }
 
 /// Lights the units' buttons under the pointer.
-#[allow(clippy::type_complexity)]
-pub(crate) fn light(
-    mut buttons: Query<(&Hovered, &mut Edge), Or<(With<Candidate>, With<Placed>)>>,
-) {
-    for (hovered, mut edge) in &mut buttons {
+pub(crate) fn light(mut buttons: Query<(&Part, &Hovered, &mut Edge)>) {
+    let units = |part: &Part| matches!(part, Part::Candidate(..) | Part::Placed(_));
+    for (_, hovered, mut edge) in buttons.iter_mut().filter(|(part, ..)| units(part)) {
         edge.set_if_neq(Edge::lit(false, hovered.get(), Edge::Clear));
     }
 }

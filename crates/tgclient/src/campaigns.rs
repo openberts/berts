@@ -68,12 +68,7 @@ impl Plugin for CampaignsPlugin {
                     (modern::draw, modern::missions, modern::difficulty)
                         .chain()
                         .run_if(resource_equals(Hud::Modern)),
-                    (
-                        original::draw,
-                        original::missions,
-                        original::difficulties,
-                        original::settle,
-                    )
+                    (original::draw, original::missions, original::difficulties)
                         .chain()
                         .run_if(resource_equals(Hud::Original)),
                     show_play,

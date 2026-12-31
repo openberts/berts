@@ -8,8 +8,8 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 
 use super::{
-    Caption, Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows,
-    Tab, Undrawn,
+    Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows, Tab,
+    Undrawn,
 };
 use crate::components::{Control, Level};
 use crate::drawn::{self, Drawn, Draws, Picture, Reads};
@@ -35,12 +35,7 @@ const INDENT: f32 = 24.0;
 pub(super) struct Holder(Entity);
 
 /// A setting's control, as it's drawn from.
-type Offered = (
-    Entity,
-    &'static Setting,
-    &'static Caption,
-    Option<&'static Level>,
-);
+type Offered = (Entity, &'static Setting, Option<&'static Level>);
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
@@ -138,10 +133,11 @@ fn columns(commands: &mut Commands, body: Entity) -> [Entity; 2] {
 fn draw_setting(
     commands: &mut Commands,
     section: Entity,
-    (control, &setting, caption, level): (Entity, &Setting, &Caption, Option<&Level>),
+    (control, &setting, level): (Entity, &Setting, Option<&Level>),
     options: &Options,
     nickname: &str,
 ) {
+    let caption = options.caption(setting);
     match setting.kind() {
         Kind::Switch => {
             let under = match setting {
@@ -155,25 +151,26 @@ fn draw_setting(
                 margin: UiRect::left(px(indent - CHECKBOX_PAD)),
                 ..default()
             };
-            let switch = (checkbox(node, &caption.0, Font::Body), ChildOf(section));
+            let switch = (checkbox(node, caption, Font::Body), ChildOf(section));
             drawn::draws(&mut commands.spawn(switch), control);
         }
         Kind::Slider => {
             let Some(level) = level else {
                 return;
             };
-            let holder = named(commands, section, &caption.0).id();
-            draw_slider(commands, holder, (control, setting), level);
+            let holder = named(commands, section, caption).id();
+            let ends = setting.ends(options);
+            draw_slider(commands, holder, (control, setting), level, &ends);
         }
         Kind::List => {
-            let mut holder = named(commands, section, &caption.0);
+            let mut holder = named(commands, section, caption);
             holder.insert(Holder(control));
-            if setting == Setting::UiScale {
-                holder.insert((Hint(super::UI_SCALE_HINT.into()), Hovered::default()));
+            if let Some(hint) = setting.hint() {
+                holder.insert((Hint(hint.into()), Hovered::default()));
             }
         }
         Kind::Text => {
-            let holder = named(commands, section, &caption.0).id();
+            let holder = named(commands, section, caption).id();
             let typed = Field::new(nickname, tghost::NAME_LONGEST);
             commands.spawn((
                 NicknameBox(nickname.to_string()),
@@ -214,6 +211,7 @@ fn draw_slider(
     holder: Entity,
     (control, setting): (Entity, Setting),
     level: &Level,
+    [low, high]: &[String; 2],
 ) {
     let (ends, says) = match setting {
         Setting::GameSpeed => (true, true),
@@ -232,14 +230,14 @@ fn draw_slider(
             commands.spawn((text(words, Font::Body), ChildOf(row)));
         }
     };
-    end(commands, &level.ends[0]);
+    end(commands, low);
     let node = Node {
         width: px(SLIDER_WIDTH),
         ..default()
     };
     let slider = (slider(node, level.share), ChildOf(row));
     drawn::slides(&mut commands.spawn(slider), control);
-    end(commands, &level.ends[1]);
+    end(commands, high);
     if says {
         let words = text(&level.words, Font::Body);
         commands.spawn((words, Reads::Level(control), ChildOf(row)));

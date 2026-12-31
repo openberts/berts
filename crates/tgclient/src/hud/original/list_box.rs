@@ -57,12 +57,7 @@ impl ListBox {
             first: selected.map_or(0, |s| first_shown(count, fitted.rows, s)),
         };
         let column = laid::scroller(commands, parent, items_at, bar, Some(listed), kit.pictures);
-        let row = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: at.width(),
-            bottom: tall,
-        };
+        let row = Rect::sized(at.width(), tall);
         let look = widget.child(ROW_LOOK);
         let look_at = look.map_or(row, |l| l.bounds(row));
         let marks = (look.and_then(|l| l.view.as_ref()).into_iter())
@@ -217,12 +212,7 @@ mod tests {
     }
 
     fn parent(high: f32) -> Rect {
-        Rect {
-            left: 0.0,
-            top: 0.0,
-            right: 300.0,
-            bottom: high,
-        }
+        Rect::sized(300.0, high)
     }
 
     /// The spec's own examples.

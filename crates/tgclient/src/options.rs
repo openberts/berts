@@ -606,10 +606,6 @@ pub fn take_stock(world: &mut World) {
     }
 }
 
-/// What a [`Setting`]'s control sets is called.
-#[derive(Component)]
-struct Caption(String);
-
 /// Which list of choices is open, by what it sets.
 #[derive(Resource, Default, PartialEq, Clone, Copy, Debug)]
 struct Open(Option<Setting>);
@@ -1018,7 +1014,6 @@ fn offer(
             let caption = options.caption(setting);
             let mut control = commands.spawn((
                 Control::new(setting.id(&options), caption),
-                Caption(caption.to_string()),
                 setting,
                 ControlOf(page),
             ));
@@ -1028,7 +1023,6 @@ fn offer(
                     let level = Level {
                         share: 0.0,
                         words: String::new(),
-                        ends: setting.ends(&options),
                     };
                     control.insert(level).observe(slide);
                 }
@@ -1041,6 +1035,11 @@ fn offer(
 }
 
 impl Setting {
+    /// What its tooltip says, where the game has none for it.
+    fn hint(self) -> Option<&'static str> {
+        (self == Setting::UiScale).then_some(UI_SCALE_HINT)
+    }
+
     /// What the ends of its slider are called.
     fn ends(self, options: &Options) -> [String; 2] {
         let Ends {
@@ -1569,8 +1568,7 @@ fn tell(mut commands: Commands, settings: Settings, mut controls: Query<Standing
         }
         if let Some(mut level) = level {
             let (share, words) = settings.level(setting);
-            let ends = level.ends.clone();
-            level.set_if_neq(Level { share, words, ends });
+            level.set_if_neq(Level { share, words });
         }
         let words = match setting.kind() {
             Kind::List => {
@@ -1586,11 +1584,8 @@ fn tell(mut commands: Commands, settings: Settings, mut controls: Query<Standing
         if let Some(words) = words.filter(|w| *w != control.words) {
             control.words = words;
         }
-        match (settings.usable(setting), disabled) {
-            (true, true) => _ = commands.entity(entity).remove::<InteractionDisabled>(),
-            (false, false) => _ = commands.entity(entity).insert(InteractionDisabled),
-            _ => {}
-        }
+        let usable = settings.usable(setting);
+        crate::components::disable(&mut commands.entity(entity), disabled, !usable);
     }
 }
 

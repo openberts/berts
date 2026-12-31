@@ -662,9 +662,10 @@ pub(crate) fn describe(
     }
 }
 
-/// Has `button`, being spawned, draw the editor's `part`, and use it when
-/// pressed.
+/// Has `button`, being spawned, draw the editor's `part`, which is put on
+/// it too, and use it when pressed.
 pub(crate) fn draws(button: &mut EntityCommands, part: Part) {
+    button.insert(part.clone());
     crate::drawn::draws_the(button, part);
 }
 
@@ -674,12 +675,16 @@ pub(crate) fn draws(button: &mut EntityCommands, part: Part) {
 #[derive(Component, Clone, PartialEq, Debug)]
 pub(crate) struct Shell(Vec<(usize, String, String, bool)>);
 
+/// The candidates that show, and whether there are pages of them back and
+/// on.
+pub(crate) type Showing = (Vec<Listed>, [bool; 2]);
+
 /// Where the candidates for the position at a slot go, and those that are
 /// there.
 #[derive(Component)]
 pub(crate) struct Candidates {
     pub(crate) slot: usize,
-    pub(crate) shown: Option<(Vec<Listed>, [bool; 2])>,
+    pub(crate) shown: Option<Showing>,
 }
 
 /// Where the pictures of what's in the position at a slot go, and what
@@ -688,6 +693,33 @@ pub(crate) struct Candidates {
 pub(crate) struct Filling {
     pub(crate) slot: usize,
     pub(crate) shown: Option<Option<Id>>,
+}
+
+impl Candidates {
+    /// Its panel in `open` and what's to be there, noted as shown, if
+    /// that's not what is.
+    pub(crate) fn changed<'a>(&'a mut self, open: &'a Open) -> Option<(&'a Panel, &'a Showing)> {
+        let panel = open.panels.iter().find(|p| p.slot == self.slot)?;
+        let now = Some((open.listed(panel), panel.pages()));
+        if self.shown == now {
+            return None;
+        }
+        self.shown = now;
+        Some((panel, self.shown.as_ref()?))
+    }
+}
+
+impl Filling {
+    /// As [`Candidates::changed`], for what's in the position.
+    pub(crate) fn changed<'a>(&mut self, open: &'a Open) -> Option<(&'a Panel, Option<&'a Id>)> {
+        let panel = open.panels.iter().find(|p| p.slot == self.slot)?;
+        let now = open.placed(panel);
+        if self.shown.as_ref().map(Option::as_ref) == Some(now) {
+            return None;
+        }
+        self.shown = Some(now.cloned());
+        Some((panel, now))
+    }
 }
 
 /// Takes down what either interface has up of an editor that's closed or
@@ -793,26 +825,11 @@ pub(crate) fn saving(editor: Res<Editor>) -> bool {
     editor.0.as_ref().is_some_and(|open| open.saving.is_some())
 }
 
-/// A candidate's button, of either interface, for the position at `slot`.
-#[derive(Component)]
-pub(crate) struct Candidate {
-    pub(crate) unit: Id,
-    pub(crate) offered: bool,
-}
-
-/// The picture of what's in the position at this slot, of either interface.
-#[derive(Component)]
-pub(crate) struct Placed(pub(crate) usize);
-
-/// The button that recruits the design, of either interface.
-#[derive(Component)]
-pub(crate) struct RecruitButton;
-
 /// Asks for what a right click on a favourite or on what's placed does.
 pub(crate) fn right_click(
     click: On<PointerClick>,
     favourites: Query<&FavouriteButton>,
-    placed: Query<&Placed>,
+    parts: Query<&Part>,
     mut intents: MessageWriter<Intent>,
 ) {
     if click.button != PointerButton::Secondary {
@@ -820,8 +837,8 @@ pub(crate) fn right_click(
     }
     if let Ok(button) = favourites.get(click.entity) {
         intents.write(Intent(favourites::edits(button.0)));
-    } else if let Ok(placed) = placed.get(click.entity) {
-        intents.write(Intent(clear(placed.0)));
+    } else if let Ok(&Part::Placed(slot)) = parts.get(click.entity) {
+        intents.write(Intent(clear(slot)));
     }
 }
 
@@ -958,9 +975,7 @@ pub(crate) struct Telling<'w, 's> {
     pub(crate) designs: Option<Res<'w, favourites::Looks>>,
     looks: Option<Res<'w, Looks>>,
     units: Option<Res<'w, crate::object_display::Looks>>,
-    candidates: Query<'w, 's, (&'static Candidate, &'static Hovered)>,
-    placed: Query<'w, 's, (&'static Placed, &'static Hovered)>,
-    recruit: Query<'w, 's, &'static Hovered, With<RecruitButton>>,
+    buttons: Query<'w, 's, (&'static Part, &'static Hovered)>,
     pub(crate) drafted: ResMut<'w, Drafted>,
 }
 
@@ -971,14 +986,15 @@ impl Telling<'_, '_> {
     /// [recruiting#editor-tooltips]: ../../../docs/spec/recruiting.toml
     pub(crate) fn under(&self, sim: &Sim, looks: &crate::actions::Looks) -> Option<Tip> {
         let open = self.editor.0.as_ref()?;
-        let candidate = self.candidates.iter().find(|(_, hovered)| hovered.get());
-        let placed = || {
-            let (placed, _) = self.placed.iter().find(|(_, hovered)| hovered.get())?;
-            open.design.units.get(placed.0)?.as_ref()
-        };
-        let unit = match candidate {
-            Some((c, _)) => Some((&c.unit, !c.offered)),
-            None => placed().map(|unit| (unit, false)),
+        let mut under = self.buttons.iter().filter(|(_, hovered)| hovered.get());
+        let part = under.next().map(|(part, _)| part);
+        let unit = match part {
+            Some(Part::Candidate(_, unit)) => Some((unit, !open.offered.contains(unit))),
+            Some(&Part::Placed(slot)) => {
+                let unit = open.design.units.get(slot).and_then(Option::as_ref);
+                unit.map(|unit| (unit, false))
+            }
+            _ => None,
         };
         if let Some((unit, grey)) = unit {
             let from = Units {
@@ -990,8 +1006,7 @@ impl Telling<'_, '_> {
             return Some(from.tip(open, unit, grey));
         }
         let besieged = sim.buildings[open.building].besieged.is_some();
-        let recruit = self.recruit.iter().any(Hovered::get);
-        (recruit && besieged).then(|| Tip {
+        (part == Some(&Part::Recruit) && besieged).then(|| Tip {
             title: Marked::plain(self.looks.as_ref().map_or("", |l| l.besieged.as_str())),
             ..default()
         })

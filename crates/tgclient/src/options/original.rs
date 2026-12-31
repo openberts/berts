@@ -7,44 +7,33 @@ use bevy::ecs::system::EntityCommands;
 use bevy::prelude::*;
 use tgdata::OptionsPage;
 use tgdata::options_dialog::{Drawn as Element, Used};
-use tgdata::widgets::{Bounds, Edge, Rect, ViewElement, Widget};
+use tgdata::widgets::{Bounds, Rect, ViewElement, Widget};
 
 use super::{
-    Caption, Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows,
-    Tab, Undrawn,
+    Does, Group, InList, Kind, NicknameBox, Open, Options, Pending, Pick, Setting, Shows, Tab,
+    Undrawn,
 };
 use crate::background::Background;
 use crate::components::{Control, Level};
 use crate::drawn::{self, Drawn, Draws, Picture, Reads};
 use crate::fields::Field;
 use crate::hud::original::Drawing;
-use crate::hud::original::laid::{self, Kit, Stage};
-use crate::hud::original::widgets::{self, Opened};
+use crate::hud::original::laid::{self, Kit};
+use crate::hud::original::widgets::{self, List, Opened, Opens};
 use crate::ui::{Chosen, Hint};
 use crate::{Look, Nickname, Screen};
 
 /// How far apart rows are where there's only the one to go by.
 const PITCH: f32 = 44.0;
 
-/// On what opens a list of choices, where the list goes: under its
-/// dropdown, which is a copy of the layout's.
+/// On what opens a list, the setting whose choices it lists.
 #[derive(Component)]
-pub(super) struct Opens {
-    setting: Setting,
-    stage: Entity,
-    dropdown: Widget,
-    at: Rect,
-}
-
-/// The list that's open, as drawn.
-#[derive(Component)]
-pub(super) struct List;
+pub(super) struct Lists(Setting);
 
 /// How a setting's control stands.
 type Offered = (
     Entity,
     &'static Setting,
-    &'static Caption,
     Option<&'static Level>,
     Option<&'static Chosen>,
 );
@@ -62,16 +51,7 @@ struct Row<'a> {
 
 impl Row<'_> {
     fn at(&self) -> Rect {
-        shifted(self.used.at, self.moved)
-    }
-}
-
-fn shifted(at: Rect, by: Vec2) -> Rect {
-    Rect {
-        left: at.left + by.x,
-        top: at.top + by.y,
-        right: at.right + by.x,
-        bottom: at.bottom + by.y,
+        self.used.at.moved(self.moved.x, self.moved.y)
     }
 }
 
@@ -154,7 +134,7 @@ fn rows<'a>(
             continue;
         };
         let mut moved = after.moved + Vec2::new(0.0, after.used.at.top - last.at.top + pitch);
-        if shifted(last.at, moved).bottom > floor(page, last, moved.x)
+        if last.at.moved(moved.x, moved.y).bottom > floor(page, last, moved.x)
             && let Some(across) = next_column(page, first.at)
         {
             moved = Vec2::new(across, first.at.top - last.at.top);
@@ -172,7 +152,7 @@ fn rows<'a>(
 /// How far down there's room under `last`, `across` from its own column:
 /// to the next thing the page draws, or its bottom.
 fn floor(page: &OptionsPage, last: Used, across: f32) -> f32 {
-    let column = shifted(last.at, Vec2::new(across, 0.0));
+    let column = last.at.moved(across, 0.0);
     let drawn = page.drawn.iter().map(|d| d.element.bounds.place(d.within));
     let titles = page.titles.iter().map(|(_, at)| *at);
     (drawn.chain(titles))
@@ -218,23 +198,13 @@ pub(super) fn draw(
         };
         let covers = dialog.0.bounds(Rect::SCREEN) == Rect::SCREEN;
         let over_menu = *screen.get() == Screen::Options;
-        let whole = Node {
-            width: percent(100),
-            height: percent(100),
-            ..default()
+        let behind = match covers || over_menu {
+            true => Color::BLACK,
+            false => Color::NONE,
         };
-        let picture = commands.spawn((Picture, whole, ChildOf(page))).id();
-        if covers || over_menu {
-            commands
-                .entity(picture)
-                .insert(BackgroundColor(Color::BLACK));
-        }
-        let clipped = Node {
-            position_type: PositionType::Absolute,
-            overflow: Overflow::clip(),
-            ..default()
-        };
-        let stage = commands.spawn((Stage, clipped, ChildOf(picture))).id();
+        let picture = (Picture, laid::window(behind), ChildOf(page));
+        let picture = commands.spawn(picture).id();
+        let stage = laid::stage(&mut commands, picture);
         // What shows round a dialog that leaves a margin is what it was
         // opened over: in a match that's still there beneath
         // ([options#margin-shows-behind]).
@@ -243,9 +213,7 @@ pub(super) fn draw(
             let behind = background.as_ref().and_then(|b| b.0.as_ref());
             crate::menu::original::behind(&mut commands, stage, behind, version, kit);
         }
-        if let Some(view) = &dialog.0.view {
-            laid::elements(&mut commands, stage, view, Rect::SCREEN, kit);
-        }
+        laid::view(&mut commands, stage, &dialog.0, Rect::SCREEN, kit);
         let within = dialog.0.bounds(Rect::SCREEN);
         for (control, shows) in &tabs {
             let Some(button) = dialog.0.child(shows.0.widget()) else {
@@ -285,13 +253,20 @@ pub(super) fn draw(
             let Some(offered) = settings.iter().find(|(_, s, ..)| **s == row.setting) else {
                 continue;
             };
-            draw_around(&mut commands, stage, &laid_out, row, &offered.2.0, kit);
+            draw_around(
+                &mut commands,
+                stage,
+                &laid_out,
+                row,
+                options.caption(row.setting),
+                kit,
+            );
             draw_setting(
                 &mut commands,
                 stage,
                 row,
                 offered,
-                pending.nickname(&nickname),
+                (&options, pending.nickname(&nickname)),
                 kit,
             );
         }
@@ -349,7 +324,7 @@ fn draw_around(
         if page.drawn_for(drawn).is_none_or(|w| w.name != *name) {
             continue;
         }
-        let within = shifted(drawn.within, row.moved);
+        let within = drawn.within.moved(row.moved.x, row.moved.y);
         let renamed = !row.own && says.is_some_and(|s| std::ptr::eq(s, drawn.element));
         let ours = renamed.then(|| ViewElement {
             text: Some(caption.to_string()),
@@ -364,20 +339,14 @@ fn draw_setting(
     commands: &mut Commands,
     stage: Entity,
     row: &Row,
-    (control, &setting, caption, level, chosen): (
-        Entity,
-        &Setting,
-        &Caption,
-        Option<&Level>,
-        Option<&Chosen>,
-    ),
-    nickname: &str,
+    (control, &setting, level, chosen): (Entity, &Setting, Option<&Level>, Option<&Chosen>),
+    (options, nickname): (&Options, &str),
     kit: &mut Kit,
 ) {
     let (widget, at) = (row.used.widget, row.at());
     match setting.kind() {
         Kind::Switch => {
-            let said = (!row.own).then_some(caption.0.as_str());
+            let said = (!row.own).then_some(options.caption(setting));
             let mut drawn = widgets::switch(commands, stage, (widget, at), said, kit);
             drawn.insert(Chosen(chosen.is_some_and(|c| c.0)));
             if row.own {
@@ -387,7 +356,8 @@ fn draw_setting(
         }
         Kind::Slider => {
             if let Some(level) = level {
-                widgets::slider(commands, stage, (widget, at), (control, level), kit);
+                let of = (control, level, &setting.ends(options));
+                widgets::slider(commands, stage, (widget, at), of, kit);
             }
         }
         Kind::List => {
@@ -398,15 +368,15 @@ fn draw_setting(
             let mut opener = commands.entity(opener);
             opener.insert((
                 InList,
+                Lists(setting),
                 Opens {
-                    setting,
                     stage,
                     dropdown: widget.clone(),
                     at,
                 },
             ));
-            if setting == Setting::UiScale {
-                opener.insert(Hint(super::UI_SCALE_HINT.into()));
+            if let Some(hint) = setting.hint() {
+                opener.insert(Hint(hint.into()));
             }
             drawn::draws(&mut opener, control);
         }
@@ -414,12 +384,7 @@ fn draw_setting(
             // Over all of where it goes, as that's worked out already.
             let mut widget = widget.clone();
             if let Some(view) = &mut widget.view {
-                view.bounds = Bounds {
-                    left: Edge::Start(0.0),
-                    top: Edge::Start(0.0),
-                    right: Edge::End(0.0),
-                    bottom: Edge::End(0.0),
-                };
+                view.bounds = Bounds::default();
             }
             let typed = Field::new(nickname, tghost::NAME_LONGEST);
             widgets::edit_box(commands, stage, (&widget, at), typed, kit)
@@ -440,39 +405,31 @@ fn hint(drawn: &mut EntityCommands, widget: &Widget, kit: &Kit) {
 pub(super) fn list(
     mut commands: Commands,
     open: Res<Open>,
-    mut openers: Query<(Ref<Opens>, &mut Opened)>,
+    mut openers: Query<(Ref<Opens>, &Lists, &mut Opened)>,
     picks: Query<(Entity, &Control), With<Pick>>,
     drawn: Query<Entity, With<List>>,
     mut drawing: Drawing,
 ) {
-    if !open.is_changed() && !openers.iter().any(|(opens, _)| opens.is_added()) {
+    if !open.is_changed() && !openers.iter().any(|(opens, ..)| opens.is_added()) {
         return;
     }
     for list in &drawn {
         commands.entity(list).despawn();
     }
-    for (opens, mut opened) in &mut openers {
-        let up = open.0 == Some(opens.setting);
-        opened.set_if_neq(Opened(up));
-        if !up {
-            continue;
-        }
-        let choices: Vec<_> = (picks.iter())
-            .map(|(pick, control)| (pick, control.words.as_str()))
-            .collect();
-        let under = (&opens.dropdown, opens.at);
-        let list = drawing
-            .draw(|kit| widgets::list(&mut commands, opens.stage, under, &choices, InList, kit));
-        if let Some(list) = list.flatten() {
-            commands.entity(list).insert(List);
-        }
+    let choices: Vec<_> = (picks.iter())
+        .map(|(pick, control)| (pick, control.words.as_str()))
+        .collect();
+    for (opens, &Lists(setting), mut opened) in &mut openers {
+        let up = open.0 == Some(setting);
+        let opener = (&*opens, &mut opened);
+        widgets::open_list(&mut commands, opener, up, &choices, InList, &mut drawing);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use tgdata::OptionsDialog;
-    use tgdata::widgets::Fields;
+    use tgdata::widgets::{Edge, Fields};
 
     use super::*;
 

@@ -17,9 +17,9 @@ use crate::background::Background;
 use crate::components::{Control, Described};
 use crate::drawn::{self, Drawn, Draws, Picture, Reads};
 use crate::hud::original::Drawing;
-use crate::hud::original::laid::{self, Kit, Laid, Stage};
+use crate::hud::original::laid::{self, Kit, Laid, Pushed};
 use crate::hud::original::list_box::ListBox;
-use crate::hud::original::widgets::{self, Opened};
+use crate::hud::original::widgets::{self, List, Opened, Opens};
 use crate::ui::Chosen;
 use crate::video::Looping;
 
@@ -50,25 +50,6 @@ pub(super) struct Missions {
     within: Rect,
 }
 
-/// On what opens the list of difficulties, to draw that under it.
-#[derive(Component)]
-pub(super) struct Opens {
-    stage: Entity,
-    dropdown: Widget,
-    at: Rect,
-}
-
-/// The list of difficulties, as drawn.
-#[derive(Component)]
-pub(super) struct List;
-
-/// What's on a campaign's button, which goes `held` over while it's chosen.
-#[derive(Component)]
-pub(super) struct Contents {
-    rest: Laid,
-    held: Laid,
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
@@ -86,32 +67,11 @@ pub(super) fn draw(
         return;
     };
     commands.entity(screen).insert(Drawn);
-    let whole = Node {
-        width: percent(100),
-        height: percent(100),
-        ..default()
-    };
-    let window = (
-        Picture,
-        whole,
-        BackgroundColor(Color::BLACK),
-        ChildOf(screen),
-    );
+    let window = (Picture, laid::window(Color::BLACK), ChildOf(screen));
     let window = commands.spawn(window).id();
-    let clipped = Node {
-        position_type: PositionType::Absolute,
-        overflow: Overflow::clip(),
-        ..default()
-    };
-    let stage = commands.spawn((Stage, clipped, ChildOf(window))).id();
+    let stage = laid::stage(&mut commands, window);
     if let Some(background) = &background.0 {
-        commands.spawn((
-            Laid::over(Rect::SCREEN, Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(background.clone()).with_mode(NodeImageMode::Stretch),
-            Pickable::IGNORE,
-            ChildOf(stage),
-        ));
+        commands.spawn(laid::pictured(stage, Rect::SCREEN, background.clone()));
     }
     drawing.draw(|kit| {
         let widgets = kit.game().menu_widgets(FILE);
@@ -122,12 +82,8 @@ pub(super) fn draw(
         if let Some(globe) = widget(GLOBE).filter(|_| kit.game().campaign_globe()) {
             let videos = Looping::new(globe.videos.clone(), 0, kit.pictures.images());
             commands.spawn((
-                Laid::over(globe.bounds(Rect::SCREEN), Vec2::ZERO),
-                Node::default(),
-                ImageNode::new(videos.image.clone()).with_mode(NodeImageMode::Stretch),
+                laid::pictured(stage, globe.bounds(Rect::SCREEN), videos.image.clone()),
                 videos,
-                Pickable::IGNORE,
-                ChildOf(stage),
             ));
         }
         if let (Some(column), Some(look)) = (widget(CAMPAIGNS), widget(SCREEN)) {
@@ -185,12 +141,7 @@ fn draw_campaigns(
         ..at
     };
     let content = laid::scroller(commands, stage, shown, bar, None, kit.pictures);
-    let corner = Rect {
-        left: 0.0,
-        top: 0.0,
-        ..Rect::SCREEN
-    };
-    let size = button.bounds(corner);
+    let size = button.bounds(Rect::SCREEN);
     for &(control, said, pictured, chosen) in campaigns {
         // Stacked by the column, the button filling its place in it.
         let place = Laid {
@@ -203,39 +154,25 @@ fn draw_campaigns(
             ..default()
         };
         let place = (commands.spawn((place, node, Pickable::IGNORE, ChildOf(content)))).id();
-        let own = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: size.width(),
-            bottom: size.height(),
-        };
+        let own = size.own();
         let mut drawn = widgets::switch(commands, place, (button, own), None, kit);
         drawn
             .insert((Draws(control), Chosen(chosen.0)))
             .observe(press);
         let drawn = drawn.id();
-        let rest = Laid::over(own, Vec2::ZERO);
         // Only a button with a client moves what's on it
         // ([campaigns#campaign-button-states]).
-        let by = |key: &str| match button.child("Client") {
-            Some(_) => button.fields.number(key).unwrap_or(0.0),
-            None => 0.0,
-        };
-        let by = Vec2::new(by("pressed_client_L"), by("pressed_client_T"));
-        let held = Laid::over(own, -by);
+        let pushed = (button.child("Client")).map(|_| Pushed::on(button, own));
         let clipped = Node {
             overflow: Overflow::clip(),
             ..default()
         };
-        let contents = commands
-            .spawn((
-                if chosen.0 { held } else { rest },
-                Contents { rest, held },
-                clipped,
-                Pickable::IGNORE,
-                ChildOf(drawn),
-            ))
-            .id();
+        let laid = Laid::over(own, Vec2::ZERO);
+        let contents = (laid, clipped, Pickable::IGNORE, ChildOf(drawn));
+        let contents = commands.spawn(contents).id();
+        if let Some(pushed) = pushed {
+            commands.entity(contents).insert(pushed);
+        }
         if let Some(on) = look.child(CAMPAIGN_ON) {
             draw_contents(commands, contents, on, own, (said, pictured), kit);
         }
@@ -284,17 +221,6 @@ fn press(press: On<PointerPress>, mut commands: Commands, drawn: Query<&Draws>) 
     }
 }
 
-/// Moves what's on each campaign's button as it's chosen.
-pub(super) fn settle(
-    buttons: Query<&Chosen>,
-    mut contents: Query<(&Contents, &ChildOf, &mut Laid)>,
-) {
-    for (contents, button, mut laid) in &mut contents {
-        let chosen = buttons.get(button.parent()).is_ok_and(|c| c.0);
-        laid.set_if_neq(if chosen { contents.held } else { contents.rest });
-    }
-}
-
 /// Draws the missions' panel, their list box to be filled in, and the
 /// dropdown of difficulties.
 fn draw_missions(
@@ -305,13 +231,9 @@ fn draw_missions(
     kit: &mut Kit,
 ) {
     let at = panel.bounds(Rect::SCREEN);
-    if let Some(view) = &panel.view {
-        laid::elements(commands, stage, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, stage, panel, Rect::SCREEN, kit);
     if let Some(inner) = panel.child(LIST_PANEL) {
-        if let Some(view) = &inner.view {
-            laid::elements(commands, stage, view, at, kit);
-        }
+        laid::view(commands, stage, inner, at, kit);
         if let Some(list) = inner.child(LIST) {
             commands.spawn((
                 Missions {
@@ -326,9 +248,7 @@ fn draw_missions(
         }
     }
     if let Some(inner) = panel.child(DIFFICULTY_PANEL) {
-        if let Some(view) = &inner.view {
-            laid::elements(commands, stage, view, at, kit);
-        }
+        laid::view(commands, stage, inner, at, kit);
         if let Some(dropdown) = inner.child(DIFFICULTY) {
             let within = inner.bounds(at);
             let at = dropdown.bounds(within);
@@ -399,20 +319,19 @@ pub(super) fn difficulties(
     for list in &drawn {
         commands.entity(list).despawn();
     }
+    let choices: Vec<_> = (described.controls(*screen).into_iter())
+        .filter(|part| choices.contains(part.entity))
+        .map(|part| (part.entity, part.control.words.as_str()))
+        .collect();
     for (opens, mut opened) in &mut openers {
-        opened.set_if_neq(Opened(open.0));
-        if !open.0 {
-            continue;
-        }
-        let choices: Vec<_> = (described.controls(*screen).into_iter())
-            .filter(|part| choices.contains(part.entity))
-            .map(|part| (part.entity, part.control.words.as_str()))
-            .collect();
-        let under = (&opens.dropdown, opens.at);
-        let list = drawing
-            .draw(|kit| widgets::list(&mut commands, opens.stage, under, &choices, InList, kit));
-        if let Some(list) = list.flatten() {
-            commands.entity(list).insert(List);
-        }
+        let opener = (&*opens, &mut opened);
+        widgets::open_list(
+            &mut commands,
+            opener,
+            open.0,
+            &choices,
+            InList,
+            &mut drawing,
+        );
     }
 }

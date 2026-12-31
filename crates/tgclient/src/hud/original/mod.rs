@@ -87,7 +87,6 @@ impl Plugin for OriginalHudPlugin {
                 crate::drawn::redraw::<crate::connection::Shown>,
                 crate::saves::redraw,
                 connection::read,
-                file_dialog::read,
                 grey_icons,
                 crate::object_display::redraw,
             ),
@@ -107,7 +106,6 @@ impl Plugin for OriginalHudPlugin {
                 crate::drawn::redraw::<crate::connection::Shown>,
                 crate::saves::redraw,
                 connection::leave,
-                file_dialog::leave,
                 chat::leave,
             ),
         )
@@ -124,10 +122,8 @@ impl Plugin for OriginalHudPlugin {
                         .before(crate::confirm::Draw),
                     (game_menu::draw.run_if(resource_exists::<game_menu::Look>))
                         .before(crate::pause::Draw),
-                    (file_dialog::draw
-                        .run_if(resource_exists::<file_dialog::Look>)
-                        .run_if(resource_exists::<crate::saves::Dialog>))
-                    .before(crate::saves::Draw),
+                    (file_dialog::draw.run_if(resource_exists::<crate::saves::Dialog>))
+                        .before(crate::saves::Draw),
                     fit_view,
                     messages::letter,
                     lettering::scale,
@@ -815,18 +811,8 @@ fn reach(chain: &[Step]) -> Rect {
     chain.iter().fold(Rect::SCREEN, |within, step| match *step {
         Step::Into(b) => b.place(within),
         Step::Uncut(b) => b.uncut(within),
-        Step::By([x, y]) => moved(within, x, y),
+        Step::By([x, y]) => within.moved(x, y),
     })
-}
-
-/// `at` moved `x` across and `y` down.
-fn moved(at: Rect, x: f32, y: f32) -> Rect {
-    Rect {
-        left: at.left + x,
-        top: at.top + y,
-        right: at.right + x,
-        bottom: at.bottom + y,
-    }
 }
 
 /// A picture's node, given the steps from the screen to it.
@@ -1425,12 +1411,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
         (area.width() / columns as f32).floor(),
         (area.height() / rows as f32).floor(),
     ];
-    let origin = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: cell[0],
-        bottom: cell[1],
-    };
+    let origin = Rect::sized(cell[0], cell[1]);
     let size = button.bounds(origin);
     let gap = [
         ((cell[0] - size.width()) / 2.0).floor(),
@@ -1619,7 +1600,7 @@ pub(crate) fn grey(icon: &Image) -> Option<Image> {
 /// What drawing from the layouts takes, for the windows and dialogs drawn
 /// in the original's look, in a match or over the menus.
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct Drawing<'w> {
+pub(crate) struct Drawing<'w, 's> {
     loaded: Option<Res<'w, Loaded>>,
     data: Option<Res<'w, crate::Data>>,
     sim: Option<Res<'w, Sim>>,
@@ -1627,10 +1608,13 @@ pub(crate) struct Drawing<'w> {
     images: Option<ResMut<'w, Assets<Image>>>,
     faces: Option<ResMut<'w, Assets<bevy::text::Font>>>,
     formats: Option<Res<'w, CompressedImageFormatSupport>>,
+    /// A match's, which has read its own ahead.
     letters: Option<ResMut<'w, lettering::Letters>>,
+    /// Those the system drawing has read, outside a match.
+    own: bevy::prelude::Local<'s, lettering::Letters>,
 }
 
-impl Drawing<'_> {
+impl Drawing<'_, '_> {
     /// Runs `then` with what to draw with, where there's all it takes.
     pub(crate) fn draw<R>(&mut self, then: impl FnOnce(&mut laid::Kit) -> R) -> Option<R> {
         let game = match (&self.loaded, &self.data) {
@@ -1646,11 +1630,9 @@ impl Drawing<'_> {
         let strings = game.strings();
         let images = self.images.as_mut()?;
         let mut pictures = Pictures::new(game, skin.as_ref(), images, formats).without_logos();
-        // A match has read its own ahead.
-        let mut letters = lettering::Letters::default();
         let mut kit = laid::Kit {
             pictures: &mut pictures,
-            letters: self.letters.as_deref_mut().unwrap_or(&mut letters),
+            letters: self.letters.as_deref_mut().unwrap_or(&mut self.own),
             faces: self.faces.as_mut()?,
             strings: &strings,
         };

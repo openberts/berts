@@ -173,11 +173,7 @@ pub(crate) fn follow(
         if let Some(chosen) = chosen.filter(|&c| lit != Some(c)) {
             commands.entity(entity).try_insert(Chosen(chosen.0));
         }
-        match (disabled, greyed) {
-            (true, false) => _ = commands.entity(entity).try_insert(InteractionDisabled),
-            (false, true) => _ = commands.entity(entity).try_remove::<InteractionDisabled>(),
-            _ => {}
-        }
+        crate::components::disable(&mut commands.entity(entity), greyed, disabled);
     }
 }
 
@@ -277,7 +273,6 @@ mod tests {
         let level = Level {
             share: 0.25,
             words: "25%".into(),
-            ends: default(),
         };
         let control = world
             .spawn((Control::new("a", "A"), level))

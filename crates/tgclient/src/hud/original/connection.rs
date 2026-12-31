@@ -131,9 +131,7 @@ impl Look {
             .entity(stage)
             .insert((Picture, DespawnOnExit(Screen::Match)));
         let at = widget.bounds(Rect::SCREEN);
-        if let Some(view) = &widget.view {
-            laid::elements(commands, stage, view, Rect::SCREEN, kit);
-        }
+        laid::view(commands, stage, widget, Rect::SCREEN, kit);
         if let Some(title) = widget.child(TITLE) {
             label(commands, stage, title, at, shown.title.clone(), kit);
         }
@@ -200,9 +198,7 @@ fn slots(
     kit: &mut Kit,
 ) {
     let at = players.bounds(within);
-    if let Some(view) = &players.view {
-        laid::elements(commands, stage, view, within, kit);
-    }
+    laid::view(commands, stage, players, within, kit);
     let column = laid::scrolling(commands, stage, players, at, kit.pictures);
     let slot_at = slot.bounds(within);
     let origin = Vec2::new(slot_at.left, slot_at.top);
@@ -289,12 +285,7 @@ fn slots(
             continue;
         }
         // Placed within the slot, which the list lays.
-        let moved = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: slot_at.width(),
-            bottom: slot_at.height(),
-        };
+        let moved = slot_at.own();
         let toggle = (slot.child(TOGGLE), moved);
         let id = shared::kick_id(seat.client);
         button(commands, (root, line), toggle, &id, described, kit);
@@ -358,9 +349,7 @@ fn chat_panel(
     kit: &mut Kit,
 ) {
     let at = chat.bounds(within);
-    if let Some(view) = &chat.view {
-        laid::elements(commands, stage, view, within, kit);
-    }
+    laid::view(commands, stage, chat, within, kit);
     let column = laid::scrolling(commands, stage, chat, at, kit.pictures);
     let line = laid::viewport(chat, at).0.and_then(|v| v.find(LINE));
     let look = line.map_or_else(LogLetters::on_screen, |l| LogLetters::of(l, kit));
@@ -377,9 +366,7 @@ fn chat_panel(
             node.justify_content = JustifyContent::FlexEnd;
         });
     if let Some(edit) = chat.child("MessageEditbox") {
-        if let Some(view) = &edit.view {
-            laid::elements(commands, stage, view, at, kit);
-        }
+        laid::view(commands, stage, edit, at, kit);
         if let Some(typed) = edit.child("Label") {
             let edit_at = edit.bounds(at);
             text(

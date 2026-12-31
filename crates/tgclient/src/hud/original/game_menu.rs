@@ -80,9 +80,7 @@ fn slots(
 ) {
     let stage = windows::stage(commands, overlay);
     commands.entity(stage).insert(Picture);
-    if let Some(view) = &widget.view {
-        laid::elements(commands, stage, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, stage, widget, Rect::SCREEN, kit);
     let at = widget.bounds(Rect::SCREEN);
     for slot in (widget.children.iter()).filter(|c| c.name.as_str().starts_with("Button")) {
         let entry = filling(slot.name.as_str(), overlay, described);

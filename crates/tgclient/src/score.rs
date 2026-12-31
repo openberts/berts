@@ -6,7 +6,6 @@
 use std::collections::BTreeSet;
 
 use bevy::ecs::system::SystemParam;
-use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::{Id, ScoreColumn, ScoreTab, ShownAs, Statistic};
@@ -16,6 +15,7 @@ use crate::campaigns::Playing;
 use crate::components::{Control, ControlOf};
 use crate::drawn;
 use crate::hud::Hud;
+use crate::hud::original::Drawing;
 use crate::lan::Staged;
 use crate::loading::{Again, Places};
 use crate::messages::MessageLog;
@@ -420,9 +420,7 @@ fn spawn(
     parts: Query<(&Part, &Control)>,
     (data, hud, gem): (Res<crate::Data>, Res<Hud>, Res<Gem>),
     drawn: Query<Entity, With<Shown>>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<bevy::text::Font>>,
-    formats: Res<CompressedImageFormatSupport>,
+    mut drawing: Drawing,
 ) {
     drawn.iter().for_each(|e| commands.entity(e).despawn());
     let Some(results) = results else {
@@ -454,15 +452,9 @@ fn spawn(
         back: leads_back(&results, &viewing),
     };
     match *hud {
-        Hud::Original => original::spawn(
-            &mut commands,
-            &page,
-            (&data.0, &widgets),
-            &gem,
-            &mut images,
-            &mut faces,
-            formats.0,
-        ),
+        Hud::Original => {
+            drawing.draw(|kit| original::spawn(&mut commands, &page, &widgets, &gem, kit));
+        }
         Hud::Modern => modern(&mut commands, &page, &gem),
     }
 }

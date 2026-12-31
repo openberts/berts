@@ -143,6 +143,7 @@ pub(super) fn describe(
         selected,
         building,
         recruiter,
+        builds: &builds,
         from,
     };
     let lists = Lists {

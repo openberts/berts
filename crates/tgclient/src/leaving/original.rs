@@ -2,18 +2,14 @@
 //! from its layout, fitted to the window at the layouts' 4:3 shape.
 //! `docs/spec/campaigns.toml` says what it shows, under "Debriefing".
 
-use bevy::image::CompressedImageFormats;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::widgets::Rect;
 use tgsim::Standing;
 
 use super::{Debrief, Debriefed, Part};
 use crate::Screen;
 use crate::drawn;
-use crate::hud::original::Pictures;
-use crate::hud::original::laid::{self, Drawer, Kit, Laid, ROW, Stage};
-use crate::hud::original::lettering::Letters;
+use crate::hud::original::laid::{self, Drawer, Kit, Laid, ROW};
 
 /// The layout file, and the block holding the screen's own settings.
 const FILE: &str = "UI/Menus/debriefing.tgi";
@@ -68,50 +64,21 @@ pub(super) fn icon_key(standing: Standing) -> &'static str {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn(
     commands: &mut Commands,
     debrief: &Debrief,
     debriefed: &Debriefed,
-    game: &tgdata::GameData,
-    images: &mut Assets<Image>,
-    faces: &mut Assets<Face>,
-    formats: CompressedImageFormats,
+    kit: &mut Kit,
 ) {
-    let widgets = game.menu_widgets(FILE);
+    let widgets = kit.game().menu_widgets(FILE);
     let named = |name: &str| widgets.iter().find(|w| w.name == name);
-    let strings = game.strings();
-    let mut pictures = Pictures::new(game, None, images, formats);
-    let mut letters = Letters::default();
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces,
-        strings: &strings,
-    };
     commands.spawn((Camera2d, Drawer, DespawnOnExit(Screen::Debriefing)));
-    let window = commands
-        .spawn((
-            DespawnOnExit(Screen::Debriefing),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
+    let window = (
+        DespawnOnExit(Screen::Debriefing),
+        laid::window(Color::BLACK),
+    );
+    let window = commands.spawn(window).id();
+    let stage = laid::stage(commands, window);
     let origin = Vec2::ZERO;
 
     let settings = named(INTERFACE).map(|w| &w.fields);
@@ -121,13 +88,7 @@ pub(super) fn spawn(
         };
         let path = settings.and_then(|s| s.image(&backdrop_key(corner, debrief.won)));
         if let Some((image, _)) = path.and_then(|p| kit.pictures.sized(&p)) {
-            commands.spawn((
-                Laid::over(widget.bounds(Rect::SCREEN), origin),
-                Node::default(),
-                ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-                Pickable::IGNORE,
-                ChildOf(stage),
-            ));
+            commands.spawn(laid::pictured(stage, widget.bounds(Rect::SCREEN), image));
         }
     }
 
@@ -139,7 +100,7 @@ pub(super) fn spawn(
             if let Some(part) = widget.label_part() {
                 let words = debriefed.name.clone();
                 let laid = Laid::over(part.bounds.place(at), origin);
-                laid::label(commands, stage, laid, part, words, &mut kit);
+                laid::label(commands, stage, laid, part, words, kit);
             }
         } else if name == STATUS {
             laid::panel(commands, stage, widget, kit.pictures);
@@ -159,19 +120,14 @@ pub(super) fn spawn(
                 width: Some(width),
                 ..default()
             };
-            laid::label(
-                commands,
-                content,
-                laid,
-                part,
-                debriefed.said.clone(),
-                &mut kit,
-            );
+            laid::label(commands, content, laid, part, debriefed.said.clone(), kit);
         } else if OBJECTIVES.iter().any(|(heading, ..)| *heading == name) {
             if let Some(part) = widget.label_part() {
-                let words = strings.localized(part.text.as_deref().unwrap_or_default());
+                let words = kit
+                    .strings
+                    .localized(part.text.as_deref().unwrap_or_default());
                 let laid = Laid::over(part.bounds.place(at), origin);
-                laid::label(commands, stage, laid, part, words, &mut kit);
+                laid::label(commands, stage, laid, part, words, kit);
             }
         } else if let Some((_, _, primary)) = OBJECTIVES.iter().find(|(_, p, _)| *p == name) {
             laid::panel(commands, stage, widget, kit.pictures);
@@ -184,12 +140,7 @@ pub(super) fn spawn(
                 .and_then(|n| Some((n, n.label_part()?)));
             let font = name_part.map(|(_, part)| kit.font(part));
             let icon = slot.child(SLOT_ICON);
-            let slot_at = Rect {
-                left: 0.0,
-                top: 0.0,
-                right: at.width(),
-                bottom: ROW,
-            };
+            let slot_at = Rect::sized(at.width(), ROW);
             for objective in super::listed(&debrief.objectives, *primary) {
                 let icon = icon.map(|icon| {
                     let path = widget.fields.image(icon_key(objective.standing));
@@ -214,7 +165,7 @@ pub(super) fn spawn(
             continue;
         };
         let placed = (widget, Rect::SCREEN);
-        let mut button = laid::button(commands, stage, placed, "", false, &mut kit);
+        let mut button = laid::button(commands, stage, placed, "", false, kit);
         drawn::draws_the(&mut button, which);
     }
 }

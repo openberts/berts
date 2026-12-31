@@ -599,7 +599,7 @@ pub(crate) fn offer(
 /// Has `button`, being spawned, draw the control for the favourite in
 /// `slot`, and use it when pressed with the left mouse button.
 pub(crate) fn draws(button: &mut EntityCommands, slot: usize) {
-    let pressed = (bevy::ui_widgets::Button, LeftOnly);
+    let pressed = (bevy::ui_widgets::Button, LeftOnly, FavouriteButton(slot));
     crate::drawn::draws_the(button.insert(pressed), FavouriteSlot(slot));
 }
 
