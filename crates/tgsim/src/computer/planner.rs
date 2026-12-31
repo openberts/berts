@@ -996,7 +996,7 @@ impl Planner {
     ) -> Option<Command> {
         let (world, player) = (picture.world, picture.player);
         let r = recovery.organization;
-        fighting::recover_order(self, world, player, r, false, recovery.from)
+        fighting::recover_order(self, world, player, r, recovery.from)
     }
 
     /// The random amount goal `key` has in the plan under way, or had in

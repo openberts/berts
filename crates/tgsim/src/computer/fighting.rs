@@ -36,12 +36,20 @@ pub(super) enum Told {
     Recover(Vec<u32>),
 }
 
+/// Where an organization was sent to recover.
+#[derive(Debug, Clone, Copy)]
+struct Recovering {
+    /// The place it has, `None` once it was dropped and no other found.
+    place: Option<[f32; 2]>,
+    /// The supply provider its last place was chosen round.
+    provider: usize,
+}
+
 /// What its fighting goals and reactions keep from think to think.
 #[derive(Debug, Default)]
 pub(super) struct Memory {
-    /// Where each organization it's sent to recover is headed, and the
-    /// supply provider it chose that place round.
-    recovering_at: HashMap<usize, ([f32; 2], usize)>,
+    /// Where each organization it's sent to recover is headed.
+    recovering_at: HashMap<usize, Recovering>,
     /// The region each explore goal last chose.
     exploring: HashMap<Key, usize>,
     /// What each organization has had on the goal it serves.
@@ -122,9 +130,9 @@ impl Memory {
         self.told.insert(r, recovering(world, r));
     }
 
-    /// Where the organization at `r` last chose to recover.
+    /// The place the organization at `r` has to recover at.
     pub fn recovering_at(&self, r: usize) -> Option<[f32; 2]> {
-        self.recovering_at.get(&r).map(|&(at, _)| at)
+        self.recovering_at.get(&r)?.place
     }
 
     /// What the organization at `r` has had on its goal.
@@ -815,32 +823,34 @@ fn recover_spot(world: &World, r: usize, at: [f32; 2]) -> Option<[f32; 2]> {
     world.leader_stands(r, at, RECOVER_SPOT_RINGS)
 }
 
-/// Where the organization at `r` goes to recover: the place it chose before
-/// while that holds and it's not to choose `afresh`, else the best of points
-/// round supply providers that are in its side's supply, how far it is measured
+/// The recover order of the organization at `r`: to run to its place, or to
+/// stop if it's right on it. It keeps the place it has while that's in
+/// supply and nothing's fighting it, else chooses the best of points round
+/// supply providers that are in its side's supply. How far each is counts
 /// from `sent_from`, the middle of the region of a goal it stays on that
-/// sends it, or else from itself. With none, it routs if something's fighting
-/// it, else stops. Unless such a goal sends it, it stays where it is if it has no
-/// place, is in supply and nothing's fighting it
-/// ([computer-players#recover-place]).
+/// sends it, or else from itself. With no place, it routs if something's
+/// fighting it, else stops. Unless such a goal sends it, one with no place
+/// that's in supply with nothing fighting it stays where it is
+/// ([computer-players#recover-place], [computer-players#recover-orders]).
 ///
 /// [computer-players#recover-place]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#recover-orders]: ../../../../docs/spec/computer-players.toml
 pub(super) fn recover_order(
     planner: &mut Planner,
     world: &World,
     player: u32,
     r: usize,
-    afresh: bool,
     sent_from: Option<[f32; 2]>,
 ) -> Option<Command> {
     // By what's on it, not what it's on: running back, it takes on nothing.
     let fought = world.engaged_by_enemy(r);
-    let placed = planner.fighting.recovering_at.contains_key(&r);
-    if !placed && sent_from.is_none() && !fought && world.supplied(player, world.centre(r)) {
+    let had = planner.fighting.recovering_at.get(&r).copied();
+    let place = had.and_then(|h| h.place.map(|at| (at, h.provider)));
+    if place.is_none() && sent_from.is_none() && !fought && world.supplied(player, world.centre(r))
+    {
         return None;
     }
-    let kept = (planner.fighting.recovering_at.get(&r).copied())
-        .filter(|&(at, _)| !afresh && !fought && world.supplied(player, at));
+    let kept = place.filter(|&(at, _)| !fought && world.supplied(player, at));
     let chosen = kept.or_else(|| {
         let providers: Vec<(usize, f32)> = providers(world, player).collect();
         let rules = world.rules.morale_rules.recover;
@@ -873,7 +883,11 @@ pub(super) fn recover_order(
             if kept.is_none() {
                 planner.fighting.lose_target(r);
             }
-            planner.fighting.recovering_at.insert(r, (to, provider));
+            let place = Some(to);
+            (planner.fighting.recovering_at).insert(r, Recovering { place, provider });
+            if world.regiment_position(r) == to {
+                return Some(Command::Stop { organization: r });
+            }
             Some(Command::Run {
                 organization: r,
                 to,
@@ -881,7 +895,9 @@ pub(super) fn recover_order(
             })
         }
         None => {
-            planner.fighting.recovering_at.remove(&r);
+            if let Some(had) = planner.fighting.recovering_at.get_mut(&r) {
+                had.place = None;
+            }
             match fought {
                 true => Some(Command::Rout { organization: r }),
                 false => Some(Command::Stop { organization: r }),
@@ -1498,7 +1514,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
 /// Moves the organization at `r` over to its recover goal, carried out from
 /// now on, marked as retreating: its recover order.
 fn go_over(planner: &mut Planner, world: &World, player: u32, r: usize) -> Option<Command> {
-    let order = recover_order(planner, world, player, r, false, None);
+    let order = recover_order(planner, world, player, r, None);
     put_on_recovering(planner, world, r);
     order
 }
@@ -1580,22 +1596,24 @@ fn returns(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     recovering.sort_unstable();
     let mut orders = Vec::new();
     for r in recovering {
-        let provider = planner.fighting.recovering_at.get(&r).map(|&(_, b)| b);
-        let afresh = match provider.map(|b| &world.buildings[b]) {
-            None => true,
-            Some(b) if !b.standing() => true,
-            Some(b) if b.supply.zone.is_none() => {
+        if let Some(at) = planner.fighting.recovering_at.get(&r) {
+            let provider = &world.buildings[at.provider];
+            let supplying = provider.supply.zone.is_some();
+            if provider.standing() && !supplying {
                 let healed = !critical(planner, world, r) && average_health(world, r) > most_health;
                 if healed || !can_recover(planner, world, player, r) {
                     rejoin(planner, world, r);
                     continue;
                 }
-                false
             }
-            Some(_) => continue,
-        };
-        let order = recover_order(planner, world, player, r, afresh, None);
-        orders.extend(order);
+            // One that ran to its place is hardly ever right on it.
+            let waits = (at.place)
+                .is_some_and(|to| world.regiment_position(r) != to || world.banner_raised(r));
+            if provider.standing() && supplying && waits {
+                continue;
+            }
+        }
+        orders.extend(recover_order(planner, world, player, r, None));
     }
     orders
 }
@@ -1682,7 +1700,7 @@ fn recalls(planner: &mut Planner, world: &World, player: u32) -> HashSet<Key> {
             if planner.fighting.had(r).is_none() {
                 planner.fighting.mark(world, r);
             }
-            let order = recover_order(planner, world, player, r, false, recall.from);
+            let order = recover_order(planner, world, player, r, recall.from);
             planner.fighting.given(order.as_slice());
             planner.fighting.held.extend(order);
         }
