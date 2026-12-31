@@ -723,6 +723,9 @@ impl World {
             }
             self.units[u].id = self.next_id;
             self.next_id += 1;
+        } else if self.units[u].awaited {
+            // It's had its id since its organization was made.
+            self.join_side(self.units[u].id);
         }
         let unit = &mut self.units[u];
         unit.forget_dying();
@@ -1395,6 +1398,11 @@ mod tests {
         let lost = w.organizations[r].units[2];
         assert!(w.units[lost].awaited && !w.units[lost].alive());
         assert_eq!(w.organizations[r].replacing, [0.0, 0.0, 50.0]);
+        // It joins its side as it comes, after all there already
+        // (`selection#side-order`).
+        let stamp = w.joined(w.units[lost].id);
+        assert!(w.arrive(r, 2));
+        assert!(w.joined(w.units[lost].id) > stamp);
     }
 
     #[test]

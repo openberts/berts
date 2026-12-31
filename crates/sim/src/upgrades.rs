@@ -171,6 +171,8 @@ impl World {
             return;
         };
         let was = std::mem::replace(&mut self.buildings[b].template, template.clone());
+        // `selection#side-order`
+        self.join_side(self.buildings[b].id);
         let ground = self.ground_as(b, &made);
         if ground != self.buildings[b].obstacle {
             if let Some(o) = std::mem::replace(&mut self.buildings[b].obstacle, ground.clone()) {

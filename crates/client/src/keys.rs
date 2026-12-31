@@ -11,6 +11,10 @@ use data::Hotkey;
 use crate::intent::Intent;
 use crate::ui::Marked;
 
+/// Stepping on through the player's things of the selected one's sort.
+pub const CYCLE_NEXT: &str = "CycleSelection 0";
+/// Stepping back through them.
+pub const CYCLE_BACK: &str = "CycleSelection 100";
 /// Stepping through the player's builders with nothing to do.
 pub const CYCLE_IDLE: &str = "CycleSelection 1";
 /// Stepping through the player's organizations that have no HQ.

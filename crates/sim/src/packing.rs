@@ -249,6 +249,8 @@ impl World {
         self.refigure_morale(r, true);
         // It keeps the truck's number rather than taking one.
         self.push_buildings(std::slice::from_ref(&building), false);
+        // `selection#side-order`
+        self.join_side(truck_id);
         self.buildings[b].number = self.organizations[r].number;
         log::debug!(
             "{} {} unpacking into {}",
@@ -381,6 +383,8 @@ impl World {
                 r
             }
         };
+        // `selection#side-order`
+        self.join_side(id);
         // The truck carries the building's share of health for it, and is
         // whole itself.
         self.organizations[r].packed_health = share;

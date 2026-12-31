@@ -151,6 +151,7 @@ impl World {
             building.rally = None;
             // A relay has to connect on its new side.
             building.supply.judged = false;
+            self.join_new_side(crate::targets::Thing::Building(i));
             self.go_over(i, owner);
         }
     }

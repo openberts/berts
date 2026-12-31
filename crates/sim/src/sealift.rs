@@ -860,6 +860,7 @@ impl World {
         (unit.walking_out, unit.walked_out_of) = (true, Some(out_of));
         unit.stepped_from = Some((made, facing));
         self.boats[b].walkers.sent(1);
+        self.join_side(self.units[u].id);
         self.score_made(u);
         true
     }
