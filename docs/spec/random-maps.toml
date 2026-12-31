@@ -137,7 +137,7 @@ text = '''A random map's settings are the setup, the map size, one value for eac
 [[topic.rule]]
 id = "settings-remembered"
 tags = ["code"]
-text = '''The player's preferences keep one set of settings per setup, the last one the host took for that setup (a change sent while the launch countdown runs is refused and not kept): its size, the settled values (Ok's, below: what was sent, drawn values included, not where the sliders were left) and its hero count, as well as its world rules, which the dialog doesn't offer again ([world-rules-panel](#world-rules-panel)). They are written to disk when the game closes normally, so they last between runs. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
+text = '''The player's preferences keep one set of settings per setup, the last one the host took for that setup (a change sent while the launch countdown runs is refused and not kept): its size, the settled values (Ok's, below: what was sent, drawn values included, not where the sliders were left) and its hero count. World rules are remembered apart from the setups ([world-rules-panel](#world-rules-panel)). They are written to disk when the game closes normally, so they last between runs. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
 
 [[topic.rule]]
 id = "slider-values-on-ok"
@@ -243,8 +243,8 @@ text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_
 
 [[topic.rule]]
 id = "world-rules-panel"
-tags = ["code"]
-text = '''World Rules starts from the setup's `[Rules]` defaults whenever a type is chosen or the dialog opens: what was picked before, in this run or an earlier one, isn't offered again, and it makes no difference whether the lobby is already on that type. A rule with `show_ui = false` is not shown.'''
+tags = ["code", "game"]
+text = '''World Rules shows the setup's rules at the player's last choices, which are kept once for both map dialogs and not per setup ([match start](match-start.toml#random-map-rules)). A rule with `show_ui = false` is not shown.'''
 
 [[topic.rule]]
 id = "no-sides-choice"

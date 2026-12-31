@@ -32,6 +32,8 @@ pub struct LobbyRule {
     pub id: Id,
     /// What the lobby calls it.
     pub name: String,
+    /// What it's for, as its tooltip says.
+    pub description: Option<String>,
     /// What it's set to unless changed.
     pub default: String,
     pub kind: RuleKind,
@@ -113,7 +115,7 @@ impl GameData {
             let kind = match rule.kind.as_deref().map(str::to_ascii_lowercase).as_deref() {
                 Some("enum" | "enumeration") => RuleKind::Choice(choices(&rule.enum_value)),
                 Some("enum_specified") => RuleKind::Choice(choices(&self.rule_values(&id))),
-                Some("fixed" | "int") if rule.use_slider == Some(true) => {
+                Some(number_kind @ ("fixed" | "int")) if rule.use_slider == Some(true) => {
                     // A bound not given is the default, and a slider with
                     // nowhere to go isn't offered.
                     let default = rule.default.as_deref().and_then(number).unwrap_or(0);
@@ -125,7 +127,14 @@ impl GameData {
                     if min >= max {
                         continue;
                     }
-                    let step = rule.step_size.map_or(1, |n| n.max(1.0) as u32);
+                    // Its step is only heeded for a rule that can hold a
+                    // fraction ([scenario-map-dialog#rules-slider]).
+                    //
+                    // [scenario-map-dialog#rules-slider]: ../../../docs/spec/scenario-map-dialog.toml
+                    let step = match number_kind {
+                        "fixed" => rule.step_size.map_or(1, |n| n.max(1.0) as u32),
+                        _ => 1,
+                    };
                     RuleKind::Slid { min, max, step }
                 }
                 Some("fixed" | "int") => RuleKind::Typed {
@@ -143,6 +152,7 @@ impl GameData {
             }
             out.push(LobbyRule {
                 name: named(&id, rule.name.as_deref()),
+                description: localized(&strings, rule.description.as_deref()),
                 default: rule
                     .default
                     .as_deref()
@@ -326,6 +336,7 @@ mod tests {
         let money = LobbyRule {
             id: Id::from(STOCKPILE),
             name: "Money".into(),
+            description: None,
             default: "500".into(),
             kind: RuleKind::Typed { max: 99999 },
         };
@@ -336,6 +347,7 @@ mod tests {
         let fog = LobbyRule {
             id: Id::from(FOG_OF_WAR),
             name: "Fog of War".into(),
+            description: None,
             default: "EXPLORED".into(),
             kind: RuleKind::Choice(vec![RuleChoice {
                 id: Id::from("NONE"),

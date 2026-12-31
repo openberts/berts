@@ -380,7 +380,7 @@ At the start of a match each side's money is set as follows, in order:
 [[topic.rule]]
 id = "resource-stockpile-default"
 tags = ["code", "data"]
-text = '''`ResourceStockpileDefault` is a world rule: AA's Money (`Game/world_rules_aa.tgi`, default 500, at most 99999) and Kohan II's Gold (`Game/world_rules_k2.tgi`, default 500, at most 9999). Its value for the match replaces the SVar of the same name. That value is the one chosen when setting up the match. In the Scenario Map dialog it starts at the map's stored value, so Moscow starts at 1000 unless it is changed ([match start](match-start.toml#world-rules)).'''
+text = '''`ResourceStockpileDefault` is a world rule: AA's Money (`Game/world_rules_aa.tgi`, default 500, at most 99999) and Kohan II's Gold (`Game/world_rules_k2.tgi`, default 500, at most 9999). Its value for the match replaces the SVar of the same name. That value is the one chosen when setting up the match. The map dialogs start it at the player's last choice, 500 at first, not at the map's stored value ([match start](match-start.toml#rules-remembered)).'''
 
 [[topic.rule]]
 id = "kohan-ii-map-gold"

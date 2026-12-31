@@ -329,8 +329,8 @@ fn elements_in(
     let at = element.bounds.place(within);
     if let Some(tiles) = &element.tiles {
         tiled(commands, parent, at, tiles, kit.pictures);
-    } else if let Some((image, placed)) = picture(element, at, kit.pictures) {
-        commands.spawn(pictured(parent, placed, image));
+    } else if let Some(image) = picture(element, at, kit.pictures) {
+        commands.spawn(pictured(parent, at, image));
     } else if element.kind.as_deref() == Some("LABEL")
         && let Some(text) = &element.text
     {
@@ -497,8 +497,8 @@ fn looks_in(
             ..element.clone()
         });
     }
-    if let Some((image, placed)) = picture(element, at, kit.pictures) {
-        look(commands, button, image, placed, holds.clone());
+    if let Some(image) = picture(element, at, kit.pictures) {
+        look(commands, button, image, at, holds.clone());
     } else if element.kind.as_deref() == Some("LABEL")
         && let Some(text) = &element.text
     {
@@ -514,19 +514,15 @@ fn looks_in(
     }
 }
 
-/// The picture `element` draws `at` its place, a strip's put together, and
-/// where that goes.
+/// The picture `element` draws `at` its place, a strip's put together.
 pub(crate) fn picture(
     element: &ViewElement,
     at: Rect,
     pictures: &mut Pictures,
-) -> Option<(Handle<Image>, Rect)> {
+) -> Option<Handle<Image>> {
     match element.kind.as_deref() {
         Some("DECAL_TILED_DIRECTIONAL") => stripped(at, element, pictures),
-        _ => {
-            let (image, _) = pictures.sized(element.texture.as_deref()?)?;
-            Some((image, at))
-        }
+        _ => Some(pictures.sized(element.texture.as_deref()?)?.0),
     }
 }
 
@@ -652,40 +648,18 @@ pub(crate) fn tiled(
 }
 
 /// A strip's picture, half its ends' either side of its centre repeated, as
-/// long as `at` the way it runs and as thick as its ends, and where it goes:
-/// centred over `at` the other way, or filling it if its ends are a texel
-/// thick, as the grey behind the main menu's buttons is.
+/// long as `at` the way it runs and as thick as its ends, to stretch over
+/// `at` the other way.
 pub(crate) fn stripped(
     at: Rect,
     element: &ViewElement,
     pictures: &mut Pictures,
-) -> Option<(Handle<Image>, Rect)> {
+) -> Option<Handle<Image>> {
     let ends = element.fields.image("ends_texture")?;
     let centre = element.fields.image("center_texture")?;
     let (ends, centre) = (pixels(pictures, &ends)?, pixels(pictures, &centre)?);
-    let across = element.across();
-    let (size, data) = join(at, across, &ends, &centre);
-    let thick = Vec2::new(size.x as f32, size.y as f32);
-    let placed = match across {
-        true if size.y > 1 => {
-            let top = at.top + (at.height() - thick.y) / 2.0;
-            Rect {
-                top,
-                bottom: top + thick.y,
-                ..at
-            }
-        }
-        false if size.x > 1 => {
-            let left = at.left + (at.width() - thick.x) / 2.0;
-            Rect {
-                left,
-                right: left + thick.x,
-                ..at
-            }
-        }
-        _ => at,
-    };
-    Some((pictures.images.add(image(size, data)), placed))
+    let (size, data) = join(at, element.across(), &ends, &centre);
+    Some(pictures.images.add(image(size, data)))
 }
 
 /// A strip's size and pixels, running `across` or down the length of `at`.
@@ -1289,12 +1263,12 @@ pub(crate) fn saying<'a>(
 ) -> EntityCommands<'a> {
     let at = widget.bounds(within);
     let origin = Vec2::new(at.left, at.top);
-    // Each picture fills the button, but a strip, which is as tall as its
-    // ends.
+    // Each picture fills the button, but a strip, which has its own place.
     let pictured: Vec<_> = (widget.view.iter().flat_map(|v| &v.children))
         .filter_map(|f| match f.kind.as_deref() {
             Some("DECAL_TILED_DIRECTIONAL") => {
-                let (image, placed) = stripped(f.bounds.place(at), f, kit.pictures)?;
+                let placed = f.bounds.place(at);
+                let image = stripped(placed, f, kit.pictures)?;
                 Some((f.clone(), image, Some(Laid::over(placed, origin))))
             }
             _ => Some((

@@ -2569,6 +2569,8 @@ pub struct WorldRule {
     pub ids: Option<Id>,
     /// A `#` key for what it's called, or the words themselves.
     pub name: Option<String>,
+    /// A `#` key for its tooltip, or the words themselves.
+    pub description: Option<String>,
     /// What it's set to unless changed, a number or a choice's id.
     pub default: Option<String>,
     /// `enum` or `enumeration` for a choice of its `enum_value`s,

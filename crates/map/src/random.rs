@@ -206,6 +206,7 @@ impl Brief {
             local: None,
             named: Vec::new(),
             titles: Default::default(),
+            described: Default::default(),
         })
     }
 }

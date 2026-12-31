@@ -77,7 +77,7 @@ pub struct TeamSetup {
 }
 
 /// A `kingdom_setup` of `rmp.ksy`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct KingdomSetup {
     pub name: String,
     pub independent: bool,
@@ -99,6 +99,13 @@ pub struct KingdomSetup {
     pub removed: bool,
     pub ai_controlled: bool,
     pub resources: Option<Vec<(String, f32)>>,
+}
+
+impl KingdomSetup {
+    /// Whether the game names it in its description of the map or save.
+    pub fn previewed(&self) -> bool {
+        !self.independent && self.playable && (self.required || !self.color.is_empty())
+    }
 }
 
 /// A present `player` of `rmp.ksy`.

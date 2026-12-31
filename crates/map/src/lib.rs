@@ -1992,6 +1992,40 @@ pub struct Brief {
     pub named: Vec<(String, Option<u32>)>,
     /// What the map's own text calls its sides, by player id.
     pub titles: std::collections::BTreeMap<u32, String>,
+    /// What the Scenario Map dialog says of its sides and rules.
+    pub described: Described,
+}
+
+/// The sides and world rules the Scenario Map dialog describes a map by, as
+/// the map stores them ([scenario-map-dialog#sides-named]).
+///
+/// [scenario-map-dialog#sides-named]: ../../../docs/spec/scenario-map-dialog.toml
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Described {
+    /// The ids of the players it names.
+    pub sides: Vec<u32>,
+    /// The fewest sides that have to be taken, and the most that can be.
+    pub count: [usize; 2],
+    pub rules: Vec<Rule>,
+}
+
+impl Described {
+    fn of(
+        kingdoms: &[tgck::map::KingdomSetup],
+        rules: Vec<Rule>,
+        id: impl Fn(&str) -> Option<u32>,
+    ) -> Self {
+        let playable = || kingdoms.iter().filter(|k| k.playable && !k.independent);
+        let most = playable().count();
+        let required = playable().filter(|k| k.required).count();
+        Described {
+            sides: (playable().filter(|k| k.previewed()))
+                .filter_map(|k| id(&k.name))
+                .collect(),
+            count: [required.max(1).min(most), most],
+            rules,
+        }
+    }
 }
 
 impl Brief {
@@ -2033,6 +2067,7 @@ impl Brief {
                 titles.insert(player.id, game.shown(title));
             }
         }
+        let rules = StoredRules::new(game, &stored_rules);
         Ok(Brief {
             local,
             named,
@@ -2048,9 +2083,10 @@ impl Brief {
                 None => (map.string(&header.description).map_err(err)?).unwrap_or_default(),
             },
             size: header.size,
+            described: Described::of(&header.sides.kingdoms, stored_rules, side),
             players,
             teams,
-            rules: StoredRules::new(game, &stored_rules),
+            rules,
         })
     }
 
@@ -2117,7 +2153,7 @@ impl SavedSide {
     /// The sides of `kingdoms` a save's preview lists, in their order.
     fn listed(kingdoms: &[tgck::map::KingdomSetup]) -> Vec<SavedSide> {
         (kingdoms.iter())
-            .filter(|k| !k.independent && k.playable && (k.required || !k.color.is_empty()))
+            .filter(|k| k.previewed())
             .map(|k| SavedSide {
                 name: k.display_text.clone().unwrap_or(k.display_name.clone()),
                 markup: k.color_markup.clone().filter(|m| !m.is_empty()),
@@ -2339,6 +2375,39 @@ mod tests {
     }
 
     #[test]
+    fn a_map_is_described_by_the_sides_that_can_be_played() {
+        let kingdom = |name: &str, required, color: &str| tgck::map::KingdomSetup {
+            name: name.into(),
+            playable: true,
+            required,
+            color: color.into(),
+            ..Default::default()
+        };
+        let mut setups = [
+            kingdom("a", true, ""),
+            kingdom("b", false, "blue"),
+            kingdom("c", false, ""),
+            kingdom("d", true, "red"),
+            kingdom("e", true, "red"),
+        ];
+        setups[3].independent = true;
+        setups[4].playable = false;
+        let id = |name: &str| {
+            ["e", "d", "c", "b", "a"]
+                .iter()
+                .zip(1..)
+                .find(|(n, _)| **n == name)
+        };
+        let id = |name: &str| id(name).map(|(_, id)| id);
+        let described = Described::of(&setups, Vec::new(), id);
+        assert_eq!(described.sides, [5, 4]);
+        assert_eq!(described.count, [1, 3]);
+        setups[0].required = false;
+        let described = Described::of(&setups, Vec::new(), id);
+        assert_eq!(described.count, [1, 3], "at least one's needed");
+    }
+
+    #[test]
     fn rules_are_stored_as_the_data_writes_them() {
         let choice = |id: &str| data::RuleChoice {
             id: Id::from(id),
@@ -2347,6 +2416,7 @@ mod tests {
         let rule = |id: &str, kind| data::LobbyRule {
             id: Id::from(id),
             name: String::new(),
+            description: None,
             default: String::new(),
             kind,
         };

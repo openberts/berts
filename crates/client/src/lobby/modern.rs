@@ -389,7 +389,7 @@ pub(super) fn about(
     lobby: Res<Lobby>,
     gem: Res<ui::Gem>,
     places: Query<(Entity, Ref<About>)>,
-    rules: Option<Res<crate::scenario::WorldRules>>,
+    rules: Option<Res<crate::rules::WorldRules>>,
     (setups, words): (
         Option<Res<crate::random_map::Setups>>,
         Res<crate::random_map::Words>,

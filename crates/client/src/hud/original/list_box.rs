@@ -63,9 +63,8 @@ impl ListBox {
         let marks = (look.and_then(|l| l.view.as_ref()).into_iter())
             .flat_map(|v| &v.children)
             .filter_map(|mark| {
-                // A strip's squeezed to the row's height, not left at its own.
                 let at = mark.bounds.place(look_at);
-                let (image, _) = laid::picture(mark, at, kit.pictures)?;
+                let image = laid::picture(mark, at, kit.pictures)?;
                 Some((mark.clone(), image, at))
             })
             .collect();

@@ -253,7 +253,7 @@ text = '''A match is played with one set of world rules: those in `Game/world_ru
 [[topic.rule]]
 id = "rules-replace-map"
 tags = ["code"]
-text = '''When a match starts, the rules chosen for it replace the map's stored set entirely. The map's stored values matter only as the Scenario Map dialog's starting point (below). In multiplayer the host's choice goes to every player.'''
+text = '''When a match starts, the rules chosen for it replace the map's stored set entirely. The map's stored values matter only for the rules it fixes (below). In multiplayer the host's choice goes to every player.'''
 
 [[topic.rule]]
 id = "shipped-scenario-rules"
@@ -263,56 +263,35 @@ checked = ["aa"]
 text = '''AA's shipped scenarios all store City Control % 0, Difficulty Normal, Fog of War Explored, Starting Experience 0, Time of Day Default and Money 500, except `(2v2)Moscow`, which stores Money 1000. None fixes a rule.'''
 
 [[topic]]
-title = "The Scenario Map dialog (AA)"
+title = "World rules in the map dialogs"
 under = "World rules"
-only = ["aa"]
-checked = ["aa"]
+intro = '''What the rules in the [Scenario Map dialog](scenario-map-dialog.toml) and the [Random Map dialog](random-maps.toml#the-random-map-dialog) start at and what becomes of them.'''
+
+[[topic.rule]]
+id = "rules-remembered"
+tags = ["code", "game"]
+text = '''The game remembers the player's last choice of each world rule, one set shared by the Scenario Map and Random Map dialogs. The set changes when the player, as host, loads a map or a random map from either dialog: every rule the dialog's map or setup doesn't fix takes the value it was loaded with. (A choice refused because the launch countdown is running changes nothing, nor does closing the dialog with Cancel.) It's written to disk with the player's preferences when the game closes normally, so it lasts between runs. Until a rule has been chosen it's at its `default`: in AA City Control % 0, Difficulty Normal, Fog of War Explored, Money 500, Starting Experience 200, Time of Day Default.'''
 
 [[topic.rule]]
 id = "scenario-map-rules"
-tags = ["code", "data"]
-text = '''Picking a map in the list fills the dialog's rules with the values that map stores. This happens every time a map is picked, including picking another and then coming back, and replaces whatever was shown or set before. So Moscow shows Money 1000 and every other shipped scenario 500; Starting Experience shows 0 for all of them, not the rule's default of 200.'''
+tags = ["code", "game", "data"]
+text = '''Picking a map in the Scenario Map dialog's list sets every rule the map doesn't fix to the [remembered value](#rules-remembered), not to the one the map stores. This happens on opening and every time a map is picked, and replaces whatever was changed in the dialog before. So Moscow, which stores Money 1000, opens with Money 500 until the player has chosen otherwise, and is then played with 500; Starting Experience opens at 200 though every shipped scenario stores 0.'''
+quirk = '''The values a map's maker gave its rules never reach a match unless the map fixes them, though the description beside the rules lists them ([description](scenario-map-dialog.toml#description-rules)). Showing the map's own was probably meant.'''
 
 [[topic.rule]]
 id = "fixed-rules-hidden"
 tags = ["code"]
-text = '''A rule the map fixes isn't offered.'''
-
-[[topic.rule]]
-id = "scenario-rules-changed"
-tags = ["code"]
-text = '''The rules shown can be changed. Load takes them as shown, and the match is played with them: Moscow left alone starts every side that uses the default stockpile at 1000; with Money changed to 800 they start at 800 ([economy](economy.toml#starting-money)).'''
-
-[[topic.rule]]
-id = "description-pane-rules"
-tags = ["code", "game"]
-text = '''The map's description pane lists the stored rules whose values differ from the rules' defaults, such as "Starting Experience 0" (and Money 1000 for Moscow). It shows the map's stored values, not the edited ones.'''
-
-[[topic]]
-title = "The Random Map dialog (AA)"
-under = "World rules"
-only = ["aa"]
-checked = ["aa"]
+text = '''A rule the map fixes isn't offered in the Scenario Map dialog, and the match is played with the map's value. A rule with `always_editable` (Difficulty in both games) is offered even so, starting at the map's value.'''
 
 [[topic.rule]]
 id = "random-map-rules"
-tags = ["code", "data"]
-text = '''Choosing a type (Alaska, France and so on) fills the dialog's rules from that random map setup. A setup starts from every rule's default and then applies its own `[Rules]` list (`Templates/template_rmc_aa.tgi` for every shipped type). That list only sets Difficulty to Normal (`MEDIUM`) with `show_ui = false`, which also fixes it, so Difficulty isn't offered. The others start at their defaults: City Control % 0, Fog of War Explored, Money 500, Starting Experience 200, Time of Day Default.'''
+tags = ["code", "game", "data"]
+text = '''The Random Map dialog does the same: opening it, or choosing a type, sets the rules to the [remembered values](#rules-remembered), dropping any change made in the dialog. A setup's own `[Rules]` list matters only for the rules it fixes (`show_ui = false`), which aren't offered. In both games' shipped types that's Difficulty alone, fixed at Normal (`MEDIUM`) in AA and at `EASY` in Kohan II.'''
 
 [[topic.rule]]
-id = "random-map-type-change"
-tags = ["code", "data"]
-text = '''Choosing another type fills the rules again from its setup, so any changes are lost. All shipped types have the same rules, so that amounts to going back to the defaults.'''
-
-[[topic.rule]]
-id = "random-map-rules-used"
-tags = ["code"]
-text = '''As with a scenario, the match is played with the rules as shown when the dialog is confirmed.'''
-
-[[open]]
-q = '''The Scenario Map dialog screenshot (`menu-scenario-map.jpg`, Fall of Berlin picked) shows Fog of War None and Starting Experience 200, not the Explored and 0 that Berlin stores, while its description pane shows "Starting Experience 0". The Random Map screenshot also shows Fog of War None. Either the player had changed those two rules before the screenshots were taken, or the dialogs keep a choice that wasn't found. Worth checking in the game: open Scenario Map, pick Moscow, then another map, then Moscow again, and see what Money, Fog of War and Starting Experience show each time.'''
-by = "analysis"
-asked = 2026-11-20
+id = "scenario-rules-changed"
+tags = ["code", "game"]
+text = '''Load, or the Random Map dialog's Ok, takes the rules as shown, and the match is played with them: with Money changed to 800, every side that uses the default stockpile starts at 800 ([economy](economy.toml#starting-money)).'''
 
 [[open]]
 q = '''What the screen shows in the black second between Continue and the map first appearing, what decides how long it lasts, and whether a multiplayer match shows the same.'''
