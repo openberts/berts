@@ -42,14 +42,14 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      - name: Check whether anything but docs changed
+      - name: Check whether code changed
         id: diff
         env:
           # A pull request's checkout is its merge into the base branch.
           BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           # An unknown base makes git fail, which counts as a change to code.
-          if git diff --quiet "$BASE" HEAD -- . ':!docs' ':!*.md' ':!tools/playtest' ':!.claude'; then
+          if git diff --quiet "$BASE" HEAD -- . ':!docs' ':!*.md' ':!assets-src' ':!tools/playtest' ':!.claude'; then
             code=false
           else
             code=true
@@ -57,8 +57,9 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   # Some tests read the docs, so Linux always runs them. The other platforms'
-  # jobs are required checks, which block merging unless they report: for docs
-  # alone they pass without testing, on Linux as its runners are quicker to get.
+  # jobs are required checks, which block merging unless they report: when no
+  # code changed they pass without testing, on Linux as its runners are quicker
+  # to get.
   test:
     needs: changes
     strategy:
