@@ -219,11 +219,6 @@ tags = ["code", "guess"]
 text = '''The pool restores one hero at a time: its health fraction grows by its `resupply_rate` (0.1 on `K2Hero`) per second until full, and it's then available again. So a killed hero is back after about 10 seconds; one detached wounded is available at once and heals in the pool the same way.'''
 
 [[open]]
-q = '''The random map settings screen's default hero count.'''
-by = "analysis"
-asked = 2026-11-15
-
-[[open]]
 q = '''What clicking a hero in the Heroes menu does (select its company, or start Attach Hero with it), and what "Awaken Hero?" (`activate_recruit_item`) asks.'''
 by = "analysis"
 asked = 2026-11-16

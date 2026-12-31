@@ -1072,6 +1072,12 @@ tags = ["code", "data"]
 checked = ["aa", "k2"]
 text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), the ping marks on slots, and the whole right-hand part of the chat panel (the people list, its toggles and the bar behind them). In a single-player custom game their places are left empty; the Teams dropdown and the rest of the screen are the same. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
 
+[[topic.rule]]
+id = "lobby-teams-label"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The "Teams" label (`TeamFormatLabel` in `UI/Menus/staging.tgi`) shows only where `UIStagingUseTeamFormatLabel` is true, whatever its layout says. AA sets it false (`AVars_AA.tgi`), so the label never shows there: not in a single-player custom game, nor for a multiplayer host or guest. Kohan II's data doesn't set it, and unset it's true, so there the label always shows, left of the dropdown. The Teams dropdown itself shows in both.'''
+
 [[topic]]
 title = "Who controls what"
 under = "The multiplayer lobby"
@@ -1186,7 +1192,7 @@ The box at the top right (`MapPreviewLabel`) sums up what's chosen, one item to 
 - The name: the map's, or a random map's type. A saved game's is "%s (Save)" and a film's "%s (Film)" (`staging_map_preview_append_save`, `staging_map_preview_append_film`).
 - "Official", in an internet game, for a random map or map that is.
 - The size, "%dx%d" (not for a saved game).
-- For a random map, "%s Recommended" with the number of sides its type recommends at that size, "6-8" or a single number, if it gives one. Then, with `UIShouldDisplayRMCHerosInMapPreview` true (Kohan II), "Heroes %d".
+- For a random map, "%s Recommended" with the number of sides its type recommends at that size, "6-8" or a single number, if it gives one. Then, with `UIShouldDisplayRMCHerosInMapPreview` true (Kohan II), "Heroes %d" with the [hero count](random-maps.toml#heroes-dropdown) of the random map's settings. That line is there even when the count is 0 ("Heroes 0") or the setup hides the Heroes dropdown.
 - The world rules ([lobby-map-summary-rules](#lobby-map-summary-rules)).
 - A blank line, always, then the playable sides, each its colour mark, a space and its name in white. A random map or map lists only those the team setup leaves open; a saved game or film lists them all.
 
