@@ -183,19 +183,18 @@ impl World {
                 continue;
             };
             let airbase = self.airbase_mut(base);
-            if let Some(escort) = stock.escort {
-                airbase.escort = escort;
-            }
-            airbase.sallies = stock.sallied.unwrap_or(false);
-            airbase.launched = stock.last_takeoff;
-            let items = stock.inventory.iter().flatten();
-            for (berth, (place, item)) in airbase.hangar.iter_mut().zip(items).enumerate() {
+            airbase.escort = stock.escort;
+            airbase.sallies = stock.sallied;
+            airbase.launched = Some(stock.last_takeoff);
+            for (berth, (place, item)) in
+                airbase.hangar.iter_mut().zip(&stock.inventory).enumerate()
+            {
                 place.health = item.health.clamp(0.0, 1.0);
                 if item.outside != 0 {
                     places.insert(item.outside, (base, berth));
                 }
             }
-            for (turn, &id) in stock.waiting.iter().flatten().enumerate() {
+            for (turn, &id) in stock.waiting.iter().enumerate() {
                 waiting.insert(id, turn);
             }
         }
@@ -224,9 +223,7 @@ impl World {
                 continue;
             };
             let base = &plane.mind.base;
-            let state = (base.states.as_ref())
-                .and_then(|s| s.first())
-                .map_or("aai_queued", String::as_str);
+            let state = base.states.first().map_or("aai_queued", String::as_str);
             let blocks = plane.mind.states.as_ref();
             let thing = |id: u32| things.get(&id).copied().filter(|_| id != 0);
             let piece = |id: u32| pieces.get(&id).copied().filter(|_| id != 0);
@@ -248,7 +245,7 @@ impl World {
                             Some(Job::Attack(AirAim::Place(self.pathing.inside(c.position))))
                         }
                         ("move", _) => Some(Job::Recon(self.pathing.inside(c.position))),
-                        ("guard", _) if c.target == base.target => Some(Job::Defend { on: None }),
+                        ("guard", _) if c.target == base.home => Some(Job::Defend { on: None }),
                         ("guard", _) => {
                             // The plane of the attack it escorts.
                             let lead = group_of(c.target).and_then(|g| waves.get(&g.id));
@@ -294,7 +291,7 @@ impl World {
             // bases with places for it.
             let template = self.units[u].template.clone();
             let owner = plane.kingdom;
-            let home = thing(base.target)
+            let home = thing(base.home)
                 .filter(|&t| !self.airbase(t).hangar.is_empty())
                 .or_else(|| self.nearest_base(at, owner, &template, None));
             let Some(home) = home else {
@@ -362,7 +359,7 @@ impl World {
                     self.head_home(s);
                     // Worked out for the home it was saved making for.
                     let approach = (blocks.and_then(|b| b.home.state.approach))
-                        .filter(|_| thing(base.target) == Some(home));
+                        .filter(|_| thing(base.home) == Some(home));
                     self.resume_approach(s, approach, laid);
                 }
                 // With no job it can take, it doesn't go.
@@ -921,10 +918,10 @@ mod tests {
             facing: [0.0; 2],
             speed: 0.0,
             queued: 0,
-            option: Some(0),
-            formation: Some(String::new()),
+            option: 0,
+            formation: String::new(),
             layout: None,
-            property: Some(String::new()),
+            property: String::new(),
         };
         let lead = |lead: Option<u32>| lead.unwrap_or(0);
         let commands = match (saved.phase, saved.job) {
@@ -1033,11 +1030,11 @@ mod tests {
                     updatable: IDLE,
                     version: 3,
                     denizen_jobs: 0,
-                    target: saved.home,
+                    home: saved.home,
                     commands,
-                    attack_target: Some(0),
-                    states: Some(vec![state.into()]),
-                    command: Some(None),
+                    attack_target: 0,
+                    states: vec![state.into()],
+                    command: None,
                 },
                 states: Some(states),
             },
@@ -1079,19 +1076,17 @@ mod tests {
         Denizen {
             updatable: IDLE,
             version: 4,
-            sallied: Some(false),
-            escort: Some(s.escort),
-            inventory: Some(
-                (s.places.iter())
-                    .map(|&(out, health)| DenizenItem {
-                        outside: out.unwrap_or(0),
-                        health,
-                    })
-                    .collect(),
-            ),
-            last_takeoff: Some(s.last_takeoff.unwrap_or(0.0)),
-            waiting: Some(s.waiting.clone()),
-            sorties: Some(s.groups.iter().map(|&g| g as u32 + 1).collect()),
+            sallied: false,
+            escort: s.escort,
+            inventory: (s.places.iter())
+                .map(|&(out, health)| DenizenItem {
+                    outside: out.unwrap_or(0),
+                    health,
+                })
+                .collect(),
+            last_takeoff: s.last_takeoff.unwrap_or(0.0),
+            waiting: s.waiting.clone(),
+            sorties: s.groups.iter().map(|&g| g as u32 + 1).collect(),
         }
     }
 
@@ -1281,7 +1276,7 @@ mod tests {
         let air = w.saved_air();
         // Its home missing, and a side with no other base to make for.
         let mut plane = record(&w, &air, &air.sorties[0]);
-        (plane.mind.base.target, plane.kingdom) = (0, 2);
+        (plane.mind.base.home, plane.kingdom) = (0, 2);
         let id = w.buildings[FIELD].id;
         w.sorties.clear();
         w.units[u].aloft = false;
@@ -1296,7 +1291,7 @@ mod tests {
     fn a_place_out_to_a_plane_the_save_lacks_stays_out_for_good() {
         let mut w = field();
         let mut kept = stock(&w.saved_air().stocks[0]);
-        let inventory = kept.inventory.as_mut().unwrap();
+        let inventory = &mut kept.inventory;
         (inventory[1].outside, inventory[1].health) = (9999, 0.5);
         let id = w.buildings[FIELD].id;
         w.resume_sorties(&[], &[], &[(id, kept)].into());

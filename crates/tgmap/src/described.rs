@@ -212,9 +212,9 @@ impl Description {
             world: World {
                 tick_seconds: TICK,
                 next_player: first,
-                next_camera_number: Some(0),
-                next_area_number: Some(0),
-                verification: Some(2),
+                next_camera_number: 0,
+                next_area_number: 0,
+                verification: 2,
                 ..World::empty(WORLD_VERSION)
             },
             rules,
@@ -222,7 +222,7 @@ impl Description {
             height_map: heights,
             mountain_height_map: MountainHeightMap {
                 map: mountain,
-                cutscene_mode: Some(false),
+                cutscene_mode: false,
             },
             ids: IdManager {
                 next_slot: last + 1,
@@ -333,7 +333,7 @@ impl Description {
                     nation: side.nation.clone(),
                     objectives: Vec::new(),
                     outcome: 0,
-                    opening_technologies: Some(Vec::new()),
+                    opening_technologies: Vec::new(),
                     properties: Vec::new(),
                     required: true,
                     playable: side.playable,
@@ -353,9 +353,9 @@ impl Description {
                         time_since_snapshot: 0.0,
                     }),
                     saved_groups: Vec::new(),
-                    instance_numbers: Some(Vec::new()),
-                    used_badges: Some(Vec::new()),
-                    default_victory_condition: Some(false),
+                    instance_numbers: Vec::new(),
+                    used_badges: Vec::new(),
+                    default_victory_condition: false,
                     resigned: Some(false),
                     city_ratio_victory: Some(false),
                     extra_stockpile: Some(Vec::new()),
@@ -491,8 +491,8 @@ impl Description {
             side: tiles,
             tiles: cells,
             // Both are worked out again as the map loads.
-            ai_map: Some(AiMap { data: None }),
-            shore_mesh: Some(ShoreMesh::default()),
+            ai_map: AiMap { data: None },
+            shore_mesh: ShoreMesh::default(),
         };
         Ok((
             terrain,
@@ -524,7 +524,7 @@ impl Description {
             target_dimmer: 1.0,
             dimmer_fade_time: 0.0,
             last_update_time: 0.0,
-            overlays: Some([off(), off()]),
+            overlays: [off(), off()],
         }
     }
 

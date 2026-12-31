@@ -413,7 +413,7 @@ mod tests {
         let bytes = file(&sections);
         let map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
         assert_eq!(map.things[0].head.template, "rock");
-        assert_eq!(map.mountain_height_map.cutscene_mode, Some(false));
+        assert!(!map.mountain_height_map.cutscene_mode);
         assert_eq!(map.to_bytes().unwrap(), bytes, "laid out as read");
     }
 
@@ -473,11 +473,5 @@ mod tests {
         sections.push(("STATIC_THINGS", vec![0; 8], true));
         let mut map = Map::new(io::Cursor::new(file(&sections))).unwrap();
         assert!(map.load().is_err(), "a section it doesn't decode");
-
-        sections.pop();
-        let bytes = file(&sections);
-        let mut map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        map.mountain_height_map.cutscene_mode = None;
-        assert!(map.to_bytes().is_err(), "the world version has the flag");
     }
 }

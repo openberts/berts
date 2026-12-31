@@ -4,7 +4,7 @@
 //! [`rmp.ksy`]: ../../../../docs/formats/rmp.ksy
 
 use super::{SectionCodec, SectionName};
-use crate::{Context, Cursor, Result, Writer, check_version};
+use crate::{Context, Cursor, Result, Writer};
 
 /// The IDMGR section, the `id_manager` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -71,18 +71,8 @@ pub struct Update {
 }
 
 impl Updatables {
-    /// The first world version whose UPDATABLES the game reads.
-    const MIN_WORLD_VERSION: u32 = 11;
     /// The first world version with the repeating queues.
     const REPEATING_WORLD_VERSION: u32 = 22;
-
-    fn check_world(world_version: u32) -> Result<u32> {
-        check_version(
-            "UPDATABLES world",
-            world_version,
-            Self::MIN_WORLD_VERSION..=u32::MAX,
-        )
-    }
 }
 
 impl SectionCodec for Updatables {
@@ -90,7 +80,7 @@ impl SectionCodec for Updatables {
     const IN_WORLD: bool = true;
 
     fn parse(data: &[u8], ctx: Context) -> Result<Self> {
-        let world_version = Self::check_world(ctx.world_version())?;
+        let world_version = ctx.world_version();
         Cursor::whole_in(data, "UPDATABLES", ctx, |cur| {
             Ok(Updatables {
                 count: cur.u32()?,
@@ -107,7 +97,7 @@ impl SectionCodec for Updatables {
     }
 
     fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
-        let world_version = Self::check_world(ctx.world_version())?;
+        let world_version = ctx.world_version();
         let mut w = Writer::new_in(ctx);
         w.u32(self.count);
         self.one_off.iter().try_for_each(|q| q.write(&mut w))?;

@@ -62,7 +62,7 @@ impl Regions {
     /// The regions `terrain` stores, or, without any, those cut afresh
     /// from the ground `pathing` and `terrains` have.
     pub fn new(terrain: &Terrain, pathing: &Pathing, terrains: &TileTerrains) -> Regions {
-        let stored = terrain.ai_map.as_ref().and_then(|m| m.data.as_ref());
+        let stored = terrain.ai_map.data.as_ref();
         let (regions, tiles) = match stored {
             Some(data) if !data.regions.is_empty() => {
                 let side = terrain.side;

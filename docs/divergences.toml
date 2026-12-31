@@ -499,6 +499,15 @@ why = '''Here, a block that doesn't read is most often one this project's types 
 see = ["crates/tgdata/src/lib.rs#logged"]
 
 [[group.divergence]]
+id = "old-maps-refused"
+title = "Maps from before the games' release"
+kind = "omission"
+plays-out = "same"
+rules = ["map-files#versions-accepted", "map-files#archive-versions"]
+text = '''A map older than any the games let you play is refused, where the original reads every older version. The only ones shipped are the development maps in K2's `Maps/Archived`.'''
+see = ["crates/tgck/src/map/players.rs#MIN_VERSION"]
+
+[[group.divergence]]
 id = "documents-data-folder"
 title = "The user's documents data folder"
 kind = "omission"

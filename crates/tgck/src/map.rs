@@ -51,7 +51,7 @@ pub use mind::{
 };
 pub use misc::{GameCounter, MiscData, UsedName};
 pub use objectives::{Objective, Objectives};
-pub use organization::{Damage, DamageTail, ElementState, Fighting, Organization, Position};
+pub use organization::{Damage, ElementState, Fighting, Organization, Position};
 pub use players::{
     Ability, Faction, Favorites, Kingdom, KingdomStats, Kingdoms, Relation, RestrictionGroup,
     RestrictionGroups, SavedGroup, Snapshot, Team, Totals, World,
@@ -189,7 +189,7 @@ impl<R: Read + Seek> Map<R> {
             return Ok(version);
         }
         let version = Cursor::new(&self.read(SectionName::World)?)
-            .version("world", 0..=World::MAX_VERSION)?;
+            .version("world", World::MIN_VERSION..=World::MAX_VERSION)?;
         self.world_version = Some(version);
         Ok(version)
     }
@@ -393,36 +393,26 @@ impl HeightMap {
 #[derive(Debug, Clone)]
 pub struct MountainHeightMap {
     pub map: HeightMap,
-    /// Whether the world was saved mid-cutscene; None before world version
-    /// 10.
-    pub cutscene_mode: Option<bool>,
-}
-
-impl MountainHeightMap {
-    /// The world version from which the section ends with the
-    /// cutscene-mode flag.
-    const CUTSCENE_WORLD_VERSION: u32 = 10;
+    /// Whether the world was saved mid-cutscene.
+    pub cutscene_mode: bool,
 }
 
 impl SectionCodec for MountainHeightMap {
     const SECTION: SectionName = SectionName::MountainHeightMap;
-    const IN_WORLD: bool = true;
 
     fn parse(data: &[u8], ctx: Context) -> Result<Self> {
-        let has_flag = ctx.world_version() >= Self::CUTSCENE_WORLD_VERSION;
         Cursor::whole_in(data, "MOUNTAIN_HEIGHT_MAP", ctx, |cur| {
             Ok(MountainHeightMap {
                 map: HeightMap::read(cur)?,
-                cutscene_mode: cur.optional(has_flag, |cur| cur.bool("cutscene mode"))?,
+                cutscene_mode: cur.bool("cutscene mode")?,
             })
         })
     }
 
     fn to_bytes(&self, ctx: Context) -> Result<Vec<u8>> {
         let mut w = Writer::new_in(ctx);
-        let has_flag = w.world_version() >= Self::CUTSCENE_WORLD_VERSION;
         self.map.write(&mut w)?;
-        w.optional(has_flag, "cutscene mode", self.cutscene_mode, Writer::bool)?;
+        w.bool(self.cutscene_mode);
         Ok(w.buf)
     }
 }
@@ -453,8 +443,8 @@ pub struct Terrain {
     /// Tiles per side.
     pub side: usize,
     pub tiles: Vec<Tile>,
-    pub ai_map: Option<AiMap>,
-    pub shore_mesh: Option<ShoreMesh>,
+    pub ai_map: AiMap,
+    pub shore_mesh: ShoreMesh,
 }
 
 /// A `tile` of `rmp.ksy`, whatever its version; a field the version lacks
@@ -490,7 +480,7 @@ impl SectionCodec for Terrain {
 
     fn parse(data: &[u8], ctx: Context) -> Result<Self> {
         Cursor::whole_in(data, "TERRAIN", ctx, |cur| {
-            let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
+            let version = cur.version("TERRAIN", 6..=Self::MAX_VERSION)?;
             let resolution_bits = cur.u32()?;
             let biome = cur.string()?;
             let names = cur.strings()?;
@@ -507,10 +497,7 @@ impl SectionCodec for Terrain {
             let tiles: Vec<Tile> = raw
                 .chunks_exact(size)
                 .map(|t| {
-                    let u16_at = |o: usize| {
-                        t.get(o..o + 2)
-                            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
-                    };
+                    let u16_at = |o: usize| u16::from_le_bytes([t[o], t[o + 1]]);
                     if version >= Self::WIDE_TILE_VERSION {
                         Tile {
                             terrain: u16_at(0),
@@ -526,8 +513,8 @@ impl SectionCodec for Terrain {
                             terrain: t[0] as u16,
                             flags: t[1],
                             seen_by: u16_at(2),
-                            water_body: t.get(4).copied().unwrap_or(0),
-                            padding: t.get(5).copied().unwrap_or(0),
+                            water_body: t[4],
+                            padding: t[5],
                             unused: 0,
                         }
                     }
@@ -540,8 +527,8 @@ impl SectionCodec for Terrain {
                     names.len()
                 )));
             }
-            let ai_map = cur.optional(version >= 2, AiMap::parse)?;
-            let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
+            let ai_map = AiMap::parse(cur)?;
+            let shore_mesh = ShoreMesh::parse(cur)?;
             Ok(Terrain {
                 version,
                 resolution_bits,
@@ -576,22 +563,14 @@ impl SectionCodec for Terrain {
             })?;
             let mut tile = [terrain, t.flags, 0, 0, t.water_body, t.padding];
             tile[2..4].copy_from_slice(&t.seen_by.to_le_bytes());
-            w.bytes(&tile[..size]);
+            w.bytes(&tile);
         }
-        w.optional(self.version >= 2, "AI map", self.ai_map.as_ref(), |w, m| {
-            m.write(w)
-        })?;
-        w.optional(
-            self.version >= 6,
-            "shore mesh",
-            self.shore_mesh.as_ref(),
-            |w, m| m.write(w),
-        )?;
+        self.ai_map.write(&mut w)?;
+        self.shore_mesh.write(&mut w)?;
         Ok(w.buf)
     }
 }
 
-/// Bytes per TERRAIN tile in a version.
 /// The side of a square grid of `count` cells.
 fn square_side(what: &str, cells: &str, count: usize) -> Result<usize> {
     let side = count.isqrt();
@@ -603,12 +582,11 @@ fn square_side(what: &str, cells: &str, count: usize) -> Result<usize> {
     Ok(side)
 }
 
+/// Bytes per TERRAIN tile in a version.
 fn tile_size(version: u32) -> usize {
     match version {
         Terrain::WIDE_TILE_VERSION.. => 8,
-        5..=6 => 6,
-        4 => 4,
-        _ => 2,
+        _ => 6,
     }
 }
 
@@ -631,11 +609,11 @@ pub struct Sun {
     pub dimmer_fade_time: f32,
     pub last_update_time: f32,
     /// The letterbox, then the screen fade.
-    pub overlays: Option<[Overlay; 2]>,
+    pub overlays: [Overlay; 2],
 }
 
 /// An `overlay` of `rmp.ksy`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Overlay {
     pub on: bool,
     pub start: f32,
@@ -651,7 +629,7 @@ impl SectionCodec for Sun {
 
     fn parse(data: &[u8], ctx: Context) -> Result<Self> {
         Cursor::whole_in(data, "SUN", ctx, |cur| {
-            let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
+            let version = cur.version("sun", 1..=Self::MAX_VERSION)?;
             Ok(Sun {
                 version,
                 updatable: Updatable::parse(cur)?,
@@ -667,9 +645,7 @@ impl SectionCodec for Sun {
                 target_dimmer: cur.f32()?,
                 dimmer_fade_time: cur.f32()?,
                 last_update_time: cur.f32()?,
-                overlays: cur.optional(version >= 1, |cur| {
-                    Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
-                })?,
+                overlays: [Overlay::parse(cur)?, Overlay::parse(cur)?],
             })
         })
     }
@@ -696,18 +672,11 @@ impl SectionCodec for Sun {
             self.dimmer_fade_time,
             self.last_update_time,
         ]);
-        w.optional(
-            self.version >= 1,
-            "sun overlays",
-            self.overlays,
-            |w, overlays| {
-                for o in overlays {
-                    w.bool(o.on);
-                    w.f32(o.start);
-                    w.f32(o.duration);
-                }
-            },
-        )?;
+        for o in self.overlays {
+            w.bool(o.on);
+            w.f32(o.start);
+            w.f32(o.duration);
+        }
         Ok(w.buf)
     }
 }
@@ -1275,7 +1244,6 @@ impl Area {
 
 impl Camera {
     fn parse(cur: &mut Cursor) -> Result<Self> {
-        // Version 0 holds other fields; no shipped map has one.
         let version = cur.version("camera", 1..=2)?;
         let name = cur.string()?;
         let name_text = match version {
@@ -1435,11 +1403,9 @@ mod tests {
         b.extend((tiles.len() as u32).to_le_bytes());
         b.extend((tiles[0].len() as u32).to_le_bytes());
         tiles.iter().for_each(|t| b.extend(*t));
-        // No AI map, and from version 6 an empty shore mesh.
+        // No AI map, and an empty shore mesh.
         b.extend([0, 0, 0, 0, 0]);
-        if version >= 6 {
-            b.extend([0u32; 4].map(u32::to_le_bytes).concat());
-        }
+        b.extend([0u32; 4].map(u32::to_le_bytes).concat());
         b
     }
 
@@ -1469,8 +1435,8 @@ mod tests {
             }
         );
         assert_eq!(v7.name_of(v7.at(0, 0)), "ocean");
-        assert_eq!(v7.ai_map, Some(AiMap { data: None }));
-        assert_eq!(v7.shore_mesh, Some(ShoreMesh::default()));
+        assert_eq!(v7.ai_map, AiMap { data: None });
+        assert_eq!(v7.shore_mesh, ShoreMesh::default());
         assert_eq!(
             v7.to_bytes(Context::default()).unwrap(),
             terrain_section(
@@ -1508,12 +1474,10 @@ mod tests {
         ] {
             b.extend(v.to_le_bytes());
         }
-        if version >= 1 {
-            for (on, start, duration) in [(1u8, 3.0f32, 1.5f32), (0, 0.0, 0.0)] {
-                b.push(on);
-                b.extend(start.to_le_bytes());
-                b.extend(duration.to_le_bytes());
-            }
+        for (on, start, duration) in [(1u8, 3.0f32, 1.5f32), (0, 0.0, 0.0)] {
+            b.push(on);
+            b.extend(start.to_le_bytes());
+            b.extend(duration.to_le_bytes());
         }
         b
     }
@@ -1528,7 +1492,7 @@ mod tests {
         assert_eq!((sun.diffuse, sun.ambient), ([1.0; 3], [0.8; 3]));
         assert_eq!(sun.target_diffuse, sun.diffuse);
         assert_eq!((sun.target_dimmer, sun.dimmer_fade_time), (0.5, 2.0));
-        let [letterbox, fade] = sun.overlays.unwrap();
+        let [letterbox, fade] = sun.overlays;
         assert_eq!(
             (letterbox.on, letterbox.duration, fade.on),
             (true, 1.5, false)
@@ -1541,8 +1505,6 @@ mod tests {
             Sun::parse(&[&b[..], &[0]].concat(), Context::default()).is_err(),
             "trailing byte"
         );
-        let v0 = Sun::parse(&sun_section(0), Context::default()).unwrap();
-        assert!(v0.overlays.is_none());
     }
 
     #[test]
@@ -1638,13 +1600,18 @@ mod tests {
             a
         };
         let trailer = empty_trailer();
-        // A version 0 organization up to its one position's index, then
+        // A version 8 organization up to its one position's index, then
         // what follows its member.
-        let mut head = [1u32, 5, 0, 0].map(u32::to_le_bytes).concat();
+        let mut head = [1u32, 5, 8, 0].map(u32::to_le_bytes).concat();
         head.extend(string(""));
         head.extend([0u32, 1, 0].map(u32::to_le_bytes).concat());
-        let mut tail = [0i32, 0, -1, 0].map(i32::to_le_bytes).concat();
-        tail.extend([0f32; 2].map(f32::to_le_bytes).concat());
+        // Its position's template; the leader to the fighting flags, a
+        // damage with no name, then the level to the position, all 0.
+        let mut tail = string("");
+        tail.extend([0; 7 * 4 + 4 + 2]);
+        tail.extend([0; 2 * 4]);
+        tail.extend(string(""));
+        tail.extend([0; 4 * 4 + 4 * 4]);
         tail.extend(&trailer);
         let member = thing_record(ACTOR, "x", 1, [0.0; 3], &[]);
 
@@ -1797,23 +1764,17 @@ mod tests {
     #[test]
     fn reads_cutscene_mode_after_the_mountain_height_map() {
         let hm = height_section(3, 4);
-        for (world_version, flag, want) in [(28u32, &[1][..], Some(true)), (9, &[], None)] {
-            let mountain = [&hm[..], flag].concat();
+        for flag in [true, false] {
+            let mountain = [&hm[..], &[flag as u8]].concat();
             let bytes = build_container(&[
                 ("MAP_HEADER", &map_header(), true),
-                ("GWORLD", &world_version.to_le_bytes(), true),
                 ("MOUNTAIN_HEIGHT_MAP", &mountain, true),
             ]);
             let mut map = Map::new(io::Cursor::new(bytes)).unwrap();
             let parsed = map.mountain_height_map().unwrap();
-            assert_eq!(parsed.cutscene_mode, want);
+            assert_eq!(parsed.cutscene_mode, flag);
             assert_eq!(parsed.map.side, 3);
-            assert_eq!(
-                parsed
-                    .to_bytes(Context::world(world_version, false))
-                    .unwrap(),
-                mountain
-            );
+            assert_eq!(parsed.to_bytes(Context::default()).unwrap(), mountain);
         }
     }
 
@@ -1900,7 +1861,7 @@ mod tests {
             assert_eq!(parsed.at(0, 0).padding, 9);
             assert_eq!(parsed.to_bytes(Context::default()).unwrap(), terrain);
         }
-        for version in [0, 2] {
+        for version in [1, 2] {
             let sun = sun_section(version);
             assert_eq!(
                 Sun::parse(&sun, Context::default())

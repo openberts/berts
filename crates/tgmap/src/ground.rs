@@ -412,8 +412,8 @@ mod tests {
             names: vec!["grass".into(), "rock".into(), "sea".into()],
             side: tiles,
             tiles: grid,
-            ai_map: None,
-            shore_mesh: None,
+            ai_map: tgck::map::AiMap { data: None },
+            shore_mesh: tgck::map::ShoreMesh::default(),
         };
         use crate::fixtures::variation;
         let variations = HashMap::from([

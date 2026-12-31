@@ -89,7 +89,7 @@ pub(crate) fn buildings(
                 zone: zones.get(&template).copied(),
                 members: actor
                     .city()
-                    .and_then(|c| c.buildings.clone())
+                    .map(|c| c.buildings.clone())
                     .unwrap_or_default(),
                 obstacle: obstacles.get(&t.head.id).cloned(),
                 deploy: deploy_points.get(&template).copied(),

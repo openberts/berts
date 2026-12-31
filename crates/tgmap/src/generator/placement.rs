@@ -182,8 +182,8 @@ pub fn terrain(land: &Land) -> Terrain {
             .collect(),
         side: land.cols,
         tiles,
-        ai_map: None,
-        shore_mesh: None,
+        ai_map: tgck::map::AiMap { data: None },
+        shore_mesh: tgck::map::ShoreMesh::default(),
     }
 }
 

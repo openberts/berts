@@ -11,12 +11,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use tgck::map::{
-    Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, DamageTail,
-    Detail, DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
+    Ability, Actor, Aircraft, AircraftMind, Block, Body, COMPONENTS, Component, Damage, Detail,
+    DropRun, ElementMind, ElementState, Experience, Faction, Fighting, Flight, FlightPath,
     FlightPiece, FlightStates, Fly, Head, IdManager, Lair, Layout, MapFile, Mind, MindBase,
     Organization as Record, OrganizationMind, Placement, Position, Projectile, Property,
-    Settlement, SettlementLayout, State, Thing, Trailer, TrailerLists, Transport, Updatable,
-    Updatables, Update,
+    Settlement, SettlementLayout, State, Thing, Trailer, Transport, Updatable, Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -272,7 +271,7 @@ impl Saving<'_> {
         world.rng_seed = self.world.random_state();
         // A map's 0 would load as a match not yet begun
         // ([saved-games#save-world-fields]).
-        world.match_progress = Some(if self.world.over { 2 } else { 1 });
+        world.match_progress = if self.world.over { 2 } else { 1 };
     }
 
     /// Each side's money, technologies, general, objectives, outcome,
@@ -302,10 +301,10 @@ impl Saving<'_> {
                     class: 0,
                     version: PROPERTY_VERSION,
                     gained_at: g.gained_at,
-                    source: Some(GRANTED),
+                    source: GRANTED,
                     id: g.technology.to_string(),
-                    duplicate: Some(0),
-                    from_actor: Some(0),
+                    duplicate: 0,
+                    from_actor: 0,
                     extra: None,
                 })
                 .collect();
@@ -342,11 +341,8 @@ impl Saving<'_> {
             if let Some(stats) = world.saved_stats(id) {
                 kingdom.stats = Some(stats);
             }
-            if kingdom.instance_numbers.is_some() {
-                let numbers = (world.numbers().iter()).filter(|((side, _), _)| *side == id);
-                kingdom.instance_numbers =
-                    Some(numbers.map(|((_, t), &n)| (t.to_string(), n)).collect());
-            }
+            let numbers = (world.numbers().iter()).filter(|((side, _), _)| *side == id);
+            kingdom.instance_numbers = numbers.map(|((_, t), &n)| (t.to_string(), n)).collect();
         }
     }
 
@@ -549,10 +545,8 @@ impl Saving<'_> {
         }
         let actor = thing.actor_mut()?;
         actor.set_experience(o.experience);
-        if let State::Decoded { trailer, .. } = &mut actor.state
-            && trailer.number.is_some()
-        {
-            trailer.number = Some(o.number.unwrap_or(0));
+        if let State::Decoded { trailer, .. } = &mut actor.state {
+            trailer.number = o.number.unwrap_or(0);
         }
         let members = self.members(r, record);
         let stored = actor.organization().cloned();
@@ -582,15 +576,9 @@ impl Saving<'_> {
             organization.morale = (o.morale / o.morale_max).clamp(0.0, 1.0);
         }
         organization.formation = o.formation as i32;
-        if organization.desired_formation.is_some() {
-            organization.desired_formation = Some(o.standing_formation().map_or(-1, |f| f as i32));
-        }
-        if let Some(fighting) = &mut organization.fighting {
-            fighting.efficiency = o.efficiency;
-        }
-        if organization.position.is_some() {
-            organization.position = Some([at[0], at[1]]);
-        }
+        organization.desired_formation = o.standing_formation().map_or(-1, |f| f as i32);
+        organization.fighting.efficiency = o.efficiency;
+        organization.position = [at[0], at[1]];
         if organization.hq.is_some() {
             organization.hq = Some(o.hq.unwrap_or(0));
         }
@@ -682,11 +670,7 @@ impl Saving<'_> {
         let o = &world.organizations[r];
         // Which positions hold a member, by place, whatever stands there now.
         let held_by_record: Vec<bool> = (stored.iter())
-            .map(|p| {
-                p.is_some_and(|p| {
-                    p.index >= 0 || p.template.as_ref().is_some_and(|t| !t.is_empty())
-                })
-            })
+            .map(|p| p.is_some_and(|p| p.index >= 0 || !p.template.is_empty()))
             .collect();
         let count = |held: &[bool]| held.iter().filter(|&&h| h).count();
         let held = match (count(&held_by_record) == members.len(), places) {
@@ -707,10 +691,9 @@ impl Saving<'_> {
             let base = stored.get(i).copied().flatten();
             let mut position = base.cloned().unwrap_or(Position {
                 index: -1,
-                old: None,
-                template: Some(String::new()),
+                template: String::new(),
                 offset: [0.0; 2],
-                replenished: Some(0.0),
+                replenished: 0.0,
             });
             position.index = -1;
             if holds && let Some((p, member)) = members.next() {
@@ -726,7 +709,7 @@ impl Saving<'_> {
                     // template left unnamed unless the record names it
                     // ([saved-games#save-named-positions]).
                     Err(p) => {
-                        position.replenished = Some(o.replacing.get(p).copied().unwrap_or(0.0));
+                        position.replenished = o.replacing.get(p).copied().unwrap_or(0.0);
                     }
                 }
             }
@@ -757,24 +740,16 @@ impl Saving<'_> {
             leader: -1,
             morale: 1.0,
             formation: o.formation as i32,
-            desired_formation: Some(o.formation as i32),
-            old: None,
-            fighting: Some(Fighting {
+            desired_formation: o.formation as i32,
+            fighting: Fighting {
                 efficiency: o.efficiency,
                 formation_aggressive: 0,
                 aggressive: 0,
-                damage: Damage {
-                    attacker: 0,
-                    credited: 0,
-                    name: String::new(),
-                    amount: 0.0,
-                    time: 0.0,
-                    tail: DamageTail::Words([0, 0]),
-                },
-            }),
-            level: Some(1.0),
-            time: Some(0.0),
-            position: Some(o.position),
+                damage: Damage::default(),
+            },
+            level: 1.0,
+            time: 0.0,
+            position: o.position,
             hq: Some(o.hq.unwrap_or(0)),
             transport: Some(0),
         })
@@ -910,11 +885,11 @@ impl Saving<'_> {
                 version: MIND_BASE_VERSION,
                 denizen_jobs: 0,
                 // A delivery from the map's edge has no home.
-                target: 0,
+                home: 0,
                 commands,
-                attack_target: Some(0),
-                states: Some(vec!["aai_transport".into()]),
-                command: Some(None),
+                attack_target: 0,
+                states: vec!["aai_transport".into()],
+                command: None,
             },
             states: Some(FlightStates {
                 fly: Block {
@@ -1251,11 +1226,11 @@ fn new_thing(
 ) -> Thing {
     components.push(Component::Body(Body {
         version: BODY_VERSION,
-        updatable: Some(idle()),
-        death_time: Some(-1.0),
+        updatable: idle(),
+        death_time: -1.0,
         health: 1.0,
-        sink_time: Some(0.0),
-        last_damage_time: Some(-1.0),
+        sink_time: 0.0,
+        last_damage_time: -1.0,
     }));
     bodiless_thing(id, template, owner, at, components)
 }
@@ -1278,20 +1253,8 @@ fn bodiless_thing(
             components: Vec::new(),
             trailer: Box::new(Trailer {
                 main_component: -1,
-                required_object: Some(0),
-                old_stance: None,
-                saved_group: Some(None),
-                group: Some(None),
-                map_string: Some(String::new()),
-                map_text: None,
-                towing: Some([0, 0]),
-                number: Some(0),
-                lists: Some(TrailerLists {
-                    lists: [Vec::new(), Vec::new(), Vec::new()],
-                    recent_attacks: Vec::new(),
-                }),
                 num_deploying: Some(0),
-                engaged: None,
+                ..Trailer::empty(ACTOR_VERSION)
             }),
         },
     };
@@ -1368,7 +1331,7 @@ fn put_markers(props: &[tgsim::Prop], things: &mut Vec<Thing>, used: Vec<Thing>)
         if let (Some(&marker), Some(actor)) = (marker, thing.actor_mut())
             && let State::Decoded { trailer, .. } = &mut actor.state
         {
-            trailer.required_object = Some(marker);
+            trailer.required_object = marker;
         }
     }
     out
@@ -1423,18 +1386,10 @@ fn put_settlements(
         if let Some(level) = level {
             settlement.level = level as u32;
         }
-        // An older record has nowhere for its layout.
-        if settlement.version < Settlement::MAX_VERSION {
-            let old = std::mem::replace(settlement, new_settlement());
-            settlement.level = old.level;
-            settlement.updatable = old.updatable.or(settlement.updatable.take());
-            settlement.walls_changed = old.walls_changed.or(settlement.walls_changed);
-            settlement.damage = old.damage.or(settlement.damage.take());
-        }
-        settlement.layout = Some(s.layout.as_ref().map(|l| SettlementLayout {
+        settlement.layout = s.layout.as_ref().map(|l| SettlementLayout {
             id: l.id.to_string(),
             next: l.next as u32,
-        }));
+        });
         settlement.parts = vec![centre];
         (settlement.parts).extend(s.structures.iter().filter_map(|id| parts.remove(id)));
         settlement.structures = settlement.parts.len() - 1;
@@ -1452,23 +1407,18 @@ fn put_settlements(
 fn new_settlement() -> Settlement {
     Settlement {
         version: Settlement::MAX_VERSION,
-        updatable: Some(idle()),
+        updatable: idle(),
         level: 0,
-        old_centre: None,
         parts: Vec::new(),
         structures: 0,
         walls: Vec::new(),
-        walls_changed: Some(0.0),
-        damage: Some(Damage {
-            attacker: 0,
-            credited: 0,
-            name: String::new(),
-            amount: 0.0,
-            time: 0.0,
-            tail: DamageTail::Words([0, 10]),
-        }),
-        layout: Some(None),
-        workers: Some((0, 0)),
+        walls_changed: 0.0,
+        damage: Damage {
+            cause: 10,
+            ..Damage::default()
+        },
+        layout: None,
+        workers: (0, 0),
     }
 }
 
@@ -1510,10 +1460,7 @@ fn schedule_minds(updatables: &mut Updatables, things: &mut [Thing]) {
         }
     }
     for mind in minds {
-        let Some(base) = mind.base_mut() else {
-            continue;
-        };
-        let id = &mut base.updatable.id;
+        let id = &mut mind.base_mut().updatable.id;
         if *id >= 0 && scheduled.contains(id) {
             continue;
         }
@@ -1619,7 +1566,7 @@ fn shown_name(thing: &mut Thing, text: &Text) {
         ..
     }) = thing.actor_mut()
     {
-        trailer.map_text = text.of(trailer.map_string.as_deref().unwrap_or_default());
+        trailer.map_text = text.of(&trailer.map_string);
     }
     for member in thing.members_mut().into_iter().flatten() {
         shown_name(member, text);
@@ -1649,7 +1596,7 @@ fn shown_as(
     text: &Text,
     listings: &HashMap<Id, tgdata::Listing>,
 ) -> String {
-    let map_string = (thing.actor().and_then(Actor::trailer)).and_then(|t| t.map_string.as_deref());
+    let map_string = (thing.actor().and_then(Actor::trailer)).map(|t| t.map_string.as_str());
     if let Some(name) = text.of(map_string.unwrap_or_default()) {
         return name;
     }
@@ -1738,11 +1685,11 @@ fn set_health(thing: &mut Thing, share: f32) {
             actor,
             Component::Body(Body {
                 version: BODY_VERSION,
-                updatable: Some(idle()),
-                death_time: Some(-1.0),
+                updatable: idle(),
+                death_time: -1.0,
                 health: share,
-                sink_time: Some(0.0),
-                last_damage_time: Some(-1.0),
+                sink_time: 0.0,
+                last_damage_time: -1.0,
             }),
         ),
     }
@@ -1863,28 +1810,17 @@ fn put_speed(thing: &mut Thing, midway: &tgmap::Underway) {
 fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32) {
     match mind {
         Mind::Organization(OrganizationMind {
-            base: Some(base),
-            rest: Some(rest),
-            facing,
-            ..
+            base, rest, facing, ..
         }) => {
-            let states = base.states.get_or_insert_with(Vec::new);
-            midway.put_organization(rest, states, at);
+            midway.put_organization(rest, &mut base.states, at);
             // The way it has still to turn to, (0, 0) for none
             // ([saved-state#group-pending-facing]).
             //
             // [saved-state#group-pending-facing]: ../../../docs/spec/saved-state.toml
-            if let Some(facing) = facing {
-                *facing = midway.facing.unwrap_or([0.0, 0.0]);
-            }
+            *facing = midway.facing.unwrap_or([0.0, 0.0]);
         }
-        Mind::Element(ElementMind {
-            base: Some(base),
-            rest: Some(rest),
-            ..
-        }) => {
-            let states = base.states.get_or_insert_with(Vec::new);
-            midway.put_unit(rest, states, &base.commands, at, now);
+        Mind::Element(ElementMind { base, rest, .. }) => {
+            midway.put_unit(rest, &mut base.states, &base.commands, at, now);
         }
         _ => {}
     }
@@ -1916,9 +1852,8 @@ fn give_mind(thing: &mut Thing, templates: &TemplateComponents) -> bool {
         if actor.components & bit_of("Element") == 0 {
             let element = ElementState {
                 version: ELEMENT_VERSION,
-                updatable: Some(idle()),
-                old: None,
-                damages: Some(Vec::new()),
+                updatable: idle(),
+                damages: Vec::new(),
             };
             add_component(actor, Component::Element(element));
         }
@@ -2086,7 +2021,7 @@ fn ability(op: &tgsim::SpecialOp, now: f32) -> Ability {
         },
         unused1: 0,
         usable: 1,
-        active_targets: Some(Vec::new()),
+        active_targets: Vec::new(),
     }
 }
 
@@ -2207,12 +2142,16 @@ mod tests {
             leader: -1,
             morale: 1.0,
             formation: 0,
-            desired_formation: None,
-            old: None,
-            fighting: None,
-            level: None,
-            time: None,
-            position: None,
+            desired_formation: 0,
+            fighting: Fighting {
+                efficiency: 1.0,
+                formation_aggressive: 0,
+                aggressive: 0,
+                damage: Damage::default(),
+            },
+            level: 1.0,
+            time: 0.0,
+            position: [0.0; 2],
             hq: None,
             transport: None,
         };
@@ -2493,7 +2432,7 @@ mod tests {
             settlement(30, 31, &[32], &[]),
         ];
         let mut record = new_settlement();
-        record.workers = Some((7, 1));
+        record.workers = (7, 1);
         let component = Component::Settlement(Box::new(record));
         let at = Default::default();
         let mut records = vec![bodiless_thing(10, "town", 1, at, vec![component])];
@@ -2523,54 +2462,10 @@ mod tests {
         let (kept, made) = (kept.settlement().unwrap(), made.settlement().unwrap());
         assert_eq!((kept.structures, kept.level), (1, 0));
         assert_eq!(kept.walls, [0, 0, 1]);
-        assert_eq!(kept.workers, Some((7, 1)));
-        let layout = kept.layout.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(kept.workers, (7, 1));
+        let layout = kept.layout.as_ref().unwrap();
         assert_eq!((layout.id.as_str(), layout.next), ("ring", 3));
         assert_eq!((made.level, &made.walls[..]), (1, &[0][..]));
-    }
-
-    #[test]
-    fn a_settlement_from_an_older_map_is_saved_with_its_layout() {
-        let old = Settlement {
-            version: 5,
-            level: 3,
-            walls_changed: Some(9.0),
-            damage: None,
-            layout: None,
-            workers: None,
-            ..new_settlement()
-        };
-        let component = Component::Settlement(Box::new(old));
-        let records = vec![bodiless_thing(
-            10,
-            "town",
-            1,
-            Default::default(),
-            vec![component],
-        )];
-        let layout = Some(tgmap::Layout {
-            id: "ring".into(),
-            next: 3,
-        });
-        let settlement = tgmap::Settlement {
-            id: 10,
-            template: "town".into(),
-            owner: 1,
-            centre: 11,
-            structures: Vec::new(),
-            walls: Vec::new(),
-            layout,
-        };
-        let at = ([4.0, 5.0, 0.0], [0.0, 1.0]);
-        let mut things = vec![new_thing(11, "hall", 1, at, Vec::new())];
-        put_settlements(&[settlement], &Default::default(), &mut things, records);
-        let kept = things[0].settlement().unwrap();
-        assert_eq!((kept.level, kept.walls_changed), (3, Some(9.0)));
-        let new = new_settlement();
-        assert_eq!((kept.version, kept.workers), (new.version, new.workers));
-        assert!(kept.damage.is_some());
-        let layout = kept.layout.as_ref().unwrap().as_ref().unwrap();
-        assert_eq!((layout.id.as_str(), layout.next), ("ring", 3));
     }
 
     #[test]
@@ -2609,7 +2504,7 @@ mod tests {
         let hall = things.iter().position(|t| t.head.id == 92).unwrap();
         let hall = things.remove(hall);
         let on = hall.actor().unwrap().trailer().unwrap().required_object;
-        assert_eq!(on, Some(2));
+        assert_eq!(on, 2);
         let list = |things: &[Thing]| -> Vec<_> {
             let of = |t: &Thing| (t.head.id, t.placement.actor, t.head.name.clone());
             things.iter().map(of).collect()

@@ -77,17 +77,8 @@ pub(crate) fn placed(
     use tgck::map::{Actor, Component, Detail, State, Trailer};
     let trailer = Trailer {
         main_component: -1,
-        required_object: None,
-        old_stance: None,
-        saved_group: None,
-        group: None,
-        map_string: None,
-        map_text: None,
-        towing: towing.map(|t| [t, 0]),
-        number: None,
-        lists: None,
-        num_deploying: None,
-        engaged: None,
+        towing: [towing.unwrap_or(0), 0],
+        ..Trailer::empty(14)
     };
     let components = organization
         .map(Component::Organization)
@@ -126,7 +117,7 @@ pub(crate) fn placed(
 }
 
 pub(crate) fn stored_organization(layout: &str, members: Vec<Thing>) -> tgck::map::Organization {
-    use tgck::map::{Organization, Position, Updatable};
+    use tgck::map::{Damage, Fighting, Organization, Position, Updatable};
     Organization {
         updatable: Updatable { version: 1, id: 0 },
         version: 10,
@@ -135,22 +126,25 @@ pub(crate) fn stored_organization(layout: &str, members: Vec<Thing>) -> tgck::ma
         positions: (0..members.len() as i32)
             .map(|index| Position {
                 index,
-                old: None,
-                template: Some(String::new()),
+                template: String::new(),
                 offset: [0.0, 0.0],
-                replenished: Some(0.0),
+                replenished: 0.0,
             })
             .collect(),
         members,
         leader: -1,
         morale: 1.0,
         formation: 0,
-        desired_formation: Some(0),
-        old: None,
-        fighting: None,
-        level: Some(1.0),
-        time: Some(0.0),
-        position: Some([0.0, 0.0]),
+        desired_formation: 0,
+        fighting: Fighting {
+            efficiency: 1.0,
+            formation_aggressive: 0,
+            aggressive: 0,
+            damage: Damage::default(),
+        },
+        level: 1.0,
+        time: 0.0,
+        position: [0.0, 0.0],
         hq: Some(0),
         transport: Some(0),
     }
@@ -158,17 +152,17 @@ pub(crate) fn stored_organization(layout: &str, members: Vec<Thing>) -> tgck::ma
 
 /// `thing` with its health a fraction `health` of its template's.
 pub(crate) fn hurt(mut thing: Thing, health: f32) -> Thing {
-    use tgck::map::{Body, Component, State};
+    use tgck::map::{Body, Component, State, Updatable};
     if let Some(actor) = thing.actor_mut()
         && let State::Decoded { components, .. } = &mut actor.state
     {
         components.push(Component::Body(Body {
             version: 4,
-            updatable: None,
-            death_time: Some(-1.0),
+            updatable: Updatable { version: 1, id: 0 },
+            death_time: -1.0,
             health,
-            sink_time: Some(0.0),
-            last_damage_time: Some(0.0),
+            sink_time: 0.0,
+            last_damage_time: 0.0,
         }));
     }
     thing
@@ -183,30 +177,29 @@ pub(crate) fn stored_settlement(
     structures: Vec<Thing>,
     walls: Vec<Option<Thing>>,
 ) -> Thing {
-    use tgck::map::{Component, Settlement, State};
+    use tgck::map::{Component, Damage, Settlement, State, Updatable};
     let mut centre = centre;
     if let Some(actor) = centre.actor_mut()
         && let State::Decoded { trailer, .. } = &mut actor.state
     {
-        trailer.required_object = Some(on);
+        trailer.required_object = on;
     }
     let owner = centre.actor().map_or(0, |a| a.kingdom);
     let mut thing = placed(id, template, owner, None, None);
     thing.head.position = centre.head.position;
     let settlement = Settlement {
         version: 8,
-        updatable: None,
+        updatable: Updatable { version: 1, id: 0 },
         level: 0,
-        old_centre: None,
         structures: structures.len(),
         walls: walls.iter().map(|w| u32::from(w.is_some())).collect(),
         parts: (std::iter::once(centre).chain(structures))
             .chain(walls.into_iter().flatten())
             .collect(),
-        walls_changed: Some(0.0),
-        damage: None,
-        layout: Some(None),
-        workers: Some((0, 0)),
+        walls_changed: 0.0,
+        damage: Damage::default(),
+        layout: None,
+        workers: (0, 0),
     };
     if let Some(actor) = thing.actor_mut()
         && let State::Decoded { components, .. } = &mut actor.state

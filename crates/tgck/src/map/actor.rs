@@ -181,7 +181,7 @@ macro_rules! decoded {
             fn updatable(&self) -> Option<Updatable> {
                 match self {
                     $(Component::$variant(c) => Decode::updatable(c),)*
-                    Component::Mind(m) => m.updatable(),
+                    Component::Mind(m) => Some(m.updatable()),
                     Component::Framed { bit, data } => framed_updatable(*bit, data),
                 }
             }
@@ -207,6 +207,13 @@ decoded! {
     LAIR => Lair,
     WALL => Wall,
     SETTLEMENT => Settlement,
+}
+
+/// One with no id yet.
+impl Default for Updatable {
+    fn default() -> Updatable {
+        Updatable { version: 1, id: -1 }
+    }
 }
 
 /// A component's state that decodes into a type of its own.
@@ -237,18 +244,18 @@ macro_rules! decode_plain {
 
 decode_plain! {
     Construction: |c| Some(c.updatable);
-    Body: |b| b.updatable;
+    Body: |b| Some(b.updatable);
     Mover: |m| Some(m.updatable);
     Properties: |p| Some(p.updatable);
     City: |c| Some(c.updatable);
-    Supply: |s| s.updatable;
+    Supply: |s| Some(s.updatable);
     Experience: |_e| None;
     Hq: |h| Some(h.updatable);
     Projectile: |p| Some(p.updatable);
     Aircraft: |a| Some(a.updatable);
     Denizen: |d| Some(d.updatable);
     Lair: |l| Some(l.updatable);
-    Wall: |w| w.updatable;
+    Wall: |w| Some(w.updatable);
 }
 
 impl Decode for Box<Transport> {
@@ -283,7 +290,7 @@ impl Decode for Box<Settlement> {
         self.write(w)
     }
     fn updatable(&self) -> Option<Updatable> {
-        self.updatable
+        Some(self.updatable)
     }
 }
 
@@ -295,15 +302,15 @@ impl Decode for ElementState {
         self.write(w)
     }
     fn updatable(&self) -> Option<Updatable> {
-        self.updatable
+        Some(self.updatable)
     }
 }
 
 record! {
     /// An `updatable` of `rmp.ksy`.
-    #[derive(Copy, Default)]
+    #[derive(Copy)]
     Updatable(v) {
-        @version("updatable", 0..=1),
+        @version("updatable", 1..=1),
         id: i32,
     }
 }
@@ -314,8 +321,7 @@ pub struct Construction {
     pub updatable: Updatable,
     pub version: u32,
     pub progress: Vec<f32>,
-    pub upgrade: Option<Upgrade>,
-    pub old_upgrade: Option<[u32; 2]>,
+    pub upgrade: Upgrade,
 }
 
 /// A [`Construction`]'s `upgrade_progress` and `upgrade_template`.
@@ -328,12 +334,12 @@ pub struct Upgrade {
 record! {
     /// The Body component, the `body` of `rmp.ksy`.
     Body(v) {
-        @version("body", 0..=4),
-        updatable: Updatable where v >= 2,
-        death_time: f32 where v >= 1,
+        @version("body", 4..=4),
+        updatable: Updatable,
+        death_time: f32,
         health: f32,
-        sink_time: f32 where v >= 3,
-        last_damage_time: f32 where v >= 4,
+        sink_time: f32,
+        last_damage_time: f32,
     }
 }
 
@@ -341,21 +347,19 @@ record! {
     /// The Mover component, the `mover` of `rmp.ksy`.
     Mover(v) {
         updatable: Updatable,
-        @version("mover", 0..=8),
+        @version("mover", 7..=8),
         destination: [f32; 3],
         speed: f32,
         target_speed: f32,
         max_speed: f32 where v >= 8,
-        old: [f32; 3] where v < 4,
         follow: u32,
         follow_distance: f32,
-        old_flag: u8 where (1..7).contains(&v),
-        turn_instantly: u8 where v >= 2,
-        target_facing: [f32; 3] where v >= 3,
-        speed_scale: f32 where v >= 3,
+        turn_instantly: u8,
+        target_facing: [f32; 3],
+        speed_scale: f32,
         /// `falling`, then `fall_drag`.
-        falling: (u8, f32) where v >= 5,
-        fall: MoverFall where v >= 6,
+        falling: (u8, f32),
+        fall: MoverFall,
     }
 }
 
@@ -376,14 +380,14 @@ record! {
 pub struct City {
     pub updatable: Updatable,
     pub version: u32,
-    pub buildings: Option<Vec<u32>>,
+    pub buildings: Vec<u32>,
 }
 
 record! {
     /// The Supply component, the `supply` of `rmp.ksy`.
     Supply(v) {
-        @version("supply", 0..=2),
-        updatable: Updatable where v >= 1,
+        @version("supply", 1..=2),
+        updatable: Updatable,
         stockpile: f32 where v >= 2,
         organization: u32 where v >= 2,
     }
@@ -394,17 +398,17 @@ record! {
     /// carrier keeps for the things it houses, such as its planes.
     Denizen(v) {
         updatable: Updatable,
-        @version("denizen", 0..=4),
-        sallied: bool where v >= 1,
-        escort: bool where v >= 2,
-        /// From version 3, a place for each thing it houses.
-        inventory: Vec<DenizenItem> where v >= 3,
+        @version("denizen", 4..=4),
+        sallied: bool,
+        escort: bool,
+        /// A place for each thing it houses.
+        inventory: Vec<DenizenItem>,
         /// The game time its runway last launched a plane.
-        last_takeoff: f32 where v >= 4,
-        /// From version 3, the thing ids of the planes waiting for its runway,
+        last_takeoff: f32,
+        /// The thing ids of the planes waiting for its runway,
         /// in turn, and the ids of its sorties under way.
-        waiting: Vec<u32> where v >= 3,
-        sorties: Vec<u32> where v >= 3,
+        waiting: Vec<u32>,
+        sorties: Vec<u32>,
     }
 }
 
@@ -503,36 +507,36 @@ pub struct Property {
     pub class: u32,
     pub version: u32,
     pub gained_at: f32,
-    pub source: Option<u32>,
+    pub source: u32,
     pub id: String,
-    pub duplicate: Option<u8>,
-    pub from_actor: Option<u32>,
-    /// Also `None` unless `class` is 1.
+    pub duplicate: u8,
+    pub from_actor: u32,
+    /// `None` unless `class` is 1.
     pub extra: Option<u32>,
 }
 
 record! {
     /// An `actor_trailer` of `rmp.ksy`. `saved_group` and `group` are
-    /// `Some(None)` where the version has them but their flag is clear.
+    /// `None` where their flag is clear.
     Trailer(v) {
         main_component: i32,
-        required_object: u32 where v >= 2,
-        old_stance: u32 where (3..12).contains(&v),
-        saved_group: Option<String> where v >= 4,
-        group: Option<u32> where v >= 5,
-        map_string: String where v >= 6,
+        required_object: u32,
+        old_stance: u32 where v < 12,
+        saved_group: Option<String>,
+        group: Option<u32>,
+        map_string: String,
         /// In a saved game, the text `map_string` stood for.
         map_text: Option<String> = (
-            |cur| cur.shown(map_string.as_deref().unwrap_or_default()),
-            |w, text| w.shown(map_string.as_deref().unwrap_or_default(), text.as_deref()),
+            |cur| cur.shown(&map_string),
+            |w, text| w.shown(map_string, text.as_deref()),
         ),
         /// `towing`, then `towed_by`.
-        towing: [u32; 2] where v >= 8,
-        number: u32 where v >= 10,
-        lists: TrailerLists where v >= 11,
+        towing: [u32; 2],
+        number: u32,
+        lists: TrailerLists,
         num_deploying: u32 where v >= 13,
-        /// `old`, then `last_engaged_time`.
-        engaged: (u32, f32) where v >= 15,
+        summoned_by: u32 where v >= 15,
+        last_engaged_time: f32 where v >= 15,
     }
 }
 
@@ -548,9 +552,8 @@ record! {
 }
 
 impl Actor {
-    /// The first version that writes the states in 64 bits; earlier ones
-    /// aren't decoded.
-    const MIN_VERSION: u32 = 9;
+    /// The oldest version a playable map has.
+    const MIN_VERSION: u32 = 11;
     /// The newest version the game reads.
     const MAX_VERSION: u32 = 15;
 
@@ -745,8 +748,7 @@ impl Hq {
             version,
             badge: cur.i32()?,
             old: cur.optional(version == 1, Cursor::u32s)?,
-            // Version 0 records end here in every map, though the game's
-            // loader reads on as for version 2.
+            // Version 0 records end here in every map.
             attachments: cur.optional(version >= 2, |cur| {
                 cur.slots("hq attachment", |cur, _| HqAttachment::parse(cur, version))
             })?,
@@ -809,21 +811,15 @@ impl HqAttachment {
 impl Construction {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let updatable = Updatable::parse(cur)?;
-        let version = cur.version("construction", 0..=1)?;
-        let progress = cur.list(Cursor::f32)?;
-        let (upgrade, old_upgrade) = if version >= 1 {
-            let progress = cur.list(Cursor::f32)?;
-            let template = cur.string()?;
-            (Some(Upgrade { progress, template }), None)
-        } else {
-            (None, Some([cur.u32()?, cur.u32()?]))
-        };
+        cur.expect("construction version", 1)?;
         Ok(Construction {
             updatable,
-            version,
-            progress,
-            upgrade,
-            old_upgrade,
+            version: 1,
+            progress: cur.list(Cursor::f32)?,
+            upgrade: Upgrade {
+                progress: cur.list(Cursor::f32)?,
+                template: cur.string()?,
+            },
         })
     }
 
@@ -831,50 +827,33 @@ impl Construction {
         self.updatable.write(w)?;
         w.u32(self.version);
         w.f32_list("construction progress", &self.progress)?;
-        let new = self.version >= 1;
-        w.optional(
-            new,
-            "construction's upgrade",
-            self.upgrade.as_ref(),
-            |w, u| {
-                w.f32_list("upgrade progress", &u.progress)?;
-                w.string(&u.template)
-            },
-        )?;
-        w.optional(
-            !new,
-            "construction's old upgrade",
-            self.old_upgrade,
-            |w, old| old.iter().for_each(|&v| w.u32(v)),
-        )
+        w.f32_list("upgrade progress", &self.upgrade.progress)?;
+        w.string(&self.upgrade.template)
     }
 }
 
 impl City {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let updatable = Updatable::parse(cur)?;
-        let version = cur.version("city", 0..=1)?;
+        let version = cur.version("city", 1..=1)?;
         Ok(City {
             updatable,
             version,
-            buildings: cur.optional(version >= 1, Cursor::u32s)?,
+            buildings: cur.u32s()?,
         })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
         self.updatable.write(w)?;
         w.u32(self.version);
-        let buildings = self.buildings.as_deref();
-        w.optional(self.version >= 1, "city's buildings", buildings, |w, v| {
-            w.u32s("buildings", v)
-        })
+        w.u32s("buildings", &self.buildings)
     }
 }
 
 impl Properties {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let updatable = Updatable::parse(cur)?;
-        let version = cur.version("properties", 0..=1)?;
+        let version = cur.version("properties", 1..=1)?;
         let properties = cur.list(|cur| match cur.u32()? {
             u32::MAX => Ok(None),
             class => Property::parse(cur, class).map(Some),
@@ -906,16 +885,16 @@ impl Property {
         if class > 1 {
             return Err(Error::Corrupt(format!("property class {class}")));
         }
-        let version = cur.version("property", 0..=3)?;
+        let version = cur.version("property", 3..=3)?;
         Ok(Property {
             class,
             version,
             gained_at: cur.f32()?,
-            source: cur.optional(version >= 1, Cursor::u32)?,
+            source: cur.u32()?,
             id: cur.string()?,
-            duplicate: cur.optional(version >= 2, Cursor::u8)?,
-            from_actor: cur.optional(version >= 2, Cursor::u32)?,
-            extra: cur.optional(class == 1 && version >= 3, |cur| {
+            duplicate: cur.u8()?,
+            from_actor: cur.u32()?,
+            extra: cur.optional(class == 1, |cur| {
                 cur.expect("property extra version", 0)?;
                 cur.u32()
             })?,
@@ -933,23 +912,21 @@ impl Property {
         if self.class > 1 {
             return Err(Error::Unwritable(format!("property class {}", self.class)));
         }
-        let v = self.version;
-        w.u32(v);
+        w.u32(self.version);
         w.f32(self.gained_at);
-        w.optional(v >= 1, "property's source", self.source, Writer::u32)?;
+        w.u32(self.source);
         w.string(&self.id)?;
+        w.u8(self.duplicate);
+        w.u32(self.from_actor);
         w.optional(
-            v >= 2,
-            "property's duplicate flag",
-            self.duplicate,
-            Writer::u8,
-        )?;
-        w.optional(v >= 2, "property's actor", self.from_actor, Writer::u32)?;
-        let extra = self.class == 1 && v >= 3;
-        w.optional(extra, "property's extra value", self.extra, |w, e| {
-            w.u32(0);
-            w.u32(e);
-        })
+            self.class == 1,
+            "property's extra value",
+            self.extra,
+            |w, e| {
+                w.u32(0);
+                w.u32(e);
+            },
+        )
     }
 }
 
@@ -983,14 +960,10 @@ fn skip_component(cur: &mut Cursor, bit: u32) -> Result<()> {
 /// The updatable a component kept as bytes holds, as [`skip_component`] reads it.
 fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
     let mut cur = Cursor::new(data);
-    let versioned = |cur: &mut Cursor, from: u32| {
-        let v = cur.u32().ok()?;
-        (v >= from).then(|| Updatable::parse(cur).ok()).flatten()
-    };
-    match bit {
-        STRUCTURE => versioned(&mut cur, 6),
-        _ => Updatable::parse(&mut cur).ok(),
+    if bit == STRUCTURE {
+        let _version = cur.u32().ok()?;
     }
+    Updatable::parse(&mut cur).ok()
 }
 
 fn skip_strings(cur: &mut Cursor) -> Result<()> {
@@ -1003,18 +976,13 @@ fn skip_layout(cur: &mut Cursor) -> Result<()> {
 
 fn skip_character(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
-    let v = cur.version("character", 0..=2)?;
-    cur.u32()?;
-    if v < 1 {
-        cur.u32()?;
-    }
+    cur.expect("character version", 2)?;
+    let _mode = cur.u32()?;
     // The animation type and index, then its player's state.
     cur.bytes(8)?;
     cur.expect("animation version", 0)?;
     cur.bytes(13)?;
-    if v >= 2 {
-        cur.u32()?;
-    }
+    let _pending_stance = cur.i32()?;
     Ok(())
 }
 
@@ -1044,40 +1012,31 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
 
 /// Reads past an `ability` of `rmp.ksy`.
 fn skip_ability(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("ability", 0..=1)?;
+    cur.expect("ability version", 1)?;
     // How often and when it was used, an unused field, and whether it may be.
     cur.bytes(13)?;
-    if v == 1 {
-        skip_items(cur, 4)?;
-    }
+    let _active_targets = cur.u32s()?;
     Ok(())
 }
 
 fn skip_structure(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("structure", 0..=14)?;
-    if v >= 6 {
-        Updatable::parse(cur)?;
-    }
+    let v = cur.version("structure", 6..=14)?;
+    Updatable::parse(cur)?;
     cur.u32()?;
-    if v < 1 {
-        skip_strings(cur)?;
+    for _ in 0..cur.u32()? {
+        skip_queued(cur, v)?;
     }
-    if v >= 2 {
-        for _ in 0..cur.u32()? {
-            skip_queued(cur, v)?;
-        }
-        cur.bytes(8)?;
-        for from in [11, 12] {
-            if v >= from {
-                cur.u32()?;
-            }
-        }
-        if v >= 14 && cur.u8()? != 0 {
-            cur.string()?;
-        }
-        if v >= 7 {
+    cur.bytes(8)?;
+    for from in [11, 12] {
+        if v >= from {
             cur.u32()?;
         }
+    }
+    if v >= 14 && cur.u8()? != 0 {
+        cur.string()?;
+    }
+    if v >= 7 {
+        cur.u32()?;
     }
     Ok(())
 }
@@ -1097,11 +1056,9 @@ fn skip_queued(cur: &mut Cursor, v: u32) -> Result<()> {
         1 => drop(cur.string()?),
         kind => return Err(Error::Corrupt(format!("queued item of kind {kind}"))),
     }
-    if v >= 4 {
-        // What it cost and the upkeep it will cost.
-        skip_resource_amounts(cur)?;
-        skip_resource_amounts(cur)?;
-    }
+    // What it cost and the upkeep it will cost.
+    skip_resource_amounts(cur)?;
+    skip_resource_amounts(cur)?;
     if v >= 8 {
         skip_resource_amounts(cur)?;
     }
@@ -1131,11 +1088,9 @@ fn skip_recruit(cur: &mut Cursor) -> Result<()> {
 
 fn skip_mobile_deployment(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
-    let v = cur.version("mobile deployment", 0..=3)?;
+    let v = cur.version("mobile deployment", 1..=3)?;
     cur.u32()?;
-    if v >= 1 {
-        cur.u32()?;
-    }
+    cur.u32()?;
     if v == 2 {
         skip_id_list(cur)?;
     }
@@ -1153,10 +1108,8 @@ fn skip_resource_amounts(cur: &mut Cursor) -> Result<()> {
 
 fn skip_defender(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
-    let v = cur.version("defender", 0..=2)?;
-    if v >= 1 {
-        cur.list(Ability::parse)?;
-    }
+    let v = cur.version("defender", 1..=2)?;
+    cur.list(Ability::parse)?;
     if v >= 2 {
         skip_items(cur, 8)?;
     }
@@ -1232,7 +1185,7 @@ impl Actor {
     /// The [`Head::id`](super::Head::id) of the trailer it tows, if it
     /// tows one.
     pub fn towed(&self) -> Option<u32> {
-        self.trailer()?.towing.map(|[t, _]| t).filter(|&t| t != 0)
+        self.trailer().map(|t| t.towing[0]).filter(|&t| t != 0)
     }
 
     /// The first decoded component `pick` matches.
@@ -1495,27 +1448,28 @@ impl Actor {
 mod tests {
     use super::*;
     use crate::Context;
-    use crate::map::{DamageTail, Detail, Thing};
+    use crate::map::{Detail, Thing};
 
     const WORLD: u32 = 28;
 
     fn trailer() -> Trailer {
         Trailer {
             main_component: 3,
-            required_object: Some(1),
+            required_object: 1,
             old_stance: None,
-            saved_group: Some(Some("order".into())),
-            group: Some(None),
-            map_string: Some(String::new()),
+            saved_group: Some("order".into()),
+            group: None,
+            map_string: String::new(),
             map_text: None,
-            towing: Some([2, 3]),
-            number: Some(4),
-            lists: Some(TrailerLists {
+            towing: [2, 3],
+            number: 4,
+            lists: TrailerLists {
                 lists: [vec![5], vec![], vec![6, 7]],
                 recent_attacks: vec![[8, 9, 10]],
-            }),
+            },
             num_deploying: Some(11),
-            engaged: None,
+            summoned_by: None,
+            last_engaged_time: None,
         }
     }
 
@@ -1547,11 +1501,11 @@ mod tests {
     fn body() -> Component {
         Component::Body(Body {
             version: 4,
-            updatable: Some(Updatable { version: 1, id: 12 }),
-            death_time: Some(-1.0),
+            updatable: Updatable { version: 1, id: 12 },
+            death_time: -1.0,
             health: 0.5,
-            sink_time: Some(0.0),
-            last_damage_time: Some(-999.0),
+            sink_time: 0.0,
+            last_damage_time: -999.0,
         })
     }
 
@@ -1563,21 +1517,19 @@ mod tests {
             speed: 0.0,
             target_speed: 1.0,
             max_speed: Some(0.25),
-            old: None,
             follow: 4,
             follow_distance: 5.0,
-            old_flag: None,
-            turn_instantly: Some(1),
-            target_facing: Some([6.0, 7.0, 8.0]),
-            speed_scale: Some(9.0),
-            falling: Some((0, 2.0)),
-            fall: Some(MoverFall {
+            turn_instantly: 1,
+            target_facing: [6.0, 7.0, 8.0],
+            speed_scale: 9.0,
+            falling: (0, 2.0),
+            fall: MoverFall {
                 turns: 1,
                 direction: [1.0; 3],
                 has_landing: 0,
                 landing: [2.0; 3],
                 landing_offset: [3.0; 3],
-            }),
+            },
         })
     }
 
@@ -1592,10 +1544,10 @@ mod tests {
     #[test]
     fn supply_hq_and_experience_round_trip_in_every_version() {
         let updatable = Updatable { version: 1, id: 7 };
-        for version in 0..=2 {
+        for version in 1..=2 {
             let supply = Supply {
                 version,
-                updatable: (version >= 1).then_some(updatable),
+                updatable,
                 stockpile: (version >= 2).then_some(0.5),
                 organization: (version >= 2).then_some(9),
             };
@@ -1655,20 +1607,19 @@ mod tests {
             updatable: Updatable { version: 1, id: 11 },
             version: 1,
             progress: vec![1.0, 0.5],
-            upgrade: Some(Upgrade {
+            upgrade: Upgrade {
                 progress: vec![],
                 template: "ger_factory_2".into(),
-            }),
-            old_upgrade: None,
+            },
         });
         let property = |class, extra| Property {
             class,
             version: 3,
             gained_at: 1.0,
-            source: Some(2),
+            source: 2,
             id: "tech_armor".into(),
-            duplicate: Some(1),
-            from_actor: Some(3),
+            duplicate: 1,
+            from_actor: 3,
             extra,
         };
         let properties = Component::Properties(Properties {
@@ -1684,7 +1635,7 @@ mod tests {
         let city = Component::City(City {
             updatable: Updatable { version: 1, id: 16 },
             version: 1,
-            buildings: Some(vec![30, 31]),
+            buildings: vec![30, 31],
         });
         let components = 1 << 15 | 1 | 1 << 3 | 1 << 6 | 1 << 9 | 1 << 29;
         let a = actor(
@@ -1702,12 +1653,13 @@ mod tests {
         let both = 1 | 1 << MOVER;
         assert!(write(actor(both, vec![mover(), body()])).is_err(), "order");
 
-        let Component::Body(mut old) = body() else {
+        let Component::Mover(mut old) = mover() else {
             unreachable!()
         };
-        old.version = 3;
-        let old = Component::Body(old);
-        assert!(write(actor(1, vec![old])).is_err(), "a later field");
+        old.version = 7;
+        let old = Component::Mover(old);
+        let a = actor(1 << MOVER, vec![old]);
+        assert!(write(a).is_err(), "a later field");
     }
 
     #[test]
@@ -1728,86 +1680,27 @@ mod tests {
 
     #[test]
     fn writes_old_versions_as_they_are_read() {
-        let updatable = Updatable { version: 1, id: 1 };
-        let construction = Construction {
-            updatable,
-            version: 0,
-            progress: vec![0.5],
-            upgrade: None,
-            old_upgrade: Some([1, 2]),
-        };
-        let mut w = Writer::default();
-        construction.write(&mut w).unwrap();
-        let read = Construction::parse(&mut Cursor::new(&w.buf)).unwrap();
-        assert_eq!(read, construction);
-        let newer = Construction {
-            version: 1,
-            ..construction
-        };
-        assert!(newer.write(&mut Writer::default()).is_err());
-
-        let city = City {
-            updatable,
-            version: 0,
-            buildings: None,
-        };
-        let mut w = Writer::default();
-        city.write(&mut w).unwrap();
-        assert_eq!(City::parse(&mut Cursor::new(&w.buf)).unwrap(), city);
-        let newer = City { version: 1, ..city };
-        assert!(newer.write(&mut Writer::default()).is_err());
-
         let Component::Mover(newest) = mover() else {
             unreachable!()
         };
-        let olds = [
-            Mover {
-                version: 3,
-                max_speed: None,
-                old: Some([1.0; 3]),
-                old_flag: Some(1),
-                falling: None,
-                fall: None,
-                ..newest.clone()
-            },
-            Mover {
-                version: 6,
-                max_speed: None,
-                old_flag: Some(1),
-                ..newest.clone()
-            },
-            Mover {
-                version: 0,
-                max_speed: None,
-                old: Some([1.0; 3]),
-                turn_instantly: None,
-                target_facing: None,
-                speed_scale: None,
-                falling: None,
-                fall: None,
-                ..newest.clone()
-            },
-        ];
-        for old in olds {
-            let mut w = Writer::default();
-            old.write(&mut w).unwrap();
-            assert_eq!(Mover::parse(&mut Cursor::new(&w.buf)).unwrap(), old);
-            let newer = Mover {
-                version: 8,
-                ..old.clone()
-            };
-            assert!(newer.write(&mut Writer::default()).is_err());
-        }
+        let old = Mover {
+            version: 7,
+            max_speed: None,
+            ..newest
+        };
+        assert_eq!(reread(&old).unwrap(), old);
+        let newer = Mover { version: 8, ..old };
+        assert!(newer.write(&mut Writer::default()).is_err());
 
         let property = Property {
             class: 1,
-            version: 2,
+            version: 3,
             gained_at: 1.0,
-            source: Some(2),
+            source: 2,
             id: "tech_armor".into(),
-            duplicate: Some(1),
-            from_actor: Some(3),
-            extra: None,
+            duplicate: 1,
+            from_actor: 3,
+            extra: Some(4),
         };
         let mut w = Writer::default();
         property.write_body(&mut w).unwrap();
@@ -1815,14 +1708,23 @@ mod tests {
             Property::parse(&mut Cursor::new(&w.buf), 1).unwrap(),
             property
         );
-        for (class, version) in [(1, 3), (1, 0), (2, 2)] {
+        for (class, extra) in [(1, None), (0, Some(4)), (2, None)] {
             let other = Property {
                 class,
-                version,
+                extra,
                 ..property.clone()
             };
             assert!(other.write_body(&mut Writer::default()).is_err());
         }
+    }
+
+    #[test]
+    fn refuses_versions_no_playable_map_has() {
+        let mut w = Writer::default();
+        actor(0, vec![]).write(&mut w).unwrap();
+        assert!(Actor::parse(&mut Cursor::in_world(&w.buf, WORLD)).is_ok());
+        w.buf[..4].copy_from_slice(&10u32.to_le_bytes());
+        assert!(Actor::parse(&mut Cursor::in_world(&w.buf, WORLD)).is_err());
     }
 
     #[test]
@@ -1900,7 +1802,7 @@ mod tests {
     #[test]
     fn reads_a_saved_games_map_name() {
         let mut t = trailer();
-        t.map_string = Some("name_11542".into());
+        t.map_string = "name_11542".into();
         t.map_text = Some("Tobruk".into());
         let mut w = Writer::default();
         t.write(&mut w, 14).unwrap();
@@ -1999,6 +1901,8 @@ mod tests {
         Updatable { version: 1, id: 20 }
             .write(&mut defender)
             .unwrap();
+        // Version 1, with no abilities.
+        defender.u32(1);
         defender.u32(0);
         let w = hollow(1 << DEFENDER);
         let trailer_at = 24;
@@ -2054,10 +1958,8 @@ mod tests {
         assert_eq!(sheep.decoded().map(<[Component]>::len), Some(2));
         let filled: Vec<_> = org.positions.iter().map(|p| p.index).collect();
         assert_eq!(filled, [0, -1, 2]);
-        assert_eq!(
-            org.fighting.as_ref().map(|f| f.damage.tail),
-            Some(DamageTail::Words([0, 0]))
-        );
+        let damage = &org.fighting.damage;
+        assert_eq!((damage.use_kind, damage.cause), (0, 0));
 
         let mut missing = org.clone();
         missing.members.pop();

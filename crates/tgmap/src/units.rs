@@ -163,7 +163,7 @@ pub(crate) fn players_and_teams(
                 .then(|| teams.iter().position(|t| t.head.id == k.team))
                 .flatten();
             let bonus = k.extra_stockpile.as_deref().map_or(0.0, money);
-            let team_group = team.and_then(|t| teams[t].restriction_group.as_deref());
+            let team_group = team.map(|t| teams[t].restriction_group.as_str());
             Player {
                 id: k.head.id,
                 name: k.name.clone(),
@@ -177,7 +177,7 @@ pub(crate) fn players_and_teams(
                 playable: k.playable,
                 required: k.required,
                 ai_profile: (!k.ai_profile.is_empty()).then(|| Id::from(k.ai_profile.as_str())),
-                default_defeat: k.default_victory_condition.unwrap_or(true),
+                default_defeat: k.default_victory_condition,
                 outcome: match k.outcome {
                     1 => Outcome::Won,
                     2 => Outcome::Lost,
@@ -205,7 +205,7 @@ pub(crate) fn players_and_teams(
                     true => (k.properties.iter())
                         .map(|p| (Id::from(p.id.as_str()), p.gained_at))
                         .collect(),
-                    false => (k.opening_technologies.iter().flatten())
+                    false => (k.opening_technologies.iter())
                         .map(|t| (Id::from(t.as_str()), 0.0))
                         .collect(),
                 },
@@ -740,12 +740,12 @@ pub(crate) fn organizations(
                 false => Vec::new(),
             };
             let mut lost = |i: usize, p: &tgck::map::Position| {
-                let named = p.template.as_ref().filter(|t| !t.is_empty());
+                let named = Some(&p.template).filter(|t| !t.is_empty());
                 let template = named.or(slots.get(i).copied().flatten())?;
                 // Among those standing, so the organization is where they are.
                 let mut member =
                     raw_member(spare.next()?, template, among, facing, bodies, fighters)?;
-                member.lost = Some(p.replenished.unwrap_or(0.0));
+                member.lost = Some(p.replenished);
                 Some(member)
             };
             let (members, held) = with_lost(stored, standing, &mut lost);
@@ -765,7 +765,7 @@ pub(crate) fn organizations(
             organization.morale = stored.morale;
             organization.experience = experience(t);
             organization.uncommanded = marked(t);
-            organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
+            organization.efficiency = Some(stored.fighting.efficiency);
             organization.locked_bombard =
                 layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
             organization.foremost = layout.and_then(|l| foremost(l, &stored.slots));
@@ -1803,8 +1803,8 @@ mod tests {
         // recorded.
         let lost = tgck::map::Position {
             index: -1,
-            template: Some(String::new()),
-            replenished: Some(20.0),
+            template: String::new(),
+            replenished: 20.0,
             ..place.clone()
         };
         let empty = tgck::map::Position {
