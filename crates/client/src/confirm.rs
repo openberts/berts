@@ -1,7 +1,6 @@
 //! A question asked over everything else and answered Ok or Cancel, as the
 //! game asks before doing what can't be undone, such as quitting. Over the
-//! match it's a [message box](../../../docs/spec/message-boxes.toml#which),
-//! which leaves the rest of the match playable while it's up.
+//! match it's a [message box](../../../docs/spec/message-boxes.toml#which).
 
 use bevy::ecs::observer::IntoEntityObserver;
 use bevy::input::InputSystems;
