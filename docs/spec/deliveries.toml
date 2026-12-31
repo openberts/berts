@@ -100,7 +100,7 @@ text = '''The order is taken like any recruit order ([economy](economy.toml), [s
 [[topic.rule]]
 id = "recruit-time"
 tags = ["code"]
-text = '''It waits and builds in the queue like any other item: the template's `recruit_time` for a regiment (15 seconds for the paratrooper regiments, which use the infantry organization), the usual single-unit time otherwise; limits are checked when it reaches the front; it pauses as the queue pauses; and cancelling it there refunds the whole cost and frees the HQ place. While queued, its place on the HQ's panel shows the regiment's icon and the build's progress.'''
+text = '''It waits and builds in the queue like any other item: the template's `recruit_time` for a regiment (15 seconds for the paratrooper regiments, which use the infantry organization), the usual [single-unit time](recruiting.toml#single-unit-recruit-time) otherwise; limits are checked when it reaches the front; it pauses as the queue pauses; and cancelling it there refunds the whole cost and frees the HQ place. While queued, its place on the HQ's panel shows the regiment's icon and the build's progress.'''
 
 [[topic.rule]]
 id = "transport-sent"
