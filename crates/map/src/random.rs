@@ -205,6 +205,7 @@ impl Brief {
             rules: stored_rules(setup),
             local: None,
             named: Vec::new(),
+            titles: Default::default(),
         })
     }
 }

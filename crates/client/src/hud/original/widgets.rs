@@ -18,7 +18,7 @@ use super::lettering::LayoutScale;
 use crate::components::Level;
 use crate::drawn::{self, Draws, Reads};
 use crate::fields::Field;
-use crate::ui::Click;
+use crate::ui::{Click, Ink, Shown};
 
 /// A dropdown's choice as it shows closed.
 const SELECTED: &str = "SelectedItem";
@@ -436,7 +436,7 @@ pub(crate) fn open_list(
     commands: &mut Commands,
     (opens, opened): (&Opens, &mut Mut<Opened>),
     up: bool,
-    choices: &[(Entity, &str)],
+    choices: &[(Entity, Shown)],
     marker: impl Bundle + Clone,
     drawing: &mut super::Drawing,
 ) {
@@ -445,22 +445,22 @@ pub(crate) fn open_list(
         return;
     }
     let under = (&opens.dropdown, opens.at);
-    let list = drawing.draw(|kit| list(commands, opens.stage, under, choices, marker, kit));
+    let list = drawing.draw(|kit| list(commands, opens.stage, under, (choices, 0), marker, kit));
     if let Some(list) = list.flatten() {
         commands.entity(list).insert(List);
     }
 }
 
 /// The list the dropdown over `at` opens, over the rest of the interface,
-/// offering `choices`, each a control and what it's called. What's pressed
-/// of it is given `marker`. None offers more than its list shows at once,
-/// so its scroll bar is never drawn:
+/// offering `choices`, each a control and what's shown for it, scrolled to
+/// the `first`. What's pressed of it is given `marker`. Its scroll bar
+/// shows only where it offers more than it shows at once:
 /// [interface](../../../../../docs/spec/interface.toml#dropdown-scroll-bar).
 pub(crate) fn list(
     commands: &mut Commands,
     parent: Entity,
     (dropdown, at): (&Widget, Rect),
-    choices: &[(Entity, &str)],
+    (choices, first): (&[(Entity, Shown)], usize),
     marker: impl Bundle + Clone,
     kit: &mut Kit,
 ) -> Option<Entity> {
@@ -487,31 +487,72 @@ pub(crate) fn list(
     laid::view(commands, frame, list, at, kit);
     let look = list.child(LIST_ROW);
     let margin = list.fields.number("vertical_item_offset").unwrap_or(0.0);
-    for (i, &(control, name)) in choices.iter().enumerate() {
-        let top = at.top + margin + i as f32 * row;
-        let row_at = Rect {
-            top,
-            bottom: top + row,
-            ..at
+    let rows_at = Rect {
+        top: at.top + margin,
+        bottom: at.bottom - margin,
+        ..at
+    };
+    let shown = ((rows_at.height() / row).round() as usize).max(1);
+    let scrolled = (choices.len() > shown).then(|| {
+        let bar = laid::scroll_bar(list).map(|b| (b, b.bounds(at)));
+        // Clear of the bar, for that to be pressed.
+        let right = bar.map_or(at.right, |(_, bar)| bar.left);
+        let rows_at = Rect { right, ..rows_at };
+        let listed = laid::Listed {
+            shown,
+            tall: row,
+            first,
         };
-        let mut row = choice(commands, frame, (row_at, look), name, kit);
-        drawn::draws(row.insert(marker.clone()), control);
+        let column = laid::scroller(commands, frame, rows_at, bar, Some(listed), kit.pictures);
+        (column, right)
+    });
+    for (i, (control, shown)) in choices.iter().enumerate() {
+        let mut row = match scrolled {
+            Some((column, right)) => {
+                let row_at = Rect::sized(right - at.left, row);
+                choice(commands, column, (row_at, at.width(), look), shown, kit)
+            }
+            None => {
+                let top = rows_at.top + i as f32 * row;
+                let row_at = Rect {
+                    top,
+                    bottom: top + row,
+                    ..at
+                };
+                choice(commands, frame, (row_at, at.width(), look), shown, kit)
+            }
+        };
+        if scrolled.is_some() {
+            // Stacked by the column.
+            row.entry::<Laid>().and_modify(|mut laid| laid.at = None);
+            row.entry::<Node>()
+                .and_modify(|mut node| node.flex_shrink = 0.0);
+        }
+        if let Some(hint) = &shown.hint {
+            row.insert(crate::ui::Hint(hint.clone()));
+        }
+        drawn::draws(row.insert(marker.clone()), *control);
     }
     Some(frame)
 }
 
-/// One of a list's rows, `at` on the screen and drawn as `look`: its name,
-/// white, over a highlight while the pointer's on it:
+/// One of a list's rows, `at` on the screen in a list `wide` across and
+/// drawn as `look`: what's `shown`, over a highlight while the pointer's on
+/// it:
 /// [interface](../../../../../docs/spec/interface.toml#dropdown-list-look),
 /// [highlight](../../../../../docs/spec/interface.toml#dropdown-highlight).
 fn choice<'a>(
     commands: &'a mut Commands,
     frame: Entity,
-    (at, look): (Rect, Option<&Widget>),
-    name: &str,
+    (at, wide, look): (Rect, f32, Option<&Widget>),
+    shown: &Shown,
     kit: &mut Kit,
 ) -> EntityCommands<'a> {
-    let item = look.map_or(at, |l| l.bounds(at));
+    let whole = Rect {
+        right: at.left + wide,
+        ..at
+    };
+    let item = look.map_or(at, |l| l.bounds(whole));
     let origin = Vec2::new(at.left, at.top);
     let row = commands
         .spawn((
@@ -546,13 +587,14 @@ fn choice<'a>(
         ));
     }
     if let Some(part) = look.and_then(Widget::label_part) {
-        words_at(commands, row, part, item, origin, name, kit);
+        words_at(commands, row, part, item, origin, shown, kit);
     }
     commands.entity(row)
 }
 
-/// `name` in `part`'s font, placed in `item` as `part` says, its node
-/// placed from `origin`. White, whatever colour the layout asks for:
+/// What's `shown` in `part`'s font, placed in `item` as `part` says, its
+/// node placed from `origin`. White, or red as its ink has it, whatever
+/// colour the layout asks for:
 /// [interface](../../../../../docs/spec/interface.toml#dropdown-list-look).
 fn words_at(
     commands: &mut Commands,
@@ -560,10 +602,14 @@ fn words_at(
     part: &ViewElement,
     item: Rect,
     origin: Vec2,
-    name: &str,
+    shown: &Shown,
     kit: &mut Kit,
 ) {
     let font = kit.font(part);
+    let colour = match shown.ink {
+        Some(Ink::Warn) => (kit.game().invalid_colour()).unwrap_or([1.0, 0.0, 0.0]),
+        _ => [1.0; 3],
+    };
     let holder = commands
         .spawn((
             Laid::over(part.bounds.place(item), origin),
@@ -572,10 +618,42 @@ fn words_at(
             ChildOf(row),
         ))
         .id();
+    if let Some(icon) = &shown.icon {
+        glyph(commands, holder, icon.clone(), Color::WHITE, kit);
+    }
     commands.spawn((
-        kit.letters.text(&font, name, Color::WHITE),
+        kit.letters
+            .text(&font, &shown.words, Color::srgb_from_array(colour)),
         TextLayout::new(Justify::Left, LineBreak::NoWrap),
         ChildOf(holder),
+    ));
+}
+
+/// One of the font's own pictures in a line of `parent`'s, as big as the
+/// font has it and tinted `colour`.
+pub(crate) fn glyph(
+    commands: &mut Commands,
+    parent: Entity,
+    image: Handle<Image>,
+    colour: Color,
+    kit: &mut Kit,
+) {
+    let Some(size) = kit.pictures.images().get(&image).map(|i| i.size_f32()) else {
+        return;
+    };
+    commands.spawn((
+        Laid {
+            width: Some(size.x),
+            height: Some(size.y),
+            ..default()
+        },
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+        ImageNode::new(image).with_color(colour),
+        Pickable::IGNORE,
+        ChildOf(parent),
     ));
 }
 

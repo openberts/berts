@@ -3,6 +3,12 @@
 //! side.
 
 mod again;
+mod listed;
+mod modern;
+mod original;
+
+pub(crate) use modern::button;
+pub(crate) use original::has_background;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -11,9 +17,10 @@ use bevy::image::CompressedImageFormatSupport;
 use bevy::picking::events::PointerDragDrop;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use data::{Faction, Handicap, Id, Nation, RuleValues, Sai};
+use data::{Handicap, Id, Nation, RuleValues, Sai};
 use map::{Brief, Player, RandomMap};
 
+use crate::hud::Hud;
 use crate::lan::Staged;
 use crate::last_launch::{Launches, Start, hand_out, in_side_order};
 use crate::loading::Pending;
@@ -21,11 +28,12 @@ use crate::menu::{MenuPage, open};
 use crate::presets::Preset;
 use crate::saves::game_menu::UserFolder;
 use crate::ui::GLYPH_DIR;
-use crate::ui::{
-    Chosen, Dropdown, Font, Hint, Ink, Shown, SpawnButton, Surface, arrow, called, disabled,
-    dropdown, dropdown_opener, inert, label, list_item, padded, panel, slug, text,
-};
+use crate::ui::Shown;
 use crate::{Data, Screen, Seed, Side, confirm};
+
+/// What the sides on no team are listed under, with teams or without any.
+const NO_TEAM: &str = "No team";
+const FREE_FOR_ALL: &str = "Free For All";
 
 /// Who plays a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,6 +388,11 @@ impl Lobby {
         &self.map
     }
 
+    /// The side the person here plays, by player id; none while they watch.
+    pub(crate) fn person(&self) -> Option<u32> {
+        self.person
+    }
+
     /// The random map played, if it's one.
     pub(crate) fn random(&self) -> Option<&RandomMap> {
         self.random.as_ref()
@@ -523,7 +536,7 @@ impl Lobby {
                 let mut named = named(teams);
                 let alone: Vec<u32> = on(None);
                 if !alone.is_empty() {
-                    named.push(("No team".into(), alone));
+                    named.push((NO_TEAM.into(), alone));
                 }
                 named
             }
@@ -538,9 +551,9 @@ impl Lobby {
                 let alone = alone.concat();
                 if !alone.is_empty() {
                     let heading = if named.is_empty() {
-                        "Free For All"
+                        FREE_FOR_ALL
                     } else {
-                        "No team"
+                        NO_TEAM
                     };
                     named.push((heading.into(), alone));
                 }
@@ -732,7 +745,7 @@ enum Moved {
 
 /// A side's slot, by player id, which can be dragged or dropped on, and
 /// whether a person may move to it.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct SlotRow {
     id: u32,
     movable: bool,
@@ -741,7 +754,7 @@ struct SlotRow {
 /// A team's header, which a slot from another team can be dropped on:
 /// its sides, and the first of them a person may move to that nobody
 /// holds.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct TeamRow {
     members: Vec<u32>,
     free: Option<u32>,
@@ -783,35 +796,59 @@ enum Holder {
 #[derive(Component)]
 struct PresetChoice(Preset);
 
-/// Where the lobby shows the preset and lists the others to choose from.
-#[derive(Component)]
-struct Presets;
-
-/// Where the lobby lists the sides to play.
-#[derive(Component)]
-struct Slots;
-
-/// Where the lobby describes the map.
-#[derive(Component)]
-struct About;
+/// Where the lobby's described and drawn, ahead of whatever keeps what's
+/// drawn looking as it stands.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Draw;
 
 pub struct LobbyPlugin;
 
 impl Plugin for LobbyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Launches>()
+            .init_resource::<listed::Listed>()
             .add_systems(
                 OnEnter(Screen::Lobby),
-                (load_pictures, enter, spawn).chain(),
+                (load_pictures, enter, describe, original::enter).chain(),
             )
+            .init_resource::<original::Selected>()
+            .init_resource::<original::Clicked>()
             .add_systems(
                 Update,
-                (show_presets, show_slots, show_about, mark_chosen)
+                (
+                    original::close_list,
+                    // An interface may have hidden some of what's listed.
+                    listed::describe.run_if(
+                        |lobby: Option<Res<Lobby>>, hud: Res<Hud>, name: Res<crate::Nickname>| {
+                            let other = hud.is_changed() || name.is_changed();
+                            lobby.is_some_and(|l| l.is_changed() || other)
+                        },
+                    ),
+                    crate::drawn::redraw::<LobbyScreen>.run_if(resource_changed::<Hud>),
+                    (modern::draw, modern::teams, modern::slots, modern::about)
+                        .chain()
+                        .distributive_run_if(|hud: Res<Hud>| *hud == Hud::Modern),
+                    (
+                        crate::background::start.run_if(original::wants_background),
+                        original::draw,
+                        original::teams,
+                        original::rows,
+                        original::actions,
+                        original::about,
+                        original::info,
+                        original::log,
+                        original::people,
+                        (original::follow, original::bars),
+                    )
+                        .chain()
+                        .distributive_run_if(|hud: Res<Hud>| *hud == Hud::Original),
+                )
                     .chain()
+                    .in_set(Draw)
                     // Each its own: a launch can take the lobby away between
                     // them, as what one does is carried out before the next.
                     .distributive_run_if(in_state(Screen::Lobby))
-                    .distributive_run_if(resource_exists_and_changed::<Lobby>),
+                    .distributive_run_if(resource_exists::<Lobby>),
             );
     }
 }
@@ -964,142 +1001,95 @@ pub(crate) fn scenarios(data: &Data) -> Vec<String> {
     top.map(str::to_string).collect()
 }
 
-/// Lays out the lobby as the game does: the preset over the sides on the
-/// left, the map and the buttons on the right.
-fn spawn(
+/// What the lobby's put up on, with its controls. Either interface draws
+/// it ([`crate::drawn`]).
+#[derive(Component)]
+pub(crate) struct LobbyScreen;
+
+/// The lobby, until it's drawn.
+type Undrawn = (With<LobbyScreen>, Without<crate::drawn::Drawn>);
+
+/// One of the lobby's buttons that aren't for one of its sides.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Button {
+    Random,
+    Scenario,
+    Saved,
+    Score,
+    /// A game between machines' name and how full it is, pressed for its
+    /// settings though nothing shows it can be.
+    Bar,
+    Settings,
+    /// The options, on those for playing with others.
+    Options,
+    Launch,
+    Abort,
+    Ready,
+    Exit,
+}
+
+/// Describes the lobby, but for what changes with what's chosen in it.
+fn describe(
     mut commands: Commands,
     staged: Option<Res<Staged>>,
     words: Res<crate::random_map::Words>,
     (data, results): (Res<Data>, Option<Res<crate::score::Results>>),
 ) {
-    commands.spawn((Camera2d, DespawnOnExit(Screen::Lobby)));
-    let root = commands
-        .spawn((
-            DespawnOnExit(Screen::Lobby),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                padding: UiRect::all(px(16)),
-                column_gap: px(16),
-                ..default()
-            },
-        ))
-        .id();
-    let left = commands
-        .spawn((
-            ChildOf(root),
-            Node {
-                flex_grow: 1.0,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12),
-                ..default()
-            },
-        ))
-        .id();
-    commands.spawn((
-        Presets,
-        ChildOf(left),
-        Node {
-            width: px(240),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-        // Its list opens over the sides.
-        GlobalZIndex(crate::ui::layer::RAISED),
-    ));
-    commands.spawn((
-        Slots,
-        ChildOf(left),
-        panel(
-            Surface::Panel,
-            Node {
-                flex_grow: 1.0,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(12)),
-                row_gap: px(4),
-                ..default()
-            },
-        ),
-    ));
-    if staged.is_some() {
-        crate::staging::spawn_log(&mut commands, left);
-    }
-    let right = commands
-        .spawn((
-            ChildOf(root),
-            Node {
-                width: px(360),
-                flex_direction: FlexDirection::Column,
-                // Otherwise it grows to fit the list of maps instead of
-                // letting it scroll.
-                min_height: px(0),
-                row_gap: px(12),
-                ..default()
-            },
-        ))
-        .id();
-    commands.spawn((
-        About,
-        ChildOf(right),
-        panel(
-            Surface::Panel,
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(12)),
-                row_gap: px(4),
-                ..default()
-            },
-        ),
-    ));
+    let on_screen = DespawnOnExit(Screen::Lobby);
+    let drawer = crate::hud::original::laid::Drawer;
+    commands.spawn((Camera2d, drawer, on_screen.clone()));
+    let whole = Node {
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    };
+    let screen = commands.spawn((LobbyScreen, whole, on_screen)).id();
+    let control = |id: &str, words: &str, which: Button| {
+        let control = crate::components::Control::new(id, words);
+        (control, which, crate::components::ControlOf(screen))
+    };
     // Only the host of a game between machines chooses its map.
-    let hosting = staged.as_ref().is_none_or(|s| s.hosting());
-    if hosting {
-        commands.spawn_button(
-            right,
-            words.button(),
-            Font::Large,
-            "lobby.random",
-            crate::random_map::open,
-        );
-        commands.spawn_button(
-            right,
-            "Scenario Map",
-            Font::Large,
-            "lobby.scenario",
-            crate::scenario::open,
-        );
-        commands.spawn_button(right, "Saved Game", Font::Large, "lobby.saved", open_saved);
+    if staged.as_ref().is_none_or(|s| s.hosting()) {
+        commands
+            .spawn(control("lobby.random", &words.button(), Button::Random))
+            .observe(crate::random_map::open);
+        commands
+            .spawn(control("lobby.scenario", "Scenario Map", Button::Scenario))
+            .observe(crate::scenario::open);
+        commands
+            .spawn(control("lobby.saved", "Saved Game", Button::Saved))
+            .observe(open_saved);
     }
-    if staged.is_none() {
-        let score = data
-            .0
-            .strings()
-            .or("staging_ActionPanel_ScoreButton_Client_View_text", "Score");
-        if results.is_some() {
-            let on = crate::score::open_from_lobby;
-            commands.spawn_button(right, score, Font::Large, "lobby.score", on);
-        } else {
-            commands.spawn((
-                crate::ui::disabled(score, Font::Large),
-                crate::ui::called("lobby.score"),
-                ChildOf(right),
-            ));
-        }
-    }
+    commands
+        .spawn(control("lobby.options", "Options", Button::Options))
+        .observe(open_options);
+    crate::staging::describe_send(&mut commands, screen);
     if staged.is_some() {
-        commands.spawn((
-            ChildOf(right),
-            crate::staging::Controls,
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(12),
-                ..default()
-            },
-        ));
+        crate::staging::describe(&mut commands, screen);
         return;
     }
-    commands.spawn_button(right, "Launch", Font::Large, "lobby.launch", launch);
-    commands.spawn_button(right, "Exit", Font::Large, "lobby.exit", ask_exit);
+    let strings = data.0.strings();
+    let score = strings.or("staging_ActionPanel_ScoreButton_Client_View_text", "Score");
+    let mut score = commands.spawn(control("lobby.score", &score, Button::Score));
+    match results.is_some() {
+        true => _ = score.observe(crate::score::open_from_lobby),
+        false => _ = score.insert(bevy::ui::InteractionDisabled),
+    }
+    commands
+        .spawn(control("lobby.launch", "Launch", Button::Launch))
+        .observe(launch);
+    commands
+        .spawn(control("lobby.exit", "Exit", Button::Exit))
+        .observe(ask_exit);
+}
+
+/// Opens the options over the lobby, on those for playing with others
+/// ([multiplayer#lobby-side-buttons]).
+///
+/// [multiplayer#lobby-side-buttons]: ../../../docs/spec/multiplayer.toml
+fn open_options(_: On<Activate>, mut commands: Commands, options: Res<crate::options::Options>) {
+    let page = crate::options::network_page(&mut commands, &options);
+    commands.entity(page).insert(DespawnOnExit(Screen::Lobby));
 }
 
 /// Asks whether to leave the lobby, and goes back to the new game menu if so.
@@ -1547,845 +1537,14 @@ fn launch(
 }
 
 /// A side's gem in its colour, as the lobby marks it.
-pub(crate) fn side_mark(gem: &crate::ui::Gem, player: &Player) -> impl Bundle {
+pub(crate) fn side_mark(gem: &crate::ui::Gem, rgb: [f32; 3]) -> impl Bundle {
     let node = Node {
         width: px(crate::ui::GEM),
         height: px(crate::ui::GEM),
         align_self: AlignSelf::Center,
         ..default()
     };
-    crate::ui::side_mark(gem, player.rgb, node)
-}
-
-/// Shows the team setup, and while picking, those worked out for the map,
-/// with the one chosen among them.
-fn show_presets(
-    mut commands: Commands,
-    lobby: Res<Lobby>,
-    presets: Single<Entity, With<Presets>>,
-    (data, labels): (Res<Data>, Res<TeamLabels>),
-) {
-    let labels = &labels.0;
-    let presets = *presets;
-    commands.entity(presets).despawn_children();
-    let row = Node {
-        justify_content: JustifyContent::Start,
-        ..padded()
-    };
-    commands
-        .spawn((
-            ChildOf(presets),
-            dropdown_opener(row.clone()),
-            called("lobby.preset"),
-            Opener(Open::Presets),
-            children![
-                text(lobby.preset.label(labels), Font::Body),
-                arrow(lobby.open == Open::Presets),
-            ],
-        ))
-        .observe(open_list);
-    let picking = lobby.open == Open::Presets;
-    let Some(brief) = lobby.brief.as_ref().ok().filter(|_| picking) else {
-        return;
-    };
-    let list = commands.spawn((ChildOf(presets), dropdown())).id();
-    let most = data.0.team_setups_listed();
-    let mut offered = Preset::offered(&brief.players, brief.teams.len(), most);
-    if !offered.contains(&lobby.preset) {
-        offered.push(lobby.preset.clone());
-    }
-    for preset in offered {
-        let label = preset.label(labels);
-        commands
-            .spawn((
-                ChildOf(list),
-                list_item(row.clone()),
-                called(format!("lobby.preset.{}", slug(&label))),
-                PresetChoice(preset),
-                children![text(label, Font::Body)],
-            ))
-            .observe(choose_preset);
-    }
-}
-
-/// Lists the sides by team, each with who plays it, and a place to watch
-/// from.
-#[allow(clippy::too_many_arguments)]
-fn show_slots(
-    mut commands: Commands,
-    lobby: Res<Lobby>,
-    all: Res<Nations>,
-    flags: Res<Flags>,
-    handicaps: Res<Handicaps>,
-    sais: Res<Sais>,
-    gem: Res<crate::ui::Gem>,
-    slots: Single<Entity, With<Slots>>,
-    staged: Option<Res<Staged>>,
-    (look, words): (Res<crate::connection::Look>, Res<crate::staging::Words>),
-) {
-    let slots = *slots;
-    commands.entity(slots).despawn_children();
-    let hosting = staged.as_ref().is_some_and(|s| s.hosting());
-    let brief = match &lobby.brief {
-        Ok(b) => b,
-        Err(e) => {
-            commands.spawn((ChildOf(slots), text(e.clone(), Font::Body)));
-            // Without the map its sides can't be listed, but who's in the
-            // game can, and how much of the map is on its way.
-            for guest in staged.iter().flat_map(|s| &s.entry.staging().guests) {
-                let row = guest_row(&mut commands, slots, guest.name.clone());
-                crate::staging::marks(&mut commands, row, guest, hosting, &look, &words);
-            }
-            return;
-        }
-    };
-    let view = SlotsView {
-        slots,
-        lobby: &lobby,
-        nations: &all.0,
-        flags: &flags,
-        handicaps: &handicaps,
-        sais: &sais,
-        gem: &gem,
-        look: &look,
-        words: &words,
-        sides: brief.sides().collect(),
-        staging: staged.as_ref().map(|s| (s.entry.staging(), s.entry.me())),
-        hosting,
-    };
-    for (heading, members) in lobby.teams() {
-        team_header(&mut commands, &view, &heading, &members);
-        for &id in &members {
-            if let Some(i) = view.number(id) {
-                side_row(&mut commands, &view, i);
-            }
-        }
-    }
-    observers(&mut commands, &view);
-}
-
-/// What the rows of the slots list are drawn from.
-struct SlotsView<'a> {
-    slots: Entity,
-    lobby: &'a Lobby,
-    nations: &'a [Nation],
-    flags: &'a Flags,
-    handicaps: &'a Handicaps,
-    sais: &'a Sais,
-    gem: &'a crate::ui::Gem,
-    look: &'a crate::connection::Look,
-    words: &'a crate::staging::Words,
-    sides: Vec<&'a Player>,
-    /// The game being staged over the network, and the viewer's client in it.
-    staging: Option<(&'a host::Staging, u32)>,
-    hosting: bool,
-}
-
-impl SlotsView<'_> {
-    /// Where side `id` comes among the brief's sides.
-    fn number(&self, id: u32) -> Option<usize> {
-        self.sides.iter().position(|p| p.id == id)
-    }
-
-    /// Whether a person may move to side `id`.
-    fn movable(&self, id: u32) -> bool {
-        match self.staging {
-            Some((s, _)) => s.sides.contains(&id),
-            None => self.number(id).is_some_and(|i| self.sides[i].playable),
-        }
-    }
-}
-
-/// A line of the slots list, its contents in its middle.
-fn slot_line() -> Node {
-    Node {
-        column_gap: px(SLOT_GAP),
-        align_items: AlignItems::Center,
-        ..default()
-    }
-}
-
-/// A cell `width` wide in a line of the slots list.
-fn slot_cell(width: f32) -> Node {
-    Node {
-        width: px(width),
-        justify_content: JustifyContent::Start,
-        ..padded()
-    }
-}
-
-/// A team's `heading` over its `members`, with the button to join it.
-fn team_header(commands: &mut Commands, view: &SlotsView, heading: &str, members: &[u32]) {
-    let lobby = view.lobby;
-    let header = commands
-        .spawn((
-            ChildOf(view.slots),
-            slot_line(),
-            children![text(heading.to_string(), Font::Heading)],
-        ))
-        .id();
-    // Joining a team takes its first side nobody holds.
-    let joined = lobby.person.is_some_and(|p| members.contains(&p));
-    let free = members.iter().find(|&&p| lobby.empty(p) && view.movable(p));
-    commands
-        .entity(header)
-        .insert((
-            TeamRow {
-                members: members.to_vec(),
-                free: free.copied(),
-            },
-            called(format!("lobby.team.{}", slug(heading))),
-        ))
-        .observe(drop_slot);
-    match free.filter(|_| !joined) {
-        Some(&free) => {
-            commands
-                .spawn_button(
-                    header,
-                    "Join Team",
-                    Font::Body,
-                    format!("lobby.join.{}", slug(heading)),
-                    choose_side,
-                )
-                .insert((Hint("Switch to this team".into()), SideChoice(Some(free))));
-        }
-        None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
-    }
-}
-
-/// The row of the `i`th side: who plays it, what they play, and what the
-/// viewer may do with it.
-fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
-    let (lobby, staging) = (view.lobby, view.staging);
-    let player = view.sides[i];
-    let id = player.id;
-    let side = format!("lobby.side{}", i + 1);
-    let holder = staging.and_then(|(s, _)| s.guests.iter().find(|g| g.side == Some(id)));
-    let computer = holder.is_none() && lobby.computer(id);
-    let empty = lobby.empty(id);
-    let profile = lobby.profile(view.sais, id);
-    // Its controls all as tall as its tallest, whether they show words, a
-    // picture or nothing, and framed or not; what isn't one is in its
-    // middle.
-    let line = Node {
-        align_items: AlignItems::Stretch,
-        ..slot_line()
-    };
-    let row = commands
-        .spawn((
-            ChildOf(view.slots),
-            line,
-            children![side_mark(view.gem, player)],
-            SlotRow {
-                id,
-                movable: view.movable(id),
-            },
-            called(side.clone()),
-        ))
-        .observe(drop_slot)
-        .id();
-    // Anyone may put a computer player on an open side, and
-    // changes their own; others' are shown with whose machine
-    // they belong to.
-    let who = match (holder, lobby.theirs.get(&id)) {
-        (Some(guest), _) => Some(guest.name.clone()),
-        (None, _) if !computer && !empty => Some("Player".into()),
-        (None, Some(owner)) => {
-            let name = profile.map_or("Random", |s| s.name.as_str());
-            Some(format!("{name} ({owner})"))
-        }
-        (None, None) => None,
-    };
-    match who {
-        Some(who) => {
-            commands.spawn((
-                ChildOf(row),
-                inert(slot_cell(WHO_WIDTH)),
-                children![text(who, Font::Body)],
-            ));
-        }
-        None => computer_list(commands, row, lobby, (player, &side), view.sais),
-    }
-    // Nobody plays a side left open, so nothing is chosen for it:
-    // its other buttons line up with the rest.
-    if empty {
-        let gaps = 2.0 * SLOT_GAP;
-        let width = NATION_WIDTH + FACTION_WIDTH + HANDICAP_WIDTH + gaps;
-        let spacer = Node {
-            width: px(width),
-            ..default()
-        };
-        commands.spawn((ChildOf(row), spacer));
-    } else {
-        nation_and_faction(commands, view, row, (player, &side), profile);
-    }
-    if let Some(guest) = holder {
-        crate::staging::marks(commands, row, guest, view.hosting, view.look, view.words);
-        if staging.is_some_and(|(_, me)| guest.client == me) {
-            rename(commands, row, &format!("{side}.name"));
-        }
-        if let Some((staging, me)) = staging
-            && guest.client != me
-        {
-            whisper(commands, row, guest, &format!("{side}.whisper"));
-            offers(commands, row, staging, me, guest, &side);
-        }
-    } else if computer && lobby.saved.is_none() {
-        // A saved game's sides keep what they had.
-        let mine = (player, side.as_str(), lobby.mine(id));
-        handicap_list(commands, row, lobby, mine, view.handicaps);
-    }
-    // Whoever runs the host puts out other machines' computer
-    // players.
-    if view.hosting && lobby.theirs.contains_key(&id) {
-        commands.spawn_button(
-            row,
-            "Kick",
-            Font::Body,
-            format!("{side}.kick"),
-            move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                staged.choose(host::Choice::Open(id));
-            },
-        );
-    }
-    // The person stops playing to watch, where watching is allowed.
-    if lobby.person == Some(id) && staging.is_none_or(|(s, _)| s.observers) {
-        commands
-            .spawn_button(
-                row,
-                "Observer",
-                Font::Body,
-                format!("{side}.observer"),
-                choose_side,
-            )
-            .insert((Hint("Switch to observer".into()), SideChoice(None)));
-    }
-    // The person can move to a side no other person takes,
-    // trading places with their own computer player.
-    if (lobby.mine(id) || empty) && view.movable(id) {
-        let hint = match empty {
-            true => "Switch to this slot",
-            false => "Swap slots with AI player",
-        };
-        commands
-            .spawn_button(row, "Swap", Font::Body, format!("{side}.seat"), choose_side)
-            .insert((Hint(hint.into()), SideChoice(Some(id))));
-    }
-}
-
-/// The nation and faction `player` plays on slot `side`, in `row`.
-fn nation_and_faction(
-    commands: &mut Commands,
-    view: &SlotsView,
-    row: Entity,
-    (player, side): (&Player, &str),
-    profile: Option<&Sai>,
-) {
-    let (lobby, all) = (view.lobby, view.nations);
-    let id = player.id;
-    let nation = (player.nation.as_deref()).or(lobby.slots.nations.get(&id).map(Id::as_str));
-    // The game shows a side's nation by its flag alone, naming it
-    // only in the list to choose from.
-    let flag = Shown {
-        icon: view.flags.of(nation),
-        words: String::new(),
-        hint: Some(nation.map_or("Random".into(), |n| name_of(all, n))),
-        ink: None,
-    };
-    // Only the machine a computer player belongs to marks what its
-    // profile doesn't list.
-    let owned = profile.filter(|_| lobby.mine(id));
-    let listing = (id, side, owned);
-    // Only what's the viewer's to choose opens a list.
-    let ours = view.staging.is_none() || lobby.person == Some(id) || lobby.mine(id);
-    match (&player.nation, ours) {
-        (Some(_), _) | (None, false) => {
-            let fixed = commands
-                .spawn((ChildOf(row), inert(slot_cell(NATION_WIDTH))))
-                .id();
-            flag.spawn(commands, fixed);
-        }
-        (None, true) => nation_list(commands, row, lobby, listing, flag, all),
-    }
-    // A random nation's faction is random too.
-    let nation = nation.and_then(|n| all.iter().find(|a| a.id.as_str() == n));
-    let fixed = player.faction.as_deref().map(Id::from);
-    let fixed = fixed.or_else(|| {
-        let chosen = lobby.slots.factions.get(&id).cloned();
-        (!ours).then_some(chosen).flatten()
-    });
-    let fixed = match fixed {
-        Some(f) => Some(nation.and_then(|n| n.factions.iter().find(|g| g.id == f))),
-        None if !ours => Some(None),
-        None => None,
-    };
-    match (fixed, nation) {
-        (None, Some(nation)) => {
-            faction_list(commands, row, lobby, listing, &nation.factions);
-        }
-        (fixed, _) => {
-            let name = fixed
-                .flatten()
-                .map_or("Random".into(), |g| g.short_name.clone());
-            commands.spawn((
-                ChildOf(row),
-                inert(slot_cell(FACTION_WIDTH)),
-                children![label(name, Font::Body, Ink::Muted)],
-            ));
-        }
-    }
-}
-
-/// Those watching, under a header of their own whose Join Team takes the
-/// viewer off their side.
-fn observers(commands: &mut Commands, view: &SlotsView) {
-    let lobby = view.lobby;
-    let header = commands
-        .spawn((
-            ChildOf(view.slots),
-            Node {
-                margin: UiRect::top(px(8)),
-                ..slot_line()
-            },
-            children![text("Observers", Font::Heading)],
-        ))
-        .id();
-    match lobby.person {
-        Some(_) => {
-            commands
-                .spawn_button(
-                    header,
-                    "Join Team",
-                    Font::Body,
-                    "lobby.join.observers",
-                    choose_side,
-                )
-                .insert((Hint("Switch to this team".into()), SideChoice(None)));
-        }
-        None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
-    }
-    let row = |commands: &mut Commands, name| guest_row(commands, view.slots, name);
-    match view.staging {
-        Some((s, me)) => {
-            for guest in s.guests.iter().filter(|g| g.side.is_none()) {
-                let row = row(commands, guest.name.clone());
-                crate::staging::marks(commands, row, guest, view.hosting, view.look, view.words);
-                if guest.client == me {
-                    rename(commands, row, "lobby.observers.name");
-                } else {
-                    let id = format!("lobby.observers.{}.whisper", slug(&guest.name));
-                    whisper(commands, row, guest, &id);
-                }
-            }
-        }
-        // Played alone, the one person.
-        None if lobby.person.is_none() => _ = row(commands, "Player".into()),
-        None => {}
-    }
-}
-
-/// A row in `slots` for a person going by `name`, to mark.
-fn guest_row(commands: &mut Commands, slots: Entity, name: String) -> Entity {
-    commands
-        .spawn((
-            ChildOf(slots),
-            slot_line(),
-            children![(
-                inert(slot_cell(WHO_WIDTH)),
-                children![text(name, Font::Body)]
-            )],
-        ))
-        .id()
-}
-
-/// The button in the viewer's own `row` that asks what they'll go by.
-fn rename(commands: &mut Commands, row: Entity, id: &str) {
-    commands
-        .spawn_button(row, "Name", Font::Body, id, crate::naming::ask_change)
-        .insert(Hint("Change player name".into()));
-}
-
-/// The button in `row` that has the next line typed go to `guest` alone.
-fn whisper(commands: &mut Commands, row: Entity, guest: &host::Guest, id: &str) {
-    commands
-        .spawn_button(row, "Whisper", Font::Body, id, crate::staging::whisper_to)
-        .insert((
-            Hint("Whisper to player".into()),
-            crate::staging::WhisperTo(guest.client),
-        ));
-}
-
-/// The mark and buttons for offers to trade sides between the person at
-/// `me` and `guest`, on the slot `side` of `guest`'s `row`. Only someone
-/// on a side may offer.
-fn offers(
-    commands: &mut Commands,
-    row: Entity,
-    staging: &host::Staging,
-    me: u32,
-    guest: &host::Guest,
-    side: &str,
-) {
-    let them = guest.client;
-    if staging.offered(me, them) {
-        let pending = label("Swap Pending", Font::Body, Ink::Muted);
-        let middle = Node {
-            align_self: AlignSelf::Center,
-            ..default()
-        };
-        commands.spawn((
-            ChildOf(row),
-            pending,
-            middle,
-            Hint("Slot Swap Offer Pending".into()),
-        ));
-    }
-    if staging.guest(me).is_none_or(|g| g.side.is_none()) {
-        return;
-    }
-    let mut buttons = Vec::new();
-    if staging.offers.contains(&(them, me)) {
-        buttons.push((
-            "Accept",
-            "accept",
-            "Accept offer to swap slots",
-            host::Choice::Answer(them, true),
-        ));
-        buttons.push((
-            "Reject",
-            "reject",
-            "Reject offer to swap slots",
-            host::Choice::Answer(them, false),
-        ));
-    }
-    buttons.push(match staging.offers.contains(&(me, them)) {
-        true => (
-            "Cancel",
-            "cancel",
-            "Cancel offer to swap slots",
-            host::Choice::Offer(them, false),
-        ),
-        false => (
-            "Swap",
-            "offer",
-            "Offer to swap slots with player",
-            host::Choice::Offer(them, true),
-        ),
-    });
-    for (words, name, hint, choice) in buttons {
-        commands
-            .spawn_button(
-                row,
-                words,
-                Font::Body,
-                format!("{side}.{name}"),
-                move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(choice.clone());
-                },
-            )
-            .insert(Hint(hint.into()));
-    }
-}
-
-/// What a choice of a nation, a faction or a handicap is called after its
-/// list: its id in the data, or `random` for none.
-fn key(id: Option<&Id>) -> String {
-    id.map_or("random".into(), |id| slug(id.as_str()))
-}
-
-/// How wide a side's nation is shown: its flag and its list's arrow,
-/// padded.
-const NATION_WIDTH: f32 = 76.0;
-
-/// How wide who plays a side is shown.
-const WHO_WIDTH: f32 = 180.0;
-
-/// How wide a side's faction is shown.
-const FACTION_WIDTH: f32 = 160.0;
-
-/// How wide a side's handicap is shown: its icon, padded.
-const HANDICAP_WIDTH: f32 = 64.0;
-
-/// The room between what's shown of a side.
-const SLOT_GAP: f32 = 12.0;
-
-/// What a nation is called, by id.
-fn name_of(nations: &[Nation], id: &str) -> String {
-    let nation = nations.iter().find(|n| n.id.as_str() == id);
-    nation.map_or_else(|| id.to_string(), |n| n.name.clone())
-}
-
-/// A side's nation in `row`, `label` saying which, and the list to choose
-/// another from while it's open.
-fn nation_list(
-    commands: &mut Commands,
-    row: Entity,
-    lobby: &Lobby,
-    (player, side, profile): (u32, &str, Option<&Sai>),
-    label: Shown,
-    nations: &[Nation],
-) {
-    let listed = profile.map(|s| s.nations.as_slice());
-    let choices = nations.iter().map(|n| (Some(n.id.clone()), n.name.clone()));
-    let choices = std::iter::once((None, "Random".to_string())).chain(choices);
-    let all: Vec<Id> = nations.iter().map(|n| n.id.clone()).collect();
-    let choices = choices.map(|(n, name)| {
-        let shown = unlisted(listed, &all, n.as_ref(), name);
-        (key(n.as_ref()), NationChoice(player, n), shown)
-    });
-    let open = lobby.open == Open::Nations(player);
-    let list = Dropdown {
-        id: format!("{side}.nation"),
-        row,
-        width: px(NATION_WIDTH),
-        label,
-        open,
-    };
-    list.spawn(
-        commands,
-        Opener(Open::Nations(player)),
-        open_list,
-        choices,
-        choose_nation,
-    );
-}
-
-/// A nation or faction in its list, `name` in red where its side's
-/// computer player's profile `listed` others but not it, and "Random" (a
-/// `choice` of none) where it doesn't list every one of `all`; still to be
-/// chosen.
-fn unlisted(listed: Option<&[Id]>, all: &[Id], choice: Option<&Id>, name: String) -> Shown {
-    let has = |id: &Id| listed.is_none_or(|l| l.is_empty() || l.contains(id));
-    let red = match choice {
-        Some(id) => !has(id),
-        None => !all.iter().all(has),
-    };
-    Shown {
-        words: name,
-        ink: red.then_some(Ink::Warn),
-        ..default()
-    }
-}
-
-/// What a side left open reads as, saying so where the map requires it.
-fn open_label(player: &Player) -> String {
-    match player.required {
-        true => "Open (Required)".into(),
-        false => "Open".into(),
-    }
-}
-
-/// The profile of a side the computer plays in `row`, and the list to
-/// choose another from while it's open.
-fn computer_list(
-    commands: &mut Commands,
-    row: Entity,
-    lobby: &Lobby,
-    (player, side): (&Player, &str),
-    sais: &Sais,
-) {
-    let id = player.id;
-    let label = match lobby.profile(sais, id) {
-        _ if lobby.empty(id) => open_label(player),
-        Some(sai) => sai.name.clone(),
-        None => "Random".into(),
-    };
-    let offered = (sais.offered()).map(|s| {
-        let name = s.name.clone();
-        (key(Some(&s.id)), Holder::Computer(Some(s.id.clone())), name)
-    });
-    let open = ("open".to_string(), Holder::Open, "Open".to_string());
-    let random = (key(None), Holder::Computer(None), "Random".to_string());
-    let choices = [open, random].into_iter().chain(offered);
-    let choices = choices.map(|(key, holder, name)| (key, ComputerChoice(id, holder), name));
-    let list = Dropdown {
-        id: format!("{side}.computer"),
-        row,
-        width: px(WHO_WIDTH),
-        label: label.into(),
-        open: lobby.open == Open::Computers(id),
-    };
-    list.spawn(
-        commands,
-        Opener(Open::Computers(id)),
-        open_list,
-        choices,
-        choose_computer,
-    );
-}
-
-/// The handicap of a side the computer plays in `row`, and the list to
-/// choose another from while it's open.
-fn handicap_list(
-    commands: &mut Commands,
-    row: Entity,
-    lobby: &Lobby,
-    (player, side, mine): (&Player, &str, bool),
-    handicaps: &Handicaps,
-) {
-    let id = player.id;
-    let had = handicaps.of(lobby.slots.handicaps.get(&id), player.handicap.as_ref());
-    let Some(had) = had else {
-        return;
-    };
-    // Another machine's computer player's, shown but not chosen here.
-    if !mine {
-        let cell = Node {
-            width: px(HANDICAP_WIDTH),
-            justify_content: JustifyContent::Start,
-            ..padded()
-        };
-        let shown = commands.spawn((ChildOf(row), inert(cell))).id();
-        handicaps.shown(had).spawn(commands, shown);
-        return;
-    }
-    let choices = (handicaps.all.iter()).map(|h| {
-        let choice = HandicapChoice(id, h.id.clone());
-        (key(Some(&h.id)), choice, handicaps.shown(h))
-    });
-    let list = Dropdown {
-        id: format!("{side}.handicap"),
-        row,
-        width: px(HANDICAP_WIDTH),
-        label: handicaps.shown(had),
-        open: lobby.open == Open::Handicaps(id),
-    };
-    list.spawn(
-        commands,
-        Opener(Open::Handicaps(id)),
-        open_list,
-        choices,
-        choose_handicap,
-    );
-}
-
-/// A side's faction in `row`, and the list of its nation's `factions` the
-/// lobby offers to choose another from while it's open.
-fn faction_list(
-    commands: &mut Commands,
-    row: Entity,
-    lobby: &Lobby,
-    (player, side, profile): (u32, &str, Option<&Sai>),
-    factions: &[Faction],
-) {
-    let listed = profile.map(|s| s.factions.as_slice());
-    let chosen = lobby.slots.factions.get(&player);
-    let chosen = chosen.and_then(|id| factions.iter().find(|g| g.id == *id));
-    let label = chosen.map_or("Random".into(), |g| g.short_name.clone());
-    let mut offered: Vec<_> = factions.iter().filter(|g| g.public).collect();
-    offered.sort_by_cached_key(|g| g.short_name.to_lowercase());
-    let all: Vec<Id> = offered.iter().map(|g| g.id.clone()).collect();
-    let choices = offered
-        .into_iter()
-        .map(|g| (Some(g.id.clone()), g.short_name.clone()));
-    let choices = std::iter::once((None, "Random".to_string())).chain(choices);
-    let choices = choices.map(|(g, name)| {
-        let shown = unlisted(listed, &all, g.as_ref(), name);
-        (key(g.as_ref()), FactionChoice(player, g), shown)
-    });
-    let open = lobby.open == Open::Factions(player);
-    let list = Dropdown {
-        id: format!("{side}.general"),
-        row,
-        width: px(FACTION_WIDTH),
-        label: label.into(),
-        open,
-    };
-    list.spawn(
-        commands,
-        Opener(Open::Factions(player)),
-        open_list,
-        choices,
-        choose_faction,
-    );
-}
-
-/// Describes the chosen map: its name, size and sides, and the time of
-/// day it's played at.
-fn show_about(
-    mut commands: Commands,
-    lobby: Res<Lobby>,
-    gem: Res<crate::ui::Gem>,
-    about: Single<Entity, With<About>>,
-    rules: Option<Res<crate::scenario::WorldRules>>,
-    (setups, words): (
-        Option<Res<crate::random_map::Setups>>,
-        Res<crate::random_map::Words>,
-    ),
-) {
-    let about = *about;
-    commands.entity(about).despawn_children();
-    let Ok(brief) = &lobby.brief else {
-        commands.spawn((
-            ChildOf(about),
-            text(data::map_title(&lobby.map), Font::Large),
-        ));
-        return;
-    };
-    commands.spawn((ChildOf(about), text(brief.name.clone(), Font::Large)));
-    if let Some([w, h]) = brief.size {
-        commands.spawn((ChildOf(about), text(format!("{w}x{h}"), Font::Body)));
-    }
-    let recommended = (lobby.random.as_ref()).and_then(|r| setups?.recommended(r));
-    if let Some(sides) = recommended {
-        let said = words.recommended(sides);
-        commands.spawn((ChildOf(about), text(said, Font::Body)));
-    }
-    if brief.sides().next().is_none() {
-        commands.spawn((
-            ChildOf(about),
-            label("No sides to play", Font::Body, Ink::Muted),
-        ));
-    }
-    let sides = brief.sides().count();
-    if sides > 0 {
-        let marks = commands
-            .spawn((
-                ChildOf(about),
-                Node {
-                    column_gap: px(8),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![text(format!("{sides} sides"), Font::Body)],
-            ))
-            .id();
-        for player in brief.sides() {
-            commands.spawn((ChildOf(marks), side_mark(&gem, player)));
-        }
-    }
-    let shown = rules.map(|r| r.shown(&lobby.rules)).unwrap_or_default();
-    for (i, (rule, chosen)) in shown.into_iter().enumerate() {
-        let gap = if i == 0 { 8.0 } else { 0.0 };
-        commands.spawn((
-            ChildOf(about),
-            Node {
-                margin: UiRect::top(px(gap)),
-                ..default()
-            },
-            children![text(format!("{rule}: {chosen}"), Font::Body)],
-        ));
-    }
-}
-
-/// A button and what it chooses.
-type Choice<'a> = (
-    &'a mut Chosen,
-    Option<&'a SideChoice>,
-    Option<&'a PresetChoice>,
-    Option<&'a NationChoice>,
-);
-
-/// Those [`mark_chosen`] marks, leaving others' buttons to them.
-type Choosers = Or<(With<SideChoice>, With<PresetChoice>, With<NationChoice>)>;
-
-fn mark_chosen(lobby: Res<Lobby>, mut buttons: Query<Choice, Choosers>) {
-    for (mut chosen, side, preset, nation) in &mut buttons {
-        let now = side.is_some_and(|s| s.0 == lobby.person)
-            || preset.is_some_and(|p| p.0 == lobby.preset)
-            || nation.is_some_and(|NationChoice(p, n)| lobby.slots.nations.get(p) == n.as_ref());
-        chosen.set_if_neq(Chosen(now));
-    }
+    crate::ui::side_mark(gem, rgb, node)
 }
 
 #[cfg(test)]
@@ -2406,7 +1565,7 @@ mod tests {
             .init_resource::<TeamLabels>()
             .init_resource::<ButtonInput<KeyCode>>();
         app.world_mut()
-            .spawn(crate::ui::button("Exit", Font::Large))
+            .spawn(crate::ui::button("Exit", crate::ui::Font::Large))
             .observe(ask_exit);
         app.update();
         press(&mut app, "Exit");
@@ -2563,23 +1722,6 @@ mod tests {
     }
 
     #[test]
-    fn a_profiles_lists_mark_in_red_what_it_does_not_list() {
-        let (rus, usa) = (Id::from("nation_rus"), Id::from("nation_usa"));
-        let all = [rus.clone(), usa.clone()];
-        let red = |listed: Option<&[Id]>, choice: Option<&Id>| {
-            unlisted(listed, &all, choice, String::new()).ink == Some(Ink::Warn)
-        };
-        let russian = [rus.clone()];
-        assert!(!red(Some(&russian), Some(&rus)));
-        assert!(red(Some(&russian), Some(&usa)));
-        assert!(red(Some(&russian), None));
-        // Listing every one, none, or with no profile, nothing is.
-        assert!(!red(Some(&all), None));
-        assert!(!red(Some(&[]), Some(&usa)));
-        assert!(!red(None, None));
-    }
-
-    #[test]
     fn a_dropped_slot_moves_the_person_or_the_hosts_own_computer_player() {
         // The person on 12, this machine's computer player on 10, another
         // machine's on 11, and 13 open.
@@ -2631,7 +1773,7 @@ mod tests {
     }
 
     /// A lobby for a map called Field with [`players`], the person on 12.
-    fn field_lobby() -> Lobby {
+    pub(super) fn field_lobby() -> Lobby {
         Lobby {
             map: "field".into(),
             random: None,
@@ -2645,6 +1787,7 @@ mod tests {
                 rules: Default::default(),
                 local: None,
                 named: Vec::new(),
+                titles: Default::default(),
             }),
             preset: Preset::Custom,
             person: Some(12),

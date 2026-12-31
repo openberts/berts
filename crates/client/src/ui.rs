@@ -20,8 +20,7 @@ pub use buttons::{
 };
 use buttons::{click, highlight};
 pub use controls::{
-    CHECKBOX_PAD, Dropdown, Meter, Shown, arrow, checkbox, dropdown, dropdown_opener, list_item,
-    meter, rise, slider,
+    CHECKBOX_PAD, Dropdown, Meter, Shown, checkbox, list_item, meter, rise, slider,
 };
 use controls::{fill, place_thumbs, tick};
 use fonts::faces;

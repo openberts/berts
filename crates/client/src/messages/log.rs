@@ -241,6 +241,18 @@ pub struct Line {
     pub posted: f32,
 }
 
+impl Line {
+    /// Its words, as they were posted.
+    pub(crate) fn words(&self) -> Words {
+        Words {
+            text: self.text.clone(),
+            marks: self.marks.clone(),
+            inks: self.inks.clone(),
+            glyphs: self.glyphs.clone(),
+        }
+    }
+}
+
 /// Where a line names a side: the byte of its text the name starts at,
 /// and the side's colour, which the side's gem before the name is drawn
 /// in.
@@ -597,7 +609,7 @@ pub(crate) fn filled(text: &str, with: &[impl Into<Fill> + Clone]) -> String {
 /// the last also as `%.2f` and the like, though what fills it is written
 /// as its caller has it; reads `%%` as `%`, and takes `<color=r,g,b>` as
 /// the colour of what follows.
-pub(super) fn fill_all(text: &str, with: &[impl Into<Fill> + Clone]) -> Words {
+pub(crate) fn fill_all(text: &str, with: &[impl Into<Fill> + Clone]) -> Words {
     let mut out = Words::default();
     let mut with = with.iter().cloned().map(Into::into);
     let mut rest = text;

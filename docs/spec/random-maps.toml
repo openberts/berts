@@ -238,7 +238,8 @@ text = '''Doodad groups and then actor groups with `show_ui` get sliders too, la
 [[topic.rule]]
 id = "heroes-dropdown"
 tags = ["code", "data"]
-text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set; AA's setups hide it, so their hero count is 0.'''
+checked = ["aa", "k2"]
+text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set, starting on the [remembered or default](#settings-remembered) hero count (4 the first time in Kohan II's `K2RMC`, which runs from 0 to 9). Ok makes the number chosen the hero count. With the dropdown hidden, Ok makes it 0 whatever the minimum; AA's setups all hide it.'''
 
 [[topic.rule]]
 id = "world-rules-panel"

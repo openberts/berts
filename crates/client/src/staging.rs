@@ -4,28 +4,29 @@
 //! told, and launching when the host's countdown runs out.
 
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use std::path::Path;
 use std::sync::Arc;
 
 use host::{Choice, Holding, NotJoined, Refusal, Told};
 
+use crate::components::{Control, ControlOf};
+use crate::drawn;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::lan::{Hosting, Notice, Staged};
 use crate::loading::{HostedAt, Pending};
-use crate::lobby::Lobby;
-use crate::messages::filled;
+use crate::lobby::{Button, Lobby, LobbyScreen};
+use crate::messages::{self, ChatInks, Fill, fill_all, filled};
 use crate::saves::game_menu::UserFolder;
-use crate::ui::{
-    self, Chosen, Font, Ink, SpawnButton, Surface, called, label, panel, text, toggle,
-};
+use crate::ui::{self, Chosen, Font, Ink, Surface, called, label, panel, text, toggle};
 use crate::{Data, Screen, confirm};
 
-/// The most lines the log keeps.
-const KEPT: usize = 200;
+/// The most lines the log keeps, unless the data says.
+const KEPT: usize = 50;
 
 /// The most characters a line of chat takes, as the lobby's edit box.
-const SAID_LONGEST: usize = 512;
+pub(crate) const SAID_LONGEST: usize = 512;
 
 pub struct StagingPlugin;
 
@@ -34,15 +35,29 @@ impl Plugin for StagingPlugin {
         app.init_resource::<Log>()
             .init_resource::<Reported>()
             .init_resource::<Chatting>()
+            .init_resource::<Standing>()
+            .init_resource::<Others>()
             .add_systems(OnEnter(Screen::Lobby), open_log)
             .add_systems(
                 Update,
-                // Each checks for itself, since what runs between them, the
-                // driver's clicks among it, can leave the game.
-                (launch_hosted, follow, show_controls, show_log, show_people)
-                    .chain()
+                (
+                    (launch_hosted, follow, stand, offer_people)
+                        .chain()
+                        .before(crate::lobby::Draw),
+                    (show_controls, show_people)
+                        .chain()
+                        .after(crate::lobby::Draw),
+                )
+                    // Each checks for itself, since what runs between them, the
+                    // driver's clicks among it, can leave the game.
                     .distributive_run_if(in_state(Screen::Lobby))
                     .distributive_run_if(resource_exists::<Staged>),
+            )
+            .add_systems(
+                Update,
+                show_log
+                    .after(crate::lobby::Draw)
+                    .run_if(in_state(Screen::Lobby)),
             )
             // On any screen, as one taken back to from a match runs while
             // its host is still looking at the scoring screen.
@@ -172,11 +187,54 @@ impl Words {
 
 words_default!(Words);
 
-/// The lines the lobby has shown, oldest first.
-#[derive(Resource, Default)]
-struct Log(Vec<String>);
+/// A line of the lobby's log, and which kind of message it is.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LogLine {
+    pub kind: data::Id,
+    pub words: messages::Words,
+}
 
-/// Where the lobby's multiplayer controls go, and its log.
+impl LogLine {
+    fn new(kind: &str, words: impl Into<messages::Words>) -> LogLine {
+        LogLine {
+            kind: kind.into(),
+            words: words.into(),
+        }
+    }
+
+    /// Something that's happened in the lobby.
+    fn event(words: impl Into<messages::Words>) -> LogLine {
+        LogLine::new("GENERIC_EVENT", words)
+    }
+
+    fn warning(words: impl Into<messages::Words>) -> LogLine {
+        LogLine::new("GENERIC_WARNING", words)
+    }
+}
+
+/// The lines the lobby has shown, oldest first, how many it keeps, and
+/// what chat in it is coloured.
+#[derive(Resource, Default)]
+pub(crate) struct Log {
+    pub lines: Vec<LogLine>,
+    kept: usize,
+    inks: ChatInks,
+}
+
+impl Log {
+    fn add(&mut self, lines: impl IntoIterator<Item = LogLine>) {
+        self.lines.extend(lines);
+        self.trim();
+    }
+
+    /// Drops the oldest past those it keeps.
+    fn trim(&mut self) {
+        let past = self.lines.len().saturating_sub(self.kept);
+        self.lines.drain(..past);
+    }
+}
+
+/// Where our own interface draws the lobby's multiplayer controls.
 #[derive(Component)]
 pub(crate) struct Controls;
 /// Where the log's latest lines are listed, in the lobby and in the
@@ -198,7 +256,7 @@ pub(crate) struct Chatting {
 }
 
 #[derive(Component, Clone, Copy, Default, PartialEq, Debug)]
-enum Talk {
+pub(crate) enum Talk {
     #[default]
     All,
     Whisper,
@@ -217,10 +275,19 @@ impl Talk {
     }
 }
 
-/// A button in the list of people, picking the person at this client to
+/// A control in the list of people, picking the person at this client to
 /// whisper to or not.
 #[derive(Component)]
 struct Pick(u32);
+
+/// The control that says what's typed.
+#[derive(Component, Debug, PartialEq)]
+pub(crate) struct SendButton;
+
+/// The controls for the people listed to whisper to, with the names they're
+/// listed by.
+#[derive(Resource, Default)]
+pub(crate) struct Others(pub Vec<(Entity, String)>);
 
 /// The host of a match launched here, waiting for the game's own end to
 /// hear that it has been.
@@ -242,19 +309,64 @@ fn open_log(
     mut log: ResMut<Log>,
     mut reported: ResMut<Reported>,
     mut chatting: ResMut<Chatting>,
+    data: Option<Res<Data>>,
 ) {
     let left = moves.read().last().and_then(|m| m.exited);
     let from_match = matches!(left, Some(Screen::Loading | Screen::Score));
-    log.0 = match history.filter(|_| from_match) {
-        Some(history) => history.lines.iter().map(|l| l.text.clone()).collect(),
-        None => Vec::new(),
+    let vars = data.map(|d| d.0.interface_vars()).unwrap_or_default();
+    *log = Log {
+        lines: match history.filter(|_| from_match) {
+            Some(history) => (history.lines.iter())
+                .map(|l| LogLine::new(l.kind.as_str(), l.words()))
+                .collect(),
+            None => Vec::new(),
+        },
+        kept: vars.get("MessageLogMaximumLines").unwrap_or(KEPT),
+        inks: ChatInks::of(&vars),
     };
+    log.trim();
     reported.0 = None;
     *chatting = Chatting::default();
 }
 
-/// Lays out the log and the box to chat in, in `panel`.
-pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
+/// Describes on `screen` what a game between machines has besides what's
+/// chosen for its sides.
+pub(crate) fn describe(commands: &mut Commands, screen: Entity) {
+    let control = |id: &str, words: &str| (Control::new(id, words), ControlOf(screen));
+    (commands.spawn((control("lobby.settings.bar", ""), Button::Bar)))
+        .observe(crate::lan::open_settings);
+    (commands.spawn((control("lobby.settings", "Game Settings"), Button::Settings)))
+        .observe(crate::lan::open_settings);
+    (commands.spawn((control("lobby.abort", "Abort"), Button::Abort))).observe(
+        |_: On<Activate>, mut staged: ResMut<Staged>| staged.choose(Choice::Launch(false)),
+    );
+    (commands.spawn((control("lobby.launch", "Launch"), Button::Launch)))
+        .observe(|_: On<Activate>, mut staged: ResMut<Staged>| staged.choose(Choice::Launch(true)));
+    (commands.spawn((control("lobby.ready", "Ready"), Button::Ready))).observe(
+        |_: On<Activate>, mut staged: ResMut<Staged>, standing: Res<Standing>| {
+            staged.choose(Choice::Ready(!standing.ready));
+        },
+    );
+    (commands.spawn((control("lobby.exit", "Exit"), Button::Exit))).observe(ask_exit);
+    for to in Talk::ALL {
+        let id = format!("lobby.chat.{}", to.name().to_lowercase());
+        (commands.spawn((control(&id, to.name()), to))).observe(
+            move |_: On<Activate>, mut chatting: ResMut<Chatting>| {
+                chatting.to = to;
+            },
+        );
+    }
+}
+
+/// Describes on `screen` what says what's typed in the lobby.
+pub(crate) fn describe_send(commands: &mut Commands, screen: Entity) {
+    let control = (Control::new("lobby.send", "Send"), ControlOf(screen));
+    commands.spawn((control, SendButton)).observe(send_pressed);
+}
+
+/// Draws the log and the box to chat in, in `parent`, with who's there to
+/// chat with where the game's `between` machines.
+pub(crate) fn draw_log(commands: &mut Commands, parent: Entity, between: bool) {
     let log = commands
         .spawn((
             ChildOf(parent),
@@ -284,38 +396,9 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
     };
     let panel = log;
     let log = commands.spawn((ChildOf(panel), side(1.0))).id();
-    let people = commands.spawn((ChildOf(panel), side(0.0))).id();
-    let talk = commands
-        .spawn((
-            ChildOf(people),
-            Node {
-                column_gap: px(4),
-                ..default()
-            },
-        ))
-        .id();
-    for to in Talk::ALL {
-        commands
-            .spawn((
-                ChildOf(talk),
-                toggle(to.name(), Font::Body),
-                called(format!("lobby.chat.{}", to.name().to_lowercase())),
-                to,
-            ))
-            .observe(move |_: On<Activate>, mut chatting: ResMut<Chatting>| {
-                chatting.to = to;
-            });
+    if between {
+        draw_people(commands, panel, side(0.0));
     }
-    commands.spawn((
-        ChildOf(people),
-        People,
-        Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-    ));
     commands.spawn((
         ChildOf(log),
         LogLines,
@@ -344,19 +427,55 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
             called("lobby.chat"),
         ))
         .observe(send_entered);
-    commands.spawn_button(row, "Send", Font::Body, "lobby.send", send_pressed);
+    let mut send = commands.spawn((ChildOf(row), ui::button("Send", Font::Body)));
+    drawn::draws_the(&mut send, SendButton);
+}
+
+/// Draws who there is to chat with, and which of them what's typed goes
+/// to, in `panel`.
+fn draw_people(commands: &mut Commands, panel: Entity, side: Node) {
+    let people = commands.spawn((ChildOf(panel), side)).id();
+    let talk = commands
+        .spawn((
+            ChildOf(people),
+            Node {
+                column_gap: px(4),
+                ..default()
+            },
+        ))
+        .id();
+    for to in Talk::ALL {
+        let mut button = commands.spawn((ChildOf(talk), toggle(to.name(), Font::Body)));
+        drawn::draws_the(&mut button, to);
+    }
+    commands.spawn((
+        ChildOf(people),
+        People,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    ));
 }
 
 /// What saying something needs besides the box it's typed in.
 #[derive(bevy::ecs::system::SystemParam)]
-struct Saying<'w> {
-    staged: ResMut<'w, Staged>,
+pub(crate) struct Saying<'w> {
+    staged: Option<ResMut<'w, Staged>>,
+    lobby: Option<Res<'w, Lobby>>,
+    nickname: Res<'w, crate::Nickname>,
     chatting: Res<'w, Chatting>,
     log: ResMut<'w, Log>,
     words: Res<'w, Words>,
 }
 
-fn send_entered(entered: On<Entered>, mut boxes: Query<&mut Field, With<ChatBox>>, saying: Saying) {
+pub(crate) fn send_entered(
+    entered: On<Entered>,
+    mut boxes: Query<&mut Field, With<ChatBox>>,
+    saying: Saying,
+) {
     if let Ok(mut field) = boxes.get_mut(entered.entity) {
         say(&mut field, saying);
     }
@@ -369,24 +488,42 @@ fn send_pressed(_: On<Activate>, mut boxes: Query<&mut Field, With<ChatBox>>, sa
 }
 
 /// Sends what's typed to those [`Chatting`] has it for. A whisper is shown
-/// here as it's sent, or, with nobody to whisper to, not sent.
-fn say(field: &mut Field, mut saying: Saying) {
+/// here as it's sent, or, with nobody to whisper to, not sent. Alone, it's
+/// only logged, as chat to all ([multiplayer#lobby-chat-panel]).
+///
+/// [multiplayer#lobby-chat-panel]: ../../../docs/spec/multiplayer.toml
+pub(crate) fn say(field: &mut Field, mut saying: Saying) {
     let words = std::mem::take(&mut field.text);
     if words.trim().is_empty() {
         return;
     }
-    let staging = saying.staged.entry.staging();
-    let me = saying.staged.entry.me();
+    let Some(staged) = &mut saying.staged else {
+        let side = saying.lobby.and_then(|l| l.person());
+        let said = host::protocol::Said {
+            from: side,
+            name: saying.nickname.0.clone(),
+            words,
+            to: host::Hearers::All,
+        };
+        let line = said_line(&said, side.is_some(), &saying.words, &saying.log.inks);
+        saying.log.add([line]);
+        return;
+    };
+    let staging = staged.entry.staging();
+    let me = staged.entry.me();
     let (to, line) = match addressed(&saying.chatting, &staging.guests, me, &words, &saying.words) {
         Ok(addressed) => addressed,
         Err(unsent) => {
-            saying.log.0.push(unsent);
+            saying.log.add([LogLine::warning(unsent)]);
             return;
         }
     };
-    saying.log.0.extend(line);
+    let whispered = line.map(|line| LogLine::new("CHAT_PRIVATE", line));
+    if whispered.is_some() {
+        saying.log.add(whispered);
+    }
     // A host that's gone is found so as the lobby next hears from it.
-    let _ = saying.staged.entry.say_to(to, words);
+    let _ = staged.entry.say_to(to, words);
 }
 
 /// Who `words` typed by the person at `me` go to, as `chatting` has it,
@@ -446,49 +583,73 @@ fn hears(lobby: &Lobby, said: &host::protocol::Said, me: u32, side: Option<u32>)
     }
 }
 
-/// The list the people are in, which each visit to the lobby makes anew,
-/// the people listed, by name and client, and who what's typed goes to.
-type PeopleShown = (Entity, Vec<(String, u32)>, Chatting);
+/// The screen the people were last offered on, and who they were, by name
+/// and client.
+type PeopleOffered = (Entity, Vec<(String, u32)>);
 
-/// Lists the people in the game but the one here, by name, each to pick
-/// to whisper to, and marks who what's typed goes to.
-fn show_people(
+/// Keeps a control for each person in the game but the one here, by name, to
+/// pick to whisper to, and marks who what's typed goes to.
+#[allow(clippy::too_many_arguments)]
+fn offer_people(
     mut commands: Commands,
     staged: Res<Staged>,
     chatting: Res<Chatting>,
-    list: Single<Entity, With<People>>,
-    mut talks: Query<(&Talk, &mut Chosen)>,
-    mut shown: Local<Option<PeopleShown>>,
+    screen: Single<Entity, With<LobbyScreen>>,
+    mut talks: Query<(Entity, &Talk, Option<&mut Chosen>)>,
+    mut picks: Query<(Entity, &Pick, &mut Chosen), Without<Talk>>,
+    mut others: ResMut<Others>,
+    mut offered: Local<Option<PeopleOffered>>,
 ) {
+    for (control, to, chosen) in &mut talks {
+        let now = Chosen(*to == chatting.to);
+        match chosen {
+            Some(mut chosen) => _ = chosen.set_if_neq(now),
+            None => _ = commands.entity(control).insert(now),
+        }
+    }
     let me = staged.entry.me();
     let mut people: Vec<(String, u32)> = (staged.entry.staging().guests.iter())
         .filter(|g| g.client != me)
         .map(|g| (g.name.clone(), g.client))
         .collect();
     people.sort();
-    for (to, mut chosen) in &mut talks {
-        chosen.set_if_neq(Chosen(*to == chatting.to));
-    }
-    let list = *list;
-    let now = Some((list, people, chatting.clone()));
-    if *shown == now {
+    // Each visit to the lobby describes it anew.
+    let now = Some((*screen, people));
+    if *offered == now {
+        for (_, Pick(client), mut chosen) in &mut picks {
+            chosen.set_if_neq(Chosen(chatting.picked.contains(client)));
+        }
         return;
     }
-    *shown = now;
-    commands.entity(list).despawn_children();
-    let Some((_, people, _)) = shown.as_ref() else {
-        return;
-    };
-    for (name, client) in people {
-        commands
-            .spawn((
-                ChildOf(list),
-                toggle(name.clone(), Font::Body),
-                called(format!("lobby.chat.person.{}", ui::slug(name))),
-                Pick(*client),
-            ))
-            .insert(Chosen(chatting.picked.contains(client)))
-            .observe(pick);
+    *offered = now;
+    for (control, ..) in &picks {
+        commands.entity(control).despawn();
+    }
+    others.0.clear();
+    for (name, client) in offered.iter().flat_map(|(_, people)| people) {
+        let id = format!("lobby.chat.person.{}", ui::slug(name));
+        let mut control = commands.spawn((
+            Control::new(id, name),
+            ControlOf(*screen),
+            Pick(*client),
+            Chosen(chatting.picked.contains(client)),
+        ));
+        control.observe(pick);
+        others.0.push((control.id(), name.clone()));
+    }
+}
+
+/// Lists the people there are to whisper to.
+fn show_people(mut commands: Commands, others: Res<Others>, lists: Query<(Entity, Ref<People>)>) {
+    for (list, added) in &lists {
+        if !others.is_changed() && !added.is_added() {
+            continue;
+        }
+        commands.entity(list).despawn_children();
+        for (control, name) in &others.0 {
+            let mut button = commands.spawn((ChildOf(list), toggle(name.clone(), Font::Body)));
+            drawn::draws(&mut button, *control);
+        }
     }
 }
 
@@ -718,13 +879,15 @@ fn ask_overwrite(commands: &mut Commands, words: &Words, map: String, sum: Optio
 }
 
 /// Logs what the host has told, what's been said for this person to hear
-/// and who has gone, keeping the newest [`KEPT`] lines.
-fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
+/// and who has gone.
+fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut ResMut<Log>, words: &Words) {
     let host = staged.hosting();
+    let mut lines = Vec::new();
     for client in staged.entry.take_succeeded() {
         let guest = staged.entry.staging().guest(client);
         let name = guest.map(|g| g.name.clone()).unwrap_or_default();
-        log.0.push(filled(&words.new_host, &[&name]));
+        let line = filled(&words.new_host, &[&name]);
+        lines.push(LogLine::event(line));
     }
     // That the game's no longer public follows the old host quitting.
     let (warned, told): (Vec<_>, Vec<_>) =
@@ -732,14 +895,16 @@ fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
     let me = staged.entry.me();
     for told in told {
         match told {
-            Told::AskedReady => log.0.extend(asked_lines(staged.entry.staging(), me, words)),
-            told => log.0.push(told_line(told, host, words)),
+            Told::AskedReady => lines.extend(asked_lines(staged.entry.staging(), me, words)),
+            told => lines.push(told_line(told, host, words)),
         }
     }
     let side = staged.entry.staging().guest(me).and_then(|g| g.side);
     for said in staged.entry.take_said() {
         if hears(lobby, &said, me, side) {
-            log.0.push(said_line(&said, words));
+            let ours = said.from.is_some() && lobby.hears_team(said.from, side);
+            let line = said_line(&said, ours, words, &log.inks);
+            lines.push(line);
         }
     }
     for gone in staged.entry.take_left() {
@@ -747,18 +912,26 @@ fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
             true => &words.kicked,
             false => &words.quit,
         };
-        log.0.push(filled(format, &[&gone.name]));
+        lines.push(LogLine::event(filled(format, &[&gone.name])));
     }
     for told in warned {
-        log.0.push(told_line(told, host, words));
+        lines.push(told_line(told, host, words));
     }
-    let kept = log.0.len().saturating_sub(KEPT);
-    log.0.drain(..kept);
+    // Left alone otherwise, as what's drawn of it follows its changes.
+    if !lines.is_empty() {
+        log.add(lines);
+    }
 }
 
 /// The line shown for what the host told, to whoever runs it or not.
-fn told_line(told: Told, host: bool, words: &Words) -> String {
-    match told {
+fn told_line(told: Told, host: bool, words: &Words) -> LogLine {
+    let kind = match told {
+        Told::Joined(_) => "PLAYER_JOINLEAVE",
+        Told::NotPublic => "GENERIC_WARNING",
+        Told::Refused { .. } => "GENERIC_ERROR",
+        _ => "GENERIC_EVENT",
+    };
+    let line = match told {
         Told::Joined(name) => filled(&words.joined, &[&name]),
         Told::Renamed(was, now) => filled(&words.renamed, &[&was, &now]),
         Told::AskedReady if host => words.asked_host.clone(),
@@ -777,43 +950,52 @@ fn told_line(told: Told, host: bool, words: &Words) -> String {
             Choice::Observers(_) => words.observers_refused.clone(),
             _ => words.refused.clone(),
         },
-    }
+    };
+    LogLine::new(kind, line)
 }
 
 /// The lines shown as the host asks everyone to become ready, to the
 /// person at `me`: whoever runs the host is told who lacks the map, and
 /// the rest, watching or not, whether they're waiting for it or can't
 /// have it.
-fn asked_lines(staging: &host::Staging, me: u32, words: &Words) -> Vec<String> {
+fn asked_lines(staging: &host::Staging, me: u32, words: &Words) -> Vec<LogLine> {
     let Some(mine) = staging.guest(me) else {
         return Vec::new();
     };
     if mine.host {
         let title = data::map_title(&staging.map);
         let lacking = (staging.guests.iter()).filter(|g| !g.holds);
-        let lacking = lacking.map(|g| filled(&words.not_sent, &[&g.name, title]));
-        return std::iter::once(words.asked_host.clone())
+        let lacking = lacking.map(|g| LogLine::warning(filled(&words.not_sent, &[&g.name, title])));
+        return std::iter::once(LogLine::event(words.asked_host.clone()))
             .chain(lacking)
             .collect();
     }
-    let line = if mine.holds {
-        &words.asked
+    vec![if mine.holds {
+        LogLine::event(words.asked.clone())
     } else if mine.receiving.is_some() {
-        &words.asked_waiting
+        LogLine::warning(words.asked_waiting.clone())
     } else {
-        &words.asked_cannot
-    };
-    vec![line.clone()]
+        LogLine::warning(words.asked_cannot.clone())
+    }]
 }
 
-/// The line shown for what someone said, as who it was for has it shown.
-fn said_line(said: &host::protocol::Said, words: &Words) -> String {
-    let format = match said.to {
-        host::Hearers::All => &words.said,
-        host::Hearers::Team => &words.team_said,
-        host::Hearers::People(_) => &words.whispered,
+/// The line shown for what someone said, on the viewer's own team or not
+/// (`ours`), as who it was for has it shown and coloured as in a match
+/// ([messages#chat-lines]).
+///
+/// [messages#chat-lines]: ../../../docs/spec/messages.toml
+fn said_line(said: &host::protocol::Said, ours: bool, words: &Words, inks: &ChatInks) -> LogLine {
+    let (format, ink, kind) = match said.to {
+        host::Hearers::All => (&words.said, inks.all, "CHAT_PUBLIC"),
+        host::Hearers::Team => (&words.team_said, inks.team, "CHAT_PUBLIC"),
+        host::Hearers::People(_) => (&words.whispered, inks.whisper, "CHAT_PRIVATE"),
     };
-    filled(format, &[&said.name, &said.words])
+    let with = [
+        Fill::inked(said.name.clone(), inks.name),
+        Fill::inked(said.words.clone(), ink),
+    ];
+    let kind = if ours { "GENERIC_EVENT" } else { kind };
+    LogLine::new(kind, fill_all(format, &with))
 }
 
 /// Leaves the game for the LAN screen, saying `words` there.
@@ -903,144 +1085,149 @@ fn launch_hosted(
     commands.insert_resource(Launched(Box::new(host)));
 }
 
-/// What the controls were drawn for, to draw them again only once it
-/// changes.
-#[derive(PartialEq)]
-struct ControlsShown {
-    name: String,
-    people: usize,
-    most: usize,
-    locked: bool,
-    countdown: Option<u32>,
+/// How the game being staged stands, for what's drawn of it.
+#[derive(Resource, Default, Clone, PartialEq)]
+pub(crate) struct Standing {
+    pub name: String,
+    pub people: usize,
+    pub most: usize,
+    pub locked: bool,
+    counting: bool,
     ready: bool,
     host: bool,
     watching: bool,
 }
 
-/// Fills the lobby's right-hand controls: the game's name and how full it
-/// is, Launch or Abort for its host and Ready for the rest, and Exit.
-fn show_controls(
+/// Keeps the lobby's controls as the game being staged stands: Launch or
+/// Abort for its host and Ready for the rest.
+fn stand(
     mut commands: Commands,
-    // Gone once the game has launched.
-    staged: Option<Res<Staged>>,
-    words: Res<Words>,
-    controls: Single<Entity, With<Controls>>,
-    mut shown: Local<Option<ControlsShown>>,
+    staged: Res<Staged>,
+    mut standing: ResMut<Standing>,
+    mut buttons: Query<(Entity, &Button, &mut Control, Has<InteractionDisabled>)>,
+    added: Query<(), Added<Button>>,
 ) {
-    let Some(staged) = staged else {
-        return;
-    };
     let staging = staged.entry.staging();
     let me = staging.guest(staged.entry.me());
-    let host = me.is_some_and(|g| g.host);
-    let ready = me.is_some_and(|g| g.ready);
-    let watching = me.is_none_or(|g| g.side.is_none());
-    let now = ControlsShown {
+    let now = Standing {
         name: staging.name.clone(),
         people: staging.guests.len(),
         most: staging.most,
         locked: staging.locked,
-        countdown: staging.countdown,
-        ready,
-        host,
-        watching,
+        counting: staging.countdown.is_some(),
+        ready: me.is_some_and(|g| g.ready),
+        host: me.is_some_and(|g| g.host),
+        watching: me.is_none_or(|g| g.side.is_none()),
     };
-    if shown.as_ref() == Some(&now) && !staged.is_added() {
+    if !standing.set_if_neq(now) && added.is_empty() {
         return;
     }
-    *shown = Some(now);
-    let controls = *controls;
-    commands.entity(controls).despawn_children();
-    let lock = match staging.locked {
+    for (entity, button, mut control, disabled) in &mut buttons {
+        let (there, usable) = match button {
+            Button::Settings => (true, standing.host),
+            Button::Launch => (standing.host && !standing.counting, true),
+            Button::Abort => (standing.host && standing.counting, true),
+            Button::Ready => (!standing.host, !standing.watching),
+            _ => (true, true),
+        };
+        if *button == Button::Bar && control.words != standing.name {
+            control.words.clone_from(&standing.name);
+        }
+        let mut button_now = commands.entity(entity);
+        button_now.insert(ui::visible(there));
+        if *button == Button::Ready {
+            button_now.insert(Chosen(standing.ready));
+        }
+        crate::components::disable(&mut button_now, disabled, !usable);
+    }
+}
+
+/// Fills our own lobby's right-hand controls: the game's name and how full
+/// it is, then its buttons.
+fn show_controls(
+    mut commands: Commands,
+    standing: Res<Standing>,
+    words: Res<Words>,
+    places: Query<(Entity, Ref<Controls>)>,
+    buttons: Query<(
+        Entity,
+        &Button,
+        &Control,
+        &Visibility,
+        Has<InteractionDisabled>,
+    )>,
+) {
+    for (place, added) in &places {
+        if !standing.is_changed() && !added.is_added() {
+            continue;
+        }
+        commands.entity(place).despawn_children();
+        for which in [
+            Button::Bar,
+            Button::Settings,
+            Button::Launch,
+            Button::Abort,
+            Button::Ready,
+            Button::Exit,
+        ] {
+            let mut found = buttons.iter().filter(|(_, b, ..)| **b == which);
+            let Some((entity, _, control, there, disabled)) = found.next() else {
+                continue;
+            };
+            if *there == Visibility::Hidden {
+                continue;
+            }
+            match which {
+                Button::Bar => show_bar(&mut commands, place, entity, &standing, &words),
+                Button::Ready if !disabled => {
+                    let ready = (ChildOf(place), toggle(&control.words, Font::Large));
+                    let mut ready = commands.spawn(ready);
+                    ready.insert(Chosen(standing.ready));
+                    drawn::draws(&mut ready, entity);
+                }
+                _ => {
+                    let part = (entity, control.words.as_str(), disabled);
+                    crate::lobby::button(&mut commands, place, part, Font::Large);
+                }
+            }
+        }
+    }
+}
+
+impl Standing {
+    /// How full the game is, as `words` says it.
+    pub(crate) fn players(&self, words: &Words) -> String {
+        let full = [self.people.to_string(), self.most.to_string()];
+        filled(&words.players, &[&full[0], &full[1]])
+    }
+}
+
+/// Draws the game's name and how full it is, `control` opening its settings
+/// as they're pressed.
+fn show_bar(
+    commands: &mut Commands,
+    place: Entity,
+    control: Entity,
+    standing: &Standing,
+    words: &Words,
+) {
+    let lock = match standing.locked {
         true => " (password)",
         false => "",
     };
-    // Clicking the game's name and how full it is opens its settings, though
-    // nothing shows it can be.
-    let bar = commands
-        .spawn((
-            ChildOf(controls),
-            bevy::ui_widgets::Button,
-            called("lobby.settings.bar"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .observe(crate::lan::open_settings)
-        .id();
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        ..default()
+    };
+    let mut bar = commands.spawn((ChildOf(place), bevy::ui_widgets::Button, node));
+    drawn::draws(&mut bar, control);
+    let bar = bar.id();
     commands.spawn((
         ChildOf(bar),
-        text(format!("{}{lock}", staging.name), Font::Large),
+        text(format!("{}{lock}", standing.name), Font::Large),
     ));
-    let players = filled(
-        &words.players,
-        &[&staging.guests.len().to_string(), &staging.most.to_string()],
-    );
+    let players = standing.players(words);
     commands.spawn((ChildOf(bar), label(players, Font::Body, Ink::Muted)));
-    match host {
-        true => {
-            _ = commands.spawn_button(
-                controls,
-                "Game Settings",
-                Font::Large,
-                "lobby.settings",
-                crate::lan::open_settings,
-            )
-        }
-        false => {
-            _ = commands.spawn((
-                ChildOf(controls),
-                ui::disabled("Game Settings", Font::Large),
-            ))
-        }
-    }
-    match host {
-        true if staging.countdown.is_some() => {
-            commands.spawn_button(
-                controls,
-                "Abort",
-                Font::Large,
-                "lobby.abort",
-                |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Launch(false));
-                },
-            );
-        }
-        true => {
-            commands.spawn_button(
-                controls,
-                "Launch",
-                Font::Large,
-                "lobby.launch",
-                |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Launch(true));
-                },
-            );
-        }
-        false if watching => {
-            commands.spawn((ChildOf(controls), ui::disabled("Ready", Font::Large)));
-            return_exit(&mut commands, controls);
-            return;
-        }
-        false => {
-            commands
-                .spawn((
-                    ChildOf(controls),
-                    ui::toggle("Ready", Font::Large),
-                    called("lobby.ready"),
-                ))
-                .insert(ui::Chosen(ready))
-                .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Ready(!ready));
-                });
-        }
-    }
-    return_exit(&mut commands, controls);
-}
-
-fn return_exit(commands: &mut Commands, controls: Entity) {
-    commands.spawn_button(controls, "Exit", Font::Large, "lobby.exit", ask_exit);
 }
 
 fn ask_exit(
@@ -1079,21 +1266,29 @@ fn show_log(mut commands: Commands, log: Res<Log>, lists: Query<(Entity, Ref<Log
             continue;
         }
         commands.entity(lines).despawn_children();
-        let shown = log.0.len().saturating_sub(10);
-        for line in &log.0[shown..] {
-            commands.spawn((ChildOf(lines), label(line.clone(), Font::Body, Ink::Body)));
+        let shown = log.lines.len().saturating_sub(10);
+        for line in &log.lines[shown..] {
+            commands.spawn((
+                ChildOf(lines),
+                label(line.words.text.clone(), Font::Body, Ink::Body),
+            ));
         }
     }
 }
 
+impl Words {
+    /// How much of the map being sent someone has, of a hundred.
+    pub(crate) fn receiving(&self, percent: u8) -> String {
+        filled(&self.receiving, &[&percent.to_string()])
+    }
+}
+
 /// Marks a person's slot in `row`: the host's mark on whoever runs the
-/// host, a ready mark on the others with a side, how fast their link is,
-/// and Kick for the host on anyone else's.
+/// host, a ready mark on the others with a side, and how fast their link is.
 pub(crate) fn marks(
     commands: &mut Commands,
     row: Entity,
     guest: &host::Guest,
-    hosting: bool,
     look: &crate::connection::Look,
     words: &Words,
 ) {
@@ -1103,7 +1298,7 @@ pub(crate) fn marks(
     };
     // The share of the map sent so far stands in for the ready mark.
     if let Some(percent) = guest.receiving.filter(|_| !guest.host) {
-        let shown = filled(&words.receiving, &[&percent.to_string()]);
+        let shown = words.receiving(percent);
         let hint = ui::Hint(words.receiving_hint.clone());
         commands.spawn((
             ChildOf(row),
@@ -1131,18 +1326,6 @@ pub(crate) fn marks(
             ui::Hint(format!("Ping: {ping}")),
         ));
     }
-    if hosting && !guest.host {
-        let client = guest.client;
-        commands.spawn_button(
-            row,
-            "Kick",
-            Font::Body,
-            format!("lobby.kick.{}", ui::slug(&guest.name)),
-            move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                staged.choose(Choice::Kick(client));
-            },
-        );
-    }
 }
 
 #[cfg(test)]
@@ -1162,6 +1345,10 @@ mod tests {
         }
     }
 
+    fn texts(lines: &[LogLine]) -> Vec<String> {
+        lines.iter().map(|l| l.words.text.clone()).collect()
+    }
+
     #[test]
     fn the_lobby_log_carries_on_from_a_match_and_starts_empty_otherwise() {
         let mut app = App::new();
@@ -1170,6 +1357,8 @@ mod tests {
             .init_resource::<Log>()
             .init_resource::<Reported>()
             .init_resource::<Chatting>()
+            .init_resource::<Standing>()
+            .init_resource::<Others>()
             .add_systems(OnEnter(Screen::Lobby), open_log);
         let mut history = crate::messages::testing::log();
         history.post("GENERIC_ERROR", "Ann: gg".to_string(), None, 0.0);
@@ -1178,14 +1367,14 @@ mod tests {
         let go = |app: &mut App, to| {
             app.world_mut().resource_mut::<NextState<Screen>>().set(to);
             app.update();
-            app.world().resource::<Log>().0.clone()
+            texts(&app.world().resource::<Log>().lines)
         };
         // Hosting or joining starts it empty, whatever a last match left.
         assert!(go(&mut app, Screen::Lobby).is_empty());
         app.world_mut()
             .resource_mut::<Log>()
-            .0
-            .push("Cy has joined the game".into());
+            .lines
+            .push(LogLine::event("Cy has joined the game".to_string()));
         go(&mut app, Screen::Loading);
         go(&mut app, Screen::Match);
         go(&mut app, Screen::Score);
@@ -1229,14 +1418,14 @@ mod tests {
     fn what_the_host_tells_reads_as_its_line() {
         let words = Words::default();
         let joined = told_line(Told::Joined("Ann".into()), false, &words);
-        assert_eq!(joined, "Ann has joined the game");
+        assert_eq!(joined.words.text, "Ann has joined the game");
         // Whoever runs the host is told it asked, the rest that it was asked.
         assert_eq!(
-            told_line(Told::AskedReady, true, &words),
+            told_line(Told::AskedReady, true, &words).words.text,
             "Requesting that all players become ready."
         );
         assert_eq!(
-            told_line(Told::AskedReady, false, &words),
+            told_line(Told::AskedReady, false, &words).words.text,
             "Host has requested that all players become ready."
         );
         // Counting down outweighs what was refused.
@@ -1245,11 +1434,11 @@ mod tests {
             counting,
         };
         assert_eq!(
-            told_line(refused(true), false, &words),
+            told_line(refused(true), false, &words).words.text,
             "Cannot issue command while launch is counting down"
         );
         assert_eq!(
-            told_line(refused(false), false, &words),
+            told_line(refused(false), false, &words).words.text,
             "Set Player Ready Failed"
         );
     }
@@ -1283,7 +1472,7 @@ mod tests {
         let watches = guest(5, "Ed");
         staging.guests = vec![host, has, waits, cannot, watches];
         assert_eq!(
-            asked_lines(&staging, 1, &words),
+            texts(&asked_lines(&staging, 1, &words)),
             [
                 "Requesting that all players become ready.",
                 "Cy does not have (2v2)Berlin. File cannot be transferred.",
@@ -1291,7 +1480,7 @@ mod tests {
                 "Ed does not have (2v2)Berlin. File cannot be transferred.",
             ]
         );
-        let asked = |me| asked_lines(&staging, me, &words).concat();
+        let asked = |me| texts(&asked_lines(&staging, me, &words)).concat();
         assert_eq!(asked(2), words.asked);
         assert!(asked(3).ends_with("You must wait until the file transfer is complete."));
         assert!(asked(4).ends_with("You do not have the file and cannot select ready."));
@@ -1341,6 +1530,13 @@ mod tests {
             words: "hi".into(),
             to: host::Hearers::People(vec![2]),
         };
-        assert_eq!(said_line(&said, &words), "Ann: hi");
+        let inks = ChatInks::default();
+        let line = said_line(&said, false, &words, &inks);
+        assert_eq!(line.words.text, "Ann: hi");
+        assert_eq!(line.kind, data::Id::from("CHAT_PRIVATE"));
+        // Coloured by who it was for, and an ally's another kind.
+        assert!(line.words.inks.iter().any(|i| i.rgb == Some(inks.whisper)));
+        let ours = said_line(&said, true, &words, &inks);
+        assert_eq!(ours.kind, data::Id::from("GENERIC_EVENT"));
     }
 }

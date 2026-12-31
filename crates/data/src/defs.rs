@@ -2401,6 +2401,12 @@ pub struct AVars {
     pub ui_floaters_display_end_cap: Option<bool>,
     /// Whether the campaign screen's globe turns.
     pub ui_choose_campaign_use_bink: Option<bool>,
+    /// Whether the lobby shows a side's nation by its flag rather than its
+    /// name, and whether a row's buttons go on it rather than under the
+    /// list.
+    pub ui_staging_use_nation_flag_decal: Option<bool>,
+    pub ui_staging_action_buttons_dynamic_location: Option<bool>,
+    pub ui_staging_use_team_format_label: Option<bool>,
     /// How many favourite designs a player keeps for each kind of
     /// settlement, and the rows they're shown in.
     pub favorites_max: Option<usize>,
@@ -2582,6 +2588,9 @@ pub struct WorldRule {
     pub slider_min: Option<String>,
     pub slider_max: Option<String>,
     pub step_size: Option<f32>,
+    /// What one that's on or off is called while it is.
+    pub true_name: Option<String>,
+    pub false_name: Option<String>,
     /// Whether the lobby never offers to change it.
     pub never_editable: Option<bool>,
 }

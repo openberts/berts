@@ -30,8 +30,17 @@ impl Plugin for BackgroundPlugin {
         app.init_resource::<Background>().add_systems(
             Update,
             (
-                stop.run_if(state_changed::<Screen>).run_if(
-                    |screen: Res<State<Screen>>, hud: Res<Hud>| !behind(*screen.get(), *hud),
+                stop.run_if(
+                    |screen: Res<State<Screen>>, hud: Res<Hud>, data: Option<Res<Data>>| {
+                        // The options change the interface over the lobby,
+                        // where nothing starts it again but the lobby.
+                        let swapped = *screen.get() == Screen::Lobby && hud.is_changed();
+                        if !screen.is_changed() && !swapped {
+                            return false;
+                        }
+                        let lobby = || data.is_some_and(|d| crate::lobby::has_background(&d.0));
+                        !behind(*screen.get(), *hud, lobby)
+                    },
                 ),
                 sharpen.run_if(any_with_component::<Scene>),
             ),
@@ -51,12 +60,14 @@ pub(crate) struct Behind;
 #[derive(Component)]
 struct Scene;
 
-/// Whether `screen` has it behind it, in the interface `hud`.
-fn behind(screen: Screen, hud: Hud) -> bool {
+/// Whether `screen` has it behind it, in the interface `hud`, where the
+/// game's `lobby` may.
+fn behind(screen: Screen, hud: Hud, lobby: impl FnOnce() -> bool) -> bool {
     match screen {
         Screen::Campaign => true,
         // The options go over the main menu.
         Screen::MainMenu | Screen::Options => hud == Hud::Original,
+        Screen::Lobby => hud == Hud::Original && lobby(),
         _ => false,
     }
 }
@@ -166,10 +177,13 @@ mod tests {
 
     #[test]
     fn our_own_main_menu_stands_over_a_map_instead() {
-        assert!(behind(Screen::MainMenu, Hud::Original));
-        assert!(!behind(Screen::MainMenu, Hud::Modern));
-        assert!(behind(Screen::Campaign, Hud::Modern));
-        assert!(behind(Screen::Options, Hud::Original));
-        assert!(!behind(Screen::Options, Hud::Modern));
+        assert!(behind(Screen::MainMenu, Hud::Original, || false));
+        assert!(!behind(Screen::MainMenu, Hud::Modern, || true));
+        assert!(behind(Screen::Campaign, Hud::Modern, || false));
+        assert!(behind(Screen::Options, Hud::Original, || false));
+        assert!(!behind(Screen::Options, Hud::Modern, || false));
+        assert!(behind(Screen::Lobby, Hud::Original, || true));
+        assert!(!behind(Screen::Lobby, Hud::Original, || false));
+        assert!(!behind(Screen::Lobby, Hud::Modern, || true));
     }
 }

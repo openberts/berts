@@ -110,6 +110,26 @@ impl GameData {
             .unwrap_or(false)
     }
 
+    /// Whether the lobby shows a side's nation by its flag, rather than by
+    /// name.
+    pub fn lobby_flags(&self) -> bool {
+        self.avar(|v| v.ui_staging_use_nation_flag_decal)
+            .unwrap_or(false)
+    }
+
+    /// Whether the lobby labels its list of team setups.
+    pub fn lobby_teams_label(&self) -> bool {
+        self.avar(|v| v.ui_staging_use_team_format_label)
+            .unwrap_or(true)
+    }
+
+    /// Whether the buttons for a row of the lobby's list go on the row,
+    /// rather than where its layout has them.
+    pub fn lobby_buttons_on_rows(&self) -> bool {
+        self.avar(|v| v.ui_staging_action_buttons_dynamic_location)
+            .unwrap_or(false)
+    }
+
     /// What a cutscene's name is drawn in on the campaign screen.
     pub fn cutscene_colour(&self) -> Option<[f32; 3]> {
         self.uvar(|v| v.ui_color_campaign_cutscene)

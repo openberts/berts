@@ -826,9 +826,12 @@ impl Plugin for OptionsPlugin {
             .add_systems(PreUpdate, follow_window)
             .add_systems(
                 Update,
-                rename_in_match
-                    .run_if(in_state(Screen::Match))
-                    .run_if(resource_exists::<crate::orders::Orders>),
+                (
+                    rename_in_match
+                        .run_if(in_state(Screen::Match))
+                        .run_if(resource_exists::<crate::orders::Orders>),
+                    rename_in_lobby.run_if(in_state(Screen::Lobby)),
+                ),
             )
             .add_systems(PostUpdate, anti_alias)
             .add_systems(
@@ -882,6 +885,12 @@ fn screen(mut commands: Commands, options: Res<Options>) {
     commands.spawn((Camera2d, drawer, DespawnOnExit(Screen::Options)));
     let page = page(&mut commands, &options);
     commands.entity(page).insert(DespawnOnExit(Screen::Options));
+}
+
+/// Puts the options up as [`page`] does, on those for playing with others.
+pub(crate) fn network_page(commands: &mut Commands, options: &Options) -> Entity {
+    commands.insert_resource(Tab::Network);
+    page(commands, options)
 }
 
 /// Puts the options over the whole screen, on top of whatever's there,
@@ -1728,6 +1737,24 @@ fn rename_in_match(
 ) {
     if pages.is_empty() {
         orders.go_by(&nickname.0);
+    }
+}
+
+/// Has the host rename the person where the options over a game's lobby
+/// were left with another nickname.
+fn rename_in_lobby(
+    pages: Query<(), With<Page>>,
+    nickname: Res<Nickname>,
+    staged: Option<ResMut<crate::lan::Staged>>,
+    mut was: Local<Option<String>>,
+) {
+    if !pages.is_empty() {
+        was.get_or_insert_with(|| nickname.0.clone());
+    } else if let Some(was) = was.take()
+        && was != nickname.0
+        && let Some(mut staged) = staged
+    {
+        staged.choose(host::Choice::Name(nickname.0.clone()));
     }
 }
 

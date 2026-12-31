@@ -38,6 +38,7 @@ impl Plugin for LaidPlugin {
             Screen::Debriefing,
             Screen::Score,
             Screen::Loading,
+            Screen::Lobby,
         ];
         for screen in screens {
             app.add_systems(OnExit(screen), leave);
@@ -85,6 +86,7 @@ impl Plugin for LaidPlugin {
             )
                 .after(crate::options::Draw)
                 .after(crate::campaigns::Draw)
+                .after(crate::lobby::Draw)
                 .run_if(on_one)
                 .run_if(resource_exists::<LayoutScale>),
         );
@@ -165,6 +167,12 @@ pub(crate) struct Rows {
     /// How tall a row was when it last settled, in the interface's
     /// pixels.
     row: f32,
+}
+
+impl Rows {
+    pub(crate) fn first(&self) -> usize {
+        self.first as usize
+    }
 }
 
 /// How a list box is to show its rows: how many at once, how tall each is
@@ -508,7 +516,7 @@ fn looks_in(
 
 /// The picture `element` draws `at` its place, a strip's put together, and
 /// where that goes.
-pub(super) fn picture(
+pub(crate) fn picture(
     element: &ViewElement,
     at: Rect,
     pictures: &mut Pictures,

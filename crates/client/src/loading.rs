@@ -926,6 +926,7 @@ mod tests {
             rules: Default::default(),
             local: None,
             named: Vec::new(),
+            titles: Default::default(),
         };
         assert_eq!(against(&brief, 1).collect::<Vec<_>>(), [3]);
     }
