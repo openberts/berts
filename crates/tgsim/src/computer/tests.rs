@@ -2267,6 +2267,27 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
     assert_eq!(bombards(&orders), [&shell], "{orders:?}");
 }
 
+// computer-players#bombard-order
+#[test]
+fn it_repeats_its_bombard_order_at_each_plan() {
+    let mut w = mortar_and_house(50.0);
+    let goal = shell_house(50.0);
+    let p = serving(&[0], goal.key.clone());
+    let given = |w: &World| super::choosing::unit_orders(&p, w, &goal.key, &goal.work, 0, None);
+    let first = given(&w);
+    assert_eq!(bombards(&first).len(), 1);
+    w.apply(1, first[0].clone()).unwrap();
+    assert!(w.organizations[0].task.bombarding);
+    assert_eq!(given(&w), first);
+    // Which takes it out of a fight that has interrupted the shelling.
+    w.organizations[0].engaged = vec![Piece::Building(0)];
+    let again = given(&w);
+    assert_eq!(again, first);
+    w.apply(1, again[0].clone()).unwrap();
+    assert!(w.organizations[0].engaged.is_empty());
+    assert!(w.organizations[0].task.bombarding);
+}
+
 // computer-players#bombard-targets
 #[test]
 fn it_bombards_a_remembered_building_as_one_fighting_while_it_is() {
