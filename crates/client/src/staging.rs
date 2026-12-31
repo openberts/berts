@@ -334,9 +334,9 @@ fn open_log(
 pub(crate) fn describe(commands: &mut Commands, screen: Entity) {
     let control = |id: &str, words: &str| (Control::new(id, words), ControlOf(screen));
     (commands.spawn((control("lobby.settings.bar", ""), Button::Bar)))
-        .observe(crate::lan::open_settings);
+        .observe(crate::lan::settings::open);
     (commands.spawn((control("lobby.settings", "Game Settings"), Button::Settings)))
-        .observe(crate::lan::open_settings);
+        .observe(crate::lan::settings::open);
     (commands.spawn((control("lobby.abort", "Abort"), Button::Abort))).observe(
         |_: On<Activate>, mut staged: ResMut<Staged>| staged.choose(Choice::Launch(false)),
     );

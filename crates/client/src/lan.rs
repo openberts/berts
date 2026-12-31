@@ -18,6 +18,8 @@ use crate::orders::Line;
 use crate::ui::{self, ButtonId, Font, Ink, SpawnButton, Surface, called, label, panel, text};
 use crate::{Data, Nickname, Screen, confirm, menu};
 
+pub(crate) mod settings;
+
 /// The port a host takes joins on unless it's taken, as the game's
 /// `HostPortDefault`, and how many after it are tried.
 pub const PORT: u16 = 7290;
@@ -45,6 +47,7 @@ pub struct LanPlugin;
 
 impl Plugin for LanPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(settings::SettingsPlugin);
         app.init_resource::<Browser>()
             .init_resource::<Made>()
             .add_systems(
@@ -95,7 +98,7 @@ pub struct Words {
     refusals: Refusals,
     pub(crate) kicked: String,
     info: InfoWords,
-    settings: SettingsWords,
+    settings: settings::Words,
 }
 
 /// What Game Info says.
@@ -165,17 +168,7 @@ impl Words {
             ),
             cancel: said("button_cancel", "Cancel"),
             failed: said("failed_to_create_map", "Failed to create map"),
-            settings: SettingsWords {
-                title: said(
-                    "multiplayer_options_dialog_TitleLabel_Label_text",
-                    "Multiplayer Options",
-                ),
-                ok: said("multiplayer_options_dialog_OkButton_Client_View_text", "Ok"),
-                cancel: said(
-                    "multiplayer_options_dialog_CancelButton_Client_View_text",
-                    "Cancel",
-                ),
-            },
+            settings: settings::Words::of(strings),
             info: InfoWords {
                 title: "Game Info".into(),
                 ping: said("server_info_dialog_text_ping", "Ping"),
@@ -1486,10 +1479,9 @@ struct Choosing {
     observers: bool,
 }
 
-/// Fills `dialog` with a game's options, as creating it or its Game
-/// Settings offer them: its name and password `typed`, the password shown
-/// as typed, and the most players and observers `choosing` has, each
-/// button's id after `id`.
+/// Fills `dialog` with a game's options, as creating it offers them: its
+/// name and password `typed`, the password shown as typed, and the most
+/// players and observers `choosing` has, each button's id after `id`.
 fn options(
     commands: &mut Commands,
     dialog: Entity,
@@ -1561,88 +1553,6 @@ fn show_choosing(
     for mut chosen in &mut observers {
         chosen.0 = choosing.observers;
     }
-}
-
-/// What Game Settings says.
-struct SettingsWords {
-    title: String,
-    ok: String,
-    cancel: String,
-}
-
-/// Opens the game's settings for whoever runs its host, filled from the
-/// game as it is now.
-pub(crate) fn open_settings(
-    _: On<Activate>,
-    mut commands: Commands,
-    staged: Option<Res<Staged>>,
-    hosting: Option<Res<Hosting>>,
-    words: Res<Words>,
-) {
-    let (Some(staged), Some(hosting)) = (staged, hosting) else {
-        return;
-    };
-    let Some(lobby) = hosting.lobby.as_ref() else {
-        return;
-    };
-    if !staged.hosting() {
-        return;
-    }
-    let staging = lobby.staging();
-    let asked = confirm::ask(&mut commands, Screen::Lobby, words.settings.title.clone());
-    let dialog = asked.dialog();
-    let choosing = Choosing {
-        most: staging.most,
-        observers: staging.observers,
-    };
-    let typed = (staging.name.clone(), lobby.password().to_string());
-    options(&mut commands, dialog, "lobby.settings", typed, &choosing);
-    commands.spawn((
-        ChildOf(dialog),
-        label(format!("Port {}", hosting.port), Font::Body, Ink::Muted),
-    ));
-    commands.insert_resource(choosing);
-    confirm::offer(
-        &mut commands,
-        asked,
-        words.settings.ok.clone(),
-        "lobby.settings.ok",
-        |_: On<Activate>, mut commands: Commands| {
-            commands.run_system_cached(change_settings);
-        },
-    );
-    confirm::offer(
-        &mut commands,
-        asked,
-        words.settings.cancel.clone(),
-        "lobby.settings.cancel",
-        confirm::nothing,
-    );
-}
-
-/// Asks for the game's settings as its dialog has them, keeping all but
-/// the name for the next game created.
-fn change_settings(
-    fields: Query<(&Field, &FieldOf)>,
-    choosing: Res<Choosing>,
-    staged: Option<ResMut<Staged>>,
-    mut made: ResMut<Made>,
-) {
-    let Some(mut staged) = staged else {
-        return;
-    };
-    let password = typed(&fields, FieldOf::Password);
-    for choice in [
-        host::Choice::GameName(typed(&fields, FieldOf::Name)),
-        host::Choice::Password(password.clone()),
-        host::Choice::Most(choosing.most),
-        host::Choice::Observers(choosing.observers),
-    ] {
-        staged.choose(choice);
-    }
-    made.password = password;
-    made.most = choosing.most;
-    made.observers = choosing.observers;
 }
 
 /// Hosts a game as the create dialog has it, taking the person to its
