@@ -3417,7 +3417,7 @@ fn timing_mood(deep: bool, air: bool) -> Ego {
 #[test]
 fn a_region_is_timed_from_when_its_side_last_saw_it_between_plans_too() {
     let mut w = allies();
-    w.set_fog(tgdata::FogSetting::Full);
+    w.set_fog(data::FogSetting::Full);
     w.time = 100.0;
     let far = w.regions.at([60.0, 60.0]).unwrap();
     let mut p = planner(vec![timing_mood(true, false)]);
@@ -3427,7 +3427,7 @@ fn a_region_is_timed_from_when_its_side_last_saw_it_between_plans_too() {
     w.time = 101.0;
     w.fog.see(1, [60.0, 60.0], 40.0);
     p.thought(&w, 1);
-    w.set_fog(tgdata::FogSetting::Full);
+    w.set_fog(data::FogSetting::Full);
     w.time = 102.0;
     p.thought(&w, 1);
     assert_eq!(p.operations.explored_at(far), Some(101.0));
@@ -3441,7 +3441,7 @@ fn a_region_is_timed_from_when_its_side_last_saw_it_between_plans_too() {
 #[test]
 fn regions_are_timed_for_whichever_goals_go_by_it() {
     let mut w = allies();
-    w.set_fog(tgdata::FogSetting::None);
+    w.set_fog(data::FogSetting::None);
     w.time = 100.0;
     let timed = |deep, air| {
         let mut p = planner(vec![timing_mood(deep, air)]);
