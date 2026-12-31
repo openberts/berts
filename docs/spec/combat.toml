@@ -1653,7 +1653,7 @@ text = '''While engaged a regiment stops at its centre, takes up its combat form
 [[topic.rule]]
 id = "engagement-targets-drop"
 tags = ["code"]
-text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Leaving the control zone doesn't drop one, and nor does going into fog: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open. An engagement is never paused to be picked up again later: what takes the regiment away from it ends it outright, with its targets: an order that ends the fight ([move-out-of-fight](#move-out-of-fight)), Run ([run-ends-engagement](#run-ends-engagement)), routing ([morale](morale.toml)), or a chase of its attack target ([chase-start](#chase-start)). Each new engagement starts with only the enemy that started it.'''
+text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Leaving the control zone doesn't drop one, and nor does going into fog: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open. An engagement is never paused to be picked up again later: what takes the regiment away from it ends it outright, with its targets: an order that ends the fight ([move-out-of-fight](#move-out-of-fight)), Run ([run-ends-engagement](#run-ends-engagement)), routing ([morale](morale.toml)), or a chase ([chase-start](#chase-start)). Each new engagement starts with only the enemy that started it.'''
 
 [[topic.rule]]
 id = "run-ends-engagement"
@@ -1747,7 +1747,7 @@ text = '''The target keeps its rank as the attack target ([target-tiers](#target
 [[topic.rule]]
 id = "attack-chase"
 tags = ["code"]
-text = '''If the target slips out of the fight but stays within `operational_range` while it's on the move (moving, retreating or routing), the regiment chases it (Chasing, below).'''
+text = '''If the target slips out of the fight but stays within `operational_range` while it's on the move, the regiment may chase it ([chase-start](#chase-start)).'''
 
 [[topic.rule]]
 id = "attack-persistence"
@@ -1854,12 +1854,37 @@ text = '''A chase is the part of an attack order in which the regiment runs afte
 [[topic.rule]]
 id = "chase-attack-target-only"
 tags = ["code"]
-text = '''Only the regiment's attack target is chased: the unit, building or regiment it was ordered to attack ([Picking targets](#picking-targets), tier 6). Other enemies it was fighting are never chased, so a regiment fighting only what came at it (standing, on a plain move, guarding or on an attack-ground, with no attack queued next, [chase-loses-move](#chase-loses-move)) never chases; when those enemies get away its engagement simply ends.'''
+text = '''Only the thing an order to attack names is chased: the regiment's attack target ([Picking targets](#picking-targets), tier 6), or what the first order in its queue is on, if that's an enemy ([queued-attack-target](#queued-attack-target)). An order naming one unit of a regiment leads to no chase, of the unit or of its regiment. Other enemies it was fighting are never chased, so a regiment fighting only what came at it never chases; when those enemies get away its engagement simply ends.'''
+
+[[topic.rule]]
+id = "queued-attack-target"
+tags = ["code"]
+text = '''
+While a regiment is engaged, an attack waiting in its queue can give it its attack target. It makes no difference what the fight interrupted (standing, guarding, a move onto a place or a friendly thing, an attack on the ground, exploring, going to build, repair or unpack, bombarding) or whether it interrupted nothing. An attack order on a thing that the fight interrupted comes first: its own target stays the attack target while that lives.
+- Only the regiment's own queue counts, not its group's, where an order queued with Group Behavior on waits ([group-queue](commands.toml#group-queue)).
+- Only the first order in it counts, passing over any whose thing is dead or gone. If it's on an enemy, that enemy is the attack target, whatever the order is: a queued move onto an enemy counts like an attack. If it's on the ground, or on a thing that isn't an enemy, there's no attack target, and nothing behind it is looked at. The same goes for an enemy none of the regiment's units can attack: it's never engaged or picked, but nothing behind it counts either.
+- A queued order naming one unit of a regiment makes that unit alone the attack target, not the others with it.
+- It ranks as the attack target ([target-tiers](#target-tiers)) for the units and for the target the regiment hands them.
+- It's the attack target only for as long as the engagement lasts. Before the regiment is engaged, and once it no longer is, a regiment that isn't aggressive doesn't engage it for coming into its control zone ([engagement-triggers](#engagement-triggers)).
+- A thing engaged only when an attack order names it ([engageable-enemies](#engageable-enemies)) isn't engaged for a queued one.
+'''
+
+[[topic.rule]]
+id = "attack-target-joins-fight"
+tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa"]
+text = '''While engaged, a regiment looks about once a second whether its attack target has changed since its last such look, in this fight or an earlier one. If it has, and the new one is within `operational_range`, that enemy (or the regiment it's with) joins the engagement, even from outside the control zone, and the units pick their targets afresh. So an enemy it's told to attack, or has queued an attack on, is drawn into a fight already going on. Kohan II doesn't do this: it comes with `KillTargetIsHighestPriority` ([target-tiers](#target-tiers)).'''
 
 [[topic.rule]]
 id = "chase-start"
 tags = ["code"]
-text = '''When it starts: while the regiment is engaged, it checks about once a second whether its attack target, or the regiment that target belongs to, is still within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`), and is on the move: moving, retreating or routing (one that stands, fights, or is itself attacking or chasing something isn't chased). It's what the target regiment is shown doing at that moment that counts: one reforming after a rout isn't on the move, and one that has left a fight to go elsewhere ([move-out-of-fight](#move-out-of-fight)) shows as moving or retreating, so it is. If so, it breaks off the whole engagement and chases, even if other enemies were still in the fight. It also chases when the engagement runs out of targets with the attack target in that position.'''
+text = '''
+When it starts: an engaged regiment checks about once a second, and breaks off the engagement to chase when all of these hold of the thing it may chase ([chase-attack-target-only](#chase-attack-target-only)):
+- it's the only enemy in the engagement. While any other is still in it, there's no chase;
+- it's within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`);
+- it's on the move: moving, retreating or routing. One that stands, fights, or is itself attacking or chasing something isn't chased. It's what the target regiment is shown doing at that moment that counts: one reforming after a rout isn't on the move, and one that has left a fight to go elsewhere ([move-out-of-fight](#move-out-of-fight)) shows as moving or retreating, so it is.
+'''
 
 [[topic.rule]]
 id = "chase-movement"
@@ -1873,11 +1898,12 @@ How it moves:
 
 [[topic.rule]]
 id = "chase-no-fire"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 Its units don't fire while it chases:
-- On breaking off, every unit drops the target it was fighting and takes its place in the moving regiment; none is handed a target, and none picks one, the chased target included.
-- The regiment is aggressive, so a unit whose next step runs into an enemy it can attack starts a fight, and an enemy coming into its control zone, or one hitting it from within `operational_range`, draws the regiment into a new engagement (Engagement, above). Any of these ends the chase: the engagement takes its place, and the attack order goes on underneath it as usual. A chase can't start again while that fight goes on unless the attack target itself is in it and is the target the regiment hands its units (as [regiment-handed-target](#regiment-handed-target) picks it); otherwise it can start again once that fight ends, if the target is still within `operational_range`, outside the control zone and on the move.
+- On breaking off, every unit drops the target it was fighting and takes its place in the moving regiment; none is handed a target, and none picks one, the chased target included. A unit running into an enemy doesn't start a fight.
+- The regiment is aggressive, but an enemy coming into its control zone, or one hitting it from within `operational_range`, draws it into a new engagement only if it ranks in a higher tier ([target-tiers](#target-tiers), from the regiment's side) than the one it's chasing. In AA nothing outranks the target of an attack order, so nothing draws a regiment off that chase. One chased for a queued order has no rank as the attack target meanwhile ([queued-attack-target](#queued-attack-target)): it ranks as any enemy does, so one running or moving in column (tier 3) is left for an armed, aggressive enemy (tier 5).
+- The new engagement takes the chase's place. Another chase can start out of it as out of any ([chase-start](#chase-start)).
 '''
 
 [[topic.rule]]
@@ -1889,16 +1915,25 @@ text = '''What the regiment shows: state line "Chasing" (`mind_chasing`, propert
 id = "chase-end"
 tags = ["code"]
 text = '''
-When it ends: at its once-a-second check, when the target is dead, no longer an enemy, no longer within `operational_range`, no longer on the move (moving, retreating or routing, as for its start), or has come back inside the regiment's control zone. Then:
+When it ends: at its once-a-second check, when the target is dead, no longer an enemy, no longer within `operational_range`, no longer on the move (moving, retreating or routing, as for its start), or has come back inside the regiment's control zone. Then, for an attack order's target (for a queued order's, [chase-loses-move](#chase-loses-move)):
 - the attack order simply carries on: the regiment takes up the formation its attack order moves in, aggressive, and keeps heading for the target, engaging it when it's within the order's reach ([attack-thing](#attack-thing)). So an enemy that outruns `operational_range` is still followed: the attack order has no give-up distance, only the chase does;
 - if the target died or stopped being an enemy, the attack order ends and the regiment stands where it is, like any finished attack (or takes its next queued order);
 - it never goes back to where the fight began.
+
+A chase for a queued order also ends at its first check if orders whose thing is dead or gone are still ahead of that order in the queue.
 '''
 
 [[topic.rule]]
 id = "chase-loses-move"
 tags = ["code"]
-text = '''A regiment on a Move or an attack on the ground whose next queued order is an attack on a thing it can attack takes that thing as its attack target while it's fighting, so it can chase it. The chase then takes the place of where the interrupted order was going: once the fighting is over the regiment heads for that enemy instead, and the ordered place and facing are lost. If the enemy is gone, the interrupted order ends there and the queue goes on.'''
+text = '''
+A chase of what a queued order is on ([queued-attack-target](#queued-attack-target)) never takes that order out of the queue. When it ends, for whatever reason ([chase-end](#chase-end)), or when a fight that took its place is over, the regiment reforms where it is ([morale](morale.toml#reform-end)), then goes on by what the first fight interrupted:
+- A Move, onto a place or a friendly thing, or an attack on the ground: the chase has put the enemy in the place of where the order was going, for good, and the ordered place, thing and facing are lost. The regiment now moves onto that enemy, wherever it is, as onto a thing it can't attack ([regiment-onto-thing](movement.toml#regiment-onto-thing)): it follows it at any distance, and stands by it when it's within reach. It goes as the interrupted order does: in the chosen formation with that one's aggressiveness for a Move, in combat formation and aggressive for an attack on the ground. So an aggressive one engages the enemy as it would any, while one in Column walks after it and fights it only if hit while standing ([engagement-triggers](#engagement-triggers)). This ends when the enemy is gone from the map or there's no way to it, not when it stops being an enemy; the regiment then goes on down its queue. Until then the queued order waits.
+- Any other order (guarding, exploring, building, repairing, unpacking, bombarding, an attack on another thing) is taken up again as after any fight, its own place or thing kept. Only after an attack on another thing is there no reform when a chase itself ends.
+- Nothing, or standing: it takes the queued order at once.
+
+Only a chase does this. If the enemy never slips away, or was never in the fight, the interrupted order is finished as after any fight, and the queued one comes after it ([engagement-keeps-queue](commands.toml#engagement-keeps-queue)).
+'''
 quirk = '''A chase was evidently meant to leave the interrupted order alone, as any other fight does.'''
 
 [[topic]]
