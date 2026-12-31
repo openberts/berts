@@ -2887,9 +2887,25 @@ tags = ["code"]
 text = '''
 `[ActorRequirements]` pick the things a location is found from (and `[Category]` entries below test things the same way). A thing passes when:
 - its own health ÷ its full health is at most `max_percent_health` (default 100%; a unit's or building's own, not its regiment's);
-- with `must_be_engaged`, it's fighting (attacking or being attacked), the thing itself and not just its regiment; with `must_not_be_engaged`, it isn't;
+- with `must_be_engaged`, it's fighting, attacking or being attacked as [thing-fighting](#thing-fighting) defines them; with `must_not_be_engaged`, it isn't;
 - with `must_be_friendly`, its side is the computer player's own or an ally; with `must_be_enemy`, a side it's at war with; with `must_be_owned`, its own side. Without any of the three, only the things of no side are left out: but see the next point;
 - with any `[RequiredProperty]` entries, it has at least one of those properties.
+'''
+
+[[topic.rule]]
+id = "thing-fighting"
+tags = ["code", "data"]
+text = '''
+For `must_be_engaged` and `must_not_be_engaged`, in a `[Category]` as in `[ActorRequirements]`, a unit or building is fighting while either of these holds at that moment. Having been hit lately counts for nothing.
+- It's attacking: it's a unit that is itself engaged ([combat](combat.toml#engaged-unit-state)). So every member taking part in its regiment's engagement counts, one with no target at the moment included, and a unit fighting on its own counts from taking its target until it drops it. A bombarding unit doesn't. A building never does, whatever its weapons fire at, nor does a unit for its `[DefenderComponent]` weapons (a battleship's anti-aircraft guns).
+- It's being attacked: a regiment has it among the enemies it's engaged with ([combat](combat.toml#engagement)), from engaging it until dropping it or ending the engagement, whether or not any of its units is in range or has picked it; or it's the target of a `[DefenderComponent]` weapon, a building's or a battleship's.
+
+An attack on a regiment is on the regiment as a whole, and doesn't make its members count:
+- A regiment engages the enemy regiment, not the unit it met or was hit by. Only a member away from its regiment ([movement](movement.toml#with-regiment)) when it's engaged is engaged on its own, its regiment left out.
+- A `[DefenderComponent]` weapon aimed at a member always counts for its regiment, even with the member away from it.
+- So while a regiment is attacked but not engaged itself (moving, retreating, bombarding), its members pass `must_not_be_engaged`, even one being shot, unless it [answers fire on its own](combat.toml#member-answers-fire).
+
+None of these is being attacked: a regiment still on the approach of its attack order, a lone unit's attack, a bombardment, a plane's attack, or a friend's healing or repair.
 '''
 
 [[topic.rule]]
