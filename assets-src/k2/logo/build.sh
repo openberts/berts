@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds K2's logo and app icons.
+# Rebuilds K2's logo.
 #
 #   assets-src/k2/logo/build.sh
 #
@@ -10,9 +10,7 @@ root=$(cd "$src/../../.." && pwd)
 emblem=$src/emblem.jpg
 text=K2 pointsize=220
 font=$root/mods/k2/modernui/Fonts/TrueType/CinzelDecorative-700.ttf
-outer=446 inner=225
 logo=$root/mods/k2/modernui/Modern/logo.png
-icons=$root/packaging/k2/icons
 . "$root/assets-src/logo.sh"
 
-echo "wrote $logo and $icons"
+echo "wrote $logo"

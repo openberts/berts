@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>The icon with less detail, for sizes where the rest would blur</title>
+  <path d="M512 0H200A200 200 0 0 0 0 200V824A200 200 0 0 0 200 1024H512Z" fill="#46305a"/>
+  <path d="M512 0H824A200 200 0 0 1 1024 200V824A200 200 0 0 1 824 1024H512Z" fill="#444f2f"/>
+  <g transform="translate(-88 -112) scale(12)">
+    <path d="M50 16C28 16 20 34 20 52V74L50 88Z" fill="#dde2e6"/>
+    <path d="M26 46H50V57H26Z" fill="#23282c"/>
+    <path d="M50 56H76V70Q70 84 50 88Z" fill="#e0ab7c"/>
+    <path d="M50 16C72 16 80 34 80 50L88 58H50Z" fill="#a9c273"/>
+    <circle cx="63" cy="67" r="4.5" fill="#23282c"/>
+  </g>
+</svg>

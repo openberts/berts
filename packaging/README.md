@@ -1,8 +1,8 @@
 # Packaging
 
-What the program is packaged with rather than read as data: a folder per
-game of what the operating system wants, such as icons, built by each game's
-`logo/build.sh` in [`assets-src/`](../assets-src), and
+What the program is packaged with rather than read as data: what the operating
+system wants, such as its [icons](icons), built by
+[`assets-src/icon/build.sh`](../assets-src/icon/build.sh), and
 [`PLAYING.txt`](PLAYING.txt), which tells people who download a build how to
 start.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds AA's logo and app icons.
+# Rebuilds AA's logo.
 #
 #   assets-src/aa/logo/build.sh
 #
@@ -10,9 +10,7 @@ root=$(cd "$src/../../.." && pwd)
 emblem=$src/emblem.jpg
 text=AA pointsize=280
 font=$root/data/Fonts/TrueType/BigShouldersStencilDisplay-800.ttf
-outer=452 inner=230
 logo=$root/mods/aa/modernui/Modern/logo.png
-icons=$root/packaging/aa/icons
 . "$root/assets-src/logo.sh"
 
-echo "wrote $logo and $icons"
+echo "wrote $logo"
