@@ -122,7 +122,7 @@ impl Plugin for SettingsPlugin {
             (
                 (
                     tab.before(fields::type_in),
-                    typed,
+                    typed.after(fields::type_in),
                     close_list,
                     offer_most,
                     tell,
