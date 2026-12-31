@@ -744,9 +744,10 @@ impl Player<'_> {
                 let after = self.look()?["resources"]["after"]["money"].as_f64();
                 self.ask("hover", json!({}))?;
                 if let Some(after) = after.filter(|a| *a < 0.0) {
+                    // Rounded up, so a part of a unit short isn't "0 more".
                     return Err(failed(format!(
-                        "{button} costs {:.0} more money than there is",
-                        -after
+                        "{button} costs {} more money than there is",
+                        (-after).ceil()
                     )));
                 }
             }
@@ -1038,6 +1039,25 @@ mod tests {
             .map(|r| &r["button"])
             .collect();
         assert_eq!(pressed, ["action.upgrade.human-fort"]);
+    }
+
+    #[test]
+    fn a_buy_short_of_money_is_refused_with_the_shortfall_rounded_up() {
+        for (after, short) in [(-0.25, "1"), (-20.0, "20"), (-20.25, "21")] {
+            let mut seen = match_of(json!([{"section": "mine", "kind": "building",
+                "template": "usa_corps", "id": 7, "at": [10.0, 10.0], "moving": false}]));
+            seen["buttons"] = json!([{"id": "action.recruit.squad"}]);
+            seen["resources"]["after"] = json!({"money": after});
+            let fake = Fake::new(seen);
+            let order = Order::Recruit {
+                template: "squad".into(),
+                building: Thing::Id(7),
+                at: None,
+            };
+            let why = format!("action.recruit.squad costs {short} more money than there is");
+            assert_eq!(Player { game: &fake }.give(&order), Err(failed(why)));
+            assert!(!fake.asked.borrow().iter().any(|r| r["request"] == "press"));
+        }
     }
 
     /// The right clicks asked for, by what they were on.
