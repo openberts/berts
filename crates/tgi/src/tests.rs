@@ -597,23 +597,57 @@ fn block_comment_closes_from_its_star() {
 }
 
 #[test]
-fn retemplated_block_keeps_inherited_attributes() {
+fn sections_take_nothing_from_the_header_they_fill_in() {
     let root = ok("
 [Template Base]
 {
-    [View Template=X Layer=3]
+    [View language=French]
+    [Pane language=French]
+    [Kept Template=X]
 }
 [Template X]
-[Template Y Template=X]
+{
+    x = 1
+}
 [Thing Template=Base]
 {
-    [View Template=Y]
+    [View Template=X]
+    [Pane]
+    [Kept]
 }
 ");
     let templates = Templates::new([&root]);
-    let thing = templates.resolve(first_of(&root, "Thing"));
-    let view = first_of(&thing, "View");
-    assert_eq!(view.header.attrs, [("Layer".to_string(), "3".to_string())]);
+    let thing = templates.resolve_deep(first_of(&root, "Thing")).unwrap();
+    for kind in ["View", "Pane"] {
+        assert_eq!(first_of(&thing, kind).header.attrs, [], "{kind}");
+    }
+    // But what the inherited section's template gives still comes.
+    for kind in ["View", "Kept"] {
+        assert_eq!(first_of(&thing, kind).value("x"), Some("1"), "{kind}");
+    }
+}
+
+#[test]
+fn headers_hold_only_the_words_the_game_knows() {
+    for text in [
+        "[Text language=Default]",
+        "[language=French Text]",
+        "[TEMPLATE A inherit=B]\n{\n[optional C]\n[List D Template=E]\n[optional list F]\n}",
+        "[Template A]\n{\n[B]\n{\n[optional C]\n}\n}",
+        "[DenizenType = Template=DenizenType]",
+        "[list]",
+    ] {
+        assert!(!parse(text).rejected(), "{text}");
+    }
+    for text in [
+        "[View Template=X Layer=3]",
+        "[View Big]",
+        "[Text language=French Template=X]",
+        "[optional C]",
+        "[Template A]\n{\n}\n[Thing]\n{\n[list C]\n}",
+    ] {
+        assert!(parse(text).rejected(), "{text}");
+    }
 }
 
 #[test]

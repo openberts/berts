@@ -276,8 +276,9 @@ impl World {
     }
 
     /// Whether the owner of the city centred on `c` holds it firmly enough
-    /// for it to give supply: nobody is there, or its side outweighs its
-    /// enemies there.
+    /// for it to give supply ([supply#city-centre-contested]).
+    ///
+    /// [supply#city-centre-contested]: ../../../docs/spec/supply.toml
     fn held_firmly(&self, c: usize, zone: f32) -> bool {
         let owner = self.buildings[c].owner;
         let occupants = self.occupants(c, zone);
@@ -286,7 +287,9 @@ impl World {
         }
         let weight = |of: &dyn Fn(u32) -> bool| crate::capture::occupants_weight(&occupants, of);
         let enemies = weight(&|o| self.sides.relation(o, owner) == Relation::Enemy);
-        weight(&|o| self.shares_supply(owner, o)) > enemies
+        let own = weight(&|o| o == owner);
+        // `buildings#city-contested`: only an ally is there to face them.
+        (own <= 0.0 && enemies > 0.0) || weight(&|o| self.shares_supply(owner, o)) > enemies
     }
 }
 
@@ -1050,6 +1053,24 @@ mod tests {
         w.units[1].health /= 2.0;
         assert!(w.held_firmly(0, 15.0));
         w.units[0].health /= 4.0;
+        assert!(!w.held_firmly(0, 15.0));
+    }
+
+    #[test]
+    fn a_city_only_an_ally_defends_isnt_contested() {
+        let rifleman = || soldier(vec![rifle(12.0, 30.0)]);
+        let men = vec![rifleman(), rifleman(), rifleman()];
+        let w = battle(&[3, 2, 2], men, at_war());
+        let mut centre = building(30, 1, [15.0, 15.0]);
+        centre.zone = Some(15.0);
+        let mut w = with_buildings(w, &[centre]);
+        w.units[2].position = [14.0, 20.0];
+        rate(&mut w, "soldier", 10.0);
+        // Outweighed two to one, but it's the ally that is.
+        w.occupy();
+        assert_eq!(w.buildings[0].owner, 1);
+        assert!(w.held_firmly(0, 15.0));
+        w.organizations[0].owner = 1;
         assert!(!w.held_firmly(0, 15.0));
     }
 

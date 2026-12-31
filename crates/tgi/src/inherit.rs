@@ -333,11 +333,8 @@ impl<'a> Templates<'a> {
             let child = self.resolve_in(b, merging);
             self.merge(&mut merged.items, &child.items, true, true, None, merging);
             merging.active.pop();
-            // The inherited block's other attributes stay, under the
-            // child's.
-            merged.header.words = b.header.words.clone();
-            merged.header.attrs = e.header.attrs.clone();
-            set_attrs(&mut merged.header.attrs, &b.header.attrs);
+            // `docs/spec/data.toml#header-words-not-inherited`
+            merged.header = b.header.clone();
             merged.header.attrs.retain(|(k, _)| !is_template_attr(k));
             merged.braced = b.braced;
             merged.line = b.line;
@@ -351,8 +348,14 @@ impl<'a> Templates<'a> {
         // The template the inherited section brings, for which of the
         // child's sections are lists.
         let brought = built_from(e).or(declared).map(str::to_string);
-        e.header.words = b.header.words.clone();
-        set_attrs(&mut e.header.attrs, &b.header.attrs);
+        let mut header = b.header.clone();
+        if template(b).is_none() {
+            // Not yet merged in, so still to be resolved in turn.
+            let inherited = e.header.attrs.iter();
+            let named = inherited.filter(|(k, _)| is_template_attr(k));
+            header.attrs.extend(named.cloned());
+        }
+        e.header = header;
         if cycle {
             e.resolved_from = None;
         } else if e.resolved_from.is_some() {
@@ -610,16 +613,6 @@ fn pair(inherited: &Block, child: &Block) -> (String, String) {
     (name(built_from(inherited)), name(template(child)))
 }
 
-/// Sets each of `over` in `attrs`, replacing one with the same key.
-fn set_attrs(attrs: &mut Vec<(String, String)>, over: &[(String, String)]) {
-    for (k, v) in over {
-        match attrs.iter_mut().find(|(ek, _)| ek.eq_ignore_ascii_case(k)) {
-            Some(attr) => *attr = (k.clone(), v.clone()),
-            None => attrs.push((k.clone(), v.clone())),
-        }
-    }
-}
-
-fn is_template_attr(key: &str) -> bool {
+pub(crate) fn is_template_attr(key: &str) -> bool {
     key.eq_ignore_ascii_case("Template") || key.eq_ignore_ascii_case("Inherit")
 }
