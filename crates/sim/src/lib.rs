@@ -74,6 +74,7 @@ mod short_route;
 mod sieges;
 mod stances;
 pub mod states;
+mod stepping;
 mod strikes;
 mod summons;
 mod sunlight;
@@ -154,6 +155,7 @@ pub use scoring::{Favored, Tally};
 pub use sealift::SavedTrip;
 use serde::{Deserialize, Serialize};
 pub use short_route::ShortRoutes;
+pub use stepping::Stop;
 pub use strikes::{Incoming, Watch};
 pub use summons::Summoned;
 pub use sunlight::Colours;
@@ -423,6 +425,9 @@ pub struct World {
     numbers: BTreeMap<(u32, Id), u32>,
     /// An id no object has yet.
     next_id: u32,
+    /// When each thing that didn't join its side as it was made did, by id:
+    /// see [`World::organization_joined`].
+    joins: BTreeMap<u32, u64>,
     /// An id no commission has yet.
     next_commission: u32,
     /// What the next [`World::chance`] is drawn from: 32 bits, so a save
@@ -2520,7 +2525,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, arrivals, buildings, props, deliveries, boats, yards, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, tallies, pools, triggers, operated, reveals, no_wait, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id, joins,
     next_commission, rng, sides, badges, jobs, dens, by_markers, sieges, wall_rounds, walls_seen,
 } skip {
     // Fixed by the map and the game's data.

@@ -166,6 +166,7 @@ impl World {
             self.clear_structures(s);
         }
         self.settlements[s].owner = owner;
+        self.join_side(self.settlements[s].id);
         for i in self.town_of(s) {
             if captured {
                 self.turn_out(i);

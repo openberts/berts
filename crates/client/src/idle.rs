@@ -1,15 +1,18 @@
 //! The idle buttons and their keys, which step through the player's things
 //! of a kind one at a time: builders with nothing to do, and organizations
 //! that have no HQ. Which are there, and whether each button shows, is
-//! worked out here for both interfaces to draw.
+//! worked out here for both interfaces to draw. The keys that step through
+//! things of the same sort as what's selected have no buttons.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use render::camera::RtsCamera;
 use render::space::world;
+use sim::{Piece, Stop};
 
 use crate::intent::{Asked, Intent};
 use crate::keys;
+use crate::selection::{self, Thing};
 use crate::{Loaded, Local, Selection, Sim};
 
 /// What an idle button steps through.
@@ -49,12 +52,17 @@ impl Idle {
         }
     }
 
-    /// The organizations of `player`'s it steps through, in order.
+    /// The organizations of `player`'s it steps through, in order: newest
+    /// first ([selection#side-order]).
+    ///
+    /// [selection#side-order]: ../../../docs/spec/selection.toml
     fn candidates(self, sim: &sim::World, player: u32) -> Vec<usize> {
-        match self {
+        let mut candidates = match self {
             Idle::Builders => sim.idle_builders(player),
             Idle::Detached => sim.detached(player),
-        }
+        };
+        candidates.sort_by_key(|&r| std::cmp::Reverse(sim.organization_joined(r)));
+        candidates
     }
 
     /// Whether its button shows for `player`.
@@ -145,7 +153,49 @@ impl CycleParts<'_, '_> {
             return;
         };
         *self.selection = Selection::Organizations(vec![r]);
-        let [x, y] = self.sim.0.leader_position(r);
+        self.look_at(self.sim.0.leader_position(r));
+    }
+
+    /// Selects the player's next thing of the same sort as the one
+    /// selected, or the one before it if `back`, and looks at it
+    /// ([selection#tab-same-sort]).
+    ///
+    /// [selection#tab-same-sort]: ../../../docs/spec/selection.toml
+    fn step_sort(&mut self, back: bool) {
+        let Some(player) = self.local.0 else {
+            return;
+        };
+        let selected = match *self.selection {
+            Selection::Nothing => None,
+            Selection::Organizations(ref rs) => match rs[..] {
+                [r] => Some(Stop::Piece(Piece::Organization(r))),
+                _ => return,
+            },
+            Selection::Building(b) => Some(Stop::Piece(Piece::Building(b))),
+            Selection::Flare(id) => Some(Stop::Flare(id)),
+        };
+        let sim = &self.sim.0;
+        let skip = |stop| match stop {
+            Stop::Piece(Piece::Organization(r)) => self.scenery.unpickable(sim, r),
+            _ => false,
+        };
+        let Some((stop, at)) = sim.step_on(player, selected, back, skip) else {
+            return;
+        };
+        let thing = match stop {
+            Stop::Piece(Piece::Organization(r)) => Thing::Organization(r),
+            Stop::Piece(Piece::Building(b)) => Thing::Building(b),
+            Stop::Flare(id) => Thing::Flare(id),
+        };
+        // A city's part selects its city ([selection#tab-city-parts]).
+        //
+        // [selection#tab-city-parts]: ../../../docs/spec/selection.toml
+        let thing = selection::picked(sim, thing);
+        self.selection.replace(thing);
+        self.look_at(at);
+    }
+
+    fn look_at(&mut self, [x, y]: [f32; 2]) {
         for mut camera in &mut self.cameras {
             camera.send_to(world(x, y, self.loaded.map.ground.height_at([x, y])));
         }
@@ -153,22 +203,27 @@ impl CycleParts<'_, '_> {
 }
 
 /// The one of `candidates` to select next, given what's `selected`: the
-/// first after it, round to the first again; `None` where there's none,
-/// or it's the one alone selected already.
+/// one after the first of those, round to the first again, or the first if
+/// that isn't one of them; `None` where there's none, or it's the one
+/// alone selected already.
 fn next(candidates: &[usize], selected: &[usize]) -> Option<usize> {
-    let after = selected.first().map_or(0, |&now| now + 1);
-    let next = (candidates.iter())
-        .find(|&&r| r >= after)
-        .or(candidates.first());
+    let now = (selected.first()).and_then(|now| candidates.iter().position(|r| r == now));
+    let next = (now.and_then(|at| candidates.get(at + 1))).or(candidates.first());
     next.copied().filter(|&r| selected != [r])
 }
 
-/// Steps through what each idle key or button asked for steps through.
+/// Steps through what each idle key or button asked for steps through, and
+/// through things of a sort as their keys ask.
 pub fn cycle(mut intents: MessageReader<Intent>, mut parts: CycleParts) {
     let asked = Asked::read(&mut intents);
     for idle in Idle::ALL {
         if asked.wants(idle.asks()) {
             parts.step(idle);
+        }
+    }
+    for (asks, back) in [(keys::CYCLE_NEXT, false), (keys::CYCLE_BACK, true)] {
+        if asked.wants(asks) {
+            parts.step_sort(back);
         }
     }
 }
@@ -179,11 +234,13 @@ mod tests {
 
     #[test]
     fn steps_go_on_from_the_selection_and_round() {
-        let candidates = [2, 5, 9];
-        assert_eq!(next(&candidates, &[]), Some(2));
+        let candidates = [5, 9, 2];
+        assert_eq!(next(&candidates, &[]), Some(5));
+        assert_eq!(next(&candidates, &[5]), Some(9));
+        assert_eq!(next(&candidates, &[9, 1]), Some(2));
         assert_eq!(next(&candidates, &[2]), Some(5));
-        assert_eq!(next(&candidates, &[6, 1]), Some(9));
-        assert_eq!(next(&candidates, &[9]), Some(2));
+        // From one that isn't among them, the first.
+        assert_eq!(next(&candidates, &[6]), Some(5));
         // Nothing to step to, or nothing else.
         assert_eq!(next(&[], &[3]), None);
         assert_eq!(next(&[4], &[4]), None);

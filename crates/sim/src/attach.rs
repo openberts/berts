@@ -293,6 +293,7 @@ impl World {
         }
         self.score_heroes_taken(r, owner);
         self.organizations[r].owner = owner;
+        self.join_new_side(crate::targets::Thing::Organization(r));
         self.refigure_morale(r, false);
     }
 }

@@ -165,7 +165,7 @@ impl Airfield {
 }
 
 /// The airfield `denizens` make a template, if it has a stock.
-fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
+pub(crate) fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
     let stock: Vec<Id> = (denizens.inventory.iter())
         .filter_map(|i| Some(std::iter::repeat_n(i.actor_ids.clone()?, i.count as usize)))
         .flatten()
