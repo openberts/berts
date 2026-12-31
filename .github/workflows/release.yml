@@ -5,16 +5,10 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - tools/package.py
-      - packaging/PLAYING.txt
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -53,10 +47,9 @@ jobs:
           - { os: windows-latest, platform: windows-x86_64, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
     env:
-      # Smaller and faster programs, but too slow to build for pull requests, which get
-      # Cargo's defaults. Run this by hand on a branch to build it as a release would.
-      CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'false' || 'fat' }}
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.event_name == 'pull_request' && '16' || '1' }}
+      # Smaller and faster programs, but too slow to build for everyday use.
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
       # Saves players on Windows from installing Microsoft's C runtime.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:

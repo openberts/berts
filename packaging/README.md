@@ -15,4 +15,5 @@ start.
    and drafts a release with them. Try one, edit the notes and publish it.
 
 [`tools/package.py`](../tools/package.py) makes the archives. Running the
-workflow by hand builds them without a release.
+workflow by hand builds them without a release, which is how to check a change
+to the packaging before merging it.
