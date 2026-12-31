@@ -4,6 +4,7 @@
 
 use data::{AnimationSet, Id, Name};
 
+use crate::astray::Errand;
 use crate::{Piece, Target, World};
 
 /// The states a unit can be in, as stances and effects name them.
@@ -30,16 +31,30 @@ impl crate::Unit {
 
 impl World {
     /// The states the unit at `u` is in that its stance can turn on: dead,
-    /// falling under its parachute, attacking a target of its own other
-    /// than by bombardment, and under siege.
+    /// falling under its parachute, [engaged](World::unit_engaged), and
+    /// under siege.
     pub fn stance_states(&self, u: usize) -> Vec<&'static str> {
         STATES.into_iter().filter(|s| self.in_state(u, s)).collect()
     }
 
-    /// Whether the unit at `u` is attacking a target of its own, as
-    /// [`World::stance_states`] has it.
+    /// Whether the unit at `u` is engaged itself: taking part in its
+    /// regiment's engagement, with a target at the moment or not, or
+    /// attacking a target on its own ([combat#engaged-unit-state]).
+    ///
+    /// [combat#engaged-unit-state]: ../../../docs/spec/combat.toml
     pub fn unit_engaged(&self, u: usize) -> bool {
-        self.in_state(u, ENGAGED)
+        let unit = &self.units[u];
+        let organization = &self.organizations[unit.organization];
+        let elsewhere = matches!(unit.errand, Some(Errand::Rejoin | Errand::Bombard(_)));
+        if !unit.alive() || elsewhere {
+            return false;
+        }
+        let takes_part =
+            !organization.engaged.is_empty() && unit.handed.is_some() && unit.speed_max > 0.0;
+        let attacking = unit.target.is_some()
+            && !organization.task.bombarding
+            && self.mending_with(u).is_none();
+        takes_part || attacking
     }
 
     /// Whether the unit at `u` is in `state`, as [`World::stance_states`]
@@ -56,11 +71,8 @@ impl World {
         if dead {
             return is(FALLING) && unit.in_air();
         }
-        let bombarding = self.organizations[unit.organization].task.bombarding;
-        let attacking =
-            self.units[u].target.is_some() && !bombarding && self.mending_with(u).is_none();
         (is(FALLING) && unit.descent.is_some())
-            || (is(ENGAGED) && unit.alive() && attacking)
+            || (is(ENGAGED) && self.unit_engaged(u))
             || (is(UNDER_SIEGE) && unit.besieged.is_some())
     }
 
@@ -72,7 +84,7 @@ impl World {
     /// engaged takes this one's place ([`World::unit_states`]).
     pub fn unit_activity(&self, u: usize) -> &'static str {
         let unit = &self.units[u];
-        if unit.errand == Some(crate::astray::Errand::Rejoin) {
+        if unit.errand == Some(Errand::Rejoin) {
             return "mind_reattaching";
         }
         let organization = &self.organizations[unit.organization];
@@ -473,6 +485,10 @@ mod tests {
         // Bombarding is no fight of its own.
         w.organizations[0].task.bombarding = true;
         assert_eq!(held(&mut w), None);
+        // In his regiment's engagement he needs no target at the moment.
+        w.units[0].target = None;
+        engage(&mut w, 0, vec![crate::Piece::Organization(1)]);
+        assert_eq!(held(&mut w), Some(Id::from("infantry_prone")));
     }
 
     #[test]
