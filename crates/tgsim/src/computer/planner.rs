@@ -1108,7 +1108,9 @@ impl ComputerPlayer for Planner {
         let gap = self.profile.react_gap;
         let first = !self.reacted;
         if turns.reactions.may(player, self.next_react, now, first) {
-            let mut orders = fighting::react(self, world, player);
+            let planned = batches.iter().flat_map(|b: &Batch| &b.orders);
+            let waiting: Vec<Command> = turns.waiting.iter().chain(planned).cloned().collect();
+            let mut orders = fighting::react(self, world, player, &waiting);
             orders.truncate(self.profile.max_rai_commands);
             let wait = self.ego().reactive_ai.reaction_time;
             batches.push(self.batch(orders, wait));

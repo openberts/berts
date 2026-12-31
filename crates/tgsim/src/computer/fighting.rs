@@ -1233,19 +1233,26 @@ pub(super) fn side_centre(planner: &Planner, picture: &Picture) -> Option<[f32; 
 
 /// The reactions between plans: pulling back from losing fights,
 /// setting units on enemies near the fights they were sent to, answering
-/// bombardment and putting regiments in formation.
-pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
-    let mut fighting: Vec<usize> = (planner.serving_organizations())
-        .filter(|&r| ours(world, player, r))
-        .collect();
-    fighting.sort_unstable();
-    let mut orders = retreats(planner, world, player, &fighting);
+/// bombardment and putting regiments in formation. `waiting` are the orders
+/// its thinks before this gave that haven't gone out yet.
+pub(super) fn react(
+    planner: &mut Planner,
+    world: &World,
+    player: u32,
+    waiting: &[Command],
+) -> Vec<Command> {
+    let mut orders = retreats(planner, world, player);
     orders.extend(returns(planner, world, player));
     orders.extend(made_up(planner, world));
     let called_back = recalls(planner, world, player);
-    fighting.retain(|&r| (planner.serving_of(r)).is_none_or(|key| !called_back.contains(key)));
+    let mut fighting: Vec<usize> = (planner.serving_organizations())
+        .filter(|&r| ours(world, player, r))
+        .filter(|&r| (planner.serving_of(r)).is_none_or(|key| !called_back.contains(key)))
+        .collect();
+    fighting.sort_unstable();
     orders.extend(targeting::pursuits(planner, world, player, &fighting));
-    let shelled = shelled_in_place(planner, world, player, &orders);
+    let given: Vec<&Command> = waiting.iter().chain(&orders).collect();
+    let shelled = shelled_in_place(planner, world, player, &given);
     orders.extend(shelled);
     orders.extend(formations(planner, world, player));
     orders.extend(sallies(planner, world, player));
@@ -1377,16 +1384,19 @@ pub(super) fn enemy(world: &World, player: u32, r: usize) -> bool {
         && world.sides.relation(player, world.organizations[r].owner) == tgmap::Relation::Enemy
 }
 
-/// Orders pulling those of `fighting` back from fights they're losing
-/// and able to recover from, each over to its recover goal
+/// Orders pulling its organizations back from fights they're losing and
+/// able to recover from, on a goal or not, each over to its recover goal
 /// ([computer-players#retreat]).
 ///
 /// [computer-players#retreat]: ../../../../docs/spec/computer-players.toml
-fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
+fn retreats(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     let reacting = planner.ego().reactive_ai.clone();
     let mut orders = Vec::new();
-    for &r in fighting {
-        if world.organizations[r].engaged.is_empty() || planner.fighting.retreating(r) {
+    for r in (0..world.organizations.len()).filter(|&r| ours(world, player, r)) {
+        if world.organizations[r].engaged.is_empty()
+            || planner.fighting.retreating(r)
+            || !recovers(world, r)
+        {
             continue;
         }
         if health_share(world, r) >= reacting.unit_retreat_max_health
@@ -1418,15 +1428,15 @@ fn go_over(planner: &mut Planner, world: &World, player: u32, r: usize) -> Optio
 /// Orders sending each of its bombarded organizations that can't move
 /// over to its recover goal, whatever goal it serves and whatever its
 /// health and morale ([computer-players#bombarded-cant-move]). `given` are
-/// the orders this think has given so far: one waiting for it means it
-/// isn't standing still.
+/// the orders yet to go out, this think's so far among them: one waiting for
+/// it means it isn't standing still.
 ///
 /// [computer-players#bombarded-cant-move]: ../../../../docs/spec/computer-players.toml
 fn shelled_in_place(
     planner: &mut Planner,
     world: &World,
     player: u32,
-    given: &[Command],
+    given: &[&Command],
 ) -> Vec<Command> {
     let mut orders = Vec::new();
     for r in 0..world.organizations.len() {
@@ -1445,7 +1455,7 @@ fn shelled_in_place(
             continue;
         }
         let moving = (world.survivors(r)).any(|u| world.units[u].moving());
-        let ordered = (given.iter().chain(&orders)).any(|c| c.organization() == Some(r));
+        let ordered = given.iter().any(|c| orders_one(c, r, hq));
         if moving || !o.engaged.is_empty() || ordered {
             continue;
         }
@@ -1460,6 +1470,16 @@ fn shelled_in_place(
         orders.extend(go_over(planner, world, player, r));
     }
     orders
+}
+
+/// Whether `command` orders the organization at `r`, or the building at `hq`
+/// it stands unpacked as, alone or in a group.
+fn orders_one(command: &Command, r: usize, hq: Option<usize>) -> bool {
+    match command {
+        Command::Group { orders, .. } => orders.iter().any(|c| orders_one(c, r, hq)),
+        Command::Pack { building } => hq == Some(*building),
+        c => c.organization() == Some(r),
+    }
 }
 
 /// Looks again at each of its units on its recover goal, or marked as
