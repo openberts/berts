@@ -1,11 +1,11 @@
-//! Plays Axis & Allies (2004) matches: [`tgclient`] with what's AA's own.
+//! Plays Axis & Allies (2004) matches: [`client`] with what's AA's own.
 
 use std::process::ExitCode;
 
-use tgclient::Program;
+use client::Program;
 
 fn main() -> ExitCode {
-    tgclient::run(Program {
+    client::run(Program {
         name: "aa",
         tag: "aa",
         example_map: "allies10_berlin",

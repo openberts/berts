@@ -1,11 +1,11 @@
-//! Plays Kohan II matches: [`tgclient`] with what's K2's own.
+//! Plays Kohan II matches: [`client`] with what's K2's own.
 
 use std::process::ExitCode;
 
-use tgclient::Program;
+use client::Program;
 
 fn main() -> ExitCode {
-    tgclient::run(Program {
+    client::run(Program {
         name: "k2",
         tag: "k2",
         example_map: "(1v1)Battleground",

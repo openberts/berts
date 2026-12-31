@@ -1,0 +1,658 @@
+//! Selecting what's yours and sending it where the player clicks.
+
+use bevy::prelude::*;
+use bevy::ui::RelativeCursorPosition;
+use render::space::world;
+use sim::World;
+
+use crate::deliveries::Flights;
+use crate::marks::SelectionBox;
+use crate::orders::Orders;
+use crate::pointing::{Boxed, GroundCursor};
+use crate::ui_scale::place_on_map;
+use crate::{
+    Drawn, Focus, Loaded, Local, Selection, Sim, actions, banners, fog, minimap, selection, sound,
+    ui,
+};
+
+/// Plays the callout of an organization of the player's newly added to the
+/// selection: others' are selected in silence.
+pub(crate) fn selection_sounds(
+    selection: Res<Selection>,
+    sim: Res<Sim>,
+    local: Res<Local>,
+    time: Res<Time>,
+    loaded: Option<Res<Loaded>>,
+    mut sounds: ResMut<sound::Sounds>,
+    mut before: bevy::prelude::Local<Vec<usize>>,
+) {
+    if !selection.is_changed() {
+        return;
+    }
+    let selected = selection.organizations();
+    let fresh = selected.iter().find(|r| !before.contains(r));
+    if let Some(&r) = fresh.filter(|&&r| Some(sim.0.organizations[r].owner) == local.0) {
+        let organization = &sim.0.organizations[r];
+        let ground = loaded.as_ref().map(|l| &l.map.ground);
+        let at = regiment_heard_at(&sim.0, ground, r);
+        sounds.reply(
+            &time,
+            organization.template.as_str(),
+            |a| &a.selected,
+            at,
+            organization.owner,
+        );
+    }
+    before.clear();
+    before.extend_from_slice(selected);
+}
+
+/// Lets go of what the player can no longer see of others' things, of
+/// a building that's fallen or packed up, and of a flare that's gone.
+/// Whose it is doesn't matter: a
+/// building captured while selected stays selected.
+pub(crate) fn keep_selection(
+    sim: Res<Sim>,
+    fog: Res<fog::Fog>,
+    local: Res<Local>,
+    mut selection: ResMut<Selection>,
+) {
+    let sim = &sim.0;
+    let kept = match *selection {
+        Selection::Nothing => true,
+        Selection::Organizations(ref rs) => rs.iter().all(|&r| fog.shows_organization(sim, r)),
+        // The game keeps a building that drops into the fog as its
+        // remembered picture, but the display would show it as it is now,
+        // so it goes.
+        Selection::Building(b) => {
+            sim.buildings[b].standing() && fog.building(b) == fog::Look::Shown
+        }
+        Selection::Flare(id) => sim
+            .flare(id)
+            .is_some_and(|f| local.0.is_none_or(|p| sim.sees_flare(p, f))),
+    };
+    if !kept {
+        match *selection {
+            Selection::Organizations(_) => {
+                selection.retain_organizations(|&r| fog.shows_organization(sim, r))
+            }
+            _ => selection.clear(),
+        }
+    }
+}
+
+/// Left click selects what's under the cursor, whoever's it is, and
+/// dragging what the box covers, by [`selection`]'s rules; with Shift or
+/// Ctrl held, a click adds to the selection or takes back out what's in it,
+/// and a box adds to it. While a box is held, [`Boxed`] keeps what letting
+/// go would take.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select(
+    buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    pointer: GroundCursor,
+    minimap: Query<&RelativeCursorPosition, With<minimap::MinimapView>>,
+    panels: ui::Panels,
+    (loaded, drawn): (Res<Loaded>, Res<Drawn>),
+    local: Res<Local>,
+    focus: Res<Focus>,
+    (sim, scenery, fog): (Res<Sim>, Res<banners::Scenery>, Res<fog::Fog>),
+    (flights, placed): (
+        Res<Flights>,
+        Query<(&GlobalTransform, &InheritedVisibility)>,
+    ),
+    (mut selection, mut boxed): (ResMut<Selection>, ResMut<Boxed>),
+    mut start: bevy::prelude::Local<Option<Vec2>>,
+    ui: Res<UiScale>,
+    mut shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
+) {
+    // How far the cursor goes before a click becomes a drag, in pixels.
+    const DRAG: f32 = 4.0;
+    let cameras = &pointer.cameras;
+    let at = pointer.on_screen(&loaded.map.ground);
+    let view = (cameras.single().ok()).and_then(|(c, ..)| c.logical_viewport_rect());
+    // The view may be cut narrower than the window: a drag starts in it and
+    // stays within it. The driver's clicks name what they land on, wherever
+    // it's drawn, and never drag a box.
+    let cursor = match pointer.driven() {
+        true => Some(Vec2::ZERO),
+        false => at.map(|at| view.map_or(at, |v| at.clamp(v.min, v.max))),
+    };
+    if buttons.just_pressed(MouseButton::Left)
+        && minimap::pointer_away(minimap)
+        && ui::pointer_away(panels)
+        && (pointer.driven() || at.zip(view).is_none_or(|(at, v)| v.contains(at)))
+    {
+        *start = cursor;
+    }
+    let released = buttons.just_released(MouseButton::Left);
+    // Presses can end unseen, such as while the pause menu is up.
+    if !released && !buttons.pressed(MouseButton::Left) {
+        *start = None;
+    }
+    let dragged = start
+        .zip(cursor)
+        .map(|(a, b)| Rect::from_corners(a, b))
+        .filter(|r| r.size().max_element() > DRAG);
+    let (node, visibility) = &mut *shown;
+    match dragged.filter(|_| !released) {
+        Some(r) => {
+            place_on_map(node, r.min, r.size(), &ui);
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        None => {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
+    }
+    let let_go = released && start.take().is_some();
+    if !let_go && dragged.is_none() {
+        return;
+    }
+    let sim = &sim.0;
+    let rank = |t| selection::rank(sim, local.0, t);
+    let adding = queuing(&keys);
+    let Some(rect) = dragged else {
+        // Written even where it's left as it was: selecting what's selected
+        // again turns the display back.
+        let selection = &mut *selection;
+        let thing = match *focus {
+            Focus::Organization(r) if !sim.destroyed(r) && !scenery.unpickable(sim, r) => {
+                Some(selection::Thing::Organization(r))
+            }
+            Focus::Building(b) if sim.buildings[b].standing() => {
+                Some(selection::picked(sim, selection::Thing::Building(b)))
+            }
+            Focus::Flare(id) if sim.flare(id).is_some() => Some(selection::Thing::Flare(id)),
+            _ => None,
+        };
+        match (thing, adding) {
+            (Some(thing), true) => selection.toggle(rank, thing),
+            (Some(thing), false) => selection.replace(thing),
+            (None, true) => {}
+            (None, false) => selection.clear(),
+        }
+        return;
+    };
+    let Ok((camera, transform, _)) = cameras.single() else {
+        return;
+    };
+    let ground = &loaded.map.ground;
+    let drawn_at = |at: [f32; 2], z: f32| {
+        camera
+            .world_to_viewport(transform, world(at[0], at[1], z))
+            .ok()
+    };
+    let unit_at = |u: usize| {
+        let unit = &sim.units[u];
+        let z = ground.stand_at(drawn.0.footing(unit.template.as_str()), unit.position);
+        drawn_at(unit.position, z)
+    };
+    let mut inside: Vec<(selection::Thing, Vec2)> = (0..sim.organizations.len())
+        .filter(|&r| !scenery.unpickable(sim, r) && !sim.flown(r))
+        .filter_map(|r| {
+            let at = (sim.survivors(r))
+                .filter(|&u| fog.shows_unit(u))
+                .filter_map(unit_at)
+                .find(|&p| rect.contains(p))?;
+            Some((selection::Thing::Organization(r), at))
+        })
+        .collect();
+    for (b, building) in sim.buildings.iter().enumerate() {
+        let seen = building.standing() && fog.building(b) == fog::Look::Shown;
+        let at = drawn_at(building.position, ground.height_at(building.position));
+        let Some(at) = at.filter(|&p| seen && rect.contains(p)) else {
+            continue;
+        };
+        // A city once, however many of its buildings the box covers.
+        let thing = selection::picked(sim, selection::Thing::Building(b));
+        if !inside.iter().any(|&(t, _)| t == thing) {
+            inside.push((thing, at));
+        }
+    }
+    // A plane is taken in where it's drawn, up in the air, by any of its
+    // picture ([deliveries#plane-picked-in-the-air]).
+    //
+    // [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+    for (r, at, reach) in flights.planes_shown(sim, &placed) {
+        let Ok(middle) = camera.world_to_viewport(transform, at) else {
+            continue;
+        };
+        let rim = camera.world_to_viewport(transform, at + transform.right() * reach);
+        let across = rim.map_or(0.0, |p| p.distance(middle));
+        let nearest = middle.clamp(rect.min, rect.max);
+        if nearest.distance(middle) <= across {
+            inside.push((selection::Thing::Organization(r), middle));
+        }
+    }
+    for f in &sim.flares {
+        let seen = local.0.is_none_or(|p| sim.sees_flare(p, f));
+        let drawn = crate::flares::drawn_at(sim, ground, f);
+        let at = camera.world_to_viewport(transform, drawn).ok();
+        if let Some(at) = at.filter(|&p| seen && rect.contains(p)) {
+            inside.push((selection::Thing::Flare(f.id), at));
+        }
+    }
+    let mut taken = match adding {
+        true => selection.clone(),
+        false => Selection::Nothing,
+    };
+    // Nearest the middle of what's selected, else of the box.
+    let held: Vec<Vec2> = (taken.organizations().iter())
+        .filter_map(|&r| sim.survivors(r).find_map(unit_at))
+        .collect();
+    let middle = match held.len() {
+        0 => rect.center(),
+        n => held.iter().sum::<Vec2>() / n as f32,
+    };
+    let covered: Vec<selection::Thing> = inside.iter().map(|&(t, _)| t).collect();
+    taken.boxed(rank, inside, middle);
+    match let_go {
+        // Written even where it's the same, as for a click.
+        true => *selection = taken,
+        false => boxed.0 = taken.held_of(covered),
+    }
+}
+
+/// Whether Shift or Ctrl is held: a click on the map then adds to the
+/// selection, or queues the order it gives.
+pub(crate) fn queuing(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+    ])
+}
+
+/// Whether Alt is held: a right click then gives only the one command the
+/// data names for it.
+pub(crate) fn alt(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+}
+
+/// Moves organizations onto what's at `focus`: a flare, following what
+/// it's on until it goes, or onto any thing, which for an enemy is an
+/// attack. Returns those left to go to a place, and the place: the
+/// flare's, or else `point`.
+pub(crate) fn onto(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    focus: Focus,
+    point: [f32; 2],
+) -> (Vec<usize>, [f32; 2]) {
+    if let Focus::Flare(id) = focus
+        && let Some(flare) = sim.flare(id)
+    {
+        let (_, rest) = give_each(sim, orders, player, organizations, |r| {
+            sim::Command::MoveOntoFlare {
+                organization: r,
+                flare: id,
+            }
+        });
+        return (rest, sim.flare_position(flare));
+    }
+    let mut moving = organizations.to_vec();
+    if let Some(piece) = focus.piece() {
+        (_, moving) = approach(sim, orders, player, &moving, piece);
+    }
+    (moving, point)
+}
+
+/// Moves organizations onto `piece`. Returns those that went and those
+/// that can't.
+fn approach(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    piece: sim::Piece,
+) -> (Vec<usize>, Vec<usize>) {
+    give_each(sim, orders, player, organizations, |r| {
+        sim::Command::MoveOnto {
+            organization: r,
+            piece,
+        }
+    })
+}
+
+/// Sends organizations after the enemy `enemy`. Returns those that went
+/// and those that can't.
+pub(crate) fn pursue(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    enemy: sim::Piece,
+) -> (Vec<usize>, Vec<usize>) {
+    give_each(sim, orders, player, organizations, |r| {
+        sim::Command::Pursue {
+            organization: r,
+            enemy,
+            unit: None,
+        }
+    })
+}
+
+/// Posts organizations beside `piece`, which may be one of them: the order
+/// is the same for all, and only that one doesn't take it
+/// (`docs/spec/movement.toml#thing-orders-unspread`). Returns those that
+/// took it and those that didn't.
+pub(crate) fn guard(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    piece: sim::Piece,
+) -> (Vec<usize>, Vec<usize>) {
+    give_each(sim, orders, player, organizations, |r| {
+        sim::Command::GuardPiece {
+            organization: r,
+            piece,
+        }
+    })
+}
+
+/// Orders each of `organizations` to attack `enemy`, those with nothing
+/// for it moving onto it instead, to follow it without attacking, as long
+/// as one of them can attack it. Returns whether one could.
+pub(crate) fn attack_enemy(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    enemy: sim::Piece,
+) -> bool {
+    let (pursuing, rest) = pursue(sim, orders, player, organizations, enemy);
+    if pursuing.is_empty() {
+        return false;
+    }
+    let onto = |r| sim::Command::MoveOnto {
+        organization: r,
+        piece: enemy,
+    };
+    give_each(sim, orders, player, &rest, onto);
+    true
+}
+
+/// Gives each organization the command `command` makes for it. Returns
+/// those that took it and those that didn't.
+pub(crate) fn give_each(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    command: impl Fn(usize) -> sim::Command,
+) -> (Vec<usize>, Vec<usize>) {
+    (organizations.iter()).partition(|&&r| orders.give(sim, player, command(r)).is_ok())
+}
+
+/// Where the regiment at `r` answers from: on the map's `ground` where
+/// there is one.
+fn regiment_heard_at(sim: &World, ground: Option<&map::Ground>, r: usize) -> sound::Spot {
+    match ground {
+        Some(ground) => sound::Spot::regiment(sim, ground, r),
+        None => sim.centre(r).into(),
+    }
+}
+
+/// Plays the first of the organizations answering an order.
+pub(crate) fn acknowledge(
+    sim: &World,
+    ground: Option<&map::Ground>,
+    sounds: &mut sound::Sounds,
+    time: &Time,
+    player: u32,
+    organizations: &[usize],
+) {
+    if let Some(&first) = organizations.first() {
+        let template = &sim.organizations[first].template;
+        sounds.reply(
+            time,
+            template.as_str(),
+            |a| &a.commanded,
+            regiment_heard_at(sim, ground, first),
+            player,
+        );
+    }
+}
+
+/// Where each of `organizations` goes for an order at `[px, py]` on a map
+/// `size` across: the point plus its own position's offset from the
+/// [centre](World::group_centre) of all those `selected`, cut to the
+/// rules' group zone range at most, so they keep roughly how they stood.
+pub(crate) fn spread(
+    sim: &World,
+    (organizations, selected): (&[usize], &[usize]),
+    [px, py]: [f32; 2],
+    size: f32,
+) -> Vec<[f32; 2]> {
+    let [cx, cy] = sim.group_centre(selected);
+    let most = sim.group_zone_range_min();
+    (organizations.iter())
+        .map(|&r| {
+            let [x, y] = sim.regiment_position(r);
+            let [dx, dy] = [x - cx, y - cy];
+            let length = dx.hypot(dy);
+            let cut = match length > most {
+                true => most / length,
+                false => 1.0,
+            };
+            [
+                (px + dx * cut).clamp(0.0, size),
+                (py + dy * cut).clamp(0.0, size),
+            ]
+        })
+        .collect()
+}
+
+/// Gives organizations an order at a point, each keeping its place relative to
+/// the rest of the player's `selected` within a map `size` across, unless
+/// they all go `together` to the point itself, as a group's do; an order
+/// that takes a facing turns to `facing` once there.
+pub(crate) fn send(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    (organizations, selected): (&[usize], &[usize]),
+    ([px, py], facing): ([f32; 2], Option<[f32; 2]>),
+    (aim, together): (actions::Aim, bool),
+    size: f32,
+) {
+    // A group's regiments are sent to the one point, each to take its
+    // place in the group round it.
+    // An unpack has no place round its point, each truck needing its own spot.
+    let targets = match together || (orders.gathering() && aim != actions::Aim::Unpack) {
+        true => vec![[px, py]; organizations.len()],
+        false => {
+            let own: Vec<usize> = (selected.iter().copied())
+                .filter(|&r| sim.organizations[r].owner == player)
+                .collect();
+            spread(sim, (organizations, &own), [px, py], size)
+        }
+    };
+    for (&organization, to) in organizations.iter().zip(targets) {
+        let command = match aim {
+            actions::Aim::Move => sim::Command::Move {
+                organization,
+                to,
+                facing,
+            },
+            actions::Aim::Attack => sim::Command::Attack {
+                organization,
+                to,
+                facing,
+            },
+            actions::Aim::Bombard => sim::Command::Bombard {
+                organization,
+                target: sim::Shelled::Place(to),
+            },
+            actions::Aim::Run => sim::Command::Run {
+                organization,
+                to,
+                facing,
+            },
+            actions::Aim::Guard => sim::Command::Guard {
+                organization,
+                to,
+                facing,
+            },
+            actions::Aim::Explore => sim::Command::Explore { organization, to },
+            actions::Aim::Unpack => sim::Command::Unpack {
+                organization,
+                at: (sim.organizations[organization].unpacks.as_ref())
+                    .map_or(to, |u| sim.place_preview(&u.building, to)),
+                facing: actions::UNPACK_FACING,
+            },
+            // Given on a thing.
+            actions::Aim::Repair => continue,
+        };
+        let _ = orders.give(sim, player, command);
+    }
+}
+
+pub(crate) fn choose_formation(
+    keys: Res<ButtonInput<KeyCode>>,
+    selection: Res<Selection>,
+    local: Res<Local>,
+    sim: Res<Sim>,
+    mut orders: ResMut<Orders>,
+) {
+    const KEYS: [KeyCode; 9] = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    // The digits alone are the control groups'.
+    let (Some(f), Some(player), true) = (
+        KEYS.iter().position(|&k| keys.just_pressed(k)),
+        local.0,
+        alt(&keys),
+    ) else {
+        return;
+    };
+    crate::formations::give_formation(
+        &sim.0,
+        &mut orders,
+        player,
+        selection.organizations(),
+        |offered| (f < offered.len()).then_some(f),
+    );
+}
+
+/// Whether `piece` is a building site, which the Repair cursor won't
+/// take, though a right click does.
+pub(crate) fn site(sim: &World, piece: sim::Piece) -> bool {
+    matches!(piece, sim::Piece::Building(b) if sim.buildings[b].constructing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_onto_an_enemy_goes_after_it_and_onto_the_ground_leaves_a_place() {
+        let sim = crate::orders::testing::fresh();
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        let point = [30.0, 30.0];
+        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Organization(1), point);
+        assert!(rest.is_empty(), "it pursues");
+        assert_eq!(at, point);
+        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point);
+        assert_eq!((rest, at), (vec![0], point));
+    }
+
+    #[test]
+    fn a_guard_on_one_of_those_selected_posts_the_rest_beside_it() {
+        let mut sim = crate::orders::testing::fresh_of(sim::Rules::default(), &[1, 1]);
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        let piece = sim::Piece::Organization(0);
+        let given = guard(&sim, &mut orders, 1, &[0, 1], piece);
+        assert_eq!(given, (vec![1], vec![0]));
+        let command = sim::Command::GuardPiece {
+            organization: 1,
+            piece,
+        };
+        sim.apply(1, command).unwrap();
+        assert_eq!(sim.organizations[1].task.guard.unwrap().of, Some(piece));
+    }
+
+    #[test]
+    fn attackers_with_nothing_for_an_enemy_move_onto_it_as_long_as_one_can_attack() {
+        // Player 1's organizations 0 and 2 against player 2's 1.
+        let mut sim = crate::orders::testing::fresh_of(Default::default(), &[1, 2, 1]);
+        let enemy = sim::Piece::Organization(1);
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        // Neither can attack it, so neither is sent anywhere.
+        sim.units[1].fighter = Some(data::Fighter {
+            health: 1.0,
+            ..Default::default()
+        });
+        assert!(!attack_enemy(&sim, &mut orders, 1, &[0, 2], enemy));
+        sim.units[0].fighter = Some(data::Fighter {
+            weapons: vec![data::Weapon {
+                range: 10.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        assert!(attack_enemy(&sim, &mut orders, 1, &[0, 2], enemy));
+        for _ in 0..3 {
+            orders.step(&mut sim);
+        }
+        assert_eq!(sim.organizations[0].order, sim::Order::Pursue(enemy));
+        assert_eq!(sim.organizations[2].task.follow, Some(enemy));
+    }
+
+    #[test]
+    fn organizations_spread_round_a_point_as_they_stand_round_their_centre() {
+        let sim = crate::orders::testing::fresh();
+        // At 10,10 and 10,20.
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 25.0], [30.0, 35.0]]);
+        // Kept on the map.
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 2.0], 100.0);
+        assert_eq!(spots, [[30.0, 0.0], [30.0, 7.0]]);
+    }
+
+    #[test]
+    fn organizations_spread_by_their_own_positions_not_their_members() {
+        let mut sim = crate::orders::testing::fresh();
+        // Its members off to one side of the first's position.
+        for u in sim.organizations[0].units.clone() {
+            sim.units[u].position[0] += 5.0;
+        }
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 25.0], [30.0, 35.0]]);
+    }
+
+    #[test]
+    fn organizations_far_apart_are_pulled_in_to_the_group_zone_range() {
+        let sim = crate::orders::testing::fresh_by(sim::Rules {
+            group_zone_range_min: 3.0,
+            ..Default::default()
+        });
+        // 10 apart, so 5 each from their average: the later is left out of
+        // it, and cut to 3 from the first.
+        let spots = spread(&sim, (&[0, 1], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 30.0], [30.0, 33.0]]);
+        let spots = spread(&sim, (&[1, 0], &[1, 0]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 30.0], [30.0, 27.0]]);
+    }
+
+    #[test]
+    fn those_selected_that_dont_take_an_order_still_count_towards_the_centre() {
+        // `movement#spread-from-selection-centre`
+        let sim = crate::orders::testing::fresh();
+        let spots = spread(&sim, (&[0], &[0, 1]), [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 25.0]]);
+    }
+}

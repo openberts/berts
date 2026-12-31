@@ -6,7 +6,7 @@ version = 4
 name = "aa"
 version = "0.1.0-alpha"
 dependencies = [
- "tgclient",
+ "client",
 ]
 
 [[package]]
@@ -2348,6 +2348,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "client"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "bevy",
+ "bink",
+ "data",
+ "directories",
+ "host",
+ "jiff",
+ "map",
+ "net",
+ "open",
+ "raw-window-handle",
+ "render",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sim",
+ "tgck",
+ "tokio",
+ "toml",
+ "ttf-parser",
+ "winit",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2635,6 +2664,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
+name = "data"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "log",
+ "serde",
+ "smart-default",
+ "tgck",
+ "tgi",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2807,6 +2848,17 @@ checksum = "0656a7530b9e2841ee7a5f983965bdd9840c32f4012f759cfd44b912cced6b34"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "editor"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_egui",
+ "data",
+ "map",
+ "render",
 ]
 
 [[package]]
@@ -3566,6 +3618,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "host"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "log",
+ "map",
+ "postcard",
+ "serde",
+ "sim",
+ "tgck",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4045,7 +4110,7 @@ dependencies = [
 name = "k2"
 version = "0.1.0-alpha"
 dependencies = [
- "tgclient",
+ "client",
 ]
 
 [[package]]
@@ -4304,6 +4369,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "map"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "libm",
+ "serde",
+ "tgck",
+ "toml",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4465,6 +4541,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "net"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "host",
+ "log",
+ "quinn",
+ "rcgen",
+ "rustls",
+ "serde",
+ "socket2",
+ "tokio",
 ]
 
 [[package]]
@@ -5638,6 +5729,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "render"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "data",
+ "map",
+ "nif",
+ "objc2-foundation 0.3.2",
+ "resvg",
+ "tgck",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6023,6 +6127,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "host",
+ "log",
+ "net",
+ "sim",
+]
+
+[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6036,6 +6151,20 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sim"
+version = "0.1.0"
+dependencies = [
+ "data",
+ "libm",
+ "log",
+ "map",
+ "serde",
+ "tgck",
+ "toml",
+ "tracing",
+]
 
 [[package]]
 name = "simd-adler32"
@@ -6401,139 +6530,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "tgclient"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64",
- "bevy",
- "bink",
- "directories",
- "jiff",
- "open",
- "raw-window-handle",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "tgck",
- "tgdata",
- "tghost",
- "tgmap",
- "tgnet",
- "tgrender",
- "tgsim",
- "tokio",
- "toml",
- "ttf-parser",
- "winit",
-]
-
-[[package]]
-name = "tgdata"
-version = "0.1.0"
-dependencies = [
- "libm",
- "log",
- "serde",
- "smart-default",
- "tgck",
- "tgi",
-]
-
-[[package]]
-name = "tgeditor"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "bevy_egui",
- "tgdata",
- "tgmap",
- "tgrender",
-]
-
-[[package]]
-name = "tghost"
-version = "0.1.0"
-dependencies = [
- "log",
- "postcard",
- "serde",
- "tgck",
- "tgdata",
- "tgmap",
- "tgsim",
-]
-
-[[package]]
 name = "tgi"
 version = "0.2.0"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "tgmap"
-version = "0.1.0"
-dependencies = [
- "libm",
- "serde",
- "tgck",
- "tgdata",
- "toml",
-]
-
-[[package]]
-name = "tgnet"
-version = "0.1.0"
-dependencies = [
- "log",
- "quinn",
- "rcgen",
- "rustls",
- "serde",
- "socket2",
- "tgdata",
- "tghost",
- "tokio",
-]
-
-[[package]]
-name = "tgrender"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "nif",
- "objc2-foundation 0.3.2",
- "resvg",
- "tgck",
- "tgdata",
- "tgmap",
-]
-
-[[package]]
-name = "tgserver"
-version = "0.1.0"
-dependencies = [
- "log",
- "tgdata",
- "tghost",
- "tgnet",
- "tgsim",
-]
-
-[[package]]
-name = "tgsim"
-version = "0.1.0"
-dependencies = [
- "libm",
- "log",
- "serde",
- "tgck",
- "tgdata",
- "tgmap",
- "toml",
- "tracing",
 ]
 
 [[package]]

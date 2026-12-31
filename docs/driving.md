@@ -50,9 +50,9 @@ match, which plays on in real time between requests unless it's paused.
 Those four are all a [playtester](playtesting.md#1-playing) needs, and all that's served at
 `http://127.0.0.1:<port>/playtest`. The rest are for scripts, such as `ui` for the
 buttons on screen, or `key` for what has no button, such as opening the game menu.
-[The requests module](../crates/tgclient/src/drive/requests.rs) says what can be asked, which
-requests are cheats, and what comes back, [the command module](../crates/tgclient/src/drive/command.rs)
-what a command takes, and [the MCP module](../crates/tgclient/src/drive/mcp.rs) what a result
+[The requests module](../crates/client/src/drive/requests.rs) says what can be asked, which
+requests are cheats, and what comes back, [the command module](../crates/client/src/drive/command.rs)
+what a command takes, and [the MCP module](../crates/client/src/drive/mcp.rs) what a result
 holds. Requests run in the order they arrive, each once the one before has finished.
 
 ## Finding your way
@@ -95,13 +95,13 @@ tgck triggers /tmp/drive/Maps/Campaign/tutorial02.RMP
 To see whether a change draws something differently, make a small map of just that thing, and
 take the same shot of it from two builds. `makemap` makes a map from a description, which
 also sets the opening view; [the bench map's](../data/aa/Maps/Bench/bench.toml) is one to
-start from, and [`described.rs`](../crates/tgmap/src/described.rs) says what one can hold. The
+start from, and [`described.rs`](../crates/map/src/described.rs) says what one can hold. The
 game finds the map in the `data/` of the checkout it was built in, so put it there, without
 committing it:
 
 ```sh
 mkdir data/aa/Maps/Check
-cargo run -p tgmap --bin makemap -- check.toml data/aa/Maps/Check/check.rmp
+cargo run -p map --bin makemap -- check.toml data/aa/Maps/Check/check.rmp
 ./run.sh aa check --seed 1 --screenshot /tmp/new.png --shot-after 5
 ```
 

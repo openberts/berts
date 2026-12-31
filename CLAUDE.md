@@ -20,7 +20,7 @@
   the reading crate's module docs. Elsewhere, link to them.
 - Intentional differences from the original go in `docs/divergences.toml`.
 - Before giving behaviour a number or switch, check whether the data has a
-  key for it: `tgdata coverage` lists the keys nothing reads yet.
+  key for it: `cargo run -p data -- coverage` lists the keys nothing reads yet.
 
 ## UI
 

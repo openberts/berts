@@ -1,0 +1,46 @@
+[package]
+name = "client"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Plays the matches of games on TimeGate's engine, such as Axis & Allies (2004) and Kohan II, for each game's own program to run"
+publish = false
+
+[features]
+# Lets the Tracy profiler record a run: every system, and the parts of
+# the sim's ticks.
+tracy = ["bevy/trace_tracy", "sim/trace"]
+
+[dependencies]
+bink = { path = "../bink" }
+data = { path = "../data" }
+map = { path = "../map" }
+render = { path = "../render" }
+host = { path = "../host" }
+net = { path = "../net" }
+sim = { path = "../sim" }
+tgck = { path = "../tgck" }
+bevy = { version = "0.20", default-features = false, features = ["3d", "ui", "tga", "dds", "bevy_audio", "wav", "mp3", "custom_cursor"] }
+raw-window-handle = "0.6"
+# For where the window really is, which bevy only learns as the platform
+# says it moved.
+winit = { version = "0.30", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+directories = "6"
+ttf-parser = "0.25"
+jiff = "1"
+# MCP, on a runtime of its own beside Bevy's loop, serving HTTP with axum.
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-std", "time"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+schemars = "1"
+base64 = "0.23"
+open = "5.4.5"
+
+[dev-dependencies]
+# Names the systems and components a failing test reports.
+bevy = { version = "0.20", default-features = false, features = ["debug"] }

@@ -10,7 +10,7 @@ publish = false
 
 [features]
 # Lets the Tracy profiler record a run.
-tracy = ["tgclient/tracy"]
+tracy = ["client/tracy"]
 
 [dependencies]
-tgclient = { path = "../tgclient" }
+client = { path = "../client" }

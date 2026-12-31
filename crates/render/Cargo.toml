@@ -1,0 +1,21 @@
+[package]
+name = "render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Draws a game's maps with Bevy"
+publish = false
+
+[dependencies]
+nif = { path = "../nif" }
+data = { path = "../data" }
+map = { path = "../map" }
+tgck = { path = "../tgck" }
+bevy = { version = "0.20", default-features = false, features = ["3d", "ui", "tga", "dds"] }
+resvg = { version = "0.51", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# For telling macOS that a run without a window is busy.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }

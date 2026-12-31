@@ -1,0 +1,192 @@
+//! A campaign mission's debriefing as the original interface draws it,
+//! from its layout, fitted to the window at the layouts' 4:3 shape.
+//! `docs/spec/campaigns.toml` says what it shows, under "Debriefing".
+
+use bevy::prelude::*;
+use data::widgets::Rect;
+use sim::Standing;
+
+use super::{Debrief, Debriefed, Part};
+use crate::Screen;
+use crate::drawn;
+use crate::hud::original::laid::{self, Drawer, Kit, Laid, ROW};
+
+/// The layout file, and the block holding the screen's own settings.
+const FILE: &str = "UI/Menus/debriefing.tgi";
+const INTERFACE: &str = "DebriefingInterface";
+
+/// The backdrop's decals, each with the corner its picture is named for.
+const BACKDROP: [(&str, &str); 4] = [
+    ("TopLeftMissionStatusDecal", "top_left"),
+    ("TopRightMissionStatusDecal", "top_right"),
+    ("BottomLeftMissionStatusDecal", "bottom_left"),
+    ("BottomRightMissionStatusDecal", "bottom_right"),
+];
+
+const TITLE: &str = "MissionNameLabel";
+const STATUS: &str = "MissionStatusPanel";
+const STATUS_LABEL: &str = "MissionStatusLabel";
+/// The objective boxes, each under its heading.
+const OBJECTIVES: [(&str, &str, bool); 2] = [
+    ("PrimaryObjectivesLabel", "PrimaryObjectivesPanel", true),
+    (
+        "SecondaryObjectivesLabel",
+        "SecondaryObjectivesPanel",
+        false,
+    ),
+];
+const ITEMS: &str = "ItemPanel";
+const SLOT: &str = "Slot";
+const SLOT_NAME: &str = "NameLabel";
+const SLOT_ICON: &str = "StatusIcon";
+
+/// The buttons, and the controls they draw. Its Save Film is left out, as
+/// the `save-film` divergence has it.
+const BUTTONS: [(&str, Part); 4] = [
+    ("ScoringButton", Part::Score),
+    ("ReplayButton", Part::Replay),
+    ("PlayNextButton", Part::Next),
+    ("ExitButton", Part::Exit),
+];
+
+/// The backdrop picture for a corner, won or not, as the screen's settings
+/// name it.
+pub(super) fn backdrop_key(corner: &str, won: bool) -> String {
+    format!("decal_{corner}_{}", if won { "won" } else { "lost" })
+}
+
+/// The icon field for an objective as it stood at the end: one still
+/// active counts as failed.
+pub(super) fn icon_key(standing: Standing) -> &'static str {
+    match standing {
+        Standing::Completed => "icon_completed",
+        _ => "icon_failed",
+    }
+}
+
+pub(super) fn spawn(
+    commands: &mut Commands,
+    debrief: &Debrief,
+    debriefed: &Debriefed,
+    kit: &mut Kit,
+) {
+    let widgets = kit.game().menu_widgets(FILE);
+    let named = |name: &str| widgets.iter().find(|w| w.name == name);
+    commands.spawn((Camera2d, Drawer, DespawnOnExit(Screen::Debriefing)));
+    let window = (
+        DespawnOnExit(Screen::Debriefing),
+        laid::window(Color::BLACK),
+    );
+    let window = commands.spawn(window).id();
+    let stage = laid::stage(commands, window);
+    let origin = Vec2::ZERO;
+
+    let settings = named(INTERFACE).map(|w| &w.fields);
+    for (name, corner) in BACKDROP {
+        let Some(widget) = named(name) else {
+            continue;
+        };
+        let path = settings.and_then(|s| s.image(&backdrop_key(corner, debrief.won)));
+        if let Some((image, _)) = path.and_then(|p| kit.pictures.sized(&p)) {
+            commands.spawn(laid::pictured(stage, widget.bounds(Rect::SCREEN), image));
+        }
+    }
+
+    // In the layout's order, each over those before, then the buttons.
+    for widget in widgets.iter() {
+        let name = widget.name.as_str();
+        let at = widget.bounds(Rect::SCREEN);
+        if name == TITLE {
+            if let Some(part) = widget.label_part() {
+                let words = debriefed.name.clone();
+                let laid = Laid::over(part.bounds.place(at), origin);
+                laid::label(commands, stage, laid, part, words, kit);
+            }
+        } else if name == STATUS {
+            laid::panel(commands, stage, widget, kit.pictures);
+            let Some(items) = widget.find(ITEMS) else {
+                continue;
+            };
+            let content = laid::scrolling(commands, stage, widget, at, kit.pictures);
+            let Some(status) = items.find(STATUS_LABEL) else {
+                continue;
+            };
+            let Some(part) = status.label_part() else {
+                continue;
+            };
+            let within = items.bounds(laid::viewport(widget, at).1);
+            let width = part.bounds.place(status.bounds(within)).width();
+            let laid = Laid {
+                width: Some(width),
+                ..default()
+            };
+            laid::label(commands, content, laid, part, debriefed.said.clone(), kit);
+        } else if OBJECTIVES.iter().any(|(heading, ..)| *heading == name) {
+            if let Some(part) = widget.label_part() {
+                let words = kit
+                    .strings
+                    .localized(part.text.as_deref().unwrap_or_default());
+                let laid = Laid::over(part.bounds.place(at), origin);
+                laid::label(commands, stage, laid, part, words, kit);
+            }
+        } else if let Some((_, _, primary)) = OBJECTIVES.iter().find(|(_, p, _)| *p == name) {
+            laid::panel(commands, stage, widget, kit.pictures);
+            let content = laid::scrolling(commands, stage, widget, at, kit.pictures);
+            let Some(slot) = widget.child(SLOT) else {
+                continue;
+            };
+            let name_part = slot
+                .child(SLOT_NAME)
+                .and_then(|n| Some((n, n.label_part()?)));
+            let font = name_part.map(|(_, part)| kit.font(part));
+            let icon = slot.child(SLOT_ICON);
+            let slot_at = Rect::sized(at.width(), ROW);
+            for objective in super::listed(&debrief.objectives, *primary) {
+                let icon = icon.map(|icon| {
+                    let path = widget.fields.image(icon_key(objective.standing));
+                    let image = path.and_then(|p| kit.pictures.sized(&p)).map(|(i, _)| i);
+                    (icon.bounds(slot_at), image)
+                });
+                let words = name_part.zip(font.as_deref()).map(|((name, part), font)| {
+                    let at = part.bounds.place(name.bounds(slot_at));
+                    // The rows' text starts at their tops.
+                    let at = Rect { top: 0.0, ..at };
+                    let colour = Color::srgb_from_array(part.colour);
+                    (at, font, objective.text.clone(), colour)
+                });
+                laid::line(commands, content, 0.0, icon, words, kit.letters);
+            }
+        }
+    }
+
+    for (name, which) in BUTTONS {
+        let there = which != Part::Next || debriefed.next;
+        let Some(widget) = named(name).filter(|_| there) else {
+            continue;
+        };
+        let placed = (widget, Rect::SCREEN);
+        let mut button = laid::button(commands, stage, placed, "", false, kit);
+        drawn::draws_the(&mut button, which);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_backdrop_follows_the_outcome() {
+        assert_eq!(backdrop_key("top_left", true), "decal_top_left_won");
+        assert_eq!(
+            backdrop_key("bottom_right", false),
+            "decal_bottom_right_lost"
+        );
+    }
+
+    #[test]
+    fn an_objective_still_active_shows_as_failed() {
+        assert_eq!(icon_key(Standing::Completed), "icon_completed");
+        assert_eq!(icon_key(Standing::Failed), "icon_failed");
+        assert_eq!(icon_key(Standing::Active), "icon_failed");
+    }
+}

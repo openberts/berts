@@ -71,7 +71,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 Windows, macOS and Linux, each with a `PLAYING.txt` that says how to start.
 
 To build it yourself you need Rust, and on Linux the system packages listed in the
-[editor's README](crates/tgeditor/README.md). `run.sh` builds and runs the game or the
+[editor's README](crates/editor/README.md). `run.sh` builds and runs the game or the
 map editor, given the folder your copy of the game is installed in:
 
 ```sh
@@ -84,7 +84,7 @@ usage.
 
 `./run.sh k2` runs K2 the same way, from `K2_INSTALL` or `--data`.
 
-`./run.sh server` runs `tgserver`, which hosts a match with no window for games to
+`./run.sh server` runs the [server](crates/server), which hosts a match with no window for games to
 join, for example:
 
 ```sh
@@ -97,7 +97,7 @@ Run `./run.sh server` with no map for its options.
 ## Development
 
 The code is a workspace of crates in [`crates/`](crates), from readers for the game's
-file formats up to [`tgclient`](crates/tgclient), which plays matches, and each
+file formats up to [`client`](crates/client), which plays matches, and each
 game's program on top of it. [`data/`](data) holds this project's own data files, which
 the programs read after the game's.
 
@@ -109,7 +109,7 @@ cargo test
 Scripts and agents can play a match through its MCP tools with no window open: see
 [driving the game](docs/driving.md).
 
-For finding what's slow: the games and `tgserver` take `--perf <file>`, which keeps how
+For finding what's slow: the games and the server take `--perf <file>`, which keeps how
 long each frame and each part of every tick takes as the match plays, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
 profiler to record, every system and each part of a tick, and
 [`tools/bench.py`](tools/bench.py) times a battle's frames and ticks, or records it with Tracy.
