@@ -338,7 +338,7 @@ text = '''`ability_effect_describe_economy` ("%s Economy: %s"), from a special o
 [[topic.rule]]
 id = "kingdom-display-message"
 tags = ["code", "data"]
-text = '''Scenario triggers: the `kingdom_display_message` effect ("Side sent Message") posts its text as `GENERIC_EVENT` to that side's player only; given no side, to everyone. A trigger whose effects fail posts "Trigger %s could not process effects" (`trigger_error_fail_evaluate`, `GENERIC_WARNING`).'''
+text = '''Scenario triggers: the `kingdom_display_message` effect ("Side sent Message") posts its text as `GENERIC_EVENT` to that side's player only, or to everyone when its side is given as `mi_kingdom_all`. A side that names nothing makes it fail, posting nothing. A trigger whose effects fail posts "Trigger %s could not process effects" (`trigger_error_fail_evaluate`, `GENERIC_WARNING`).'''
 
 [[topic.rule]]
 id = "engine-warnings"
