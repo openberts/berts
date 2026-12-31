@@ -88,7 +88,7 @@ impl World {
     /// id is `id`.
     pub(crate) fn walkers_out_of(&self, id: u32) -> usize {
         (self.units.iter())
-            .filter(|u| u.alive() && u.moving() && u.walked_out_of == Some(id))
+            .filter(|u| u.alive() && u.on_walk_out() && u.walked_out_of == Some(id))
             .count()
     }
 
@@ -99,7 +99,10 @@ impl World {
         }
         let mut walking = std::collections::HashMap::new();
         for unit in &self.units {
-            if let Some(id) = unit.walked_out_of.filter(|_| unit.alive() && unit.moving()) {
+            if let Some(id) = unit
+                .walked_out_of
+                .filter(|_| unit.alive() && unit.on_walk_out())
+            {
                 *walking.entry(id).or_insert(0) += 1;
             }
         }
@@ -121,8 +124,12 @@ impl World {
             (unit.walking_out, unit.walked_out_of, unit.rejoins) = (false, None, false);
             // A replacement member only now goes to its place, or after
             // its regiment if that's on its way.
-            if rejoins {
-                let r = unit.organization;
+            // One that's come to lead a regiment on its way is sent along
+            // its route by its next look.
+            let r = unit.organization;
+            let leads = self.leader_unit(r) == Some(u) && self.organizations[r].route_end.is_some();
+            self.units[u].takes_up_route = leads;
+            if rejoins && !leads {
                 let organization = &self.organizations[r];
                 if self.underway(r) {
                     self.go_back(u);

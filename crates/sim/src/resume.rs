@@ -149,10 +149,13 @@ impl World {
         // ([saved-games#load-walking-out]).
         //
         // [saved-games#load-walking-out]: ../../../docs/spec/saved-games.toml
-        // One given an order as it loaded is no longer walking out, as in
-        // play.
+        // A unit on its own given an order as it loaded is no longer walking
+        // out, as in play. A regiment's member saved walking out was still at
+        // it whatever its regiment's move ([recruiting#walk-out]).
+        //
+        // [recruiting#walk-out]: ../../../docs/spec/recruiting.toml
         let ordered: Vec<bool> = (0..self.organizations.len())
-            .map(|r| self.underway(r))
+            .map(|r| self.lone(r) && self.underway(r))
             .collect();
         for u in 0..self.units.len() {
             let unit = &self.units[u];

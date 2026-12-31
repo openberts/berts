@@ -277,8 +277,9 @@ impl World {
         }
     }
 
-    /// Moves organizations that have rolled out of what put them out on to its
-    /// rally point.
+    /// Orders organizations just put out on to the rally point of what put
+    /// them out: a regiment at once, and a unit on its own, which takes no
+    /// orders till then, once it's walked out.
     pub(crate) fn rally(&mut self) {
         for r in 0..self.organizations.len() {
             let Some(at) = self.organizations[r].task.rally else {
@@ -286,7 +287,7 @@ impl World {
             };
             if self.destroyed(r) {
                 self.organizations[r].task.rally = None;
-            } else if !self.underway(r) {
+            } else if !(self.lone(r) && self.underway(r)) {
                 // The building sends it, so one no player commands goes too.
                 if self.orderable(r) {
                     self.order_move(r, at, None);
@@ -641,5 +642,125 @@ mod tests {
             house.set_rally(1, 0, Some([0.0, 0.0])),
             Err(Refused::Unable)
         );
+    }
+
+    /// A company just put out by an HQ whose rally point is `at`, its three
+    /// soldiers in a row across its front, the first leading, a second into
+    /// their walk out.
+    fn company_walking_out(at: Option<[f32; 2]>) -> World {
+        let mut w = headquarters();
+        let mut squad = raised_company(&mut w, 1);
+        squad.primary = Some(0);
+        squad.control_range = Some(18.0);
+        squad.formations[0].offsets = vec![[0.0, 0.0], [-2.0, 0.0], [2.0, 0.0]];
+        recruits(&mut w, "house", squad, 1.0);
+        w.apply(1, Command::Rally { building: 0, at }).unwrap();
+        w.apply(1, commission(0, "company")).unwrap();
+        run_until(&mut w, 5.0, |w| !w.organizations.is_empty());
+        run(&mut w, 1.0);
+        assert_eq!(w.leader_unit(0), Some(0));
+        w
+    }
+
+    /// Plays on till the company's leader ends his walk out, which has to be
+    /// at the deployment point, and then till it's at `to`.
+    fn leader_walks_out_then_goes_to(w: &mut World, to: [f32; 2]) {
+        run_until(w, 10.0, |w| w.units[0].walked_out_of.is_none());
+        assert!(near(w.units[0].position, [26.0, 20.0]));
+        assert_eq!(w.organizations[0].route.first(), Some(&to));
+        run(w, 1.5);
+        assert!(w.units[0].moving());
+        assert_eq!(w.units[0].course.goal, Some(to));
+        run(w, 30.0);
+        assert!(near(w.units[0].position, to), "{:?}", w.units[0].position);
+    }
+
+    #[test]
+    fn a_regiment_is_ordered_to_the_rally_point_as_its_leader_walks_out() {
+        // `recruiting#walk-out`, `recruiting#recruit-to-rally-point`
+        let to = [26.0, 34.0];
+        let mut w = company_walking_out(Some(to));
+        assert!(w.organizations[0].task.rally.is_none());
+        assert_eq!(w.organizations[0].route, [to]);
+        // The others left their walks for copies of the route.
+        assert!(w.units[0].walking_out);
+        assert!(!w.units[1].walking_out && !w.units[2].walking_out);
+        assert!(w.units[1].moving() && w.units[2].moving());
+        leader_walks_out_then_goes_to(&mut w, to);
+    }
+
+    #[test]
+    fn a_move_ordered_as_its_leader_walks_out_waits_for_him() {
+        // `recruiting#walk-out`
+        let to = [6.0, 34.0];
+        let mut w = company_walking_out(None);
+        assert!(w.units.iter().all(|u| u.walking_out));
+        move_to(&mut w, 1, 0, to);
+        run(&mut w, 0.5);
+        assert!(w.units[0].walking_out && !w.units[1].walking_out);
+        leader_walks_out_then_goes_to(&mut w, to);
+    }
+
+    #[test]
+    fn a_leader_taking_up_his_route_after_walking_out_doesnt_use_up_a_try() {
+        // `recruiting#walk-out`, `movement#regiment-arrival`
+        let to = [26.0, 34.0];
+        let mut w = company_walking_out(Some(to));
+        // Planned again on the way, as for a change of formation, and with
+        // the time before it may give up gone.
+        w.organizations[0].hand_out = true;
+        w.rules.move_fail_seconds = 1.0;
+        run_until(&mut w, 10.0, |w| w.organizations[0].tries == 2);
+        assert!(w.units[0].walking_out);
+        run_until(&mut w, 10.0, |w| !w.units[0].walking_out);
+        run_until(&mut w, 2.5, |w| w.units[0].course.goal == Some(to));
+        assert_eq!(w.organizations[0].tries, 2);
+    }
+
+    #[test]
+    fn a_leader_stopped_on_his_walk_out_is_handed_the_next_move_at_once() {
+        // `recruiting#walk-out`
+        let to = [26.0, 34.0];
+        let mut w = company_walking_out(None);
+        w.units[0].halt();
+        move_to(&mut w, 1, 0, to);
+        run(&mut w, 0.25);
+        assert_eq!(w.units[0].course.goal, Some(to));
+    }
+
+    #[test]
+    fn out_of_formation_members_with_the_regiment_finish_walking_out_too() {
+        // `recruiting#walk-out`
+        let to = [26.0, 34.0];
+        let mut w = company_walking_out(None);
+        w.organizations[0].formations[0].organized = false;
+        // The last is out of the regiment's control zone.
+        w.units[2].position = [50.0, 20.0];
+        move_to(&mut w, 1, 0, to);
+        run(&mut w, 0.5);
+        assert!(w.units[0].walking_out && w.units[1].walking_out);
+        assert!(!w.units[2].walking_out);
+        run_until(&mut w, 10.0, |w| !w.units[1].walking_out);
+        run_until(&mut w, 5.0, |w| !w.units[1].course.sources.is_empty());
+        run(&mut w, 30.0);
+        assert!(w.units[..2].iter().all(|u| u.position[1] > 30.0));
+    }
+
+    #[test]
+    fn a_leader_saved_walking_out_ahead_of_a_move_finishes_his_walk_once_loaded() {
+        // `saved-games#load-walking-out`, `recruiting#walk-out`
+        let to = [26.0, 34.0];
+        let mut w = company_walking_out(Some(to));
+        let mut saved: std::collections::HashMap<u32, map::Underway> =
+            (0..3).map(|u| (w.units[u].id, w.unit_midway(u))).collect();
+        saved.insert(w.organizations[0].id, w.midway(0));
+        for unit in &mut w.units {
+            unit.halt();
+            (unit.walking_out, unit.walked_out_of) = (false, None);
+        }
+        w.resume_underway(&saved);
+        assert!(w.units[0].walked_out_of.is_some() && w.units[1].walked_out_of.is_none());
+        assert_eq!(w.units[0].course.goal, Some([26.0, 20.0]));
+        leader_walks_out_then_goes_to(&mut w, to);
     }
 }
