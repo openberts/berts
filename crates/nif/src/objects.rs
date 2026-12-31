@@ -226,6 +226,37 @@ pub struct Geometry {
     pub triangles: Vec<[u16; 3]>,
 }
 
+/// How far off a plane a vertex can be, as a share of the mesh's size, for
+/// the mesh to count as flat.
+const FLATNESS: f32 = 1e-4;
+
+impl Geometry {
+    /// Whether every vertex lies in one plane.
+    pub(crate) fn flat(&self) -> bool {
+        let Some((&origin, rest)) = self.positions.split_first() else {
+            return true;
+        };
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let longest = |vectors: &mut dyn Iterator<Item = [f32; 3]>| {
+            vectors
+                .max_by(|&a, &b| dot(a, a).total_cmp(&dot(b, b)))
+                .unwrap_or_default()
+        };
+        let offsets = || (rest.iter()).map(|p| std::array::from_fn(|i| p[i] - origin[i]));
+        let across = longest(&mut offsets());
+        let normal = longest(&mut offsets().map(|v| cross(across, v)));
+        let most = FLATNESS * dot(across, across).sqrt() * dot(normal, normal).sqrt();
+        offsets().all(|v| dot(normal, v).abs() <= most)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Texturing {
     pub controller: Ref,

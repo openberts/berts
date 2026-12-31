@@ -192,12 +192,6 @@ impl Nif {
             .map(|e| &e.value)
     }
 
-    /// Whether a scene object's integer extra data named `name` is set:
-    /// there and not zero.
-    pub fn extra_flag(&self, av: &SceneObject, name: &str) -> bool {
-        matches!(self.extra(av, name), Some(ExtraValue::Integer(n)) if *n != 0)
-    }
-
     /// The radius stored for the model: a float at bytes 8 to 11 of the
     /// `ppd` binary extra data on its first root.
     pub fn stored_radius(&self) -> Option<f32> {
@@ -208,10 +202,52 @@ impl Nif {
         Some(f32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?))
     }
 
-    /// Whether a shape is shadow geometry: a rough hull the game casts
-    /// shadows with and never draws, hugging the mesh it shadows.
-    pub fn casts_shadow_only(&self, av: &SceneObject) -> bool {
-        self.extra_flag(av, "Sg")
+    /// Whether a scene object itself carries `mark`, in either form of
+    /// models#part-mark-forms.
+    fn carries(&self, av: &SceneObject, mark: &str) -> bool {
+        let extras = av.extra_data.iter();
+        extras
+            .filter_map(|&r| self.get_as::<ExtraData>(r))
+            .any(|e| {
+                e.name == mark
+                    || matches!(&e.value, ExtraValue::String(text) if text.split("\r\n").any(|line| {
+                        let setting = line.split_once('=').map_or(line, |(name, _)| name);
+                        setting.eq_ignore_ascii_case(mark)
+                    }))
+            })
+    }
+
+    /// The shape at the end of `path`, the scene objects down to it, and
+    /// the node directly above it: what can mark it, as
+    /// models#part-mark-reach has it.
+    fn markers(&self, path: &[usize]) -> [Option<&SceneObject>; 2] {
+        let mut up = path.iter().rev().map(|&i| self.get(Some(i))?.scene());
+        [up.next().flatten(), up.next().flatten()]
+    }
+
+    /// Whether the shape at the end of `path` only casts a shadow, and is
+    /// never drawn: models#shadow-shapes-undrawn.
+    pub fn casts_shadow_only(&self, path: &[usize]) -> bool {
+        let [own, above] = self.markers(path);
+        let carries = |av: Option<&SceneObject>, mark| av.is_some_and(|av| self.carries(av, mark));
+        if [own, above].iter().any(|&av| carries(av, "Sg2")) || carries(own, "Sg") {
+            return true;
+        }
+        // models#flat-shadow-shape-drawn
+        let excepted = !carries(own, "RepColor")
+            && (path.last())
+                .and_then(|&i| self.get_as::<Shape>(Some(i)))
+                .and_then(|s| self.get_as::<Geometry>(s.data))
+                .is_some_and(Geometry::flat);
+        carries(above, "Sg") && !excepted
+    }
+
+    /// Whether the shape at the end of `path` shows its owner's colour:
+    /// lighting#repcolor-parts.
+    pub fn shows_side_colour(&self, path: &[usize]) -> bool {
+        let markers = self.markers(path);
+        let covered = |mark| markers.iter().flatten().any(|av| self.carries(av, mark));
+        covered("RepColor") && !covered("Sg") && !covered("Sg2")
     }
 
     /// The objects of the chain starting at `first`, each linked to the
@@ -296,7 +332,7 @@ impl Nif {
         self.visit(roots, root_placed, |v| {
             if let Object::Shape(shape) = v.object
                 && !v.hidden()
-                && !self.casts_shadow_only(v.av)
+                && !self.casts_shadow_only(v.path)
             {
                 found.push(v.place(shape));
             }

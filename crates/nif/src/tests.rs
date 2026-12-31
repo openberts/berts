@@ -372,6 +372,103 @@ fn leaves_out_shadow_geometry() {
     assert_eq!(names, ["mesh"]);
 }
 
+/// Which of a shape's marks take effect, `[undrawn, side colour]`, with extra
+/// data of these names and texts on the shape, the node above it and the node
+/// above that; `flat` if its mesh is.
+fn marks(on: [Option<(&str, &str)>; 3], flat: bool) -> [bool; 2] {
+    let mut b = Builder::new();
+    let scene = |name, extra: usize| {
+        let extra: &[usize] = if on[extra].is_some() {
+            &[4 + extra]
+        } else {
+            &[]
+        };
+        Scene::new(name).extra(extra)
+    };
+    b.add("NiNode", scene("top", 2).node(&[1]));
+    b.add("NiNode", scene("above", 1).node(&[2]));
+    b.add("NiTriShape", scene("shape", 0).shape(3));
+    b.add(
+        "NiTriShapeData",
+        if flat { geometry(false) } else { solid() },
+    );
+    for mark in on {
+        let (name, text) = mark.unwrap_or(("unused", ""));
+        let extra = Bytes::new().string(name).string(text);
+        b.add("NiStringExtraData", extra);
+    }
+    let nif = Nif::parse(&b.finish(&[0])).unwrap();
+    assert!(nif.incomplete.is_none());
+    let path = [0, 1, 2];
+    let undrawn = nif.casts_shadow_only(&path);
+    assert_eq!(nif.shapes().is_empty(), undrawn);
+    [undrawn, nif.shows_side_colour(&path)]
+}
+
+/// A mesh of four vertices that aren't in one plane.
+fn solid() -> Bytes {
+    Bytes::new()
+        .u16(4)
+        .u8(0) // keep
+        .u8(0) // compress
+        .bool(true)
+        .floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        .floats(&[0.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+        .u16(0)
+        .bool(false) // no normals
+        .floats(&[0.0; 4])
+        .bool(false) // no colours
+        .u16(0)
+        .u16(1)
+        .u32(3)
+        .bool(true)
+        .u16s(&[0, 1, 2])
+        .u16(0)
+}
+
+/// models#part-mark-forms, models#part-mark-run-on
+#[test]
+fn marks_are_named_data_or_a_line_of_text() {
+    let (undrawn, side, neither) = ([true, false], [false, true], [false, false]);
+    let own = |name, text| marks([Some((name, text)), None, None], false);
+    assert_eq!(own("Sg", "stray"), undrawn);
+    assert_eq!(own("Sg2", ""), undrawn);
+    assert_eq!(own("RepColor", ""), side);
+    assert_eq!(own("repcolor", ""), neither, "a name is spelled exactly");
+    assert_eq!(own("UserPropBuffer", "sG"), undrawn);
+    assert_eq!(own("UserPropBuffer", "Mass = 0\r\nrepcolor"), side);
+    assert_eq!(own("UserPropBuffer", "repcolor=1"), side);
+    assert_eq!(own("UserPropBuffer", "SgMass = 0.000000"), neither);
+}
+
+/// models#part-mark-reach, lighting#repcolor-opaque
+#[test]
+fn a_nodes_mark_covers_only_the_shapes_directly_under_it() {
+    let (sg, sg2) = (
+        Some(("UserPropBuffer", "Sg")),
+        Some(("UserPropBuffer", "Sg2")),
+    );
+    let side = Some(("UserPropBuffer", "repcolor"));
+    assert_eq!(marks([None, sg, None], false), [true, false]);
+    assert_eq!(marks([None, side, None], false), [false, true]);
+    assert_eq!(marks([None, None, sg], false), [false, false]);
+    assert_eq!(marks([None, None, side], false), [false, false]);
+    assert_eq!(marks([side, sg2, None], false), [true, false]);
+}
+
+/// models#flat-shadow-shape-drawn
+#[test]
+fn a_flat_shape_under_an_sg_node_is_drawn() {
+    let sg = Some(("RepColor", "SG"));
+    assert_eq!(marks([None, sg, None], true), [false, false]);
+    assert_eq!(marks([Some(("Sg", "")), None, None], true), [true, false]);
+    assert_eq!(
+        marks([Some(("RepColor", "")), sg, None], true),
+        [true, false]
+    );
+    assert_eq!(marks([None, Some(("Sg2", "")), None], true), [true, false]);
+}
+
 #[test]
 fn stops_at_unknown_types() {
     let mut b = Builder::new();

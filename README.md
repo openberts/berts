@@ -42,7 +42,7 @@ An open source reimplementation of the engine behind [Axis & Allies (2004)](http
 |-------------------|--------|
 | Tutorials         | 🟩🟩 [2 of 2 playtested](docs/progress.md#tutorials) |
 | Allies campaign   | 🟩🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [2 of 12 playtested](docs/progress.md#allies-campaign) |
-| Axis campaign     | 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [1 of 12 playtested](docs/progress.md#axis-campaign) |
+| Axis campaign     | 🟩🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [2 of 12 playtested](docs/progress.md#axis-campaign) |
 | Scenario maps     | ⬜⬜🟩⬜⬜⬜ [1 of 6 playtested](docs/progress.md#scenario-maps) |
 | Random maps       | 🟡 Custom games against computer players, none played through |
 | World War II      | 🟡 The world map's turns, moves and buying, without its battles or computer player |
