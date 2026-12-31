@@ -67,8 +67,8 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Running
 
-[Releases](https://github.com/openberts/berts/releases) have builds of AA to download for
-Windows, macOS and Linux, each with a `PLAYING.txt` that says how to start.
+[Releases](https://github.com/openberts/berts/releases) have builds to download for
+Windows, macOS and Linux, which play both games, each with a `PLAYING.txt` that says how to start.
 
 To build it yourself you need Rust, and on Linux the system packages listed in the
 [editor's README](crates/editor/README.md). `run.sh` builds and runs the game or the
@@ -97,9 +97,9 @@ Run `./run.sh server` with no map for its options.
 ## Development
 
 The code is a workspace of crates in [`crates/`](crates), from readers for the game's
-file formats up to [`client`](crates/client), which plays matches, and each
-game's program on top of it. [`data/`](data) holds this project's own data files, which
-the programs read after the game's.
+file formats up to [`client`](crates/client), the program that plays
+matches. [`data/`](data) holds this project's own data files, which
+are read after the game's.
 
 ```sh
 cargo build --release
@@ -109,8 +109,8 @@ cargo test
 Scripts and agents can play a match through its MCP tools with no window open: see
 [driving the game](docs/driving.md).
 
-For finding what's slow: the games and the server take `--perf <file>`, which keeps how
-long each frame and each part of every tick takes as the match plays, `run.sh` can build the games for the [Tracy](https://github.com/wolfpld/tracy)
+For finding what's slow: the game and the server take `--perf <file>`, which keeps how
+long each frame and each part of every tick takes as the match plays, `run.sh` can build the game for the [Tracy](https://github.com/wolfpld/tracy)
 profiler to record, every system and each part of a tick, and
 [`tools/bench.py`](tools/bench.py) times a battle's frames and ticks, or records it with Tracy.
 

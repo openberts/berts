@@ -257,15 +257,6 @@ pub(crate) fn join(
     Ok((Box::new(link), welcome, at, reachable))
 }
 
-/// Whether `game` is the data of the game tagged `tag`.
-pub(crate) fn own_game(game: &GameData, tag: &str) -> Result<(), String> {
-    match game.tag() {
-        _ if game.is_of(tag) => Ok(()),
-        Some(t) => Err(format!("the data of {t}, not {tag}")),
-        None => Err(format!("no game named in the data, not {tag}")),
-    }
-}
-
 /// Loads a map and sets up the sim and recruits for a match on it, given
 /// the players the game was let in to give the orders of and the name it
 /// was let in by, where it's `joined` a match hosted elsewhere.

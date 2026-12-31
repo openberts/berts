@@ -48,7 +48,7 @@ fn run_sent(world: &mut World) {
 pub struct Cheats {
     /// Each cheat's word in this game, with the cheat's long name, e.g.
     /// `("enigma", "fog")`.
-    pub words: &'static [(&'static str, &'static str)],
+    pub words: Vec<(String, String)>,
     /// Whether the game's settings allow them, its `AllowCheats`.
     pub allowed: bool,
 }
@@ -135,11 +135,11 @@ fn run(world: &mut World, words: &[String]) -> String {
 
 /// The long name of the cheat that `word` is this game's word for, if
 /// it is one.
-fn cheat_word(world: &World, word: &str) -> Option<&'static str> {
+fn cheat_word<'a>(world: &'a World, word: &str) -> Option<&'a str> {
     let cheats = world.get_resource::<Cheats>()?;
     (cheats.words.iter())
         .find(|(w, _)| w.eq_ignore_ascii_case(word))
-        .map(|&(_, long)| long)
+        .map(|(_, long)| long.as_str())
 }
 
 /// Whether cheats run: where the game's settings allow them, and never in
@@ -220,7 +220,7 @@ mod tests {
         world.insert_resource(State::new(Screen::Match));
         world.init_resource::<crate::fog::Fog>();
         world.insert_resource(Cheats {
-            words: &[("enigma", "fog")],
+            words: vec![("enigma".into(), "fog".into())],
             allowed: true,
         });
         world

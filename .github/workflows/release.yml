@@ -1,4 +1,4 @@
-# Builds the archives of AA that people download. A version's tag puts them on a draft
+# Builds the archives that people download. A version's tag puts them on a draft
 # release, for a person to look over and publish.
 name: Release
 
@@ -25,12 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check the tag is the game's version
+      - name: Check the tag is the program's version
         if: github.ref_type == 'tag'
         run: |
           version=$(python3 tools/package.py --version)
           if [[ $GITHUB_REF_NAME != "v$version" ]]; then
-            echo "::error::tagged $GITHUB_REF_NAME, but the game is version $version"
+            echo "::error::tagged $GITHUB_REF_NAME, but the program is version $version"
             exit 1
           fi
 
@@ -59,17 +59,17 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p aa
+        run: cargo build --release --locked --target ${{ matrix.target }} -p client
       - name: Pack
         run: >
           python3 tools/package.py
-          --program target/${{ matrix.target }}/release/aa${{ runner.os == 'Windows' && '.exe' || '' }}
+          --program target/${{ matrix.target }}/release/berts${{ runner.os == 'Windows' && '.exe' || '' }}
           --platform ${{ matrix.platform }} --target ${{ matrix.target }}
       - name: Check it runs from the archive
         run: |
           mkdir unpacked && cd unpacked
           if [[ $RUNNER_OS == Windows ]]; then 7z x ../target/package/*.zip; else tar xzf ../target/package/*.tar.gz; fi
-          ./*/aa --mcp-tools > /dev/null
+          ./*/berts --mcp-tools > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}

@@ -1,12 +1,16 @@
 [package]
 name = "client"
-version = "0.1.0"
+version = "0.1.0-alpha"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Plays the matches of games on TimeGate's engine, such as Axis & Allies (2004) and Kohan II, for each game's own program to run"
+description = "Plays the matches of games on TimeGate's engine, such as Axis & Allies (2004) and Kohan II"
 publish = false
+
+[[bin]]
+name = "berts"
+path = "src/main.rs"
 
 [features]
 # Lets the Tracy profiler record a run: every system, and the parts of

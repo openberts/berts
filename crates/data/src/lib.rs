@@ -1381,13 +1381,6 @@ impl GameData {
         self.tag.as_deref()
     }
 
-    /// Whether this is the data of the game tagged `tag`: whether it has
-    /// that game's load list, whatever else, such as a mod's, it has too.
-    pub fn is_of(&self, tag: &str) -> bool {
-        let list = format!("index_{}.lst", tag.to_ascii_lowercase());
-        self.paths.contains_key(&list)
-    }
-
     pub fn open_map(&self, name: &str) -> Result<Map<Cursor<Vec<u8>>>, String> {
         let bytes = self
             .read(name)
@@ -2846,6 +2839,22 @@ mod tests {
         assert!(seen > 0);
     }
 
+    /// script-commands#cheat-words.
+    #[test]
+    fn each_games_own_data_has_a_word_for_every_cheat() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        for (tag, fog) in [("aa", "enigma"), ("k2", "lasik")] {
+            let mut game = empty();
+            game.add_depot(&data.join(tag)).unwrap();
+            let words = game.cheat_words();
+            assert!(words.contains(&(fog.into(), "fog".into())), "{tag}");
+            let mut cheats: Vec<&str> = words.iter().map(|(_, cheat)| cheat.as_str()).collect();
+            cheats.sort_unstable();
+            let every = ["experience", "fog", "lose", "money", "nowait", "win"];
+            assert_eq!(cheats, every, "{tag}");
+        }
+    }
+
     #[test]
     fn this_projects_own_emblems_are_there() {
         let emblems = own_data().emblems();
@@ -3007,17 +3016,6 @@ mod tests {
             game.versions("Game/SVars.tgi"),
             ["game/svars_k2.tgi", "game/svars.tgi"]
         );
-    }
-
-    #[test]
-    fn data_is_of_each_game_whose_load_list_it_has() {
-        let mut game = empty();
-        for list in ["index_aa.lst", "index_addon.lst", "game/index_k2.lst"] {
-            game.paths.insert(list.into(), (0, 0));
-        }
-        assert!(game.is_of("aa") && game.is_of("AA") && game.is_of("addon"));
-        // Only a list at the top of the archives counts.
-        assert!(!game.is_of("k2"));
     }
 
     #[test]

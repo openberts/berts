@@ -17,7 +17,7 @@ ending when the client goes. Run it with no window or sound, and keep its option
 their own so the run leaves your settings and campaign progress alone:
 
 ```json
-{"mcpServers": {"aa": {"command": "target/release/aa",
+{"mcpServers": {"aa": {"command": "target/release/berts",
   "args": ["/path/to/Axis and Allies", "tutorial02", "--headless", "--mcp",
            "--options", "/tmp/drive/options.toml"]}}}
 ```
@@ -31,7 +31,7 @@ A client can also attach to a game already running, given a port, at
 
 Add `--dev` for the cheats. `run.sh` builds the game and hands it the map and options, with
 the game folder from `AA_INSTALL` (or `K2_INSTALL`) or `--data`. Run the built program
-(`target/release/aa`) with no arguments for every option it takes. Nothing can be asked of a
+(`target/release/berts`) with no arguments for every option it takes. Nothing can be asked of a
 match another machine shares.
 
 ## Asking

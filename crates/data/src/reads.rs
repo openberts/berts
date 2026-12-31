@@ -44,6 +44,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("biome", vec![read::<defs::Biome>()]),
         ("bone", vec![read::<defs::Bone>()]),
         ("campaign", vec![read::<defs::Campaign>()]),
+        ("cheatword", vec![read::<defs::CheatWord>()]),
         ("companylogo", vec![read::<defs::CompanyLogo>()]),
         ("cursor", vec![read::<defs::Cursor>()]),
         ("damagetype", vec![read::<defs::DamageType>()]),

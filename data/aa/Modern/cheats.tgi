@@ -1,0 +1,37 @@
+;; The words the game's players give its cheats by in the chat bar.
+
+[CheatWord]
+{
+	word = enigma
+	cheat = fog
+}
+
+[CheatWord]
+{
+	word = swissbank
+	cheat = money
+}
+
+[CheatWord]
+{
+	word = veday
+	cheat = win
+}
+
+[CheatWord]
+{
+	word = isurrender
+	cheat = lose
+}
+
+[CheatWord]
+{
+	word = fieldpromotion
+	cheat = experience
+}
+
+[CheatWord]
+{
+	word = rosieriveter
+	cheat = nowait
+}

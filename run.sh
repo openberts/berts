@@ -18,9 +18,9 @@ usage() {
 
 install=AA_INSTALL
 case $1 in
-aa) app=aa ;;
-k2) app=k2; install=K2_INSTALL ;;
-server | editor) app=$1 ;;
+aa) package=client app=berts ;;
+k2) package=client app=berts install=K2_INSTALL ;;
+server | editor) package=$1 app=$1 ;;
 *) usage ;;
 esac
 data=${!install}
@@ -33,7 +33,7 @@ while (($#)); do
     --data=*) data=${1#--data=} ;;
     --data) data=$2; shift ;;
     --tracy)
-        [[ $app == aa || $app == k2 ]] || { echo "$0: --tracy is for aa or k2" >&2; exit 2; }
+        [[ $app == berts ]] || { echo "$0: --tracy is for aa or k2" >&2; exit 2; }
         features=(--features tracy) ;;
     *) args+=("$1") ;;
     esac
@@ -48,5 +48,5 @@ data=${data/#\~/$HOME}
 data=$(cd "$data" && pwd)
 
 cd "$root"
-cargo build --release -p "$app" "${features[@]}"
+cargo build --release -p "$package" "${features[@]}"
 exec "target/release/$app" "$data" "${args[@]}"
