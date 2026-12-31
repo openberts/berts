@@ -3404,6 +3404,55 @@ fn the_island_counts_as_explored_by_the_share_of_each_region_seen() {
     assert!(shares(&w, 1).iter().all(|&s| s == 1.0));
 }
 
+/// A mood that times regions for `deep` and `air` recon goals.
+fn timing_mood(deep: bool, air: bool) -> Ego {
+    let mut ego = mood();
+    let exploration = &mut ego.goal_engine.exploration;
+    exploration.deep_goals.use_time_since_last_scouted = deep;
+    exploration.air_recon_goals.use_time_since_last_scouted = air;
+    ego
+}
+
+// computer-players#explore-time-since-scouted
+#[test]
+fn a_region_is_timed_from_when_its_side_last_saw_it_between_plans_too() {
+    let mut w = allies();
+    w.set_fog(tgdata::FogSetting::Full);
+    w.time = 100.0;
+    let far = w.regions.at([60.0, 60.0]).unwrap();
+    let mut p = planner(vec![timing_mood(true, false)]);
+    p.thought(&w, 1);
+    assert_eq!(p.operations.explored_at(far), Some(0.0));
+    // Seen for a moment, well before its next plan.
+    w.time = 101.0;
+    w.fog.see(1, [60.0, 60.0], 40.0);
+    p.thought(&w, 1);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.time = 102.0;
+    p.thought(&w, 1);
+    assert_eq!(p.operations.explored_at(far), Some(101.0));
+    // Seen by its ally alone, it isn't seen by its side.
+    w.fog.see(3, [60.0, 60.0], 40.0);
+    assert_eq!(w.seen(1, [60.0, 60.0]), crate::Seen::Visible);
+    p.thought(&w, 1);
+    assert_eq!(p.operations.explored_at(far), Some(101.0));
+}
+
+#[test]
+fn regions_are_timed_for_whichever_goals_go_by_it() {
+    let mut w = allies();
+    w.set_fog(tgdata::FogSetting::None);
+    w.time = 100.0;
+    let timed = |deep, air| {
+        let mut p = planner(vec![timing_mood(deep, air)]);
+        p.thought(&w, 1);
+        p.operations.explored_at(0)
+    };
+    assert_eq!(timed(true, false), Some(100.0));
+    assert_eq!(timed(false, true), Some(100.0));
+    assert_eq!(timed(false, false), None);
+}
+
 #[test]
 fn an_explore_flare_draws_its_explorer() {
     let mut w = allies();
