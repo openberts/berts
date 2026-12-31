@@ -7,6 +7,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::fog::fog_light;
 
 struct Layers {
     repeats: array<vec4<f32>, 256>,
@@ -14,6 +15,8 @@ struct Layers {
     edge: vec4<f32>,
     // Share of the sun's ambient (x) and diffuse (y) light reflected.
     light: vec4<f32>,
+    // The fog's grid, as fog.wesl takes it.
+    fog: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> layers: Layers;
@@ -82,11 +85,6 @@ fn edge_light(world: vec2<f32>) -> f32 {
     return smoothstep(0.0, fade, d);
 }
 
-// How brightly the fog of war lets the ground show, from one texel a tile.
-fn fog_light(world: vec2<f32>) -> f32 {
-    return textureSample(fog, fog_sampler, world / layers.edge.x).r;
-}
-
 @fragment
 fn fragment(
     in: VertexOutput,
@@ -103,7 +101,8 @@ fn fragment(
 
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
-    out.color = vec4(out.color.rgb * edge_light(ground) * fog_light(ground), out.color.a);
+    let light = edge_light(ground) * fog_light(fog, fog_sampler, layers.fog, ground);
+    out.color = vec4(out.color.rgb * light, out.color.a);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

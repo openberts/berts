@@ -9,6 +9,7 @@ use map::Ground;
 use tgck::map::{CELL_SIZE, Terrain};
 
 use crate::blend::{self, Blend, GroundMaterial};
+use crate::fog::{self, FogGrid};
 use crate::light::MapSun;
 use crate::space::world;
 use crate::water::{Water, WaterMaterial};
@@ -71,6 +72,7 @@ struct PreparedGround {
     textures: Image,
     masks: Image,
     fog: Image,
+    grid: FogGrid,
     tiles: Image,
 }
 
@@ -83,6 +85,7 @@ struct PreparedWater {
 impl Prepared {
     /// Adds its images and builds the materials.
     pub(crate) fn finish(self, images: &mut Assets<Image>) -> Built {
+        let grid = self.ground.as_ref().map(|g| g.grid);
         let ground = self.ground.map(|g| {
             let material = GroundMaterial {
                 base: StandardMaterial {
@@ -100,9 +103,9 @@ impl Prepared {
             };
             (g.mesh, material)
         });
-        let fog = ground.as_ref().map(|(_, material)| {
+        let fog = ground.as_ref().zip(grid).map(|((_, material), grid)| {
             let blend = &material.extension;
-            GroundFog::new(blend.fog.clone(), blend.layers.edge.x)
+            GroundFog::new(blend.fog.clone(), grid)
         });
         let water = self.water.map(|w| {
             let material = WaterMaterial {
@@ -241,6 +244,7 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
             *r = Vec4::new(k.repeat[0], k.repeat[1], 0.0, 0.0);
         }
         let textures = textures::texture_array(kinds.into_iter().map(|k| k.image).collect());
+        let grid = FogGrid::new(ground.size(), game.terrain_block_size());
         PreparedGround {
             mesh: ground_mesh(ground, side),
             layers: blend::Layers {
@@ -250,11 +254,13 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
                     let [ambient, diffuse] = game.terrain_light();
                     Vec4::new(ambient, diffuse, 0.0, 0.0)
                 },
+                fog: grid.uniform(),
             },
             textures,
             masks: load_masks(game, &sets),
             tiles,
-            fog: blend::fog_image(side, vec![255; side * side]),
+            fog: fog::fog_image(&grid),
+            grid,
         }
     });
     Prepared {

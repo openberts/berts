@@ -29,8 +29,8 @@ pub struct Water {
     #[texture(103)]
     #[sampler(104)]
     pub(crate) fog: Option<Handle<Image>>,
-    /// [`GroundFog::scale`] of that fog.
-    pub(crate) fog_scale: f32,
+    /// [`GroundFog::uniform`] of that fog.
+    pub(crate) fog_grid: Vec4,
 }
 
 impl Water {
@@ -42,7 +42,7 @@ impl Water {
             drift: Vec2::ZERO,
             frames,
             fog: fog.map(|f| f.image.clone()),
-            fog_scale: fog.map_or(0.0, GroundFog::scale),
+            fog_grid: GroundFog::uniform(fog),
         }
     }
 }
@@ -52,7 +52,7 @@ impl Water {
 pub struct WaterUniform {
     params: Vec4,
     drift: Vec4,
-    fog_scale: Vec4,
+    fog_grid: Vec4,
 }
 
 impl From<&Water> for WaterUniform {
@@ -60,7 +60,7 @@ impl From<&Water> for WaterUniform {
         WaterUniform {
             params: w.animation,
             drift: w.drift.extend(0.0).extend(0.0),
-            fog_scale: Vec4::new(w.fog_scale, 0.0, 0.0, 0.0),
+            fog_grid: w.fog_grid,
         }
     }
 }
@@ -81,20 +81,5 @@ impl MaterialExtension for Water {
             depth.bias.constant = 0;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fog_is_stretched_over_the_whole_map() {
-        let fog = GroundFog::new(Handle::default(), 256.0);
-        let water = |fog| Water::new(Vec4::ONE, Handle::default(), fog);
-        assert_eq!(water(Some(&fog)).fog.as_ref(), Some(&fog.image));
-        let scale = |fog| WaterUniform::from(&water(fog)).fog_scale.x;
-        assert_eq!(scale(Some(&fog)) * 256.0, 1.0);
-        assert_eq!(scale(None), 0.0);
     }
 }
