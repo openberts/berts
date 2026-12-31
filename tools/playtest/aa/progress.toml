@@ -88,6 +88,8 @@ agent = { result = "won", played = "2026-12-26", commit = "7c51922" }
 map = "axis02_el_alamein"
 name = "El Alamein"
 human = "2026-12-31"
+agent = { result = "won", played = "2026-12-31", commit = "1b89544" }
+shot = "German tanks breaking the last British blockade on the railroad"
 
 [[campaign.mission]]
 map = "axis03_suez_canal"

@@ -58,12 +58,19 @@ differ, and note what you found, which replaces them.
 - Supply zones come from the Corps HQ, Division HQs, depots, city centres and airfields. Division
   HQs and depots are relays: they give supply only while linked through zones to a source, such
   as the Corps HQ or a city.
+- Extend supply before the army needs it: recruit Supply Depot trucks (25) at the Corps HQ and
+  unpack them about every 40 m behind the front. Then move HQs one at a time, since a packed HQ
+  supplies nobody, and one unpacked past the last link doesn't either. Look for `out_of_supply`
+  after each move.
 
 ## HQs
 
 - HQs recruit what their Deploy menu lists; what the menu offers is the tooltip's to explain.
   A Division HQ can be a truck, which drives where it's sent and unpacks there into its
   building; packed, it produces less.
+- An HQ's id changes when it packs or unpacks: take a new survey before its next order.
+- A new HQ comes out of the Corps HQ as a truck, so its recruit order takes no `at`: `unpack` it
+  where you want it.
 - A Division HQ holds a few regiments (three to six, by kind): one that's full refuses more.
 
 ## Repairs
