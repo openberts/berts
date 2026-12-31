@@ -150,46 +150,31 @@ impl Memory {
     }
 }
 
-/// Notes the regions its side sees enough of now as explored now, kept
-/// whatever the mood for the moods that look at it: those that weigh
-/// operations, or places to explore, by it.
-pub(super) fn keep_explored(planner: &mut Planner, picture: &Picture) {
+/// Notes the regions its side itself sees enough of now as explored now,
+/// kept whatever the mood for the moods that look at it: those that weigh
+/// operations, or places to explore, by it
+/// ([computer-players#explore-time-since-scouted]).
+///
+/// [computer-players#explore-time-since-scouted]: ../../../../docs/spec/computer-players.toml
+pub(super) fn watch(planner: &mut Planner, world: &World, player: u32) {
     let timed = (planner.moods().iter()).any(|m| {
         let engine = &m.goal_engine;
         engine.general_powers.power.iter().any(times_exploring)
-            || engine.exploration.deep_goals.use_time_since_last_scouted
+            || [false, true].into_iter().any(|by_air| {
+                super::fighting::explore_settings(m, by_air).use_time_since_last_scouted
+            })
     });
-    if timed {
-        note_explored(planner, picture);
-    }
-}
-
-fn note_explored(planner: &mut Planner, picture: &Picture) {
-    let world = picture.world;
-    let regions = world.regions.regions.len();
-    if planner.operations.explored.len() != regions {
-        // One never seen counts from the start of the match.
-        planner.operations.explored = vec![0.0; regions];
-    }
-    let sharing = world.sharing_sight(picture.player);
-    let side = world.pathing.side;
-    let (mut seen, mut all) = (vec![0u32; regions], vec![0u32; regions]);
-    for y in 0..side as i32 {
-        for x in 0..side as i32 {
-            let at = crate::Tile { x, y }.centre();
-            let Some(region) = world.regions.at(at) else {
-                continue;
-            };
-            all[region] += 1;
-            if world.seen_with(&sharing, at) == Seen::Visible {
-                seen[region] += 1;
-            }
-        }
+    if !timed {
+        return;
     }
     let share = planner.explored_share();
-    for region in 0..regions {
-        if all[region] > 0 && seen[region] as f32 >= share * all[region] as f32 {
-            planner.operations.explored[region] = world.time;
+    let counts = world.region_tiles_seen(player, Seen::Visible);
+    // One never seen counts from the start of the match.
+    let explored = &mut planner.operations.explored;
+    explored.resize(counts.len(), 0.0);
+    for (at, (seen, all)) in explored.iter_mut().zip(counts) {
+        if all > 0 && seen as f32 >= share * all as f32 {
+            *at = world.time;
         }
     }
 }

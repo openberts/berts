@@ -267,6 +267,20 @@ impl Regions {
         (r != NONE).then_some(r as usize)
     }
 
+    /// How many of each region's tiles `holds` is true of, by row-major
+    /// index, and how many it has.
+    pub fn count(&self, holds: impl Fn(usize) -> bool) -> Vec<(u32, u32)> {
+        let mut counts = vec![(0, 0); self.regions.len()];
+        for (i, &r) in self.tiles.iter().enumerate() {
+            if r != NONE {
+                let (held, all) = &mut counts[r as usize];
+                *held += u32::from(holds(i));
+                *all += 1;
+            }
+        }
+        counts
+    }
+
     /// The tiles in any of `regions`, in one pass over the map.
     pub fn tiles_in<'a>(&'a self, regions: &'a [usize]) -> impl Iterator<Item = Tile> + 'a {
         let side = self.side;
