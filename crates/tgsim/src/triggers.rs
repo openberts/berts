@@ -1298,10 +1298,10 @@ impl World {
                 self.show(Scripted::Weather(weather))
             }
             Effect::KingdomDisplayMessage => {
-                // Given no side, it's for everyone.
-                let player = match p.first() {
-                    Some(k) if k.source != "mi_kingdom_all" => Some(self.kingdom(Some(k))?),
-                    _ => None,
+                // `messages#kingdom-display-message`
+                let player = match p.first()? {
+                    k if k.source == "mi_kingdom_all" => None,
+                    k => Some(self.kingdom(Some(k))?),
                 };
                 let text = name(p.get(1)).filter(|t| !t.is_empty())?.to_string();
                 self.notices.push(Notice::Message { player, text });
@@ -1753,7 +1753,10 @@ pub(crate) fn state_number(id: &str) -> Option<usize> {
 /// The template a parameter names, or none for any.
 fn template(p: Option<&Parameter>) -> Option<Option<Id>> {
     match p.map(|p| (p.source.as_str(), &p.value))? {
-        ("mi_actor_data_named", Value::String(n)) => Some(Some(Id::from(n.as_str()))),
+        // `triggers#unused-sources`
+        ("mi_actor_data_named" | "mi_transported_actor_data", Value::String(n)) => {
+            Some(Some(Id::from(n.as_str())))
+        }
         ("mi_actor_data_any", _) => Some(None),
         _ => None,
     }
@@ -2062,19 +2065,17 @@ mod tests {
 
     #[test]
     fn a_condition_tests_what_template_a_thing_is() {
-        let is = |t: &str| {
-            let template = parameter(
-                "ma_actor_data",
-                "mi_actor_data_named",
-                Value::String(t.into()),
-            );
+        let is = |source: &str, t: &str| {
+            let template = parameter("ma_actor_data", source, Value::String(t.into()));
             element("actor_is_type_actor_data", vec![actor_id(1), template])
         };
         let mut w = foes();
         assert_eq!(w.organizations[0].id, 1);
         let squad = w.organizations[0].template.to_string();
-        assert!(w.test_condition(0, &is(&squad)));
-        assert!(!w.test_condition(0, &is("ger_depot_oil")));
+        for source in ["mi_actor_data_named", "mi_transported_actor_data"] {
+            assert!(w.test_condition(0, &is(source, &squad)));
+            assert!(!w.test_condition(0, &is(source, "ger_depot_oil")));
+        }
     }
 
     #[test]
@@ -3682,8 +3683,21 @@ mod tests {
             text: "trigger_18_element_6".into(),
         };
         assert!(w.notices.contains(&message));
-        let nobody = element("kingdom_display_message", vec![kingdom(99), text]);
-        assert!(w.run_effect(&nobody).is_none());
+        let everyone = parameter("ma_kingdom", "mi_kingdom_all", Value::Int(0));
+        let all = element("kingdom_display_message", vec![everyone, text.clone()]);
+        assert!(w.run_effect(&all).is_some());
+        let message = Notice::Message {
+            player: None,
+            text: "trigger_18_element_6".into(),
+        };
+        assert!(w.notices.contains(&message));
+        let any = parameter("ma_kingdom", "mi_kingdom_any", Value::Int(0));
+        for nobody in [kingdom(99), any] {
+            let to = element("kingdom_display_message", vec![nobody, text.clone()]);
+            assert!(w.run_effect(&to).is_none());
+        }
+        let nothing = element("kingdom_display_message", Vec::new());
+        assert!(w.run_effect(&nothing).is_none());
     }
 
     #[test]

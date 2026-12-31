@@ -76,7 +76,8 @@ enum ValueKind {
     String,
 }
 
-/// How the game stores a source's value. Sources it doesn't know store none.
+/// How the game stores a source's value: none for one it doesn't know
+/// (`docs/spec/triggers.toml#unknown-sources`).
 fn value_kind(source: &str) -> ValueKind {
     use ValueKind::*;
     match source.strip_prefix("mi_").unwrap_or_default() {

@@ -248,7 +248,7 @@ In every form a death is heard by one pass only (the next, or the rest of the pa
 id = "kingdom-begins-construction"
 tags = ["code", "data"]
 text = '''
-`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side, or one of its buildings began an upgrade to that template. A source that stands for any template matches them all. The template must be the site's own, or the one being upgraded to, exactly. There's no event thing.
+`kingdom_begins_construction_on_actor` (`ma_kingdom`, `ma_actor_data`): a building site of that template (`mi_actor_data_named`, e.g. `usa_bunker`) was placed for that side, or one of its buildings began an upgrade to that template. `mi_actor_data_any` matches every template. The template must be the site's own, or the one being upgraded to, exactly. There's no event thing.
 
 Upgrades (Kohan II only, as no AA building has any):
 - One is heard as its order is carried out and paid for ([upgrade-order](buildings.toml#upgrade-order)), before any work is done on it. An order that's dropped or can't be paid for isn't heard.
@@ -311,10 +311,27 @@ id = "unknown-sources"
 tags = ["code"]
 text = '''
 A map's parameters and elements that the game doesn't recognise, or that have changed since it was saved:
-- A parameter whose source or kind has a name the game doesn't know is kept with no usable source. No value follows it in the file.
+- A parameter whose source or kind has a name the game doesn't know is kept with no usable source. Its `set` is still in the file, but no value follows it.
 - A parameter with no source at all takes the usual source for its kind. No value follows it either.
 - Three old names are read as newer ones: `mi_actor_data` as `mi_actor_data_named`, `mi_ui_button` as `mi_script_command`, `ma_ui_button` as `ma_script_command`.
 - An element saved with a different number of parameters than its definition has makes the whole map fail to load.
+'''
+
+[[topic.rule]]
+id = "unused-sources"
+tags = ["code", "data"]
+text = '''
+Both games also accept these sources, which no shipped map uses:
+
+| Source | Stored with it | What it stands for |
+|---|---|---|
+| `mi_kingdom_any`, `mi_kingdom_all`, `mi_kingdom_event` | a whole number, which is ignored | see [kingdoms](#kingdom-parameters) |
+| `mi_actor_data_any` | a whole number, which is ignored | any template, but only to the three events that take a side and a template (`kingdom_begins_construction_on_actor`, `kingdom_finishes_construction_on_actor`, `kingdom_recruits_actor`); to any other element it names no template |
+| `mi_transported_actor_data` | text | the template with that id, just as `mi_actor_data_named` |
+| `mi_sai_data` | text | the computer player profile with that id, for `sai_change_profile_for_kingdom` |
+| `mi_formation` | text | the formation with that id, for the condition `actor_in_formation` (`ma_actor`, `ma_formation`), which is true while the thing is a regiment or company in that formation |
+| `mi_cutscene` | text | a video; no element asks for one this way (`play_cutscene` and `cutscene_complete` take `ma_string`) |
+| `mi_resource` | text | a resource; no element asks for one |
 '''
 
 [[topic.rule]]
@@ -334,8 +351,9 @@ text = '''
 Kingdoms (`ma_kingdom`):
 - `mi_kingdom_named`: the kingdom of that name in the map (`kingdom_0`, `independent_2`).
 - `mi_kingdom_id`: the kingdom whose thing id is stored.
-- `mi_kingdom_condition`, and the source like it for events: a kingdom an earlier parameter picked (below).
-- The sources for any kingdom, for all kingdoms, and for allies, enemies and teams aren't read by any of the elements traced here, apart from the one for all kingdoms in `kingdom_gains_technology` ([Technologies](#technologies)) and in `kingdom_display_message` (which then posts to everyone, [messages](messages.toml)): elsewhere they give no kingdom, so the element fails. No shipped map uses them.
+- `mi_kingdom_condition` and `mi_kingdom_event`: a kingdom an earlier parameter picked (below).
+- `mi_kingdom_all`, all kingdoms, means something only to `kingdom_gains_technology` ([Technologies](#technologies)) and `kingdom_display_message` ([messages](messages.toml#kingdom-display-message)). To any other element it gives no kingdom, so the element fails.
+- `mi_kingdom_any`, and the sources for allies, enemies and teams, give no kingdom to any element. No shipped map uses them, nor `mi_kingdom_all`.
 '''
 
 [[topic.rule]]
@@ -359,7 +377,7 @@ text = '''
 [[topic.rule]]
 id = "event-and-condition-kingdom"
 tags = ["code"]
-text = '''A kingdom picked by an event's parameter becomes the event kingdom, which a source of its own gives back; one picked by a condition's parameter becomes the condition kingdom (`mi_kingdom_condition`). Kingdoms that effects pick aren't remembered.'''
+text = '''A kingdom picked by an event's parameter becomes the event kingdom, which `mi_kingdom_event` gives back; one picked by a condition's parameter becomes the condition kingdom (`mi_kingdom_condition`). Kingdoms that effects pick aren't remembered.'''
 
 [[topic.rule]]
 id = "picked-values-persist"
@@ -536,7 +554,7 @@ text = '''These elements take a kingdom or a thing, then the technology (`ma_tec
 [[topic.rule]]
 id = "kingdom-gains-technology"
 tags = ["code"]
-text = '''`kingdom_gains_technology` (`ma_kingdom`, `ma_technology`): gives the side a grant of the technology, as research would, but saying "technology gained" when it's new to the side. Already having it adds a silent grant; a technology barred for the side isn't given and nothing is said. Given all kingdoms, every side but the independent ones gets a grant, each told for itself.'''
+text = '''`kingdom_gains_technology` (`ma_kingdom`, `ma_technology`): gives the side a grant of the technology, as research would, but saying "technology gained" when it's new to the side. Already having it adds a silent grant; a technology barred for the side isn't given and nothing is said. Given `mi_kingdom_all`, every side but the independent ones gets a grant, each told for itself.'''
 
 [[topic.rule]]
 id = "kingdom-loses-technology"
@@ -547,7 +565,7 @@ text = '''
 - the side loses the technology, with "technology lost", only when the grant taken was its last;
 - with another grant left (a crate standing, a second trigger grant) it keeps the technology and nothing is said;
 - with no research or trigger grant (none at all, or only a start technology or a building's), nothing happens.
-- The source for all kingdoms gives no kingdom here, so it fails.
+- `mi_kingdom_all` gives no kingdom here, so it fails.
 '''
 
 [[topic.rule]]
@@ -1387,7 +1405,7 @@ A side or a thing can have computer control switched off. It only matters to a c
 - Switched off for a thing, it stays off when the thing changes side (a capture, `actor_transfer_control_to_kingdom`): the new side's computer player doesn't use it either, until `sai_enabled_for_actor` names it.
 - Either way the things themselves behave as any unit without orders: they keep their stance, fight what comes into range and return fire, and morale works as usual ([combat](combat.toml), [morale](morale.toml)). Only the computer player's decisions are switched off.
 - While its side is off the computer player forgets nothing, and it carries on from where it was once switched back on; a thing switched back on is simply free for it to use again ([computer players](computer-players.toml#switched-off-by-a-trigger)).
-- `sai_change_profile_for_kingdom` exists, but no shipped map uses it.
+- `sai_change_profile_for_kingdom` (`ma_sai_data`, `ma_kingdom`) exists, but no shipped map uses it.
 - Each fails only when its parameter names nothing.
 - Shipped use: which of AA's missions switch sides off, and for how long, is in [campaigns](campaigns.toml#trigger-computer-control); some also switch off single things (an airfield, an HQ). Most of Kohan II's missions switch their computer sides off for the opening and closing scenes, but ten of them, and both tutorials, keep a side off throughout.
 '''
