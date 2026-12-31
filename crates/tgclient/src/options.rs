@@ -264,19 +264,21 @@ enum Group {
     Notifications,
     Extras,
     Basic,
+    Interface,
     Volume,
     Sounds,
     Lan,
 }
 
 impl Group {
-    const ALL: [Group; 9] = [
+    const ALL: [Group; 10] = [
         Group::Game,
         Group::MessageLog,
         Group::Ui,
         Group::Notifications,
         Group::Extras,
         Group::Basic,
+        Group::Interface,
         Group::Volume,
         Group::Sounds,
         Group::Lan,
@@ -286,7 +288,7 @@ impl Group {
         match self {
             Group::Game | Group::MessageLog | Group::Ui => Tab::Game,
             Group::Notifications | Group::Extras => Tab::Game,
-            Group::Basic => Tab::Video,
+            Group::Basic | Group::Interface => Tab::Video,
             Group::Volume | Group::Sounds => Tab::Audio,
             Group::Lan => Tab::Network,
         }
@@ -301,6 +303,7 @@ impl Group {
             Group::Notifications => "Notifications",
             Group::Extras => "Auxiliaries",
             Group::Basic => "Basic",
+            Group::Interface => "Interface",
             Group::Volume => "Volume",
             Group::Sounds => "Sounds",
             Group::Lan => "LAN",
@@ -322,7 +325,8 @@ impl Group {
             ],
             Group::Notifications => (0..options.notifications.len()).map(Notification).collect(),
             Group::Extras => vec![Damage, SupplyBorder, ElapsedTime],
-            Group::Basic => vec![Window, Resolution, Smoothing, UiScale, Interface],
+            Group::Basic => vec![Window, Resolution, Smoothing],
+            Group::Interface => vec![Theme, UiScale],
             Group::Volume => Channel::ALL.map(Volume).to_vec(),
             Group::Sounds => vec![ChatSounds, Replies],
             Group::Lan => vec![Nickname],
@@ -358,8 +362,8 @@ enum Setting {
     Window,
     Resolution,
     Smoothing,
+    Theme,
     UiScale,
-    Interface,
     Volume(Channel),
     ChatSounds,
     Replies,
@@ -384,7 +388,7 @@ impl Setting {
         use Setting::*;
         match self {
             GameSpeed | ScrollSpeed | Zoom | LogFade | LogLines | Volume(_) => Kind::Slider,
-            Hotkeys | Window | Resolution | Smoothing | UiScale | Interface => Kind::List,
+            Hotkeys | Window | Resolution | Smoothing | Theme | UiScale => Kind::List,
             Nickname => Kind::Text,
             _ => Kind::Switch,
         }
@@ -394,7 +398,7 @@ impl Setting {
     /// interface under the player.
     fn has_default(self) -> bool {
         use Setting::*;
-        !matches!(self, Window | Resolution | UiScale | Interface | Nickname)
+        !matches!(self, Window | Resolution | Theme | UiScale | Nickname)
     }
 
     /// What its control is called.
@@ -422,8 +426,8 @@ impl Setting {
             Window => "options.display",
             Resolution => "options.resolution",
             Smoothing => "options.anti-aliasing",
+            Theme => "options.hud",
             UiScale => "options.ui-scale",
-            Interface => "options.hud",
             Volume(Channel::Main) => "options.volume.main",
             Volume(Channel::Fx) => "options.volume.fx",
             Volume(Channel::Speech) => "options.volume.speech",
@@ -457,8 +461,8 @@ impl Setting {
             Window => "Window",
             Resolution => "Resolution",
             Smoothing => "Anti-aliasing",
-            UiScale => "Interface Scale",
-            Interface => "Interface",
+            Theme => "Theme",
+            UiScale => "Scale",
             Volume(Channel::Main) => "Main Volume",
             Volume(Channel::Fx) => "FX Volume",
             Volume(Channel::Speech) => "Speech Volume",
@@ -488,7 +492,7 @@ impl Setting {
             Damage => "ToggleDamageNumbers",
             SupplyBorder => "ToggleZoneSupply",
             ElapsedTime => "ToggleElapsedGameTime",
-            Window | Smoothing | UiScale | Interface => return None,
+            Window | Smoothing | Theme | UiScale => return None,
             Resolution => "DropDownResolution",
             Volume(Channel::Main) => "AudioMainVolumeSlider",
             Volume(Channel::Fx) => "AudioFXVolumeSlider",
@@ -618,7 +622,7 @@ enum Pick {
     Resolution(UVec2),
     Smoothing(AntiAliasing),
     UiScale(f32),
-    Interface(Hud),
+    Theme(Hud),
 }
 
 /// On what's drawn of a list of choices: what opens it, or the list.
@@ -1219,7 +1223,7 @@ impl Settings<'_, '_> {
             Setting::Resolution => picked(Pick::Resolution(size_of(window()?))),
             Setting::Smoothing => picked(Pick::Smoothing(*self.anti_aliasing)),
             Setting::UiScale => picked(Pick::UiScale(self.ui_scale.0)),
-            Setting::Interface => picked(Pick::Interface(*self.hud)),
+            Setting::Theme => picked(Pick::Theme(*self.hud)),
             Setting::Nickname => Value::Called(self.nickname.0.clone()),
         })
     }
@@ -1242,7 +1246,7 @@ impl Settings<'_, '_> {
                 Pick::Window(_) | Pick::Resolution(_) => {}
                 Pick::Smoothing(to) => *self.anti_aliasing = to,
                 Pick::UiScale(to) => self.ui_scale.0 = to,
-                Pick::Interface(to) => *self.hud = to,
+                Pick::Theme(to) => *self.hud = to,
             },
             Value::Called(name) => {
                 self.nickname.0 = name;
@@ -1283,9 +1287,7 @@ impl Settings<'_, '_> {
     fn usable(&self, setting: Setting) -> bool {
         match setting {
             Setting::GameSpeed => self.speed.set_by().is_some(),
-            Setting::UiScale => {
-                self.picked(Setting::Interface) == Some(Pick::Interface(Hud::Modern))
-            }
+            Setting::UiScale => self.picked(Setting::Theme) == Some(Pick::Theme(Hud::Modern)),
             Setting::Notification(i) => (self.options.notifications[i].under)
                 .filter(|over| *over < self.options.notifications.len())
                 .is_none_or(|over| self.on(Setting::Notification(over))),
@@ -1407,7 +1409,7 @@ impl Settings<'_, '_> {
                 .filter(|s| UI_SCALES.contains(s))
                 .map(Pick::UiScale)
                 .collect(),
-            Setting::Interface => [Hud::Modern, Hud::Original].map(Pick::Interface).to_vec(),
+            Setting::Theme => [Hud::Modern, Hud::Original].map(Pick::Theme).to_vec(),
             _ => Vec::new(),
         }
     }
@@ -1459,7 +1461,7 @@ impl Settings<'_, '_> {
             Pick::Resolution(size) => format!("{}x{}", size.x, size.y),
             Pick::Smoothing(to) => to.name().into(),
             Pick::UiScale(scale) => percentage(*scale),
-            Pick::Interface(hud) => hud_name(*hud).into(),
+            Pick::Theme(hud) => hud_name(*hud).into(),
         }
     }
 
