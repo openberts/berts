@@ -1192,7 +1192,7 @@ The box at the top right (`MapPreviewLabel`) sums up what's chosen, one item to 
 - The name: the map's, or a random map's type. A saved game's is "%s (Save)" and a film's "%s (Film)" (`staging_map_preview_append_save`, `staging_map_preview_append_film`).
 - "Official", in an internet game, for a random map or map that is.
 - The size, "%dx%d" (not for a saved game).
-- For a random map, "%s Recommended" with the number of sides its type recommends at that size, "6-8" or a single number, if it gives one. Then, with `UIShouldDisplayRMCHerosInMapPreview` true (Kohan II), "Heroes %d" with the [hero count](random-maps.toml#heroes-dropdown) of the random map's settings. That line is there even when the count is 0 ("Heroes 0") or the setup hides the Heroes dropdown.
+- For a random map, "%s Recommended" with the number of sides its type recommends at that size, "6-8" or a single number, if it gives one. Then, with `UIShouldDisplayRMCHerosInMapPreview` true (Kohan II), "Heroes %d" with the [hero count](random-map-dialog.toml#heroes-dropdown) of the random map's settings. That line is there even when the count is 0 ("Heroes 0") or the setup hides the Heroes dropdown.
 - The world rules ([lobby-map-summary-rules](#lobby-map-summary-rules)).
 - A blank line, always, then the playable sides, each its colour mark, a space and its name in white. A random map or map lists only those the team setup leaves open; a saved game or film lists them all.
 
@@ -1455,7 +1455,7 @@ under = "The multiplayer lobby"
 [[topic.rule]]
 id = "choosing-what-to-play"
 tags = ["code"]
-text = '''The host chooses what's played with the four buttons beside the slots: Scenario Map opens the list of maps, Saved Game the Load dialog on the saved games in `Save/` ([saved games](saved-games.toml)), Film the list of films in `Films/`, and Random Map the Random Map dialog ([random maps](random-maps.toml#the-random-map-dialog)). The choice goes to every machine with the file's name and checksum and the map's setup, read by the host from the file, so every lobby shows the new sides at once, before any file has arrived. Every machine checks its own copy against the host's checksum and reports what it found.'''
+text = '''The host chooses what's played with the four buttons beside the slots: Scenario Map opens the list of maps, Saved Game the Load dialog on the saved games in `Save/` ([saved games](saved-games.toml)), Film the list of films in `Films/`, and Random Map the Random Map dialog ([its spec](random-map-dialog.toml)). The choice goes to every machine with the file's name and checksum and the map's setup, read by the host from the file, so every lobby shows the new sides at once, before any file has arrived. Every machine checks its own copy against the host's checksum and reports what it found.'''
 
 [[topic.rule]]
 id = "file-transfer"
@@ -1511,7 +1511,7 @@ text = '''With a film chosen, every person in the game is an observer: the slot 
 [[topic.rule]]
 id = "random-map-in-lobby"
 tags = ["code"]
-text = '''A random map is chosen and its settings set only by the host, in the Random Map dialog ([random maps](random-maps.toml#the-random-map-dialog)); the other machines can't open it. Ok sends the setup, size, slider values, hero count and world rules ([random maps](random-maps.toml#settings-content)), and the setup's sides become the slots. No file is sent: each machine checks its own copy of the random-map data against the host's (see files-never-sent).'''
+text = '''A random map is chosen and its settings set only by the host, in the Random Map dialog ([its spec](random-map-dialog.toml)); the other machines can't open it. Ok sends the setup, size, slider values, hero count and world rules ([random maps](random-maps.toml#settings-content)), and the setup's sides become the slots. No file is sent: each machine checks its own copy of the random-map data against the host's (see files-never-sent).'''
 
 [[topic]]
 title = "Kicking and banning"

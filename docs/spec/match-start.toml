@@ -265,7 +265,7 @@ text = '''AA's shipped scenarios all store City Control % 0, Difficulty Normal, 
 [[topic]]
 title = "World rules in the map dialogs"
 under = "World rules"
-intro = '''What the rules in the [Scenario Map dialog](scenario-map-dialog.toml) and the [Random Map dialog](random-maps.toml#the-random-map-dialog) start at and what becomes of them.'''
+intro = '''What the rules in the [Scenario Map dialog](scenario-map-dialog.toml) and the [Random Map dialog](random-map-dialog.toml) start at and what becomes of them.'''
 
 [[topic.rule]]
 id = "rules-remembered"

@@ -1,5 +1,5 @@
 subject = "Random maps"
-summary = '''How a random map is made from a random map setup (`RandomMap/rmc_*.tgi`, built on `Templates/template_rmc*.tgi`): the settings and the Random Map dialog, the random numbers, the order of generation, map sizes and scaling, and the sides. The same setup, size, values, sides and seed give the same map on every machine. Kohan II's random maps run the same generator; only AA's data is described.'''
+summary = '''How a random map is made from a random map setup (`RandomMap/rmc_*.tgi`, built on `Templates/template_rmc*.tgi`): the settings, the random numbers, the order of generation, map sizes and scaling, and the sides. The same setup, size, values, sides and seed give the same map on every machine. Kohan II's random maps run the same generator; only AA's data is described.'''
 checked = ["aa"]
 
 [[topic]]
@@ -137,7 +137,7 @@ text = '''A random map's settings are the setup, the map size, one value for eac
 [[topic.rule]]
 id = "settings-remembered"
 tags = ["code"]
-text = '''The player's preferences keep one set of settings per setup, the last one the host took for that setup (a change sent while the launch countdown runs is refused and not kept): its size, the settled values (Ok's, below: what was sent, drawn values included, not where the sliders were left) and its hero count. World rules are remembered apart from the setups ([world-rules-panel](#world-rules-panel)). They are written to disk when the game closes normally, so they last between runs. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
+text = '''The player's preferences keep one set of settings per setup, the last one the host took for that setup (a change sent while the launch countdown runs is refused and not kept): its size, the settled values (Ok's, below: what was sent, drawn values included, not where the sliders were left) and its hero count. World rules are remembered apart from the setups ([match start](match-start.toml#random-map-rules)). They are written to disk when the game closes normally, so they last between runs. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first the setup lists.'''
 
 [[topic.rule]]
 id = "slider-values-on-ok"
@@ -211,50 +211,6 @@ id = "aa-sides"
 tags = ["data"]
 only = ["aa"]
 text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds, independents and an enemy ([relations](#relation-order)). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
-
-[[topic]]
-title = "The Random Map dialog"
-
-[[topic.rule]]
-id = "types-list"
-tags = ["code", "data"]
-text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup the lobby is set to when that is one of them (which can carry over from an earlier run: [multiplayer](multiplayer.toml#lobby-starts-with-last-launch)), else the first. Choosing a type, this first one included, fills the rest of the dialog from that setup's remembered settings ([settings-remembered](#settings-remembered)).'''
-
-[[topic.rule]]
-id = "size-dropdown"
-tags = ["code"]
-text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on the remembered size if the setup offers it, else the first. Each shown slider opens at its remembered value.'''
-
-[[topic.rule]]
-id = "terrain-sliders"
-tags = ["code", "game", "data"]
-text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name, spanning its `range`, greyed when `locked`. The step is 0.1 when the range spans 1 or less, else 1. The slider shows no value and no end labels.'''
-
-[[topic.rule]]
-id = "object-sliders"
-tags = ["code"]
-text = '''Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's scale for the chosen size, showing no value. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position. AA's setups show none.'''
-
-[[topic.rule]]
-id = "heroes-dropdown"
-tags = ["code", "data"]
-checked = ["aa", "k2"]
-text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set, starting on the [remembered or default](#settings-remembered) hero count (4 the first time in Kohan II's `K2RMC`, which runs from 0 to 9). Ok makes the number chosen the hero count. With the dropdown hidden, Ok makes it 0 whatever the minimum; AA's setups all hide it.'''
-
-[[topic.rule]]
-id = "world-rules-panel"
-tags = ["code", "game"]
-text = '''World Rules shows the setup's rules at the player's last choices, which are kept once for both map dialogs and not per setup ([match start](match-start.toml#random-map-rules)). A rule with `show_ui = false` is not shown.'''
-
-[[topic.rule]]
-id = "no-sides-choice"
-tags = ["code", "game", "data"]
-text = '''The dialog offers no choice of how many sides: the layout's Sides dropdown (`MaxKingdomsPanel`) isn't shown in play and its value is never read when Ok is pressed. How many sides take part is the lobby's business ([setup-sides](#setup-sides)); the dialog only shows the recommended range ([description-pane](#description-pane)). Only the map editor's own random map dialog reads it.'''
-
-[[topic.rule]]
-id = "description-pane"
-tags = ["code", "game"]
-text = '''Description shows the setup's name, Size as "WxH", Sides as "min-max Recommended" for the chosen size (a single number when the two are equal), each playable side with its colour, then the setup's `description`.'''
 
 [[topic]]
 title = "Terrain shares"
