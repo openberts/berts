@@ -70,9 +70,7 @@ fn buttons(
 ) {
     let stage = windows::stage(commands, root);
     commands.entity(stage).insert(Picture);
-    if let Some(view) = &widget.view {
-        laid::elements(commands, stage, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, stage, widget, Rect::SCREEN, kit);
     let at = widget.bounds(Rect::SCREEN);
     for (slot, id) in SLOTS.into_iter().zip(RESIGN_BUTTONS) {
         let (Some(slot), Some(answer)) = (widget.child(slot), described.control(root, id)) else {

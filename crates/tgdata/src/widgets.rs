@@ -249,6 +249,31 @@ impl Rect {
         bottom: SCREEN[1],
     };
 
+    /// One this size, from the corner.
+    pub fn sized(width: f32, height: f32) -> Rect {
+        Rect {
+            left: 0.0,
+            top: 0.0,
+            right: width,
+            bottom: height,
+        }
+    }
+
+    /// It from its own corner, as what's in it is placed.
+    pub fn own(&self) -> Rect {
+        Rect::sized(self.width(), self.height())
+    }
+
+    /// It moved `x` across and `y` down.
+    pub fn moved(&self, x: f32, y: f32) -> Rect {
+        Rect {
+            left: self.left + x,
+            top: self.top + y,
+            right: self.right + x,
+            bottom: self.bottom + y,
+        }
+    }
+
     pub fn width(&self) -> f32 {
         self.right - self.left
     }

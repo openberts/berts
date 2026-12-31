@@ -16,7 +16,7 @@ use tgdata::widgets::{RESTING, Rect, ViewElement, Widget};
 use tgsim::{Relation, Target};
 
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
-use super::{Pictures, moved, placed_in};
+use super::{Pictures, placed_in};
 use crate::object_display::{
     self as shown, Armed, Defends, Fill, Looks, Marker, Mode, Part, Parts as _, Place, Says,
     Shield, Showing, Shows, ShowsFrom, Status, Strikes, UnitPicture, WhileSeen,
@@ -565,12 +565,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         };
         let within = panel.bounds(self.area);
         let row = (within.height() / crate::formations::MOST as f32).floor();
-        let size = button.bounds(Rect {
-            left: 0.0,
-            top: 0.0,
-            right: within.width(),
-            bottom: within.height(),
-        });
+        let size = button.bounds(within.own());
         let decal = button.child(FORMATION_DECAL);
         for n in 0..crate::formations::MOST {
             let top = within.top + row * n as f32;
@@ -802,7 +797,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         for (n, template) in queue.iter().take(most).skip(1).enumerate() {
             let place = n + 1;
             let (x, y) = ((n % across) as f32 * w, (n / across) as f32 * h);
-            let within = moved(row, x, y);
+            let within = row.moved(x, y);
             let parts = self.painter.paint(self.s, button, within, &[]);
             let picture = self.shows.picture(template);
             self.show(&parts, "UnitButtonDecal/Decal", picture);
@@ -843,7 +838,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             Vec2::new(at.width(), at.height()),
         );
         for (u, place) in places {
-            let within = moved(at, place.x, place.y);
+            let within = at.moved(place.x, place.y);
             let parts = self.painter.paint(
                 self.s,
                 card,
@@ -904,7 +899,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let slots = self.shows.detail.slots.clone();
         for (i, held) in slots.into_iter().enumerate() {
             let step = shown::spread(i, count, area, slot);
-            let within = moved(at, step.x, step.y);
+            let within = at.moved(step.x, step.y);
             // A banner where there's an organization and a picture where
             // there isn't, with the bars of what's there.
             let (shows, bars): (&str, &[&str]) = match held {
@@ -972,7 +967,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                 continue;
             };
             let size = card.bounds(self.area);
-            let at = moved(size, left, offset);
+            let at = size.moved(left, offset);
             left += size.width() + offset;
             let holder = self
                 .s
@@ -1104,14 +1099,14 @@ impl<'a, 'w> Draw<'a, 'w> {
         let mut marker = None;
         self.s.commands_mut().entity(layer).with_children(|s| {
             for n in 0..tips.len() {
-                let within = moved(at, n as f32 * (width + separation), 0.0);
+                let within = at.moved(n as f32 * (width + separation), 0.0);
                 icons.push(painter.paint(s, bar, within, &[]));
             }
             // The rest behind one marker at the panel's right end, which
             // lists them.
             if let (Some(_), Some(indicator)) = (&more, indicator) {
                 let size = indicator.bounds(at);
-                let within = moved(size, at.right - size.right, 0.0);
+                let within = size.moved(at.right - size.right, 0.0);
                 marker = Some(painter.paint(s, indicator, within, &[]));
             }
         });
@@ -1380,14 +1375,14 @@ impl<'a, 'w> Draw<'a, 'w> {
             if let Some(plate) = plate {
                 // As wide as the bar and the border either side.
                 let corner = (place - border).max(Vec2::ZERO);
-                let within = moved(area, corner.x, corner.y);
+                let within = area.moved(corner.x, corner.y);
                 let within = Rect {
                     right: within.left + size.x + 2.0 * border.x,
                     ..within
                 };
                 self.painter.paint(self.s, plate, within, &[]);
             }
-            let within = moved(area, place.x, place.y);
+            let within = area.moved(place.x, place.y);
             let parts = self
                 .painter
                 .paint(self.s, bar, within, &["TargetPercentage"]);

@@ -174,9 +174,7 @@ pub(super) fn drafts(
     (panel, at): (&Widget, tgdata::widgets::Rect),
     kit: &mut Kit,
 ) {
-    if let Some(view) = &panel.view {
-        laid::elements(commands, parent, view, at, kit);
-    }
+    laid::view(commands, parent, panel, at, kit);
     let Some((label, words)) = (panel.child("Label")).and_then(|l| Some((l, l.label_part()?)))
     else {
         return;

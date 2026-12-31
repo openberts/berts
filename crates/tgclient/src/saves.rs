@@ -964,11 +964,7 @@ fn grey_delete(
     let played = being_played(&dialog, saved_as.as_deref(), orders.as_deref());
     let held = (dialog.selection()).is_some_and(|s| !deletable(s, played.as_deref()));
     for (button, greyed) in &buttons {
-        match (held, greyed) {
-            (true, false) => _ = commands.entity(button).insert(InteractionDisabled),
-            (false, true) => _ = commands.entity(button).remove::<InteractionDisabled>(),
-            _ => {}
-        }
+        crate::components::disable(&mut commands.entity(button), greyed, held);
     }
 }
 

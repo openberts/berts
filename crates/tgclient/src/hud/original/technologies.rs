@@ -73,12 +73,7 @@ pub(super) fn spawn(
 
 /// How `line` draws each technology, in a list over `items`.
 fn line_look(line: &Widget, items: Rect, kit: &mut Kit) -> Lines {
-    let row = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: items.width(),
-        bottom: line.bounds(items).height(),
-    };
+    let row = Rect::sized(items.width(), line.bounds(items).height());
     let icon = line.child(LINE_ICON).map_or(row, |i| i.bounds(row));
     let name = line.child(LINE_NAME).and_then(|name| {
         let part = name.label_part()?;

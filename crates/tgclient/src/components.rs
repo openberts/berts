@@ -52,6 +52,16 @@ impl Dimmed {
     }
 }
 
+/// Has `entity`, disabled or not as it `was`, be as it should be `now`,
+/// unless it's gone.
+pub(crate) fn disable(entity: &mut EntityCommands, was: bool, now: bool) {
+    match (was, now) {
+        (false, true) => _ = entity.try_insert(InteractionDisabled),
+        (true, false) => _ = entity.try_remove::<InteractionDisabled>(),
+        _ => {}
+    }
+}
+
 /// What a control that slides is at. It's moved by triggering a
 /// [`ValueChange`](bevy::ui_widgets::ValueChange) on it with the share it's
 /// moved to, which it may round to its nearest step.
@@ -61,8 +71,6 @@ pub(crate) struct Level {
     pub share: f32,
     /// What it says it's at.
     pub words: String,
-    /// What its ends are called.
-    pub ends: [String; 2],
 }
 
 /// The component a [`Control`] is part of.

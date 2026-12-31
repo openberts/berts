@@ -63,7 +63,7 @@ impl Plugin for LaidPlugin {
         )
         .add_systems(
             PostUpdate,
-            super::file_dialog::draw_over_menu
+            super::file_dialog::draw
                 .before(crate::saves::Draw)
                 .before(fit_stage)
                 .run_if(on_one)
@@ -223,6 +223,75 @@ impl Kit<'_, '_> {
     }
 }
 
+/// The whole window, `behind` a [`stage`] put in it.
+pub(crate) fn window(behind: Color) -> impl Bundle {
+    let whole = Node {
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    };
+    (whole, BackgroundColor(behind))
+}
+
+/// A [`Stage`] in `window`, what's past its edges cut off.
+pub(crate) fn stage(commands: &mut Commands, window: Entity) -> Entity {
+    let clipped = Node {
+        position_type: PositionType::Absolute,
+        overflow: Overflow::clip(),
+        ..default()
+    };
+    commands.spawn((Stage, clipped, ChildOf(window))).id()
+}
+
+/// `image` stretched over `at` in `parent`.
+pub(crate) fn pictured(parent: Entity, at: Rect, image: Handle<Image>) -> impl Bundle {
+    (
+        Laid::over(at, Vec2::ZERO),
+        Node::default(),
+        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+        Pickable::IGNORE,
+        ChildOf(parent),
+    )
+}
+
+/// Draws the view of `widget`, which is placed `within`, if it has one.
+pub(crate) fn view(
+    commands: &mut Commands,
+    parent: Entity,
+    widget: &Widget,
+    within: Rect,
+    kit: &mut Kit,
+) {
+    if let Some(view) = &widget.view {
+        elements(commands, parent, view, within, kit);
+    }
+}
+
+/// A button over `at` for `widget`, nothing drawn on it, sounding as its
+/// layout says or else as `click`.
+pub(super) fn pressable(
+    commands: &mut Commands,
+    parent: Entity,
+    (widget, at): (&Widget, Rect),
+    click: crate::ui::Click,
+) -> Entity {
+    let button = commands
+        .spawn((
+            Laid::over(at, Vec2::ZERO),
+            Node::default(),
+            Button,
+            Hovered::default(),
+            crate::ui::Blocks,
+            RelativeCursorPosition::default(),
+            ChildOf(parent),
+        ))
+        .id();
+    if let Some(click) = pressed(widget, click) {
+        commands.entity(button).insert(click);
+    }
+    button
+}
+
 /// Draws `element`, its bounds placed `within`, and its children, in the
 /// order written: tiled frames, strips, pictures and labels' words, those
 /// it's only drawn in some states aside.
@@ -251,18 +320,8 @@ fn elements_in(
     let at = element.bounds.place(within);
     if let Some(tiles) = &element.tiles {
         tiled(commands, parent, at, tiles, kit.pictures);
-    } else if element.kind.as_deref() == Some("DECAL_TILED_DIRECTIONAL") {
-        strip(commands, parent, at, element, kit.pictures);
-    } else if let Some((image, _)) =
-        (element.texture.as_deref()).and_then(|t| kit.pictures.sized(t))
-    {
-        commands.spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-            Pickable::IGNORE,
-            ChildOf(parent),
-        ));
+    } else if let Some((image, placed)) = picture(element, at, kit.pictures) {
+        commands.spawn(pictured(parent, placed, image));
     } else if element.kind.as_deref() == Some("LABEL")
         && let Some(text) = &element.text
     {
@@ -291,26 +350,8 @@ pub(crate) fn toggle<'w>(
     on: bool,
     kit: &mut Kit,
 ) -> (Entity, Option<(Rect, &'w ViewElement)>) {
-    let button = commands
-        .spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            Button,
-            Hovered::default(),
-            crate::ui::Blocks,
-            RelativeCursorPosition::default(),
-            ChildOf(parent),
-        ))
-        .id();
-    if let Some(click) = pressed(widget, crate::ui::Click::TOGGLE) {
-        commands.entity(button).insert(click);
-    }
-    let own = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: at.width(),
-        bottom: at.height(),
-    };
+    let button = pressable(commands, parent, (widget, at), crate::ui::Click::TOGGLE);
+    let own = at.own();
     let holding = RESTING.map(|s| match s {
         "UNSELECTED" if on => "SELECTED",
         s => s,
@@ -489,15 +530,7 @@ pub(super) fn look(
     at: Rect,
     holds: Vec<ViewElement>,
 ) {
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-        Look(holds),
-        Visibility::Hidden,
-        Pickable::IGNORE,
-        ChildOf(button),
-    ));
+    commands.spawn((pictured(button, at, image), Look(holds), Visibility::Hidden));
 }
 
 /// A row of a list: an icon and words beside it, each placed in a row
@@ -606,33 +639,7 @@ pub(crate) fn tiled(
     let Some(image) = compose(size, tiles, pictures) else {
         return;
     };
-    commands.spawn((
-        Laid::over(at, Vec2::ZERO),
-        Node::default(),
-        ImageNode::new(pictures.images.add(image)).with_mode(NodeImageMode::Stretch),
-        Pickable::IGNORE,
-        ChildOf(parent),
-    ));
-}
-
-/// Draws a strip over `at`, as [`stripped`] puts it together.
-fn strip(
-    commands: &mut Commands,
-    parent: Entity,
-    at: Rect,
-    element: &ViewElement,
-    pictures: &mut Pictures,
-) {
-    let Some((image, placed)) = stripped(at, element, pictures) else {
-        return;
-    };
-    commands.spawn((
-        Laid::over(placed, Vec2::ZERO),
-        Node::default(),
-        ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-        Pickable::IGNORE,
-        ChildOf(parent),
-    ));
+    commands.spawn(pictured(parent, at, pictures.images.add(image)));
 }
 
 /// A strip's picture, half its ends' either side of its centre repeated, as
@@ -1307,21 +1314,9 @@ pub(crate) fn saying<'a>(
         let label = (parts.filter(|p| p.kind.as_deref() == Some("LABEL"))).find(|p| worded(p))?;
         Some((label.bounds.place(at), label))
     });
-    let id = commands
-        .spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            Button,
-            Hovered::default(),
-            crate::ui::called(id),
-            crate::ui::Blocks,
-            RelativeCursorPosition::default(),
-            ChildOf(stage),
-        ))
-        .id();
-    if let Some(click) = pressed(widget, crate::ui::Click::PUSH) {
-        commands.entity(id).insert(click);
-    }
+    let called = crate::ui::called(id);
+    let id = pressable(commands, stage, (widget, at), crate::ui::Click::PUSH);
+    commands.entity(id).insert(called);
     if disabled {
         commands.entity(id).insert(InteractionDisabled);
     }
@@ -1401,20 +1396,13 @@ pub(crate) fn lit(
         let Some((image, _)) = texture.and_then(|t| kit.pictures.sized(t)) else {
             continue;
         };
-        commands.spawn((
-            Laid::over(child.bounds.place(at), Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
-            Look(vec![child.clone()]),
-            Visibility::Hidden,
-            Pickable::IGNORE,
-            ChildOf(parent),
-        ));
+        let placed = child.bounds.place(at);
+        look(commands, parent, image, placed, vec![child.clone()]);
     }
 }
 
-/// Something on a button that moves while the button's held down: where it
-/// is, and where it goes.
+/// Something on a button that moves while the button's held down or chosen:
+/// where it is, and where it goes.
 #[derive(Component)]
 pub(crate) struct Pushed {
     rest: Laid,
@@ -1435,11 +1423,12 @@ impl Pushed {
 
 /// Moves what's [`Pushed`] with its button.
 pub(crate) fn push(
-    buttons: Query<Has<bevy::ui::Pressed>>,
+    buttons: Query<(Has<bevy::ui::Pressed>, Option<&crate::ui::Chosen>)>,
     mut pushed: Query<(&Pushed, &ChildOf, &mut Laid)>,
 ) {
     for (pushed, button, mut laid) in &mut pushed {
-        let held = buttons.get(button.parent()).unwrap_or(false);
+        let held = (buttons.get(button.parent()))
+            .is_ok_and(|(pressed, chosen)| pressed || chosen.is_some_and(|c| c.0));
         laid.set_if_neq(if held { pushed.held } else { pushed.rest });
     }
 }
@@ -1631,12 +1620,7 @@ mod tests {
     #[test]
     fn a_strip_runs_across_or_down() {
         let row = |of: &[u8]| of.iter().flat_map(|&v| [v; 4]).collect::<Vec<u8>>();
-        let at = |width, height| Rect {
-            left: 0.0,
-            top: 0.0,
-            right: width,
-            bottom: height,
-        };
+        let at = Rect::sized;
         let of = |size, data: &[u8]| Pixels {
             size,
             data: row(data),
