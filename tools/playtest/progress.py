@@ -33,7 +33,7 @@ SHOTS = PAGE.parent / "screenshots" / "missions"
 THUMBNAIL = 96  # pixels wide
 # What's after this in the page is written by this script.
 WRITTEN = "<!-- tools/playtest/progress.py writes the rest -->\n"
-REPO = "https://github.com/rowanseymour/aak2"
+REPO = "https://github.com/openberts/berts"
 
 # Each game's folder here, with its heading on the page and in the README.
 GAMES = {"aa": ("AA", "Axis and Allies"), "k2": ("K2", "Kohan II")}
