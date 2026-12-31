@@ -2,13 +2,13 @@
 //! its own side gave all its allies, and its own, which it places for
 //! itself as the match goes and nobody else knows of.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use super::picture::{Picture, fixed};
 use tgdata::CommandId;
-use tgdata::sai::InternalFlares;
+use tgdata::sai::{GoalEngine, InternalFlares};
 
-use crate::{Piece, World};
+use crate::{Piece, Target, World};
 
 /// What a flare asks for, by the order its template gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,15 +98,26 @@ impl Flares {
     /// Places the flares side `player`, in a mood flaring as `numbers`
     /// say, places for itself for what's happened in `world` since it
     /// last looked.
-    pub fn watch(&mut self, world: &World, player: u32, numbers: &InternalFlares) {
-        for flare in self.watch.look(world, player, numbers) {
+    pub fn watch(&mut self, world: &World, player: u32, numbers: &Numbers) {
+        let flares = self.watch.look(world, player, numbers);
+        self.place_all(world, player, flares);
+    }
+
+    /// Places the flares side `player`, in a mood flaring as `numbers`
+    /// say, places for itself on what's bombarding it as it reacts.
+    pub fn answer_bombarders(&mut self, world: &World, player: u32, numbers: &Numbers) {
+        self.place_all(world, player, bombarders(world, player, numbers));
+    }
+
+    fn place_all(&mut self, world: &World, player: u32, flares: Vec<Own>) {
+        for flare in flares {
             log::debug!(
                 "{player}: flares {:?} on {:?} at {:?}",
                 flare.asks,
                 flare.on,
                 flare.at
             );
-            place(&mut self.own, flare, world.time);
+            self.place(flare, world.time);
         }
     }
 
@@ -219,6 +230,46 @@ pub(super) struct Own {
     pub ends: f32,
 }
 
+/// The numbers a mood has for its own flares.
+#[derive(Debug, Clone)]
+pub(super) struct Numbers {
+    pub kinds: InternalFlares,
+    /// The priority of a flare with none of its own.
+    pub obey: f32,
+}
+
+impl Numbers {
+    pub fn of(engine: &GoalEngine) -> Numbers {
+        Numbers {
+            kinds: engine.internal_flares.clone(),
+            obey: engine.team_commands.obey_flare_priority,
+        }
+    }
+
+    /// The priority of a flare its mood gives `priority`
+    /// ([computer-players#own-flares]).
+    ///
+    /// [computer-players#own-flares]: ../../../../docs/spec/computer-players.toml
+    pub fn priority(&self, priority: f32) -> f32 {
+        match priority > 0.0 {
+            true => priority,
+            false => self.obey,
+        }
+    }
+
+    /// A flare placed now on `on`, lasting `seconds` at `priority`.
+    fn flare(&self, world: &World, asks: Asks, on: Piece, (seconds, priority): (f32, f32)) -> Own {
+        Own {
+            asks,
+            on: Some(on),
+            at: world.middle(on),
+            priority: self.priority(priority),
+            additive: false,
+            ends: world.time + seconds,
+        }
+    }
+}
+
 /// What a computer player last saw of the match, to tell what's happened
 /// since.
 #[derive(Debug, Default)]
@@ -226,8 +277,11 @@ struct Watch {
     /// The game time it last looked, once it has.
     looked: Option<f32>,
     buildings: Vec<BuildingSeen>,
-    /// Whether each organization was still in the match.
-    organizations: Vec<bool>,
+    /// The number of the last death it saw.
+    deaths: u64,
+    /// The regiments that have lost someone while others of theirs were
+    /// still to come, who may yet be lost with their transport.
+    arriving: Vec<usize>,
 }
 
 /// What a computer player last saw of a building.
@@ -243,21 +297,11 @@ impl Watch {
     /// The flares side `player`, in a mood flaring as `numbers` say,
     /// places for itself for what's happened in `world` since it last
     /// looked.
-    ///
-    /// [computer-players#answering-bombardment]: ../../../../docs/spec/computer-players.toml
-    fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
-        let n = numbers;
-        let now = world.time;
+    fn look(&mut self, world: &World, player: u32, numbers: &Numbers) -> Vec<Own> {
+        let n = &numbers.kinds;
         let ally = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Ally;
         let enemy = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Enemy;
-        let flare = |asks, on: Piece, (seconds, priority): (f32, f32)| Own {
-            asks,
-            on: Some(on),
-            at: world.middle(on),
-            priority,
-            additive: false,
-            ends: now + seconds,
-        };
+        let flare = |asks, on, kind| numbers.flare(world, asks, on, kind);
         let mut out = Vec::new();
         if let Some(looked) = self.looked {
             for (b, building) in world.buildings.iter().enumerate() {
@@ -266,7 +310,8 @@ impl Watch {
                 };
                 let piece = Piece::Building(b);
                 let stands = building.standing();
-                if owner == player && building.owner != player && stands {
+                // One it gave an ally wasn't taken.
+                if owner == player && building.owner != player && !ally(building.owner) && stands {
                     let retake = (
                         n.counter_attack_captured_actor_flare_duration,
                         n.counter_attack_captured_actor_flare_priority,
@@ -313,43 +358,20 @@ impl Watch {
                     out.push(flare(Asks::Defend, piece, attacked));
                 }
             }
-            for (e, o) in world.organizations.iter().enumerate() {
-                let was = self.organizations.get(e).copied().unwrap_or(false);
-                let beaten = o.struck.is_some_and(|s| s.by == player);
-                if was && world.destroyed(e) && enemy(o.owner) && beaten {
-                    let beaten = (
-                        n.attack_region_on_organization_defeated_flare_duration,
-                        n.attack_region_on_organization_defeated_flare_priority,
-                    );
-                    out.push(Own {
-                        additive: n.attack_region_on_organization_defeated_flare_is_additive,
-                        at: fell(world, e),
-                        on: None,
-                        ..flare(Asks::Attack, Piece::Organization(e), beaten)
-                    });
-                }
-            }
-            // For as long as they're remembered
-            // ([computer-players#answering-bombardment]). An unpacked HQ's
-            // are its regiment's.
-            let regiments = (world.organizations.iter())
-                .filter(|o| o.owner == player)
-                .flat_map(|o| &o.bombarded);
-            let buildings = (world.buildings.iter())
-                .filter(|b| b.owner == player)
-                .flat_map(|b| &b.bombarded);
-            for by in regiments.chain(buildings) {
-                let there = by.remembered(now) && !world.left(by.by);
-                if there && enemy(world.piece_owner(by.by)) {
-                    let bombarders = (
-                        n.attack_bombarder_flare_duration,
-                        n.attack_bombarder_flare_default_priority,
-                    );
-                    out.push(flare(Asks::Attack, by.by, bombarders));
-                }
+            for (r, at) in self.beaten(world, player) {
+                let beaten = (
+                    n.attack_region_on_organization_defeated_flare_duration,
+                    n.attack_region_on_organization_defeated_flare_priority,
+                );
+                out.push(Own {
+                    additive: n.attack_region_on_organization_defeated_flare_is_additive,
+                    at,
+                    on: None,
+                    ..flare(Asks::Attack, Piece::Organization(r), beaten)
+                });
             }
         }
-        self.looked = Some(now);
+        self.looked = Some(world.time);
         self.buildings = (world.buildings.iter())
             .map(|b| BuildingSeen {
                 owner: b.owner,
@@ -357,21 +379,113 @@ impl Watch {
                 stood: b.standing(),
             })
             .collect();
-        self.organizations = (0..world.organizations.len())
-            .map(|r| !world.destroyed(r))
+        if let Some(last) = world.recent_deaths().last() {
+            self.deaths = last.number;
+        }
+        out
+    }
+
+    /// The enemy regiments that side `player` has beaten since it last
+    /// looked, each with where it stood
+    /// ([computer-players#beaten-regiment-flare]). A lone unit is no
+    /// regiment, and one that unpacks or is disbanded isn't beaten.
+    ///
+    /// [computer-players#beaten-regiment-flare]: ../../../../docs/spec/computer-players.toml
+    fn beaten(&mut self, world: &World, player: u32) -> Vec<(usize, [f32; 2])> {
+        let mut out = Vec::new();
+        // Those that have lost someone, each with when it last did, if since
+        // the last look.
+        let mut thinned: BTreeMap<usize, Option<f32>> = (std::mem::take(&mut self.arriving))
+            .into_iter()
+            .map(|r| (r, None))
             .collect();
+        for death in world.recent_deaths() {
+            if death.number <= self.deaths {
+                continue;
+            }
+            match death.what {
+                Target::Unit(u) => {
+                    thinned.insert(world.units[u].organization, Some(death.at));
+                }
+                // An unpacked HQ is all there is of its regiment.
+                Target::Building(b) => {
+                    let building = &world.buildings[b];
+                    let hq = building.unpacked_from.filter(|&r| !world.lone(r));
+                    let won = || won(world, player, building.struck, death.owner, death.at);
+                    if let Some(r) = hq.filter(|_| won()) {
+                        out.push((r, building.position));
+                    }
+                }
+            }
+        }
+        for (r, last) in thinned {
+            let o = &world.organizations[r];
+            if !world.destroyed(r) {
+                if o.arriving {
+                    self.arriving.push(r);
+                }
+                continue;
+            }
+            let disbanded =
+                |&u: &usize| matches!(world.units[u].left, Some(crate::Left::Disbanded(_)));
+            let died = o.unpacked_into.is_none() && !o.units.iter().any(disbanded);
+            // One that died with its transport did so just now.
+            let at = last.unwrap_or(world.time);
+            if died && !world.lone(r) && won(world, player, o.struck, o.owner, at) {
+                out.push((r, world.regiment_position(r)));
+            }
+        }
         out
     }
 }
 
-/// Where the organization at `e`, all of whose members are dead, fell:
-/// among them.
-fn fell(world: &World, e: usize) -> [f32; 2] {
-    let members = &world.organizations[e].units;
-    match members.is_empty() {
-        true => world.centre(e),
-        false => world.average(members),
-    }
+/// Whether the death at `at` of a regiment of `owner`'s, whose last enemy
+/// hit was `struck`, is a win of a thing of side `player`'s
+/// ([computer-players#beaten-regiment-flare]).
+///
+/// [computer-players#beaten-regiment-flare]: ../../../../docs/spec/computer-players.toml
+fn won(world: &World, player: u32, struck: Option<crate::Struck>, owner: u32, at: f32) -> bool {
+    let Some(hit) = struck.filter(|s| s.by == player) else {
+        return false;
+    };
+    let there = match hit.from {
+        // The side's alone, as a strike's is.
+        None => false,
+        Some(Target::Unit(u)) if world.lone(world.units[u].organization) => world.unit_on_map(u),
+        Some(Target::Unit(u)) => {
+            let unit = &world.units[u];
+            unit.left.is_none() && unit.died.is_none_or(|died| died > at)
+        }
+        Some(Target::Building(b)) => match world.buildings[b].gone() {
+            true => (world.remains_gone_at(b)).is_some_and(|gone| world.time < gone),
+            false => true,
+        },
+    };
+    let enemy = world.sides.relation(player, owner) == tgmap::Relation::Enemy;
+    there && enemy && at - hit.at <= world.rules.kill_credit_seconds
+}
+
+/// The flares side `player` places on what's bombarding its things, one
+/// for each thing each bombarder is remembered for
+/// ([computer-players#answering-bombardment]). An unpacked HQ's are its
+/// regiment's.
+///
+/// [computer-players#answering-bombardment]: ../../../../docs/spec/computer-players.toml
+fn bombarders(world: &World, player: u32, numbers: &Numbers) -> Vec<Own> {
+    let kind = (
+        numbers.kinds.attack_bombarder_flare_duration,
+        numbers.kinds.attack_bombarder_flare_default_priority,
+    );
+    let regiments = (world.organizations.iter())
+        .filter(|o| o.owner == player)
+        .flat_map(|o| &o.bombarded);
+    let buildings = (world.buildings.iter())
+        .filter(|b| b.owner == player)
+        .flat_map(|b| &b.bombarded);
+    (regiments.chain(buildings))
+        .filter(|by| by.remembered(world.time) && !world.left(by.by))
+        .map(|by| numbers.flare(world, Asks::Attack, by.by, kind))
+        .collect()
 }
 
 /// Adds `new` to its own flares. One that isn't additive first tidies
@@ -427,8 +541,7 @@ fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Bombarder;
-    use crate::testing::{building, skirmish, struck, with_buildings};
+    use crate::testing::*;
 
     /// Player 1's rifleman and house, and player 2's rifleman.
     fn world() -> World {
@@ -437,7 +550,7 @@ mod tests {
 
     /// What player 1 flares for itself after `happen` changes `w`.
     fn flared(w: &mut World, happen: impl FnOnce(&mut World)) -> Vec<Own> {
-        let numbers = InternalFlares::default();
+        let numbers = Numbers::of(&GoalEngine::default());
         let mut watch = Watch::default();
         watch.look(w, 1, &numbers);
         w.time += 10.0;
@@ -483,6 +596,9 @@ mod tests {
         w.buildings[0].owner = 3;
         let given = flared(&mut w, |w| w.buildings[0].owner = 1);
         assert!(given.is_empty(), "{given:?}");
+        // Nor did an ally take one it gives them.
+        let gave = flared(&mut w, |w| w.buildings[0].owner = 3);
+        assert!(gave.is_empty(), "{gave:?}");
     }
 
     #[test]
@@ -498,57 +614,180 @@ mod tests {
     #[test]
     fn a_regiment_it_beats_leaves_an_additive_attack_flare_where_it_fell() {
         let mut w = world();
-        let fell = w.centre(1);
+        // Its own position, however far its members strayed from it.
+        let stood = w.regiment_position(1);
+        w.units[w.organizations[1].units[0]].position = [20.0, 40.0];
+        // Nor wherever it was headed.
+        w.organizations[1].position = [30.0, 50.0];
         let beaten = flared(&mut w, |w| {
-            w.organizations[1].struck = Some(struck(1, None, w.time));
+            w.organizations[1].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             w.destroy(1);
         });
         assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
-        assert_eq!(beaten[0].at, fell);
+        assert_eq!(beaten[0].at, stood);
+    }
+
+    // computer-players#beaten-regiment-flare
+    #[test]
+    fn beating_a_regiment_takes_a_recent_last_hit_by_a_thing_of_its_own() {
+        let gun = Some(Target::Unit(0));
+        // Whether it flares player 2's regiment dying `after` seconds from
+        // side `by`'s hit from `from`, once `change` has changed the match.
+        let wins = |by, from, after: f32, change: &dyn Fn(&mut World)| {
+            let mut w = world();
+            w.rules.kill_credit_seconds = 2.0;
+            let flares = flared(&mut w, |w| {
+                w.organizations[1].struck = Some(struck(by, from, w.time - after));
+                change(w);
+                w.destroy(1);
+            });
+            !flares.is_empty()
+        };
+        let same = |_: &mut World| {};
+        assert!(wins(1, gun, 1.0, &same));
+        assert!(!wins(1, gun, 3.0, &same));
+        assert!(!wins(3, gun, 1.0, &same));
+        // A strike's hit is no thing's.
+        assert!(!wins(1, None, 1.0, &same));
+        // A regiment's unit has to be alive still.
+        let dead = |w: &mut World| {
+            w.kill(0);
+            w.units[0].died = Some(w.time - 0.5);
+        };
+        assert!(!wins(1, gun, 1.0, &dead));
+        // A building counts while its remains lie.
+        let house = Some(Target::Building(0));
+        let razed = |lie: f32| {
+            move |w: &mut World| {
+                w.rules.remains.insert("house".into(), [lie, 0.0]);
+                w.fall(0, None);
+            }
+        };
+        assert!(wins(1, house, 1.0, &razed(5.0)));
+        assert!(!wins(1, house, 1.0, &razed(0.0)));
+    }
+
+    /// What player 1 flares for itself as `r`, last hit by it, goes from the
+    /// match by `go`.
+    fn flared_as_it_goes(w: &mut World, r: usize, go: impl FnOnce(&mut World)) -> Vec<Own> {
+        flared(w, |w| {
+            w.organizations[r].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
+            go(w);
+        })
     }
 
     #[test]
-    fn it_flares_what_bombards_it_for_attack() {
+    fn only_a_regiment_that_dies_is_beaten() {
+        // A lone truck isn't a regiment.
         let mut w = world();
-        let shelled = flared(&mut w, |w| {
-            w.organizations[0].bombarded.push(Bombarder {
-                by: Piece::Organization(1),
-                time: w.time,
-                length: 10.0,
-            })
+        let truck = owned_truck(&mut w, 2, [50.0, 50.0]);
+        assert!(w.lone(truck));
+        let dead = flared_as_it_goes(&mut w, truck, |w| w.destroy(truck));
+        assert!(dead.is_empty(), "{dead:?}");
+        // Nothing died of a truck that unpacked, or a regiment disbanded.
+        let truck = owned_truck(&mut w, 2, [50.0, 50.0]);
+        let unpacked = flared_as_it_goes(&mut w, truck, |w| {
+            w.apply(2, unpack(truck, [50.0, 60.0])).unwrap();
+            run_until(w, 60.0, |w| w.organizations[truck].unpacked_into.is_some());
+            w.organizations[truck].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
         });
-        let bombarder = Some(Piece::Organization(1));
-        assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
-        // As it does what bombards its building.
-        let mut w = world();
-        let shelled = flared(&mut w, |w| {
-            w.buildings[0].bombarded.push(Bombarder {
-                by: Piece::Organization(1),
-                time: w.time,
-                length: 10.0,
-            })
-        });
-        assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
+        assert!(unpacked.is_empty(), "{unpacked:?}");
+        let disbanded = flared_as_it_goes(&mut w, 1, |w| w.disband(1));
+        assert!(disbanded.is_empty(), "{disbanded:?}");
     }
 
     #[test]
-    fn it_flares_what_bombards_it_as_the_match_plays() {
+    fn a_regiment_whose_last_members_are_lost_with_their_transport_is_beaten() {
+        for disbands in [false, true] {
+            let mut w = world();
+            let mut aboard = w.units[w.organizations[1].units[0]].clone();
+            aboard.awaited = true;
+            w.units.push(aboard);
+            let last = w.units.len() - 1;
+            w.organizations[1].units.push(last);
+            w.organizations[1].arriving = true;
+            let numbers = Numbers::of(&GoalEngine::default());
+            let mut watch = Watch::default();
+            watch.look(&w, 1, &numbers);
+            let first = w.organizations[1].units[0];
+            let stood = w.regiment_position(1);
+            w.organizations[1].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
+            w.kill(first);
+            assert!(watch.look(&w, 1, &numbers).is_empty());
+            match disbands {
+                true => w.disband(1),
+                false => w.organizations[1].arriving = false,
+            }
+            let flares = watch.look(&w, 1, &numbers);
+            if disbands {
+                assert!(flares.is_empty(), "{flares:?}");
+            } else {
+                assert_eq!(one(&flares), (Asks::Attack, None, 200.0, true));
+                assert_eq!(flares[0].at, stood);
+            }
+            assert!(watch.look(&w, 1, &numbers).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_hq_regiment_is_beaten_as_its_building_is_destroyed() {
+        let mut w = with_buildings(skirmish(), &[building(9, 2, [60.0, 60.0])]);
+        let r = stored_hq(&mut w);
+        assert!(!w.lone(r));
+        let beaten = flared(&mut w, |w| {
+            w.buildings[0].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
+            w.fall(0, None);
+        });
+        assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
+        assert_eq!(beaten[0].at, [60.0, 60.0]);
+        // A building that's no regiment isn't.
+        let mut w = with_buildings(skirmish(), &[building(9, 2, [60.0, 60.0])]);
+        let plain = flared(&mut w, |w| {
+            w.buildings[0].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
+            w.fall(0, None);
+        });
+        assert!(plain.is_empty(), "{plain:?}");
+    }
+
+    #[test]
+    fn a_flare_with_no_priority_has_the_one_flares_are_obeyed_at() {
         let mut w = world();
-        let numbers = InternalFlares::default();
+        let mut engine = GoalEngine::default();
+        engine
+            .internal_flares
+            .counter_attack_captured_actor_flare_priority = 0.0;
+        engine.team_commands.obey_flare_priority = 7.0;
+        let numbers = Numbers::of(&engine);
         let mut watch = Watch::default();
         watch.look(&w, 1, &numbers);
-        // A hit lands during the tick after a look, at the time of the look.
-        let gun = crate::Target::Unit(w.organizations[1].units[0]);
-        w.shell(Piece::Building(0), gun, 4.0);
-        w.buildings[0].struck = Some(struck(2, None, w.time));
-        w.tick();
-        let flares = watch.look(&w, 1, &numbers);
-        let asked: Vec<_> = flares.iter().map(|f| (f.asks, f.on)).collect();
-        let on = [Piece::Building(0), Piece::Organization(1)].map(Some);
-        assert_eq!(asked, [(Asks::Defend, on[0]), (Asks::Attack, on[1])]);
-        // Until the bombarder is forgotten.
-        w.time += 10.0;
-        assert!(watch.look(&w, 1, &numbers).is_empty());
+        w.buildings[0].owner = 2;
+        let lost = watch.look(&w, 1, &numbers);
+        assert_eq!(
+            one(&lost),
+            (Asks::Attack, Some(Piece::Building(0)), 7.0, false)
+        );
+    }
+
+    #[test]
+    fn it_flares_what_bombards_it_for_attack_while_its_remembered() {
+        let numbers = Numbers::of(&GoalEngine::default());
+        let bombarder = Some(Piece::Organization(1));
+        for on in [Piece::Organization(0), Piece::Building(0)] {
+            let mut w = world();
+            let gun = Target::Unit(w.organizations[1].units[0]);
+            w.shell(on, gun, 4.0);
+            let flares = bombarders(&w, 1, &numbers);
+            assert_eq!(one(&flares), (Asks::Attack, bombarder, 1000.0, false));
+            assert_eq!(flares[0].ends, w.time + 90.0);
+            // Whether or not it's an enemy any more.
+            w.organizations[1].owner = 3;
+            assert_eq!(bombarders(&w, 1, &numbers).len(), 1);
+            let mut later = w.clone();
+            later.time += 10.0;
+            assert!(bombarders(&later, 1, &numbers).is_empty());
+            w.destroy(1);
+            assert!(bombarders(&w, 1, &numbers).is_empty());
+        }
     }
 
     fn own(priority: f32, ends: f32, additive: bool) -> Own {

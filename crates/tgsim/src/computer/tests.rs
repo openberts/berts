@@ -3054,6 +3054,32 @@ fn a_flare_on_a_truck_that_unpacks_goes_to_its_regions_defence() {
     assert!(region.is_some_and(|r| r >= 99999.0), "{region:?}");
 }
 
+// computer-players#answering-bombardment
+#[test]
+fn only_a_hit_remembered_as_it_reacts_has_its_bombarder_flared() {
+    let mut w = testing::skirmish();
+    halves(&mut w);
+    let gun = crate::Target::Unit(w.organizations[1].units[0]);
+    let mut p = planner(vec![mood()]);
+    p.thought(&w, 1);
+    // Forgotten again before the next.
+    w.time += 0.5;
+    w.shell(Piece::Organization(0), gun, 0.0);
+    p.thought(&w, 1);
+    w.time += 10.0;
+    p.thought(&w, 1);
+    assert!(p.flares.own().is_empty(), "{:?}", p.flares.own());
+    w.shell(Piece::Organization(0), gun, 0.0);
+    w.time += 0.5;
+    p.thought(&w, 1);
+    assert!(p.flares.own().is_empty(), "{:?}", p.flares.own());
+    w.time += 10.0;
+    w.shell(Piece::Organization(0), gun, 0.0);
+    p.thought(&w, 1);
+    let own: Vec<_> = p.flares.own().iter().map(|f| f.on).collect();
+    assert_eq!(own, [Some(Piece::Organization(1))]);
+}
+
 // computer-players#attack-priority
 #[test]
 fn a_flare_on_a_thing_counts_from_where_the_thing_is_now() {

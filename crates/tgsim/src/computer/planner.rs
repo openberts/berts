@@ -4,7 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use tgdata::sai::{Ego, Filter, Filters, Profile};
+use tgdata::sai::{Ego, Filter, Filters, GoalEngine, Profile};
 use tgdata::{FogSetting, Id, Statistic};
 
 use super::picture::{Known, Picture, Strength};
@@ -1008,17 +1008,14 @@ impl Planner {
     /// Its own flare to attack `region`, which blocks a way to an attack:
     /// at a share of what the best target it knows there is worth.
     pub(super) fn way_blocked(&self, picture: &Picture, region: usize) -> flares::Own {
-        let engine = &self.ego().goal_engine;
-        let n = &engine.internal_flares;
+        let numbers = flares::Numbers::of(&self.ego().goal_engine);
+        let n = &numbers.kinds;
         let best = (picture.known.iter())
             .filter(|k| picture.region(k.at) == Some(region))
             .filter(|k| liking::stands_alone(picture.world, k.piece))
             .map(|k| fighting::target_worth(self.ego(), picture, k.piece))
             .fold(0.0f32, f32::max);
-        let priority = match best * n.occluded_target_flare_priority_mult {
-            p if p > 0.0 => p,
-            _ => engine.team_commands.obey_flare_priority,
-        };
+        let priority = numbers.priority(best * n.occluded_target_flare_priority_mult);
         let world = picture.world;
         flares::Own {
             asks: flares::Asks::Attack,
@@ -1057,9 +1054,10 @@ impl ComputerPlayer for Planner {
         self.since.get_or_insert(world.time);
         // With no moods it has no numbers, so watches with the defaults.
         let ego = self.profile.moods.get(self.mood);
-        let numbers = ego
-            .map(|e| e.goal_engine.internal_flares.clone())
-            .unwrap_or_default();
+        let numbers = match ego {
+            Some(ego) => flares::Numbers::of(&ego.goal_engine),
+            None => flares::Numbers::of(&GoalEngine::default()),
+        };
         self.flares.watch(world, player, &numbers);
         self.keeping.watch(world, player);
         self.giving.watch(world, player);
@@ -1133,6 +1131,8 @@ impl ComputerPlayer for Planner {
         let gap = self.profile.react_gap;
         let first = !self.reacted;
         if turns.reactions.may(player, self.next_react, now, first) {
+            let numbers = flares::Numbers::of(&self.ego().goal_engine);
+            self.flares.answer_bombarders(world, player, &numbers);
             let mut orders = fighting::react(self, world, player);
             orders.truncate(self.profile.max_rai_commands);
             let wait = self.ego().reactive_ai.reaction_time;
