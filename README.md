@@ -6,10 +6,8 @@
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL%20v3%2B-blue.svg)](LICENSE)
 [![Bevy 0.20](https://img.shields.io/badge/bevy-0.20-232326.svg?logo=bevy&logoColor=white)](https://bevy.org)
 
-An open source reimplementation of two real-time strategy games built on the same engine,
-[Axis & Allies (2004)](https://en.wikipedia.org/wiki/Axis_%26_Allies_(2004_video_game)) and
-[Kohan II: Kings of War](https://en.wikipedia.org/wiki/Kohan_II:_Kings_of_War), and of that engine.
-It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
+An open source reimplementation of the engine behind [Axis & Allies (2004)](https://en.wikipedia.org/wiki/Axis_%26_Allies_(2004_video_game)) and
+[Kohan II: Kings of War](https://en.wikipedia.org/wiki/Kohan_II:_Kings_of_War).
 
 > [!IMPORTANT]
 > You need your own copy of each original game you want to play. This project contains none of their code or data.
@@ -21,10 +19,11 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org).
 
 ## Goals
 
-- Each game plays like the original: the same rules giving the same results. Anywhere it looks or
+- One engine for many games: what makes a game itself comes from its data files, so the originals'
+  maps and mods keep working, and new maps, mods and whole new games can be built on it.
+- Axis & Allies and Kohan II each play like the original: the same rules giving the same results. Anywhere it looks or
   controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
-- Stay driven by the data files so the originals' maps and mods keep working, and new ones are easier to make. Even new games should be possible through the same engine.
 - Thorough documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [driving the game](docs/driving.md),
   [history of the engine](docs/history.md).
 
