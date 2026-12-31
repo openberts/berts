@@ -7,7 +7,6 @@ use data::sai::{ActorRequirements, GeneralPower, Tally};
 use data::{Id, Operation};
 use map::Relation;
 
-use super::air::fighting;
 use super::liking;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
@@ -184,8 +183,8 @@ struct Weighing<'a> {
     planner: &'a mut Planner,
     picture: &'a Picture<'a>,
     things: Vec<Target>,
-    /// Whether each organization, and building, is fighting, as it's asked.
-    engaged: std::cell::RefCell<HashMap<Piece, bool>>,
+    /// Whether each thing is [`fighting`], as it's asked.
+    engaged: std::cell::RefCell<HashMap<Target, bool>>,
     /// Each thing's worth, by the side whose income it's reckoned by.
     worths: HashMap<(Target, u32), f32>,
 }
@@ -236,9 +235,8 @@ impl Weighing<'_> {
             return false;
         }
         if req.must_be_engaged || req.must_not_be_engaged {
-            let piece = world.piece(t);
             let mut known = self.engaged.borrow_mut();
-            let engaged = *known.entry(piece).or_insert_with(|| fighting(world, piece));
+            let engaged = *known.entry(t).or_insert_with(|| fighting(world, t));
             if (req.must_be_engaged && !engaged) || (req.must_not_be_engaged && engaged) {
                 return false;
             }
@@ -451,6 +449,26 @@ impl Weighing<'_> {
     }
 }
 
+/// Whether a thing is itself attacking or being attacked
+/// ([computer-players#thing-fighting]): an attack on a regiment isn't one
+/// on its members, but a unit in no regiment is attacked as itself.
+///
+/// [computer-players#thing-fighting]: ../../../../docs/spec/computer-players.toml
+fn fighting(world: &World, t: Target) -> bool {
+    match t {
+        Target::Unit(u) => {
+            let r = world.units[u].organization;
+            world.unit_engaged(u) || world.lone(r) && world.engaged_by_enemy(r)
+        }
+        Target::Building(b) => {
+            let piece = Piece::Building(b);
+            (world.remaining_organizations())
+                .any(|e| world.organizations[e].engaged.contains(&piece))
+                || world.defenders_aim_at(|aimed| aimed == t)
+        }
+    }
+}
+
 /// `v` held to `maximum` when that's 0 or more; none when it's below
 /// `minimum`.
 fn capped(v: f32, maximum: f32, minimum: f32) -> Option<f32> {
@@ -491,9 +509,78 @@ fn reach(radius: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{capped, reach, things};
+    use super::{capped, fighting, reach, things};
     use crate::airfields::tests::fleet;
-    use crate::{Command, Piece, Target};
+    use crate::testing::{at_war, battle, building, engage, soldier};
+    use crate::{Command, Piece, Target, World};
+
+    /// A regiment each of players 1 and 2, of a man each, and player 2's
+    /// house.
+    fn regiments() -> World {
+        let men = vec![soldier(Vec::new()), soldier(Vec::new())];
+        let mut w = battle(&[1, 2], men, at_war());
+        w.add_buildings(&[building(9, 2, [50.0, 10.0])]);
+        w
+    }
+
+    #[test]
+    fn a_member_fights_for_as_long_as_it_takes_part_in_its_regiments_engagement() {
+        // `computer-players#thing-fighting`, `combat#engaged-unit-state`
+        let mut w = regiments();
+        let man = Target::Unit(0);
+        assert!(!fighting(&w, man));
+        // Its regiment's engaged, but it's yet to join in.
+        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        assert!(!fighting(&w, man));
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        assert!(w.units[0].target.is_none());
+        assert!(fighting(&w, man));
+        // One walking back to its regiment has no part in it.
+        w.go_back(0);
+        assert!(!fighting(&w, man));
+    }
+
+    #[test]
+    fn an_attack_on_a_regiment_isnt_one_on_its_members() {
+        // `computer-players#thing-fighting`
+        let mut w = regiments();
+        let man = Target::Unit(1);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        w.buildings[0].aimed = vec![Some(man)];
+        assert!(w.fighting(1));
+        assert!(!fighting(&w, man));
+        // Answering fire on its own, it's attacking.
+        w.units[1].target = Some(Target::Unit(0));
+        assert!(fighting(&w, man));
+    }
+
+    #[test]
+    fn a_lone_unit_is_attacked_as_itself() {
+        // `computer-players#thing-fighting`
+        let mut w = regiments();
+        w.organizations[1].template = w.units[1].template.clone();
+        let man = Target::Unit(1);
+        assert!(w.lone(1) && !fighting(&w, man));
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        assert!(fighting(&w, man));
+        w.organizations[0].engaged.clear();
+        assert!(!fighting(&w, man));
+        w.buildings[0].aimed = vec![Some(man)];
+        assert!(fighting(&w, man));
+    }
+
+    #[test]
+    fn a_building_fights_only_while_a_regiment_is_engaged_with_it() {
+        // `computer-players#thing-fighting`
+        let mut w = regiments();
+        let house = Target::Building(0);
+        // Whatever its own weapons are on.
+        w.buildings[0].target = Some(Target::Unit(0));
+        w.buildings[0].aimed = vec![Some(Target::Unit(0))];
+        assert!(!fighting(&w, house));
+        engage(&mut w, 0, vec![Piece::Building(0)]);
+        assert!(fighting(&w, house));
+    }
 
     #[test]
     fn a_plane_out_of_a_carriers_stock_isnt_looked_at() {

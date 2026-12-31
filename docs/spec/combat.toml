@@ -451,6 +451,18 @@ A unit standing alone, outside any regiment, has no engagement and nothing hands
 quirk = '''Naming a whole regiment looks meant to work, since the order is accepted on the strength of its units: a unit told to bombard a regiment does aim at the nearest of them.'''
 
 [[topic.rule]]
+id = "member-answers-fire"
+tags = ["code"]
+checked = ["aa"]
+text = '''
+A member of a regiment can also take a target with no engagement to hand it one: an enemy whose attack hits it, if the member can move and has an ability for that enemy, as for a [lone unit](#lone-unit-targets). It drops what it was doing and goes after that enemy until it drops it, or until its regiment engages and hands it a target. It doesn't when:
+- its regiment isn't aggressive and either the member is walking or the regiment is exploring;
+- the attacker is beyond its regiment's `operational_range`. This doesn't hold back a member away from its regiment ([movement](movement.toml#with-regiment)) that is resting or walking.
+
+It shows mostly on a member away from its regiment, since a hit on one with its regiment usually engages the regiment as well ([engagement-triggers](#engagement-triggers)).
+'''
+
+[[topic.rule]]
 id = "usable-candidates"
 tags = ["code"]
 text = '''A unit only considers things it has an ability for: one whose `targets` match the thing (Target filters), with the thing outside its `min_range` and, for a weapon on a turret, within the turret's arc. Range doesn't come into it here.'''
@@ -1680,7 +1692,13 @@ text = '''Engaged (state "Engaged"), on the regiment as a whole: from when it en
 [[topic.rule]]
 id = "engaged-unit-state"
 tags = ["code"]
-text = '''Engaged, on a unit: while the unit itself is attacking a target of its own, in an engagement or carrying out an attack, and not while it moves to its place, stands or bombards. So a regiment's units can be engaged at different moments from the regiment, and a unit standing alone can be engaged too.'''
+text = '''
+Engaged, on a unit:
+- A member of a regiment: from when its engaged regiment hands it a target ([regiment-handed-target](#regiment-handed-target)) until the regiment's engagement ends. What it does meanwhile makes no difference: closing in, turning, waiting on a recharge, using an ability on a friend, or, with nothing to pick, walking back to its place and standing there. It isn't while it bombards, or walks back after being away from its regiment, and one whose approach fails ([unreachable-left-out](#unreachable-left-out)) isn't until it's handed a target again, within about a second. A member that can't move, or has no `[PerformerComponent]`, is never handed one.
+- A unit standing alone, a member answering fire on its own, or one ordered on its own to attack a thing ([triggers](triggers.toml#member-attacks-thing)): from when it takes a target ([lone-unit-targets](#lone-unit-targets), [member-answers-fire](#member-answers-fire)) until it drops it, closing in and recharging included.
+
+Moving or standing under other orders, bombarding, and repairing or building under an order aren't engaged. A regiment on the approach of an attack order isn't, and nor are its units unless they answer fire.
+'''
 
 [[topic.rule]]
 id = "under-siege"

@@ -65,7 +65,7 @@ The stances (`template_stance_aa.tgi`), with who lists them:
 [[topic.rule]]
 id = "infantry-kneel-prone"
 tags = ["code", "data"]
-text = '''Infantry: kneeling and going prone need the man both engaged (he's attacking a target of his own) and under siege (an enemy has damaged him within the last 7 seconds), as [combat](combat.toml#engaged-and-under-siege) defines them. Either alone isn't enough: a man firing who hasn't been hit stands, and so does one being shot at who isn't firing back.'''
+text = '''Infantry: kneeling and going prone need the man both engaged (taking part in his regiment's engagement, or answering fire on his own) and under siege (an enemy has damaged him within the last 7 seconds), as [combat](combat.toml#engaged-and-under-siege) defines them. Either alone isn't enough: a man firing who hasn't been hit stands, and so does one being shot at who isn't engaged.'''
 
 [[topic.rule]]
 id = "who-goes-prone"

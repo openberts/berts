@@ -349,15 +349,18 @@ impl World {
     /// target, not merely noticed. A building that defends itself fires on
     /// while disabled.
     pub(crate) fn building_engaging(&self, r: usize) -> bool {
-        let at_r = |aimed: &[Option<Target>]| {
-            (aimed.iter().flatten())
-                .any(|&t| matches!(t, Target::Unit(u) if self.units[u].organization == r))
-        };
+        self.defenders_aim_at(|t| matches!(t, Target::Unit(u) if self.units[u].organization == r))
+    }
+
+    /// Whether a building's weapon, or a unit's defender weapon, has a
+    /// thing that `is` it as its target.
+    pub(crate) fn defenders_aim_at(&self, is: impl Fn(Target) -> bool) -> bool {
+        let at_it = |aimed: &[Option<Target>]| aimed.iter().flatten().any(|&t| is(t));
         (self.buildings.iter()).any(|b| {
             let firing = b.standing() || b.fighter.notice.is_some() && !b.gone();
-            firing && at_r(&b.aimed)
+            firing && at_it(&b.aimed)
         }) || (self.units.iter())
-            .any(|u| u.alive() && u.defender.as_ref().is_some_and(|d| at_r(&d.aimed)))
+            .any(|u| u.alive() && u.defender.as_ref().is_some_and(|d| at_it(&d.aimed)))
     }
 
     /// Whether a shot `s` fires with `weapon` is bombardment. For what
