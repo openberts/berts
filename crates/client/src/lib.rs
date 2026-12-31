@@ -102,6 +102,7 @@ mod views;
 mod wall_places;
 use host::presets;
 mod resource_bar;
+mod rules;
 mod saved;
 mod saves;
 mod scenario;
@@ -911,7 +912,7 @@ fn plays(app: &mut App) {
             (backdrop::BackdropPlugin, background::BackgroundPlugin),
             options::OptionsPlugin,
             lobby::LobbyPlugin,
-            scenario::ScenarioPlugin,
+            (rules::RulesPlugin, scenario::ScenarioPlugin),
             pause::PausePlugin,
             paused::PausedPlugin,
             displays::DisplaysPlugin,

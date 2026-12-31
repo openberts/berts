@@ -767,13 +767,15 @@ pub(crate) type Sources = HashMap<String, Option<String>>;
 /// What a save's preview shows ([saved-games#save-preview]).
 ///
 /// [saved-games#save-preview]: ../../../docs/spec/saved-games.toml
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Shown {
     pub(crate) title: String,
     /// Each line's label and value, the world rules last.
     pub(crate) lines: Vec<(String, String)>,
     /// After a blank line, a line for each side.
     pub(crate) players: Vec<PlayerLine>,
+    /// After another, a map's description of itself.
+    pub(crate) story: String,
 }
 
 /// A side's line in a save's preview ([saved-games#save-preview-players]).
@@ -846,7 +848,7 @@ fn previewed(save: &Listed, source: String, words: &Words) -> Shown {
     Shown {
         title,
         lines,
-        players: Vec::new(),
+        ..default()
     }
 }
 

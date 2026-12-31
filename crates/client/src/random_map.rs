@@ -11,10 +11,9 @@ use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
 use data::{Id, Name, RandomMapSetup};
 use map::{Brief, RandomMap, Sliders, group_scale, slider_step};
 
-use crate::fields::Field;
 use crate::lan::Staged;
 use crate::lobby::{self, Lobby};
-use crate::scenario::{RuleChoices, RuleField, WorldRules, rules_panel};
+use crate::rules::{self, RuleChoices, WorldRules};
 use crate::ui::{
     self, Chosen, Dropdown, Font, Ink, SpawnButton, Surface, called, label, layer, panel, slug,
     switch, text,
@@ -241,14 +240,7 @@ pub(crate) fn open(
     };
     // Never what was picked before, even for the lobby's own type.
     let (values, fixed) = setup_rules(&data, &setup.id);
-    let choices = RuleChoices {
-        values,
-        fixed,
-        open: None,
-        prefix: "random",
-        laid_out_for: setup.id.to_string(),
-        per_line: 1,
-    };
+    let choices = RuleChoices::new("random", values, fixed);
     let root = commands
         .spawn((
             confirm::Question,
@@ -394,12 +386,15 @@ pub(crate) fn open(
     heading(&mut commands, right, &words.world_rules);
     commands.spawn((
         ChildOf(right),
-        rules_panel(Node {
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(12)),
-            row_gap: px(8),
-            ..default()
-        }),
+        rules::modern::panel(
+            1,
+            Node {
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(12)),
+                row_gap: px(8),
+                ..default()
+            },
+        ),
     ));
     let buttons = commands
         .spawn((
@@ -449,9 +444,8 @@ fn pick_type(
     rolling.sliders = remembered.offered(setup);
     rolling.sizes_open = false;
     // The rules start again from what this type sets.
-    (choices.values, choices.fixed) = setup_rules(&data, id);
-    choices.open = None;
-    choices.laid_out_for = id.to_string();
+    let (values, fixed) = setup_rules(&data, id);
+    choices.start(values, fixed);
 }
 
 fn open_sizes(_: On<Activate>, mut rolling: Single<&mut Rolling>) {
@@ -534,7 +528,7 @@ fn confirm(
     mut remembered: ResMut<Remembered>,
     (lobby, nickname): (Option<ResMut<Lobby>>, Res<crate::Nickname>),
     staged: Option<ResMut<Staged>>,
-    (world_rules, typed): (Res<WorldRules>, Query<(&RuleField, &Field)>),
+    world_rules: Res<WorldRules>,
 ) {
     let (root, rolling, choices) = *rolling;
     let Some(setup) = setups.find(&rolling.setup) else {
@@ -544,7 +538,7 @@ fn confirm(
     let mut numbers = crate::random::Random::of_launch();
     let random = RandomMap::settle(setup, &rolling.sliders, || numbers.next());
     (remembered.setups).insert(setup.id.clone(), random.sliders());
-    let rules = choices.settled(&world_rules, &typed);
+    let rules = choices.settled(&world_rules);
     let map = (setup.name.clone(), Some(random), None);
     let chosen = (rules, nickname.0.as_str());
     lobby::play(&mut commands, &data, (*asked, lobby), staged, map, chosen);

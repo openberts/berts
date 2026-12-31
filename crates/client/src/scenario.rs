@@ -1,158 +1,142 @@
 //! The lobby's scenario map dialog: the maps to play, what the one picked
 //! is, and the world rules to play it under, taken back to the lobby on
-//! Load.
+//! Load. It's described here, and drawn by [`modern`] or [`original`].
 
-use bevy::ecs::system::If;
+use std::collections::BTreeMap;
+
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
-use data::{Id, LobbyRule, RuleKind, RuleValues};
+use bevy::ui_widgets::Activate;
 use map::Brief;
 
-use crate::fields::{Field, field};
+use crate::components::{Control, ControlOf};
+use crate::confirm::Answer;
+use crate::drawn::{self, Drawn};
+use crate::hud::Hud;
 use crate::lan::Staged;
 use crate::lobby::{self, Lobby};
-use crate::ui::{
-    self, Chosen, Dropdown, Font, Ink, SpawnButton, Surface, called, label, layer, panel, slug,
-    switch, text,
-};
+use crate::rules::{self, RuleChoices, WorldRules};
+use crate::saves::{PlayerLine, Shown};
+use crate::ui::{self, Chosen, layer, slug};
 use crate::{Data, Screen, Side, confirm};
 
-/// The dialog while it's up, with what it has picked so far. Escape takes
-/// it down as it does a question.
+mod modern;
+mod original;
+
+const LOAD: &str = "scenario.load";
+const CANCEL: &str = "scenario.cancel";
+
+/// The dialog while it's up, with what it has picked so far.
 #[derive(Component)]
 pub(crate) struct Picking {
     map: String,
-    brief: Result<Brief, String>,
+    brief: Brief,
+    /// The last map clicked, for a second click soon after to load it.
+    clicked: ui::LastClick<String>,
 }
 
-/// The world rules a dialog sets, on the dialog: this one's, or the
-/// random map dialog's.
-#[derive(Component)]
-pub(crate) struct RuleChoices {
-    /// What the world rules are set to, those typed in aside, which are
-    /// read as the dialog is confirmed.
-    pub(crate) values: RuleValues,
-    /// The rules not offered.
-    pub(crate) fixed: Vec<Id>,
-    /// The world rule whose list of choices is open.
-    pub(crate) open: Option<Id>,
-    /// What the buttons' ids start with, e.g. `scenario`.
-    pub(crate) prefix: &'static str,
-    /// What the rules are laid out for, such as the map: they're laid out
-    /// afresh only once it changes.
-    pub(crate) laid_out_for: String,
-    /// How many rules a line of the panel holds.
-    pub(crate) per_line: u16,
-}
-
-impl RuleChoices {
-    /// The rules as they're set, with what's typed in `typed`, less those
-    /// not offered.
-    pub(crate) fn settled(
-        &self,
-        world_rules: &WorldRules,
-        typed: &Query<(&RuleField, &Field)>,
-    ) -> RuleValues {
-        let mut rules = self.values.clone();
-        for (RuleField(id), field) in typed {
-            let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
-                continue;
-            };
-            let max = match rule.kind {
-                RuleKind::Typed { max } => max,
-                _ => u32::MAX,
-            };
-            // Left empty, it's left as the map has it.
-            match data::number(&field.text) {
-                Some(n) => rules.insert(id.clone(), n.min(max).to_string()),
-                None => rules.remove(id),
-            };
+impl Picking {
+    /// Describes the map as the game does
+    /// ([scenario-map-dialog#description-lines]).
+    ///
+    /// [scenario-map-dialog#description-lines]: ../../../docs/spec/scenario-map-dialog.toml
+    fn shown(&self, game: &data::GameData) -> Shown {
+        let brief = &self.brief;
+        let strings = game.strings();
+        let said = ui::said(&strings);
+        let file = self.map.rsplit('/').next().unwrap_or(&self.map).to_string();
+        let mut lines = vec![(said("staging_map_preview_file_name", "File"), file)];
+        if let Some([w, h]) = brief.size.map(|size| size.map(|v| v as u32)) {
+            let size = said("staging_map_preview_map_size_format_string|dd", "%dx%d");
+            let size = crate::messages::filled(&size, &[&w.to_string(), &h.to_string()]);
+            lines.push((said("staging_map_preview_map_size", "Size"), size));
         }
-        // What the map fixes is played as it has it.
-        for id in &self.fixed {
-            rules.remove(id);
+        let [least, most] = brief.described.count.map(|n| n.to_string());
+        let count = match least == most {
+            true => most,
+            false => {
+                let key = "staging_map_preview_num_req_kingdoms_format_string|dd";
+                crate::messages::filled(&said(key, "%d-%d"), &[&least, &most])
+            }
+        };
+        let sides = said("staging_map_preview_num_kingdoms_format_string", "Sides");
+        lines.push((sides, count));
+        lines.extend(game.saved_rules_shown(&brief.described.rules));
+        let players = (brief.described.sides.iter())
+            .filter_map(|id| brief.players.iter().find(|p| p.id == *id))
+            .map(|player| PlayerLine {
+                rgb: player.rgb,
+                spaced: true,
+                name: brief.title(player).to_string(),
+            })
+            .collect();
+        Shown {
+            title: brief.name.clone(),
+            lines,
+            players,
+            story: brief.description.clone(),
         }
-        rules
     }
 }
 
-/// The world rules the dialog offers, in the order the data has them.
-#[derive(Resource)]
-pub(crate) struct WorldRules(Vec<LobbyRule>);
-
-impl WorldRules {
-    /// What each rule is called and what it's set to in `values`.
-    pub(crate) fn shown(&self, values: &RuleValues) -> Vec<(String, String)> {
-        (self.0.iter())
-            .map(|rule| (rule.name.clone(), rule.shown(values)))
-            .collect()
-    }
-}
-
-/// A map in the dialog's list, by archive path.
+/// On a control, the map it picks, by archive path.
 #[derive(Component)]
 struct MapPick(String);
 
-/// A choice of a world rule, by the rule's id.
+/// On the control that loads what's picked.
 #[derive(Component)]
-struct RulePick(Id, String);
+struct Loads;
 
-/// Where a world rule of choices shows what it's set to, by its id.
-#[derive(Component)]
-struct ChoiceCell(Id);
-
-/// The box a world rule's number is typed in, by the rule's id.
-#[derive(Component)]
-pub(crate) struct RuleField(Id);
-
-/// The slider a world rule's number is set on, by the rule's id.
-#[derive(Component)]
-struct RuleSlider(Id);
-
-/// Says what a world rule on a slider is set to, by its id.
-#[derive(Component)]
-struct SlidValue(Id);
-
-/// Opens and closes a world rule's list of choices, by its id.
-#[derive(Component)]
-struct RuleOpener(Id);
-
-/// Where the picked map is described.
-#[derive(Component)]
-struct Details;
-
-/// Where the world rules are set.
-#[derive(Component)]
-pub(crate) struct Rules;
+/// The dialog, until it's drawn.
+type Undrawn = (With<Picking>, Without<Drawn>);
 
 pub struct ScenarioPlugin;
 
 impl Plugin for ScenarioPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::Lobby), read_rules)
-            .add_observer(slide)
-            .add_systems(
-                Update,
+        app.add_systems(
+            Update,
+            (
+                mark_picked,
+                drawn::redraw::<Picking>.run_if(resource_changed::<Hud>),
+                (modern::draw, modern::details)
+                    .chain()
+                    .run_if(resource_exists_and_equals(Hud::Modern)),
                 (
-                    show_details,
-                    // Laid out afresh before what's in it is shown, so it
-                    // isn't shown in what's gone.
-                    (show_rules, show_choices, show_slid).chain(),
-                    mark_picked,
+                    original::draw,
+                    original::details,
+                    original::rules,
+                    original::list,
                 )
-                    .run_if(in_state(Screen::Lobby)),
-            );
+                    .chain()
+                    .run_if(resource_exists_and_equals(Hud::Original)),
+            )
+                .chain()
+                .after(rules::Describe)
+                .before(rules::modern::Draw)
+                .in_set(lobby::Draw)
+                .run_if(in_state(Screen::Lobby)),
+        );
     }
 }
 
-fn read_rules(mut commands: Commands, data: Res<Data>, rules: Option<Res<WorldRules>>) {
-    if rules.is_none() {
-        commands.insert_resource(WorldRules(data.0.lobby_rules()));
+/// The maps to pick from, by the names they're listed under, in order, and
+/// their archive paths. Of those with the same title, all but the last are
+/// told apart by their files ([scenario-map-dialog#map-names]).
+///
+/// [scenario-map-dialog#map-names]: ../../../docs/spec/scenario-map-dialog.toml
+fn listed(mut maps: Vec<(String, String)>) -> Vec<(String, String)> {
+    maps.sort_by_cached_key(|(title, map)| (title.to_lowercase(), map.to_lowercase()));
+    let titles: Vec<String> = maps.iter().map(|(title, _)| title.clone()).collect();
+    for ((title, map), next) in maps.iter_mut().zip(titles.iter().skip(1)) {
+        if title == next {
+            *title = format!("{title} [{}]", data::map_title(map));
+        }
     }
+    maps
 }
 
-/// Puts the dialog up over the lobby, at the lobby's map and rules, or
-/// at the first map where the lobby's is a random map.
+/// Puts the dialog up over the lobby, at the lobby's map and rules, or at
+/// the first map where the lobby's is a random map or a saved game.
 pub(crate) fn open(
     _: On<Activate>,
     mut commands: Commands,
@@ -160,202 +144,80 @@ pub(crate) fn open(
     lobby: Option<Res<Lobby>>,
     words: Res<confirm::Words>,
 ) {
-    let lobby = lobby.filter(|l| l.random().is_none());
-    let map = match &lobby {
-        Some(l) => l.map().to_string(),
-        None => lobby::first_scenario(&data).unwrap_or_default(),
+    let mut briefs: BTreeMap<String, Brief> = (lobby::scenarios(&data).into_iter())
+        .filter_map(|map| Some((map.clone(), Brief::load(&data.0, &map).ok()?)))
+        .collect();
+    let titled = briefs.iter().map(|(map, b)| (b.name.clone(), map.clone()));
+    let maps = listed(titled.collect());
+    let lobby = lobby
+        .filter(|l| l.random().is_none() && l.saved().is_none() && briefs.contains_key(l.map()));
+    let map = lobby.as_ref().map(|l| l.map().to_string());
+    let Some(map) = map.or_else(|| Some(maps.first()?.1.clone())) else {
+        warn!("there are no maps to offer");
+        return;
     };
-    let brief = Brief::load(&data.0, &map);
-    let rules = match (&lobby, &brief) {
-        (Some(l), _) => l.rules().clone(),
-        (None, Ok(b)) => b.rules.values.clone(),
-        (None, Err(_)) => RuleValues::new(),
+    let Some(brief) = briefs.remove(&map) else {
+        return;
     };
-    let fixed = (brief.as_ref()).map_or_else(|_| Vec::new(), |b| b.rules.fixed.clone());
-    let choices = RuleChoices {
-        values: rules,
-        fixed,
-        open: None,
-        prefix: "scenario",
-        laid_out_for: map.clone(),
-        // Two to a line, as the game has them.
-        per_line: 2,
-    };
+    let rules = &brief.rules;
+    let values = lobby.map_or_else(|| rules.values.clone(), |l| l.rules().clone());
+    let choices = RuleChoices::new("scenario", values, rules.fixed.clone());
     let root = commands
         .spawn((
             confirm::Question,
             DespawnOnExit(Screen::Lobby),
             ui::scrim(layer::DIALOG),
-            Picking { brief, map },
             choices,
         ))
         .id();
-    let dialog = commands
-        .spawn((
-            ChildOf(root),
-            panel(
-                Surface::Panel,
-                Node {
-                    width: px(960),
-                    max_width: percent(95),
-                    height: percent(85),
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(24)),
-                    row_gap: px(16),
-                    border: UiRect::all(px(1)),
-                    ..default()
-                },
-            ),
-            ui::Edge::Card,
-        ))
-        .id();
-    let top = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                flex_grow: 1.0,
-                min_height: px(0),
-                column_gap: px(16),
-                ..default()
-            },
-        ))
-        .id();
-    let list = commands
-        .spawn((
-            ChildOf(top),
-            ScrollArea,
-            panel(
-                Surface::Panel,
-                Node {
-                    flex_grow: 1.0,
-                    flex_basis: px(0),
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    min_height: px(0),
-                    padding: UiRect::all(px(12)),
-                    row_gap: px(2),
-                    ..default()
-                },
-            ),
-        ))
-        .id();
-    let mut maps: Vec<(String, String)> = (lobby::scenarios(&data).into_iter())
-        .map(|name| {
-            let shown = Brief::load(&data.0, &name)
-                .map_or_else(|_| data::map_title(&name).to_string(), |b| b.name);
-            (shown, name)
-        })
-        .collect();
-    // The game lists them by the name it shows, not the file's.
-    maps.sort_by_cached_key(|(shown, name)| (shown.to_lowercase(), name.to_lowercase()));
-    for (shown, name) in maps {
-        let row = Node {
-            justify_content: JustifyContent::Start,
-            ..ui::padded()
-        };
-        commands
-            .spawn((
-                ChildOf(list),
-                switch(row),
-                children![text(shown, Font::Body)],
-                called(format!("scenario.map.{}", slug(data::map_title(&name)))),
-                MapPick(name),
-            ))
-            .observe(pick_map);
+    for (title, name) in maps {
+        let id = format!("scenario.map.{}", slug(data::map_title(&name)));
+        let control = (Control::new(id, title), ControlOf(root));
+        let chosen = Chosen(name == map);
+        (commands.spawn((control, chosen, MapPick(name)))).observe(pick_map);
     }
-    commands.spawn((
-        ChildOf(top),
-        Details,
-        panel(
-            Surface::Panel,
-            Node {
-                flex_grow: 1.0,
-                flex_basis: px(0),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::clip_y(),
-                padding: UiRect::all(px(12)),
-                row_gap: px(4),
-                ..default()
-            },
-        ),
-    ));
-    let node = Node {
-        flex_wrap: FlexWrap::Wrap,
-        padding: UiRect::all(px(12)),
-        row_gap: px(8),
+    commands.entity(root).insert(Picking {
+        map,
+        brief,
+        clicked: default(),
+    });
+    let answer = |id: &str, words: String| (Control::new(id, words), ControlOf(root));
+    let load_words = data.0.strings().or("staging_file_load_button", "Load");
+    let accepts = Answer {
+        accepts: true,
         ..default()
     };
-    commands.spawn((ChildOf(dialog), rules_panel(node)));
-    let buttons = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                justify_content: JustifyContent::End,
-                column_gap: px(16),
-                ..default()
-            },
-        ))
-        .id();
-    commands.spawn_button(buttons, "Load", Font::Large, "scenario.load", load);
-    commands.spawn_button(
-        buttons,
-        words.cancel(),
-        Font::Large,
-        "scenario.cancel",
-        close,
-    );
+    (commands.spawn((answer(LOAD, load_words), accepts, Loads))).observe(load);
+    let cancels = Answer {
+        cancels: true,
+        ..default()
+    };
+    (commands.spawn((answer(CANCEL, words.cancel()), cancels))).observe(close);
 }
 
+/// Picks the map clicked, and loads it on a second click soon after.
 fn pick_map(
     activate: On<Activate>,
+    mut commands: Commands,
     picks: Query<&MapPick>,
     mut picking: Single<(&mut Picking, &mut RuleChoices)>,
+    loads: Single<Entity, With<Loads>>,
     data: Res<Data>,
+    time: Res<Time<Real>>,
 ) {
-    if let Ok(MapPick(name)) = picks.get(activate.entity) {
-        let (picking, choices) = &mut *picking;
-        picking.brief = Brief::load(&data.0, name);
-        picking.map.clone_from(name);
-        // The rules start again from what this map stores.
-        let brief = picking.brief.as_ref().ok();
-        choices.values = brief.map(|b| b.rules.values.clone()).unwrap_or_default();
-        choices.fixed = brief.map(|b| b.rules.fixed.clone()).unwrap_or_default();
-        choices.open = None;
-        choices.laid_out_for.clone_from(name);
-    }
-}
-
-/// The panel a dialog's world rules are laid out in, as `node` places it.
-pub(crate) fn rules_panel(node: Node) -> impl Bundle {
-    (
-        Rules,
-        ui::panel(Surface::Panel, node),
-        // Its lists open over what's under it.
-        GlobalZIndex(layer::DIALOG + 1),
-    )
-}
-
-fn open_choices(
-    activate: On<Activate>,
-    openers: Query<&RuleOpener>,
-    mut choices: Single<&mut RuleChoices>,
-) {
-    if let Ok(RuleOpener(rule)) = openers.get(activate.entity) {
-        choices.open = match choices.open.as_ref() == Some(rule) {
-            true => None,
-            false => Some(rule.clone()),
-        };
-    }
-}
-
-fn pick_choice(
-    activate: On<Activate>,
-    picks: Query<&RulePick>,
-    mut choices: Single<&mut RuleChoices>,
-) {
-    if let Ok(RulePick(rule, choice)) = picks.get(activate.entity) {
-        choices.values.insert(rule.clone(), choice.clone());
-        choices.open = None;
+    let Ok(MapPick(map)) = picks.get(activate.entity) else {
+        return;
+    };
+    let Ok(brief) = Brief::load(&data.0, map) else {
+        return;
+    };
+    let (picking, choices) = &mut *picking;
+    // The rules start again from what this map stores.
+    choices.start(brief.rules.values.clone(), brief.rules.fixed.clone());
+    picking.brief = brief;
+    picking.map.clone_from(map);
+    if picking.clicked.again(map.clone(), time.elapsed()) {
+        commands.trigger(Activate { entity: *loads });
     }
 }
 
@@ -367,10 +229,10 @@ fn load(
     (data, asked): (Res<Data>, Res<Side>),
     (lobby, nickname): (Option<ResMut<Lobby>>, Res<crate::Nickname>),
     staged: Option<ResMut<Staged>>,
-    (world_rules, typed): (Res<WorldRules>, Query<(&RuleField, &Field)>),
+    world_rules: Res<WorldRules>,
 ) {
     let (root, picking, choices) = *picking;
-    let rules = choices.settled(&world_rules, &typed);
+    let rules = choices.settled(&world_rules);
     lobby::play(
         &mut commands,
         &data,
@@ -386,275 +248,40 @@ fn close(_: On<Activate>, mut commands: Commands, picking: Single<Entity, With<P
     commands.entity(*picking).despawn();
 }
 
-/// Describes the picked map as the game does: its name, file, size, sides
-/// and story.
-fn show_details(
-    mut commands: Commands,
-    picking: Single<(Entity, &Picking), Changed<Picking>>,
-    details: Single<Entity, With<Details>>,
-    gem: Res<ui::Gem>,
-    mut shown: Local<Option<(Entity, String)>>,
-) {
-    let (dialog, picking) = *picking;
-    // Only a map picked changes what's described.
-    let now = Some((dialog, picking.map.clone()));
-    if *shown == now {
-        return;
-    }
-    *shown = now;
-    let details = *details;
-    commands.entity(details).despawn_children();
-    let file = picking.map.rsplit('/').next().unwrap_or(&picking.map);
-    let Ok(brief) = &picking.brief else {
-        commands.spawn((ChildOf(details), text(file.to_string(), Font::Large)));
-        return;
-    };
-    let row = |commands: &mut Commands, name: &str, value: String| {
-        commands.spawn((
-            ChildOf(details),
-            Node {
-                column_gap: px(16),
-                ..default()
-            },
-            children![
-                (
-                    label(name.to_string(), Font::Body, Ink::Muted),
-                    Node {
-                        width: px(160),
-                        ..default()
-                    },
-                ),
-                text(value, Font::Body),
-            ],
-        ));
-    };
-    commands.spawn((ChildOf(details), text(brief.name.clone(), Font::Large)));
-    row(&mut commands, "File", file.to_string());
-    if let Some([w, h]) = brief.size {
-        row(&mut commands, "Size", format!("{w}x{h}"));
-    }
-    let sides = brief.sides().count();
-    if sides > 0 {
-        row(&mut commands, "Sides", format!("1-{sides}"));
-    }
-    let marks = commands
-        .spawn((
-            ChildOf(details),
-            Node {
-                flex_direction: FlexDirection::Column,
-                margin: UiRect::vertical(px(8)),
-                row_gap: px(2),
-                ..default()
-            },
-        ))
-        .id();
-    for (i, player) in brief.sides().enumerate() {
-        commands.spawn((
-            ChildOf(marks),
-            Node {
-                column_gap: px(8),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            children![
-                lobby::side_mark(&gem, player.rgb),
-                text(format!("Side {}", i + 1), Font::Body)
-            ],
-        ));
-    }
-    if !brief.description.is_empty() {
-        commands.spawn((
-            ChildOf(details),
-            text(brief.description.clone(), Font::Body),
-        ));
-    }
-}
-
-/// A world rule's row in `panel`: its name, and what sets it, at what
-/// `values` set it to.
-fn rule_row(
-    commands: &mut Commands,
-    panel: Entity,
-    rule: &LobbyRule,
-    (values, prefix, per_line): (&RuleValues, &str, u16),
-) {
-    let row = commands
-        .spawn((
-            ChildOf(panel),
-            Node {
-                width: percent(100.0 / f32::from(per_line.max(1))),
-                column_gap: px(16),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            children![(
-                label(rule.name.clone(), Font::Body, Ink::Muted),
-                Node {
-                    width: px(180),
-                    ..default()
-                },
-            )],
-        ))
-        .id();
-    let id = format!("{prefix}.{}", slug(rule.id.as_str()));
-    let value = rule.value(values);
-    match rule.kind {
-        RuleKind::Choice(_) => {
-            commands.spawn((ChildOf(row), ChoiceCell(rule.id.clone()), Node::default()));
-        }
-        RuleKind::Typed { max } => {
-            let longest = max.to_string().len();
-            let shown = data::number(value).map_or_else(String::new, |n| n.to_string());
-            let typing = Field {
-                digits: true,
-                ..Field::new(shown, longest)
-            };
-            commands.spawn((
-                ChildOf(row),
-                field(typing, px(200)),
-                RuleField(rule.id.clone()),
-                called(id),
-            ));
-        }
-        RuleKind::Slid { min, max, .. } => {
-            let at = data::number(value).unwrap_or(min);
-            let share = match max > min {
-                true => (at.clamp(min, max) - min) as f32 / (max - min) as f32,
-                false => 0.0,
-            };
-            let node = Node {
-                width: px(160),
-                ..default()
-            };
-            commands.spawn((
-                ChildOf(row),
-                ui::slider(node, share),
-                RuleSlider(rule.id.clone()),
-                called(id),
-            ));
-            commands.spawn((
-                ChildOf(row),
-                SlidValue(rule.id.clone()),
-                text(at.to_string(), Font::Body),
-            ));
-        }
-    }
-}
-
-/// Sets the world rule a slider's moved to, in its steps.
-fn slide(
-    change: On<ValueChange<f32>>,
-    mut commands: Commands,
-    sliders: Query<&RuleSlider>,
-    // Before any lobby there's no slider of its, nor rules.
-    If(world_rules): If<Res<WorldRules>>,
-    mut choices: Single<&mut RuleChoices>,
-) {
-    let Ok(RuleSlider(id)) = sliders.get(change.source) else {
-        return;
-    };
-    let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
-        return;
-    };
-    let RuleKind::Slid { min, max, step } = rule.kind else {
-        return;
-    };
-    let span = max.saturating_sub(min);
-    let raw = min as f32 + change.value.clamp(0.0, 1.0) * span as f32;
-    let at = (min + ((raw - min as f32) / step as f32).round() as u32 * step).min(max);
-    let share = match span {
-        0 => 0.0,
-        _ => (at - min) as f32 / span as f32,
-    };
-    commands.entity(change.source).insert(SliderValue(share));
-    choices.values.insert(id.clone(), at.to_string());
-}
-
-/// Lays out a dialog's world rules, each as it's set, but for those not
-/// offered. Laid out afresh only when what they're for changes, so as not
-/// to take a slider or a box from under the person using it.
-fn show_rules(
-    mut commands: Commands,
-    choices: Single<(Entity, &RuleChoices), Changed<RuleChoices>>,
-    panel: Single<Entity, With<Rules>>,
-    world_rules: Res<WorldRules>,
-    mut shown: Local<Option<(Entity, String)>>,
-) {
-    let (dialog, choices) = *choices;
-    let now = Some((dialog, choices.laid_out_for.clone()));
-    if *shown == now {
-        return;
-    }
-    *shown = now;
-    let panel = *panel;
-    commands.entity(panel).despawn_children();
-    let offered = world_rules
-        .0
-        .iter()
-        .filter(|r| !choices.fixed.contains(&r.id));
-    for rule in offered {
-        let at = (&choices.values, choices.prefix, choices.per_line);
-        rule_row(&mut commands, panel, rule, at);
-    }
-}
-
-/// Says what each world rule on a slider is set to.
-fn show_slid(
-    choices: Single<&RuleChoices, Changed<RuleChoices>>,
-    world_rules: Res<WorldRules>,
-    mut values: Query<(&SlidValue, &mut Text)>,
-) {
-    for (SlidValue(id), mut text) in &mut values {
-        if let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) {
-            text.0 = rule.shown(&choices.values);
-        }
-    }
-}
-
-/// What each world rule of choices is set to, with its list of them while
-/// that's open.
-fn show_choices(
-    mut commands: Commands,
-    choices: Single<Ref<RuleChoices>>,
-    cells: Query<(Entity, Ref<ChoiceCell>)>,
-    world_rules: Res<WorldRules>,
-) {
-    for (cell, chosen) in &cells {
-        if !choices.is_changed() && !chosen.is_added() {
-            continue;
-        }
-        let ChoiceCell(id) = &*chosen;
-        let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
-            continue;
-        };
-        let RuleKind::Choice(offered) = &rule.kind else {
-            continue;
-        };
-        commands.entity(cell).despawn_children();
-        let picks = offered.iter().map(|c| {
-            let pick = RulePick(rule.id.clone(), c.id.to_string());
-            (slug(c.id.as_str()), pick, c.name.clone())
-        });
-        let list = Dropdown {
-            id: format!("{}.{}", choices.prefix, slug(rule.id.as_str())),
-            row: cell,
-            width: px(200),
-            label: rule.shown(&choices.values).into(),
-            open: choices.open.as_ref() == Some(&rule.id),
-        };
-        let opener = RuleOpener(rule.id.clone());
-        list.spawn(&mut commands, opener, open_choices, picks, pick_choice);
-    }
-}
-
 fn mark_picked(
-    picking: Option<Single<&Picking, Changed<Picking>>>,
+    picking: Single<&Picking, Changed<Picking>>,
     mut maps: Query<(&MapPick, &mut Chosen)>,
 ) {
-    let Some(picking) = picking else {
-        return;
-    };
     for (pick, mut chosen) in &mut maps {
         chosen.set_if_neq(Chosen(pick.0 == picking.map));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_of_the_same_title_are_told_apart_by_their_files() {
+        let map = |title: &str, file: &str| (title.to_string(), format!("Maps/{file}.RMP"));
+        let maps = vec![
+            map("Moscow", "moscow"),
+            map("Berlin", "b"),
+            map("Berlin", "a"),
+            map("berlin", "c"),
+        ];
+        let names: Vec<String> = listed(maps).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["Berlin [a]", "Berlin", "berlin", "Moscow"]);
+    }
+
+    #[test]
+    fn only_two_clicks_running_on_a_map_load_it() {
+        let mut clicked = ui::LastClick::<String>::default();
+        let now = std::time::Duration::ZERO;
+        let mut click = |map: &str| clicked.again(map.into(), now);
+        assert_eq!(
+            ["a", "b", "a", "a"].map(&mut click),
+            [false, false, false, true]
+        );
     }
 }

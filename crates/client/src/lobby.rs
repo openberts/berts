@@ -1788,6 +1788,7 @@ mod tests {
                 local: None,
                 named: Vec::new(),
                 titles: Default::default(),
+                described: Default::default(),
             }),
             preset: Preset::Custom,
             person: Some(12),

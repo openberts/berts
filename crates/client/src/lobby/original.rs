@@ -601,7 +601,7 @@ fn bar(
     let mut bars = Vec::new();
     for element in widget.view.iter().flat_map(|v| &v.children) {
         let placed = element.bounds.place(own);
-        let Some((image, placed)) = laid::picture(element, placed, kit.pictures) else {
+        let Some(image) = laid::picture(element, placed, kit.pictures) else {
             continue;
         };
         let picture = (laid::pictured(row, placed, image), Visibility::Hidden);
@@ -890,9 +890,9 @@ fn marks(
             "UNSELECTED"
         };
         for element in part.view.iter().flat_map(|v| &v.children) {
+            let at = element.bounds.place(at.own());
             if element.shown(&["ENABLED", "UNFOCUSED", "UNPRESSED", state])
-                && let Some((image, at)) =
-                    laid::picture(element, element.bounds.place(at.own()), kit.pictures)
+                && let Some(image) = laid::picture(element, at, kit.pictures)
             {
                 commands.spawn(laid::pictured(node, at, image));
             }
