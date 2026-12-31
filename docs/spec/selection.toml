@@ -116,7 +116,7 @@ Some things can be selected but not commanded, by their owner or anyone else:
 - a lone unit walking out of a building or off a boat ([recruiting](recruiting.toml#walk-out)), such as a new supply truck, until its walk ends. A regiment whose members are walking out is commanded as usual.
 
 What differs for them:
-- they rank in the third kind, below everything players command, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them;
+- they rank in the third kind, below everything players command, so a box that also takes in a regiment or building of the same side leaves them out, and the keys that step through the player's things skip them, but for [Tab with nothing selected](#tab-nothing-selected);
 - selected, they show no command buttons, and an order from their owner isn't taken: with others selected too, the others take it. A computer player never puts one to a goal;
 - a team command aimed at one is refused ([team commands](team-commands.toml#thing-clicked));
 - some of the score's counts leave them out ([scoring](scoring.toml#what-a-thing-counts-as));
@@ -408,12 +408,75 @@ under = "Selection"
 id = "tab-same-sort"
 tags = ["code", "data"]
 text = '''
-With one of the player's own things selected, Tab (`CycleSelection 0`) selects the player's next thing of the same sort instead and moves the camera to it; Shift-Tab (`CycleSelection 100`) goes to the one before. Both wrap round, in the order of the side's list of things. With two or more things selected they do nothing. The sorts are broad, not by template:
+With one thing selected, Tab (`CycleSelection 0`) selects the player's next thing of the same [sort](#tab-sorts) instead, and Shift-Tab (`CycleSelection 100`) the one before, in the [order of the side's things](#side-order), wrapping round at either end.
+- The camera jumps to the thing picked, with no glide, keeping its zoom and angles.
+- If the selected thing is the player's only one of its sort, nothing happens: the camera stays too.
+- With two or more things selected, or for someone with no side of their own (watching only), the keys do nothing.
+'''
 
-- regiments: Division HQs are one sort, regiments attached to an HQ another and detached ones a third. All of Kohan II's companies are one sort;
-- Kohan II's settlements, one stop each, at the centre, whichever of its structures or walls is selected;
-- flares; building sites;
-- other buildings and lone things, by what they're for.
+[[topic.rule]]
+id = "tab-sorts"
+tags = ["code", "data"]
+text = '''
+A thing's sort is the first of these it fits. Templates and nations don't matter, only what's named here, inherited sections included:
+1. A regiment with an `[HQComponent]`: AA's Division HQs, whether packed, unpacked or part-way between.
+2. A regiment attached to an HQ.
+3. Any other regiment: AA's detached ones, engineers among them, and all of Kohan II's companies.
+4. A city: a `[CityComponent]` with a `zone_radius` above 0. That takes in AA's lone oil refineries, ammo bunkers and campaign airfields.
+5. The centre of a Kohan II settlement.
+6. A piece of a settlement's wall, gates included.
+7. Any other structure of a settlement. For 6 and 7 a site counts as what it will be, and the stops are those of all the player's settlements together.
+8. A building site: AA's bunkers and depots going up; in Kohan II a mine, outpost, fort or new centre.
+9. A building standing on the thing its `required_object_ids` asks for, unless it has places for militia: Kohan II's mines.
+10. A building in no city that can be [captured](buildings.toml#captured-at-no-health): AA's campaign beach bunkers; Kohan II's technology lairs, founts and artifacts.
+11. A building with places for militia (stock its `[DenizenComponent]` sends out as `MILITIA_DEFENSIVE` or `MILITIA_OFFENSIVE`): Kohan II's outposts and forts, together.
+12. A thing with a `[RecruitComponent]`: Corps HQs, battleships and carriers.
+13. A thing with a `[SupplyComponent]`, or one earning its side any resource at the moment, a limit such as `unit_limit_provided` counting as one: AA's depots, motor pools and brigade buildings, and every truck whose own template has `[Production]` (ammo, oil, motor pool, brigade and Corps HQ trucks).
+14. A thing with a `[DefenderComponent]`: AA's bunkers of every kind, minefields and searchlights.
+15. Any other building with a `[ConstructionComponent]`, unless it's part of a city: AA's airfields.
+16. A flare.
+17. A thing with a `[MobileDeploymentComponent]`: AA's supply trucks and airfield trucks.
+
+A lone building is sorted as itself from the moment its truck starts to unpack until it has finished packing. A part of a city that fits none of these is never a stop. Anything else has no sort, and nor does a unit in a regiment or a thing [no player commands](#uncommanded-things), such as a supply drop's crate, a delivery's plane or a truck still walking out of its building.
+'''
+quirk = '''The trucks fall apart oddly: a packed ammo depot steps to motor pools and unpacked depots, while a supply truck, which earns nothing, steps only to other supply trucks and airfield trucks, never to a Supply Depot. Trucks were evidently meant to be a sort of their own.'''
+
+[[topic.rule]]
+id = "tab-city-parts"
+tags = ["code", "data"]
+only = ["aa"]
+text = '''A bank, factory or refinery that's part of a city is a stop of the thirteenth sort while it earns. Stepping to it selects its city, as [clicking it](#what-click-selects) does, with the camera on the building; the next Tab then goes by the city, to the player's other cities. So Tab from a depot or motor pool can lead off into the cities.'''
+quirk = '''A city's parts were evidently meant to be left out, as those that earn nothing are.'''
+
+[[topic.rule]]
+id = "tab-passed-over"
+tags = ["code"]
+text = '''Only the player's `targetable` things are stops. Nothing else about a thing passes it over beyond what its sort does: a regiment is a stop while it routs, fights, falls by parachute or has men still walking out. Cargo isn't a thing until it's unloaded.'''
+
+[[topic.rule]]
+id = "tab-nothing-selected"
+tags = ["code"]
+text = '''
+With nothing selected, the keys step to the player's things that have no sort: Tab picks the newest, Shift-Tab the oldest. As a rule that's a unit in a regiment, which selects its regiment, with the camera on the unit; the next Tab then goes by the regiment's sort. In Kohan II a settlement counts here too, and picking it selects its centre.
+
+One of the player's own things with no sort, such as a plane, steps the same way, starting from its own place in the order.
+'''
+quirk = '''With nothing selected there's no sort to step through, and nothing was evidently meant to happen. What does is a side effect: the units inside regiments, left out of every sort, match having none.'''
+
+[[topic.rule]]
+id = "tab-someone-elses"
+tags = ["code"]
+text = '''With one thing selected that's an ally's, an enemy's or a neutral side's, Tab selects the player's own newest thing of the same sort, and Shift-Tab the oldest, even if it's the only one. If the player has none, nothing happens. One with no sort works as nothing selected does.'''
+
+[[topic.rule]]
+id = "side-order"
+tags = ["code"]
+text = '''
+The order of a side's things, which Tab and the cycles of idle trucks and detached regiments follow, is newest first, by when each joined the side: Tab goes to the thing that joined just before the selected one, and from the oldest round to the newest.
+- Things a map stores join in the order it stores them, so the last stored counts as the newest of them.
+- A thing that changes side joins its new side then.
+- A lone building or truck joins afresh when the other takes its place: a building as its truck starts to unpack, a truck as its building finishes packing. So does what a building is [upgraded into](buildings.toml#upgrade-finished).
+- A Division HQ regiment keeps its place through packing and unpacking, and a site keeps its place when it's finished.
 '''
 
 [[topic]]
@@ -447,8 +510,8 @@ text = '''Skipped by the cycle: things no player commands ([uncommanded-things](
 
 [[topic.rule]]
 id = "idle-cycle-step"
-tags = ["code", "data", "guess"]
-text = '''Each step, as for the detached cycle: the order is your side's list of things (probably oldest first), starting after what's selected now and wrapping round; the step replaces the selection with that one thing and moves the camera to it. If the only candidate is already selected, or there's none, nothing happens (the camera stays). No reverse key is shipped.'''
+tags = ["code", "data"]
+text = '''Each step, as for the detached cycle, goes on from what's selected now in the [order of the side's things](#side-order), wrapping round, or picks the newest if what's selected isn't one it counts. It replaces the selection with that one thing and moves the camera to it. If the only candidate is already selected, or there's none, nothing happens (the camera stays). No reverse key is shipped.'''
 
 [[topic.rule]]
 id = "idle-button-shown"
@@ -462,9 +525,9 @@ only = ["k2"]
 text = '''The button is at 10, 493, 36 by 38, a border (`ButtonWorkerIdleBorderUnfocused.png` / `...Focused.png`) round `ButtonWorkerIdleDecal.png`. Its `IdleButtonDetachedOrganization` is zero-sized with no image, so it's never seen, and no key is mapped to cycling detached companies.'''
 
 [[open]]
-q = '''What does Tab pick with nothing selected, or with someone else's thing selected, and how exactly do buildings other than settlements and sites divide into sorts ([Tab](#tab))?'''
+q = '''Does loading a saved game change the [order of a side's things](#side-order), so that Tab goes round differently after it?'''
 by = "analysis"
-asked = 2026-12-28
+asked = 2026-12-31
 
 [[open]]
 q = '''Does every idle lone truck on the map make the idle-trucks button show and get a turn in its cycle, packed Division HQs included? A check in the real game would settle the truck rule's last condition.'''
