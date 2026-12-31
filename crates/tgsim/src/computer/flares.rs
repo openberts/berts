@@ -26,8 +26,8 @@ pub(super) struct Heeded {
     pub asks: Asks,
     /// The thing it's on, if any.
     pub on: Option<Piece>,
-    /// The region it's in: with the thing it's on while its side sees the
-    /// flare, else where it was placed.
+    /// The region it's in: with the thing it's on, seen or not, or where it
+    /// was placed for one on a place or on something gone.
     pub region: Option<usize>,
     pub priority: f32,
     /// Whether it adds to the others on a goal rather than only the
@@ -148,20 +148,16 @@ pub(super) fn heeded(
         if !for_it && !own {
             continue;
         }
-        let at = match world.sees_flare(player, flare) {
-            true => world.flare_position(flare),
-            false => flare.at,
-        };
         out.push(Heeded {
             asks,
             on: world.flare_anchor(flare),
-            region: picture.region(at),
+            region: picture.region(world.flare_position(flare)),
             priority: match flare.scripted {
                 true => world.rules.trigger_flare_priority,
                 false => priority,
             },
             additive: false,
-            own_goal: for_it && world.flare_placed(flare) >= since && !ended.contains(&flare.id),
+            own_goal: for_it && flare.placed >= since && !ended.contains(&flare.id),
             internal: false,
         });
     }
@@ -410,12 +406,10 @@ fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
     let world = picture.world;
     (own.iter())
         .map(|f| {
-            // Its own buildings it always sees; others where it saw them.
-            let at = match f.on {
-                Some(Piece::Building(b)) if world.buildings[b].owner == picture.player => {
-                    world.buildings[b].position
-                }
-                _ => f.at,
+            let on = f.on.map(|piece| world.standing_as(piece));
+            let at = match on.filter(|&piece| !world.left(piece)) {
+                Some(piece) => world.middle(piece),
+                None => f.at,
             };
             Heeded {
                 asks: f.asks,
