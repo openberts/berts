@@ -48,8 +48,8 @@ words_default!(Words);
 #[derive(Component)]
 pub(crate) struct Question;
 
-/// A [`Question`] asked over the match, which holds nothing to itself
-/// and goes as soon as another is asked
+/// A [`Question`] asked over the match, which goes as soon as another is
+/// asked
 /// ([message-boxes](../../../docs/spec/message-boxes.toml#one-at-a-time)).
 #[derive(Component)]
 pub(crate) struct MessageBox;
@@ -219,15 +219,22 @@ impl Asked {
         self.root
     }
 
-    /// Has the question hold the screen to itself, though it's asked over
-    /// the match, as a window asked like one does.
-    pub fn modal(self, commands: &mut Commands) -> Self {
+    /// Has the question be a window rather than a [`MessageBox`], though
+    /// it's asked over the match: it dims what's behind it, and a box asked
+    /// over it leaves it up.
+    pub fn window(self, commands: &mut Commands) -> Self {
         commands
             .entity(self.root)
-            .remove::<(MessageBox, Pickable)>()
-            .insert((ui::Covers, ui::Surface::Scrim));
+            .remove::<MessageBox>()
+            .insert(ui::Surface::Scrim);
         self
     }
+}
+
+/// Whether a question is up, so that what's behind it can't be used
+/// ([message-boxes](../../../docs/spec/message-boxes.toml#modal)).
+pub(crate) fn asking(questions: Query<(), With<Question>>) -> bool {
+    !questions.is_empty()
 }
 
 /// Puts `question` up on `screen` with no answers yet: [`offer`] adds
@@ -238,11 +245,7 @@ pub fn ask(commands: &mut Commands, screen: Screen, question: impl Into<String>)
         .spawn((Question, DespawnOnExit(screen), ui::scrim(layer::QUESTION)))
         .id();
     if screen == Screen::Match {
-        commands.entity(root).remove::<ui::Covers>().insert((
-            MessageBox,
-            Pickable::IGNORE,
-            ui::Surface::Clear,
-        ));
+        (commands.entity(root)).insert((MessageBox, ui::Surface::Clear));
         commands.queue(move |world: &mut World| {
             let mut boxes = world.query_filtered::<Entity, With<MessageBox>>();
             let up: Vec<Entity> = boxes.iter(world).filter(|&b| b != root).collect();
@@ -689,15 +692,16 @@ mod tests {
     }
 
     #[test]
-    fn a_box_over_the_match_holds_nothing_to_itself() {
+    fn a_box_over_the_match_covers_it_without_dimming_it() {
         let mut app = app_on(Screen::Match);
         let world = app.world_mut();
         let mut boxes = world.query_filtered::<
-            (Has<ui::Covers>, &Pickable, &ui::Surface),
+            (Has<ui::Covers>, Has<Pickable>, &ui::Surface),
             (With<MessageBox>, With<Drawn>),
         >();
         let (covers, pickable, surface) = boxes.single(world).unwrap();
-        assert!(!covers && *pickable == Pickable::IGNORE && *surface == ui::Surface::Clear);
+        assert!(covers && !pickable, "nothing under it can be clicked");
+        assert_eq!(*surface, ui::Surface::Clear);
         // Its box keeps the clicks on it off the map.
         let mut blocking = world.query_filtered::<(), (With<Picture>, With<ui::Blocks>)>();
         assert_eq!(blocking.iter(world).count(), 1);
@@ -712,11 +716,12 @@ mod tests {
     }
 
     #[test]
-    fn a_window_asked_over_the_match_can_still_hold_the_screen() {
+    fn a_window_asked_over_the_match_stays_up_under_a_box() {
         let mut app = bare();
         put_up(&mut app, Screen::Match, |commands, asked| {
-            asked.modal(commands);
+            asked.window(commands);
         });
+        notice(&mut app, Screen::Match);
         let world = app.world_mut();
         let mut held = world.query_filtered::<(), (With<ui::Covers>, Without<MessageBox>)>();
         assert_eq!(held.iter(world).count(), 1);

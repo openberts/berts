@@ -8,7 +8,7 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
-use crate::confirm::{MessageBox, Question};
+use crate::confirm::Question;
 use crate::ui::{Font, Surface, Theme, card, clickable, padded, text};
 
 pub struct FieldsPlugin;
@@ -93,7 +93,7 @@ fn focus(pressed: On<Activate>, mut fields: Query<&mut Field>, mut focused: ResM
 /// [message-boxes#modal]: ../../../docs/spec/message-boxes.toml
 #[derive(SystemParam)]
 pub(crate) struct Holding<'w, 's> {
-    questions: Query<'w, 's, (), (With<Question>, Without<MessageBox>)>,
+    questions: Query<'w, 's, (), With<Question>>,
     parents: Query<'w, 's, &'static ChildOf>,
 }
 

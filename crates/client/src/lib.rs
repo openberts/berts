@@ -1206,7 +1206,7 @@ fn plays(app: &mut App) {
             // anything draws what's focused.
             pointing::unfocus
                 .run_if(in_state(Screen::Match))
-                .run_if(not(curtains::input_free))
+                .run_if(not(curtains::input_free).or_else(confirm::asking))
                 .after(carry_out)
                 .before(marks::flash)
                 .before(banners::show_banners)
@@ -1250,26 +1250,30 @@ fn plays(app: &mut App) {
         .add_systems(Last, orders::leave_on_exit);
 }
 
-/// Whether neither the pause menu nor the loading screen is up, so the
-/// match takes the keyboard and mouse. The chat bar takes only
+/// Whether neither the pause menu, a question nor the loading screen is
+/// up, so the match takes the keyboard and mouse. The chat bar takes only
 /// the keyboard, so what reads keys checks it as well.
 fn takes_input(
     menu: Res<pause::PauseMenu>,
+    questions: Query<(), With<confirm::Question>>,
     displays: Res<displays::Displays>,
     loading: Query<(), With<LoadingScreen>>,
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
 ) -> bool {
-    keys_heard(menu)
+    keys_heard(menu, questions)
         && displays::closed(Some(displays))
         && loading.is_empty()
         && curtains::input_free(sim, fixed)
 }
 
-/// Whether keys reach the match's hotkeys: the pause menu isn't up. Which
-/// of them are heard is [`keys::send`]'s to say.
-pub(crate) fn keys_heard(menu: Res<pause::PauseMenu>) -> bool {
-    pause::closed(menu)
+/// Whether keys reach the match's hotkeys: neither the pause menu nor a
+/// question is up. Which of them are heard is [`keys::send`]'s to say.
+pub(crate) fn keys_heard(
+    menu: Res<pause::PauseMenu>,
+    questions: Query<(), With<confirm::Question>>,
+) -> bool {
+    pause::closed(menu) && !confirm::asking(questions)
 }
 
 /// Whether the match has the keyboard: neither the chat bar, the

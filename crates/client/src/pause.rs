@@ -247,6 +247,7 @@ impl Plugin for PausePlugin {
                     note_press.after(crate::keys::send),
                     toggle
                         .run_if(crate::escape_free)
+                        .run_if(not(confirm::asking))
                         .run_if(crate::displays::closed)
                         // It goes over the menu, which would open unseen.
                         .run_if(crate::connection::closed),
@@ -534,7 +535,7 @@ fn offer_resign(side: u32, vote: bool, asks: bool) -> impl Fn(On<Activate>, Comm
     move |_, mut commands, words| {
         commands.run_system_cached(close_menu);
         // A window over the match, not a message box.
-        let asked = confirm::ask(&mut commands, Screen::Match, "").modal(&mut commands);
+        let asked = confirm::ask(&mut commands, Screen::Match, "").window(&mut commands);
         commands.entity(asked.root()).insert(Resigning);
         let said = match vote {
             true => words.vote_button.clone(),

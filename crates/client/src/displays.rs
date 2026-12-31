@@ -531,6 +531,23 @@ mod tests {
         assert!(!sent(&app, MOVE) && open(&app).is_none());
     }
 
+    /// By [message-boxes#modal].
+    ///
+    /// [message-boxes#modal]: ../../../docs/spec/message-boxes.toml
+    #[test]
+    fn a_message_box_keeps_the_keys() {
+        let mut app = app();
+        let asked = app.world_mut().spawn(crate::confirm::Question).id();
+        for key in [KeyCode::Escape, KeyCode::KeyM, KeyCode::F2] {
+            press(&mut app, key);
+        }
+        assert!(app.world_mut().run_system_cached(pause::closed).unwrap());
+        assert!(!sent(&app, MOVE) && open(&app).is_none());
+        app.world_mut().despawn(asked);
+        press(&mut app, KeyCode::KeyM);
+        assert!(sent(&app, MOVE), "the match has them back");
+    }
+
     #[test]
     fn its_button_asks_as_its_key_does() {
         let mut app = app();

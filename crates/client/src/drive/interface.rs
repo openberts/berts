@@ -287,11 +287,14 @@ fn missed(world: &World, thing: u32, under: crate::Focus) -> Refused {
     Refused::InTheWay { thing, by }
 }
 
-/// What panel would take a click on the map, if one would: the display
-/// panel that's up, by the button that opens it, else `None` for one under
-/// the cursor.
+/// What panel would take a click on the map, if one would: a question
+/// that's up, the display panel that is, by the button that opens it, else
+/// `None` for one under the cursor.
 fn covered(world: &mut World) -> Option<Option<String>> {
     use bevy::ecs::system::RunSystemOnce;
+    if (world.run_system_once(crate::confirm::asking)).unwrap_or(false) {
+        return Some(Some("a message box".to_string()));
+    }
     let up = (world.get_resource::<crate::displays::Displays>()).and_then(|d| d.open());
     if let Some(panel) = up {
         return Some(Some(panel.called().to_string()));
@@ -615,6 +618,18 @@ mod tests {
                 Err(Refused::Covered { panel: None })
             );
         }
+        // As does a question, wherever its box is.
+        let asked = world.spawn(crate::confirm::Question).id();
+        let click = Click {
+            button: MouseButton::Left,
+            keys: Vec::new(),
+            lands: Lands::Ground([10.0, 20.0]),
+        };
+        assert_eq!(
+            click.press(&mut world).unwrap_err().to_string(),
+            "a message box is open over the map; close it first"
+        );
+        world.despawn(asked);
         // A display panel that's up keeps every click off the map.
         let log = crate::displays::Displays::showing(crate::displays::Panel::MessageLog);
         world.insert_resource(log);
