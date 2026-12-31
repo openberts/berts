@@ -11,9 +11,7 @@ use super::liking::Parts;
 use super::picture::{
     self, Known, Picture, average_health, combat_value, counted, morale_share, ours,
 };
-use super::planner::{
-    Approach, Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work, settlements_held,
-};
+use super::planner::{Approach, Goal, Key, Member, Planner, Wanted, Work, settlements_held};
 use super::{choosing, learning, liking, targeting};
 use crate::{Command, Piece, Relation, Seen, World};
 
@@ -819,10 +817,10 @@ fn recover_spot(world: &World, r: usize, at: [f32; 2]) -> Option<[f32; 2]> {
 
 /// Where the organization at `r` goes to recover: the place it chose before
 /// while that holds and it's not to choose `afresh`, else the best of points
-/// round supply providers that are in its side's supply, nearness measured
+/// round supply providers that are in its side's supply, how far it is measured
 /// from `sent_from`, the middle of the region of a goal it stays on that
-/// sends it, or else from itself. With none, it routs if it's fighting, else
-/// stops. Unless such a goal sends it, it stays where it is if it has no
+/// sends it, or else from itself. With none, it routs if something's fighting
+/// it, else stops. Unless such a goal sends it, it stays where it is if it has no
 /// place, is in supply and nothing's fighting it
 /// ([computer-players#recover-place]).
 ///
@@ -835,19 +833,19 @@ pub(super) fn recover_order(
     afresh: bool,
     sent_from: Option<[f32; 2]>,
 ) -> Option<Command> {
-    let o = &world.organizations[r];
-    let fought = !o.engaged.is_empty();
+    // By what's on it, not what it's on: running back, it takes on nothing.
+    let fought = world.engaged_by_enemy(r);
     let placed = planner.fighting.recovering_at.contains_key(&r);
     if !placed && sent_from.is_none() && !fought && world.supplied(player, world.centre(r)) {
         return None;
     }
     let kept = (planner.fighting.recovering_at.get(&r).copied())
         .filter(|&(at, _)| !afresh && !fought && world.supplied(player, at));
-    let from = sent_from.unwrap_or_else(|| world.centre(r));
     let chosen = kept.or_else(|| {
         let providers: Vec<(usize, f32)> = providers(world, player).collect();
         let rules = world.rules.morale_rules.recover;
-        let fleeing = world.fleeing(r, from);
+        let here = world.centre(r);
+        let fleeing = world.fleeing(r, here, sent_from.unwrap_or(here));
         let mut best: Option<(f32, ([f32; 2], usize))> = None;
         for (b, range) in providers {
             let around = world.buildings[b].position;
@@ -876,8 +874,7 @@ pub(super) fn recover_order(
                 planner.fighting.lose_target(r);
             }
             planner.fighting.recovering_at.insert(r, (to, provider));
-            let headed = crate::within(world.destination(r), to, STILL_HEADED);
-            (!headed || fought).then_some(Command::Run {
+            Some(Command::Run {
                 organization: r,
                 to,
                 facing: None,

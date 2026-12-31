@@ -6249,7 +6249,9 @@ fn a_unit_given_the_target_it_had_gets_no_order_until_it_has_none() {
 #[test]
 fn choosing_a_new_place_to_recover_takes_a_units_target_away() {
     let (mut w, _, ours) = losing_fight(mood());
-    w.organizations[ours].engaged.clear();
+    for o in &mut w.organizations {
+        o.engaged.clear();
+    }
     let target = Piece::Organization(w.organizations.len() - 1);
     let mut p = serving(&[ours], Key::Defend(0));
     let recover = |p: &mut Planner, w: &World| {
@@ -8177,6 +8179,56 @@ fn a_unit_in_supply_goes_elsewhere_to_recover_only_when_a_goal_sends_it() {
     assert_eq!(order(None), None);
     let run = order(Some(w.regions.regions[0].centre));
     assert!(matches!(run, Some(Command::Run { .. })), "{run:?}");
+}
+
+// computer-players#recover-place
+#[test]
+fn a_unit_run_down_as_it_recovers_chooses_a_new_place() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    // Running, it's on nothing itself.
+    w.organizations[ours].engaged.clear();
+    let mut place = |w: &World| {
+        super::fighting::recover_order(&mut p, w, 1, ours, false, None);
+        p.fighting.recovering_at(ours).unwrap()
+    };
+    let first = place(&w);
+    let second = place(&w);
+    assert_ne!(first, second);
+    for o in &mut w.organizations {
+        o.engaged.clear();
+    }
+    assert_eq!(place(&w), second, "with nothing on it, it keeps its place");
+}
+
+// computer-players#recover-orders
+#[test]
+fn a_unit_with_nowhere_to_recover_routs_from_what_is_on_it() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    unsupplied(&mut w);
+    w.organizations[ours].engaged.clear();
+    let mut order = |w: &World| super::fighting::recover_order(&mut p, w, 1, ours, false, None);
+    let organization = ours;
+    assert_eq!(order(&w), Some(Command::Rout { organization }));
+    for o in &mut w.organizations {
+        o.engaged.clear();
+    }
+    assert_eq!(order(&w), Some(Command::Stop { organization }));
+}
+
+// computer-players#recover-orders
+#[test]
+fn a_unit_already_headed_near_its_place_is_sent_there_all_the_same() {
+    let (mut w, mut p, ours) = losing_fight(mood());
+    for o in &mut w.organizations {
+        o.engaged.clear();
+    }
+    let mut order = |w: &World| super::fighting::recover_order(&mut p, w, 1, ours, false, None);
+    let Some(Command::Run { to, .. }) = order(&w) else {
+        panic!("it has a place to go to");
+    };
+    w.organizations[ours].position = [to[0] + 5.0, to[1]];
+    assert!(crate::within(w.destination(ours), to, 10.0));
+    assert!(matches!(order(&w), Some(Command::Run { to: at, .. }) if at == to));
 }
 
 #[test]
