@@ -163,6 +163,8 @@ impl Profiles {
         }
     }
 
+    /// The planner side `player` gets, playing by `profile` and drawing its
+    /// chances from `seed`.
     fn made(&self, profile: Arc<Profile>, seed: u64, player: u32) -> Planner {
         Planner::new(profile, seed, self.offset(player))
     }

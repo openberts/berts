@@ -425,7 +425,7 @@ pub struct Planner {
     news: News,
     /// Whether its last choice of mood found none whose filters hold.
     no_mood: bool,
-    /// Whether it took its side over from a person mid-match.
+    /// Whether it took its side over mid-match.
     took_over: bool,
 }
 
@@ -537,7 +537,7 @@ impl Planner {
         }
     }
 
-    /// The same, but taking its side over from a person mid-match
+    /// The same, but taking its side over mid-match from whoever had it
     /// ([computer-players#takeover-mid-match]).
     ///
     /// [computer-players#takeover-mid-match]: ../../../../docs/spec/computer-players.toml
@@ -548,7 +548,7 @@ impl Planner {
         }
     }
 
-    /// Whether it took its side over from a person mid-match.
+    /// Whether it took its side over mid-match.
     pub(super) fn took_over(&self) -> bool {
         self.took_over
     }
