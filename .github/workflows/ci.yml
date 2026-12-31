@@ -33,24 +33,57 @@ jobs:
       - name: Check development progress tables
         run: python3 tools/playtest/progress.py check
 
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check whether anything but docs changed
+        id: diff
+        env:
+          # A pull request's checkout is its merge into the base branch.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          # An unknown base makes git fail, which counts as a change to code.
+          if git diff --quiet "$BASE" HEAD -- . ':!docs' ':!*.md' ':!tools/playtest' ':!.claude'; then
+            code=false
+          else
+            code=true
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # Some tests read the docs, so Linux always runs them. The other platforms'
+  # jobs are required checks, which block merging unless they report: for docs
+  # alone they pass without testing, on Linux as its runners are quicker to get.
   test:
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.os || 'ubuntu-latest' }}
+    env:
+      RUN_TESTS: ${{ needs.changes.outputs.code == 'true' || matrix.os == 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
+        if: env.RUN_TESTS == 'true'
       - run: rustup toolchain install
+        if: env.RUN_TESTS == 'true'
       - uses: Swatinem/rust-cache@v2
+        if: env.RUN_TESTS == 'true'
         with:
           # The cache's own key leaves out the root manifest, which sets the profile.
           key: ${{ hashFiles('Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Bevy dependencies
-        if: runner.os == 'Linux'
+        if: env.RUN_TESTS == 'true' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo test --workspace --locked --profile ci
+        if: env.RUN_TESTS == 'true'
 
   # Statically typed targets catch type errors that Python's would let through.
   formats:
