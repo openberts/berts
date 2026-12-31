@@ -1,10 +1,21 @@
 # Playing axis02_el_alamein
 
-- *Guide*: You're Germany. Clear three British blockades off the railroad, then take the oil depots.
-- *Player*: British bombers hit your base, the Corps HQ among it: keep an engineer regiment there for repairs.
-- *Player*: One Mechanized Division HQ and one Armored Division HQ are enough.
-- *Player*: Follow the railroad along the coast, beating the British regiments on it, then go down into the city.
-- *Guide*: The first blockade is light, the other two heavier, and the area east of El Alamein is the worst. Extend your supply eastward as you go.
-- *Player*: From the city, go south and then west to the oil refinery.
-- *Guide*: The British oil is held only by infantry.
-- *Guide*: Six medium tank regiments are enough.
+- You're Germany. Clear three British blockades off the railroad, then capture the oil refinery at (325,144). There are no secondary objectives. A run took 28 minutes of game time, and spent the longest between the second blockade and the third.
+- You start with the Corps HQ (37,202), a full Infantry Division HQ (35,233), an Engineer Brigade, ammo and oil depots, a heavy tank regiment with no HQ, and about 510 money. A German ally's base is near (90,60).
+- Five infantry regiments attack from the east in the opening scene. What you start with beats them, but orders are refused until the scene ends.
+- Build order that worked: Mechanized Division HQ (300), Armor Division HQ (350) near (83,263) with the heavy tank attached to it, a Motor Pool (125), an anti-aircraft battery by the Corps HQ, then medium tanks (200 each) and two or three ammo depots (75 each) as ammo runs short.
+- One Mechanized and one Armor Division HQ are enough. The Armor HQ holds four regiments, the heavy tank's among them, so three medium tank regiments fill it. With two mortar and two infantry regiments they did all the fighting.
+- Money piled up to 1000 by the end with the HQs full. A second Armor HQ would use it.
+- The Infantry HQ is full, so detach a regiment to make room for an engineer. The one detached has no HQ to go to and sits out the match: pick plain infantry, not mortars.
+- British bombers reach the base at about 11:30 and took the Corps HQ to three quarters of its health. One engineer regiment to repair it and two anti-aircraft batteries, at (52,190) and (52,215), were enough. Bombers follow the army later, so bring an anti-aircraft halftrack.
+- Don't send the army straight east from the base, or give it a move whose path goes that way: bunkers and minefields at (98-131,205-229) hurt it and aren't a blockade. Go by (65,265), then follow the railroad along the coast.
+- Blockade 1: bunkers at (123,293) and (136,281), and an anti-tank infantry regiment at (135,289). The heavy tank, one medium, two mortar and two infantry regiments took it with no loss by 8:00.
+- Blockade 2: artillery bunkers at (182,323) and (195,310), and an anti-tank infantry regiment at (190,317). The heavy tank, three mediums, mortars and infantry took it by 12:35 with Blitzkrieg on the tanks at (162,300), from an Armor HQ at (141,287).
+- After blockade 2, the British counter-attack from their Infantry Division HQ at (234,320). A run moved both its HQs forward together then: the army was out of supply for over two minutes and lost two medium tank regiments. Hold the tanks near (180,300), put supply depots at (100,262) and (138,285) first, then move one HQ at a time. Doing this should save most of the ten minutes between blockades 2 and 3.
+- Destroy that British HQ on the way to blockade 3: it falls quickly to the tanks and mortars.
+- Light tanks and mechanized infantry slip past the army towards your base from about 14:00. The tanks caught them near (170,275).
+- Blockade 3: flame tanks at (229,369), anti-aircraft bunkers at (219,371) and (238,369), artillery bunkers at (219,378) and (235,378). Blitzkrieg at (228,362), tanks on the flame tanks first, then the bunkers, with mortars bombarding. Keep infantry back until the flame tanks are dead. The supply depot at (245,361) doesn't count.
+- To the refinery: from the city (266,343) go by (262,278), (265,230) and (285,175), which passes between the minefields. Two mortar or infantry regiments go with the tanks. A lone infantry regiment scouting ahead to it was destroyed.
+- The refinery is held by infantry only, but three of the regiments are anti-tank, and they took two medium tank regiments to half strength. Bombard them with mortars and send the tanks at one at a time. Infantry beside the refinery captures it while guards still live, which wins the mission.
+- Supply depots won't unpack at (265,262), (273,262) or (282,195). The refinery was taken out of supply, with the tanks at full health beforehand.
+- Save experience for Blitzkrieg (1000) at blockades 2 and 3. Panzer Hohle (500), a decoy tank regiment, drew fire at the refinery.
