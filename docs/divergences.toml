@@ -181,7 +181,7 @@ Text in a Windows face the data names but doesn't hold, such as Arial, is drawn 
 The main menu leaves out the buttons for what this project doesn't have there (Editor, Film, Credits and Updates), greys out Internet, and shows this project's version in place of the original's. It also has a badge that links to this project's page, with the version beside it, which K2's has in the corner. AA's is drawn without its developer's and publisher's logos and copyright line, and has the badge where the publisher's logo was.
 The options leave out what this project doesn't have (the graphics detail settings, what's for Internet play and AA's World War II tab), and give what the original doesn't offer the look of what it does: Window, Anti-aliasing, Theme and Scale on the Video page, and in AA the placing of structures, which its layout hides.
 '''
-see = ["crates/client/src/hud/original/mod.rs", "crates/client/src/menu/original.rs", "crates/client/src/options/original.rs", "crates/client/src/campaigns/original.rs", "data/aa/Modern/menus.tgi", "crates/client/src/leaving/original.rs", "crates/client/src/score/original.rs", "data/common/Fonts/system.tgi"]
+see = ["crates/client/src/hud/original/mod.rs", "crates/client/src/menu/original.rs", "crates/client/src/options/original.rs", "crates/client/src/campaigns/original.rs", "mods/aa/base/Modern/menus.tgi", "crates/client/src/leaving/original.rs", "crates/client/src/score/original.rs", "data/Fonts/system.tgi"]
 
 [[group.divergence]]
 id = "company-editor-captain"

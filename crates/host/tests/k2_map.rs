@@ -45,10 +45,8 @@ fn a_map_loads_and_its_sides_play() {
         return;
     };
     let mut game = GameData::open(&install).unwrap();
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    for depot in ["k2", "common"] {
-        game.add_depot(&data.join(depot)).unwrap();
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    game.add_own_data(&root).unwrap();
     let map = game.find_map("(1v1)Battleground").unwrap();
     let brief = Brief::load(&game, &map).unwrap();
     let sides: Vec<u32> = brief.sides().map(|p| p.id).collect();

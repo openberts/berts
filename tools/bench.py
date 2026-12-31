@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # The bench map, by the name the game finds it by among this project's
-# data, `data/aa/Maps/Bench`, where its description says how it's made.
+# mods, `mods/aa/bench`, where its description says how it's made.
 MAP = "bench"
 
 # How many of the slowest parts of a tick the summary lists.

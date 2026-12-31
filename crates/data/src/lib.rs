@@ -825,6 +825,11 @@ fn find_path(dir: &Path, path: &str) -> Option<PathBuf> {
         })
 }
 
+/// The folders of a game's under `mods` that are read, which `mods/README.md`
+/// says the use of. Others aren't, since one that changes the rules would
+/// put a match out of step with players who don't have it.
+const OWN_MODS: [&str; 3] = ["base", "modernui", "bench"];
+
 /// The sources an install without `startup/autoexec.txt` is read from.
 const DEFAULT_SOURCES: &str = "adddepot Data.rwd\nadddepot Music.rwd\nadddepot Speech.rwd\n";
 
@@ -1048,6 +1053,21 @@ impl GameData {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         Ok(())
+    }
+
+    /// Adds this project's own files, from the folder `root` that has its
+    /// `data` and `mods`: the [`OWN_MODS`] there are of the game's, then
+    /// `data`, so a mod's file is read in place of a shared one of its path.
+    pub fn add_own_data(&mut self, root: &Path) -> Result<(), String> {
+        if let Some(tag) = &self.tag {
+            let mods = root.join("mods").join(tag);
+            for own in OWN_MODS.map(|name| mods.join(name)) {
+                if own.is_dir() {
+                    self.add_depot(&own)?;
+                }
+            }
+        }
+        self.add_depot(&root.join("data"))
     }
 
     /// A path more than one of the game's sources has is read from the one
@@ -2713,17 +2733,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// This project's own data, every game's and each game's.
-    fn own_data() -> GameData {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    /// The repository, with this project's own `data` and `mods`.
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// The tags of the games this project has mods for.
+    fn tags() -> Vec<String> {
+        let mut tags: Vec<String> = (std::fs::read_dir(root().join("mods")).unwrap())
+            .map(|e| e.unwrap())
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        tags.sort_unstable();
+        tags
+    }
+
+    /// This project's own files for the game tagged `tag`, without the game.
+    fn own_for(tag: &str) -> GameData {
         let mut game = empty();
-        for entry in std::fs::read_dir(&data).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                game.add_depot(&path).unwrap();
+        game.tag = Some(tag.to_string());
+        game.add_own_data(&root()).unwrap();
+        game
+    }
+
+    /// This project's own files, every game's together.
+    fn own_data() -> GameData {
+        let mut game = empty();
+        for tag in tags() {
+            game.tag = Some(tag);
+            game.add_own_data(&root()).unwrap();
+        }
+        game.tag = None;
+        game
+    }
+
+    #[test]
+    fn every_mod_there_is_is_read() {
+        for tag in tags() {
+            for entry in std::fs::read_dir(root().join("mods").join(&tag)).unwrap() {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                assert!(OWN_MODS.contains(&name.as_str()), "{tag}/{name}");
             }
         }
-        game
+    }
+
+    #[test]
+    fn a_games_mods_are_read_before_the_shared_data_and_only_the_known_ones() {
+        let dir = folder(
+            "own-root",
+            &[
+                ("data/x.tgi", "shared"),
+                ("data/y.tgi", "shared"),
+                ("mods/aa/modernui/x.tgi", "aa"),
+                ("mods/k2/modernui/y.tgi", "k2"),
+                ("mods/aa/other/z.tgi", "other"),
+            ],
+        );
+        let mut game = empty();
+        game.tag = Some("aa".into());
+        game.add_own_data(&dir).unwrap();
+        assert_eq!(game.read("x.tgi").unwrap(), b"aa");
+        assert_eq!(game.read("y.tgi").unwrap(), b"shared");
+        assert!(!game.exists("z.tgi"));
+        // A game with none still has the shared data.
+        let mut other = empty();
+        other.tag = Some("zz".into());
+        other.add_own_data(&dir).unwrap();
+        assert_eq!(other.read("x.tgi").unwrap(), b"shared");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2805,17 +2883,10 @@ mod tests {
 
     #[test]
     fn each_games_own_look_is_there() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        let games = (std::fs::read_dir(&data).unwrap())
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.is_dir() && !p.ends_with("common"));
         let mut seen = 0;
-        for own in games {
-            let mut game = empty();
-            game.add_depot(&own).unwrap();
-            game.add_depot(&data.join("common")).unwrap();
+        for name in tags() {
+            let game = own_for(&name);
             let look = game.modern_interface();
-            let name = own.display();
             assert!(look.title.is_some(), "{name}: no title");
             assert!(
                 look.tint.and(look.light).and(look.accent).is_some(),
@@ -2842,11 +2913,8 @@ mod tests {
     /// script-commands#cheat-words.
     #[test]
     fn each_games_own_data_has_a_word_for_every_cheat() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
         for (tag, fog) in [("aa", "enigma"), ("k2", "lasik")] {
-            let mut game = empty();
-            game.add_depot(&data.join(tag)).unwrap();
-            let words = game.cheat_words();
+            let words = own_for(tag).cheat_words();
             assert!(words.contains(&(fog.into(), "fog".into())), "{tag}");
             let mut cheats: Vec<&str> = words.iter().map(|(_, cheat)| cheat.as_str()).collect();
             cheats.sort_unstable();

@@ -14,7 +14,7 @@ cargo run --release -p client -- "/path/to/Axis and Allies 2004" ["(2v2)Berlin"]
 ```
 
 Everything about the game comes from its data and from this project's own in
-[`data/`](../../data).
+[`data/`](../../data) and [`mods/`](../../mods).
 
 Run it without arguments for the options, such as taking
 requests of what a player does as MCP tools, as

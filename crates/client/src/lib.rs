@@ -126,7 +126,7 @@ mod weather;
 mod world_war;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -419,23 +419,19 @@ fn shot_due(after: Res<ShotAfter>, started: Option<Res<MatchStarted>>, time: Res
     started.is_some_and(|s| time.elapsed_secs_f64() - s.0 >= after.0)
 }
 
-/// The folders of this project's own data for the game tagged `tag`, in the
-/// order they're looked in after the game's: `<tag>` where there's one,
-/// then `common`, both in the first folder named `data` at or above the
-/// program's that has `common`, as an install of the program or the
-/// checkout it was built in does.
-fn own_data(tag: &str) -> Result<Vec<PathBuf>, String> {
-    const COMMON: &str = "common";
+/// The folder that has this project's own `data` and `mods`: the first at or
+/// above the program's, as an install of the program or the checkout it was
+/// built in does. It's known by a file only ours has, since an install of a
+/// game can have a `data` folder too.
+fn own_root() -> Result<PathBuf, String> {
+    const OURS: &str = "data/Fonts/modern.tgi";
     let program = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .map_err(|e| format!("can't find where the program is: {e}"))?;
-    let root = (program.ancestors().skip(1))
-        .map(|dir| dir.join("data"))
-        .find(|data| data.join(COMMON).is_dir())
-        .ok_or_else(|| format!("no data/{COMMON} beside {} or above it", program.display()))?;
-    let own = root.join(tag);
-    let own = own.is_dir().then_some(own);
-    Ok(own.into_iter().chain([root.join(COMMON)]).collect())
+    (program.ancestors().skip(1))
+        .find(|dir| dir.join(OURS).is_file())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("no {OURS} beside {} or above it", program.display()))
 }
 
 /// The name and random map of the setup `asked` for, at `size` metres or
@@ -557,12 +553,11 @@ pub fn run(program: &str) -> ExitCode {
         }
     };
     let opened = GameData::open(&PathBuf::from(dir)).and_then(|mut game| {
-        let tag = (game.tag().map(str::to_string))
-            .ok_or_else(|| format!("{dir}: no game named in the data"))?;
-        game.give_user_settings(&settings);
-        for depot in own_data(&tag)? {
-            game.add_depot(&depot)?;
+        if game.tag().is_none() {
+            return Err(format!("{dir}: no game named in the data"));
         }
+        game.give_user_settings(&settings);
+        game.add_own_data(&own_root()?)?;
         let faces = ui::Faces::read(&game)?;
         if let Some((setup, size)) = &random {
             let (name, random) = random_map(&game, setup, *size, seed)?;

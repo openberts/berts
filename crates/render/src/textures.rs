@@ -445,10 +445,10 @@ mod tests {
     #[test]
     fn this_projects_own_svgs_are_drawn() {
         let mut svgs = Vec::new();
-        own_svgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"),
-            &mut svgs,
-        );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for folder in ["data", "mods"] {
+            own_svgs(&root.join(folder), &mut svgs);
+        }
         assert!(!svgs.is_empty());
         for path in svgs {
             let bytes = std::fs::read(&path).unwrap();

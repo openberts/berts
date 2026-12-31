@@ -77,11 +77,9 @@ fn everything_described_is_raised_and_what_stands_stays() {
         eprintln!("skipped: set AA_INSTALL");
         return;
     };
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
     let mut game = GameData::open(&install).unwrap();
-    for depot in ["aa", "common"] {
-        game.add_depot(&data.join(depot)).unwrap();
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    game.add_own_data(&root).unwrap();
     let map = "Maps/described.rmp";
     let described = Description::parse(DESCRIBED).unwrap();
     let depot = std::env::temp_dir().join(format!("described-{}", std::process::id()));

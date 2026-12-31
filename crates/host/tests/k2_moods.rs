@@ -13,10 +13,8 @@ fn stock_moods_value_settlements_walls_and_plenty() {
         return;
     };
     let mut game = GameData::open(Path::new(&install)).unwrap();
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    for depot in ["k2", "common"] {
-        game.add_depot(&data.join(depot)).unwrap();
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    game.add_own_data(&root).unwrap();
     let ids: Vec<Id> = game.sais().into_iter().map(|s| s.id).collect();
     let profiles = game.profiles(&ids);
     let moods: Vec<_> = profiles.iter().flat_map(|p| &p.moods).collect();

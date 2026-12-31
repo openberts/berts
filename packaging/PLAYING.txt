@@ -1,8 +1,8 @@
 You need your own installed copy of Axis & Allies (2004) or Kohan II: Kings of
 War. None of their files are in this download.
 
-Keep everything in this folder together: the program reads the data folder
-beside it.
+Keep everything in this folder together: the program reads the data and mods
+folders beside it.
 
 To play, open a terminal in this folder and give the program the folder your
 copy of either game is installed in. It plays whichever game it finds there.

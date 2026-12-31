@@ -98,8 +98,8 @@ Run `./run.sh server` with no map for its options.
 
 The code is a workspace of crates in [`crates/`](crates), from readers for the game's
 file formats up to [`client`](crates/client), the program that plays
-matches. [`data/`](data) holds this project's own data files, which
-are read after the game's.
+matches. [`data/`](data) holds this project's own data files, and
+[`mods/`](mods) what it adds to each game, which are read after the game's.
 
 ```sh
 cargo build --release
