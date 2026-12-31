@@ -13,11 +13,17 @@ use host::protocol::Welcome;
 use map::Recruits;
 use sim::World;
 
+use crate::components::{Control, ControlOf};
+use crate::drawn::{self, Drawn};
+use crate::hud::Hud;
+use crate::hud::original::{Drawing, laid};
 use crate::orders::Orders;
 use crate::{
     Data, Leaders, Loaded, Local, Nickname, Raising, Screen, Side, Sim, control_groups, effects,
     lan, lobby, orders, sunlight, ui,
 };
+
+mod original;
 
 /// The map to play, which [`load`] sets up off the main thread.
 #[derive(Resource)]
@@ -107,9 +113,9 @@ pub(crate) enum HostedAt {
 #[derive(Component)]
 pub(crate) struct LoadingScreen;
 
-/// Where the loading screen puts its pictures.
+/// Where the loading screen puts its left (0) or right (1) picture.
 #[derive(Component)]
-struct LoadingPictures;
+struct PicturePlace(usize);
 
 /// The space beside the loading screen's pictures, left (0) or right (1),
 /// on a window wider than they are, which takes a dark shade of the
@@ -192,9 +198,10 @@ pub(crate) fn stop_awaiting(
     }
 }
 
-/// Where the loading screen puts its Continue button.
+/// The loading screen's Continue, and the button an interface draws for it,
+/// hidden but while the screen waits on it.
 #[derive(Component)]
-pub(crate) struct ContinueSlot;
+pub(crate) struct Continue;
 
 /// A match being set up off the main thread, which would otherwise stop the
 /// window responding. A thread of its own rather than a task pool's, which
@@ -430,20 +437,29 @@ pub(crate) fn begin(world: &mut bevy::ecs::world::World, prepared: Prepared) {
     world.insert_resource(loaded);
 }
 
-/// Shows the map being loaded, as the game does: its name over the
-/// pictures, what it's about over the left one, and how loading goes.
-pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: Res<StageWords>) {
-    use ui::{Edge, Font, Ink, Surface, label, text};
+/// Shows the map being loaded, as the game does: its name, what it's about,
+/// the pictures and how loading goes, drawn by whichever interface is
+/// chosen.
+pub(crate) fn open_screen(
+    mut commands: Commands,
+    pending: Res<Pending>,
+    words: Res<StageWords>,
+    data: Res<Data>,
+    hud: Res<Hud>,
+    mut drawing: Drawing,
+) {
     // After the map's camera, which is set up behind the screen and draws
     // to a texture of its own.
     let camera = Camera {
         order: 1,
         ..default()
     };
-    commands.spawn((Camera2d, camera, DespawnOnExit(Screen::Loading)));
+    let camera = (Camera2d, camera, DespawnOnExit(Screen::Loading));
+    let camera = commands.spawn(camera).id();
     let root = commands
         .spawn((
             LoadingScreen,
+            Drawn,
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
@@ -455,6 +471,41 @@ pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: 
             GlobalZIndex(ui::layer::PAGE),
         ))
         .id();
+    let said = (data.0.strings()).or("loading_screen_Client_View_text_2", "Continue");
+    let go_on = commands
+        .spawn((
+            Continue,
+            Control::new("loading.continue", said.clone()),
+            ControlOf(root),
+            Visibility::Hidden,
+        ))
+        .observe(start)
+        .id();
+    let status = words.of_stage(Stage::Data);
+    match *hud {
+        Hud::Original => {
+            commands.entity(camera).insert(laid::Drawer);
+            drawing.draw(|kit| {
+                original::draw(&mut commands, root, &pending, status, go_on, kit);
+            });
+        }
+        Hud::Modern => draw_modern(&mut commands, root, &pending, status, (go_on, said)),
+    }
+    if let Some(paths) = pending.pictures.clone() {
+        commands.run_system_cached_with(show_pictures, paths);
+    }
+}
+
+/// Draws the loading screen in this project's own interface: the map's name
+/// over the pictures, and what it's about over the left one.
+fn draw_modern(
+    commands: &mut Commands,
+    root: Entity,
+    pending: &Pending,
+    status: &str,
+    (go_on, said): (Entity, String),
+) {
+    use ui::{Edge, Font, Ink, Surface, label, text};
     // The pictures' band takes the middle of the height, as at 1024x768,
     // the bars above and below the rest.
     let bar = |justify| Node {
@@ -494,7 +545,6 @@ pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: 
     let pictures = commands
         .spawn((
             ChildOf(band),
-            LoadingPictures,
             Node {
                 height: percent(100),
                 aspect_ratio: Some(2.0),
@@ -504,8 +554,13 @@ pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: 
         ))
         .id();
     commands.spawn(fill(1));
-    if let Some(paths) = pending.pictures.clone() {
-        commands.queue(move |world: &mut bevy::ecs::world::World| show_pictures(world, &paths));
+    for side in 0..2 {
+        let half = Node {
+            width: percent(50),
+            height: percent(100),
+            ..default()
+        };
+        commands.spawn((ChildOf(pictures), PicturePlace(side), half));
     }
     if !pending.description.is_empty() {
         // Over the left picture, where the game has it at 1024x768.
@@ -528,24 +583,16 @@ pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: 
             children![text(pending.description.clone(), Font::Body)],
         ));
     }
+    let foot = (ChildOf(root), bar(AlignItems::Center));
+    let foot = commands.spawn(foot).id();
     commands.spawn((
-        ChildOf(root),
-        bar(AlignItems::Center),
-        children![
-            (
-                LoadingStatus,
-                label(words.of_stage(Stage::Data), Font::Body, Ink::Help)
-            ),
-            (
-                ContinueSlot,
-                Node {
-                    width: px(240),
-                    justify_content: JustifyContent::End,
-                    ..default()
-                },
-            ),
-        ],
+        ChildOf(foot),
+        LoadingStatus,
+        label(status, Font::Body, Ink::Help),
     ));
+    let button = ui::button(said, Font::Large);
+    let mut button = commands.spawn((ChildOf(foot), button, Continue, Visibility::Hidden));
+    drawn::draws(&mut button, go_on);
 }
 
 /// Starts [`prepare`]ing the pending map, then once it's ready starts the
@@ -610,8 +657,10 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
         return;
     };
     let pictures = (preparing.pictures.lock().unwrap_or_else(|e| e.into_inner())).take();
-    if let Some(pictures) = pictures {
-        show_pictures(world, &pictures);
+    if let Some(pictures) = pictures
+        && let Err(e) = world.run_system_cached_with(show_pictures, pictures)
+    {
+        error!("can't show the loading pictures: {e}");
     }
     let Some(mut preparing) = world.get_resource_mut::<Preparing>() else {
         return;
@@ -687,45 +736,48 @@ fn show_stage(world: &mut bevy::ecs::world::World, stage: Stage) {
 }
 
 /// Puts the pictures at `paths` on the loading screen, unless it has some.
-fn show_pictures(world: &mut bevy::ecs::world::World, paths: &[String; 2]) {
-    let mut places = world.query_filtered::<Entity, With<LoadingPictures>>();
-    let Some(place) = places.iter(world).next() else {
-        return;
-    };
-    let mut shown = world.query_filtered::<&ChildOf, With<ImageNode>>();
-    if shown.iter(world).any(|c| c.parent() == place) {
+#[allow(clippy::too_many_arguments)]
+fn show_pictures(
+    In(paths): In<[String; 2]>,
+    mut commands: Commands,
+    places: Query<(Entity, &PicturePlace), Without<ImageNode>>,
+    mut fills: Query<(&PictureFill, &mut BackgroundColor)>,
+    data: Res<Data>,
+    hud: Res<Hud>,
+    formats: Res<bevy::image::CompressedImageFormatSupport>,
+    mut drawing: Drawing,
+) {
+    if places.is_empty() {
         return;
     }
-    let game = world.resource::<Data>().0.clone();
-    let formats = world
-        .resource::<bevy::image::CompressedImageFormatSupport>()
-        .0;
-    let [left, right] = paths.each_ref().map(|p| {
-        let image = ui::read_image(&game, p, formats);
-        if image.is_none() {
-            warn!("{p}: can't read the loading picture");
-        }
-        image
+    let mut shades = [Color::BLACK; 2];
+    let read = drawing.draw(|kit| {
+        [0, 1].map(|side| {
+            let path = &paths[side];
+            let picture = match *hud {
+                Hud::Original => kit.pictures.sized(path).map(|(image, _)| image),
+                Hud::Modern => ui::read_image(&data.0, path, formats.0).map(|image| {
+                    shades[side] = dark_shade(&image);
+                    kit.pictures.images().add(image)
+                }),
+            };
+            if picture.is_none() {
+                warn!("{path}: can't read the loading picture");
+            }
+            picture
+        })
     });
-    let (Some(left), Some(right)) = (left, right) else {
+    let Some([Some(left), Some(right)]) = read else {
         return;
     };
-    let shades = [&left, &right].map(dark_shade);
-    let mut fills = world.query::<(&PictureFill, &mut BackgroundColor)>();
-    for (fill, mut colour) in fills.iter_mut(world) {
+    for (fill, mut colour) in &mut fills {
         colour.0 = shades[fill.0];
     }
-    for image in [left, right] {
-        let image = world.resource_mut::<Assets<Image>>().add(image);
-        world.spawn((
-            ChildOf(place),
-            ImageNode::new(image),
-            Node {
-                width: percent(50),
-                height: percent(100),
-                ..default()
-            },
-        ));
+    let pictures = [left, right];
+    for (place, side) in &places {
+        let picture = ImageNode::new(pictures[side.0].clone());
+        let picture = picture.with_mode(NodeImageMode::Stretch);
+        commands.entity(place).insert(picture);
     }
 }
 
@@ -772,7 +824,7 @@ pub(crate) fn ready(
     mut time: ResMut<Time<Virtual>>,
     mut status: Query<&mut Text, With<LoadingStatus>>,
     words: Res<StageWords>,
-    slot: Query<Entity, With<ContinueSlot>>,
+    mut go_on: Query<&mut Visibility, With<Continue>>,
     screen: Query<Entity, With<LoadingScreen>>,
 ) {
     let Some(readying) = readying else {
@@ -795,26 +847,22 @@ pub(crate) fn ready(
     for mut text in &mut status {
         text.0 = words.of_stage(Stage::Finished).into();
     }
-    for slot in &slot {
-        commands
-            .spawn((
-                ChildOf(slot),
-                ui::button("Continue", ui::Font::Large),
-                ui::called("loading.continue"),
-            ))
-            .observe(start);
+    for mut shown in &mut go_on {
+        *shown = Visibility::Inherited;
     }
 }
 
 /// Starts the match, leaving the loading screen to go once it's played its
 /// first tick.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn start(
-    continued: On<bevy::ui_widgets::Activate>,
+    _: On<bevy::ui_widgets::Activate>,
     mut commands: Commands,
     mut orders: ResMut<Orders>,
     mut time: ResMut<Time<Virtual>>,
     mut status: Query<&mut Text, With<LoadingStatus>>,
     words: Res<StageWords>,
+    mut go_on: Query<&mut Visibility, With<Continue>>,
     screen: Query<Entity, With<LoadingScreen>>,
 ) {
     orders.ready();
@@ -823,7 +871,9 @@ pub(crate) fn start(
             text.0 = words.of_stage(Stage::Waiting).into();
         }
     }
-    commands.entity(continued.event_target()).despawn();
+    for mut shown in &mut go_on {
+        *shown = Visibility::Hidden;
+    }
     for screen in &screen {
         commands.entity(screen).insert(AwaitingPlay);
     }
@@ -935,5 +985,45 @@ mod tests {
         assert_eq!(app.world().resource::<Sim>().0.steps, 0);
         app.update();
         assert!(app.world().get_entity(screen).is_err());
+    }
+
+    /// Continue as described and as drawn, in an app waiting on it.
+    fn waiting_on_continue() -> (App, [Entity; 2]) {
+        let said = StageWords(std::array::from_fn(|stage| stage.to_string()));
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Orders>()
+            .insert_resource(said)
+            .insert_resource(Readying { wait: true })
+            .add_systems(Update, ready);
+        let world = app.world_mut();
+        let screen = world.spawn(LoadingScreen).id();
+        world.spawn((LoadingStatus, Text::default()));
+        let hidden = || (Continue, Visibility::Hidden);
+        let control = Control::new("loading.continue", "Continue");
+        let control = world.spawn((control, ControlOf(screen), hidden()));
+        let control = control.id();
+        world.entity_mut(control).observe(start);
+        let drawn = world.spawn(hidden()).id();
+        (app, [control, drawn])
+    }
+
+    #[test]
+    fn continue_is_there_only_while_the_loading_screen_waits_on_it() {
+        let (mut app, continues) = waiting_on_continue();
+        let shown = |app: &App| {
+            continues.map(|e| app.world().get::<Visibility>(e) == Some(&Visibility::Inherited))
+        };
+        let there =
+            |app: &mut App| crate::components::read(app.world_mut(), "loading.continue").is_some();
+        assert_eq!(shown(&app), [false; 2]);
+        assert!(!there(&mut app));
+        app.update();
+        assert_eq!(shown(&app), [true; 2]);
+        assert!(there(&mut app));
+        crate::components::activate(app.world_mut(), "loading.continue").unwrap();
+        assert_eq!(shown(&app), [false; 2]);
+        let mut awaiting = app.world_mut().query::<&AwaitingPlay>();
+        assert_eq!(awaiting.iter(app.world()).count(), 1);
     }
 }

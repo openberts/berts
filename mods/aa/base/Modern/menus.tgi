@@ -13,3 +13,17 @@
 	;; The publisher's.
 	texture = /UI/Default/Menus/MainMenu/MainMenuAtariLogo.tga
 }
+
+[CompanyLogo]
+{
+	;; The publisher's, under the loading screen's left picture.
+	texture = /UI/Loading/Textures/SplashScreenLeft.tga
+	within = 120, 471, 214, 507
+}
+
+[CompanyLogo]
+{
+	;; The developer's, under its right one.
+	texture = /UI/Loading/Textures/SplashScreenRight.tga
+	within = 246, 473, 396, 502
+}

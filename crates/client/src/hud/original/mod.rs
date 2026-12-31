@@ -20,6 +20,7 @@ use render::textures;
 
 use bevy::picking::hover::Hovered;
 use bevy::ui_widgets::Button;
+use bevy::window::PrimaryWindow;
 
 mod abilities;
 mod bars;
@@ -333,16 +334,21 @@ type Fitted = Or<(With<Frame>, With<laid::Stage>)>;
 pub fn fit_view(
     mut cameras: Query<&mut Camera, With<render::camera::RtsCamera>>,
     mut frames: Query<&mut Node, Fitted>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    shot: Option<Res<render::shot::Frame>>,
     ui: Res<UiScale>,
     mut layout: ResMut<LayoutScale>,
 ) {
+    // The camera doesn't know what it draws to in a match's first frame,
+    // which the loading screen is still up in: the window, or without one a
+    // screenshot's image.
+    let drawn_to = || match windows.single() {
+        Ok(window) => (window.physical_size(), window.scale_factor()),
+        Err(_) => (shot.as_ref().map_or(render::shot::SIZE, |f| f.0), 1.0),
+    };
     for mut camera in &mut cameras {
-        let (Some(size), Some(scale)) = (
-            camera.physical_target_size(),
-            camera.target_scaling_factor(),
-        ) else {
-            continue;
-        };
+        let known = (camera.physical_target_size()).zip(camera.target_scaling_factor());
+        let (size, scale) = known.unwrap_or_else(drawn_to);
         let (at, size) = fit(size);
         layout.set_if_neq(LayoutScale::of(size.y as f32 / scale / ui.0, size.y as f32));
         let now = (camera.viewport.as_ref()).map(|v| (v.physical_position, v.physical_size));
@@ -1679,6 +1685,26 @@ mod tests {
         let bottom = |chain: &[Step]| reach(chain).bottom;
         assert_eq!(bottom(&[Step::Into(bar), Step::Into(cell)]), 545.0);
         assert_eq!(bottom(&[Step::Uncut(bar), Step::Uncut(cell)]), 602.0);
+    }
+
+    #[test]
+    fn a_stage_is_fitted_before_the_camera_knows_what_it_draws_to() {
+        let mut app = App::new();
+        app.insert_resource(UiScale(0.5))
+            .init_resource::<LayoutScale>()
+            .insert_resource(render::shot::Frame(UVec2::new(1280, 720)))
+            .add_systems(Update, fit_view);
+        let world = app.world_mut();
+        world.spawn((
+            Camera::default(),
+            render::camera::RtsCamera::new(Vec3::ZERO),
+        ));
+        let stage = world.spawn((laid::Stage, Node::default())).id();
+        app.update();
+        let node = app.world().get::<Node>(stage).unwrap();
+        assert_eq!((node.left, node.width), (px(320.0), px(1920.0)));
+        let scale = *app.world().resource::<LayoutScale>();
+        assert_eq!(scale, LayoutScale::of(1440.0, 720.0));
     }
 
     #[test]
