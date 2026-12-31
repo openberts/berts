@@ -901,8 +901,8 @@ under = "Joining a game"
 
 [[topic.rule]]
 id = "password-prompt"
-tags = ["code", "data", "guess"]
-text = '''The first try always sends no password. If the game has one, the host refuses it and the joiner is asked for it: a prompt "Enter Game Password" (`networking_disconnect_prompt_password`) with an edit box, OK and Cancel. OK tries again with what was typed, showing the joining box again. A wrong one brings the prompt back as "Incorrect Game Password. Enter Game Password" (`networking_disconnect_prompt_incorrect_password`), as often as it takes. Cancel closes the prompt, leaving the player on the LAN screen. A fresh join (Join, double-click, Join Direct) starts again with the first wording.'''
+tags = ["code", "game", "data"]
+text = '''The first try always sends no password. If the game has one, the host refuses it and the joiner is asked for it: a [prompt](message-boxes.toml#text-field) "Enter Game Password" (`networking_disconnect_prompt_password`). OK tries again with what was typed, showing the joining box again. A wrong one brings the prompt back as "Incorrect Game Password. Enter Game Password" (`networking_disconnect_prompt_incorrect_password`), as often as it takes. Cancel closes the prompt, leaving the player on the LAN screen. A fresh join (Join, double-click, Join Direct) starts again with the first wording.'''
 
 [[topic.rule]]
 id = "password-match"
@@ -1466,8 +1466,13 @@ text = '''A machine without the file (a map, saved game or film) is sent it by t
 
 [[topic.rule]]
 id = "different-copy-overwrite"
-tags = ["code", "data"]
-text = '''A machine with a different copy is asked "A different version of this map exists - overwrite it?" (`overwrite_map_confirm`), with "Overwrite", which deletes its copy and has the host send its own, and "Leave Game", which leaves the lobby as Exit does. A file whose name contains ".." gets neither: nothing is asked and nothing sent.'''
+tags = ["code", "game", "data"]
+text = '''
+A machine with a different copy is asked "A different version of this map exists - overwrite it?" (`overwrite_map_confirm`), with "Overwrite", which deletes its copy and has the host send its own, and "Leave Game", which leaves the lobby as Exit does. A file whose name contains ".." gets neither: nothing is asked and nothing sent.
+
+The question stays up if the host then chooses something else. Overwrite acts on whatever is chosen when it's pressed.
+'''
+quirk = '''So an Overwrite pressed after the choice has changed deletes this machine's copy of the new choice, even one that's the same as the host's, and has it sent again. It was evidently meant for the file it asked about.'''
 
 [[topic.rule]]
 id = "files-never-sent"
@@ -1726,7 +1731,7 @@ text = '''Every player in a session has a name: people, computer players and obs
 [[topic.rule]]
 id = "setting-nickname"
 tags = ["code", "data"]
-text = '''The LAN nickname is set in the Options dialog's Network tab (the Nickname box), from the lobby's Change Name button, or at the "Enter a nickname" prompt (`ui_lobby_prompt_lan_nickname`). That prompt comes up on entering the LAN lobby for as long as the player has never set a nickname, filled in with the current one.'''
+text = '''The LAN nickname is set in the Options dialog's Network tab (the Nickname box), from the lobby's Change Name button, or at the "Enter a nickname" prompt (`ui_lobby_prompt_lan_nickname`). That prompt comes up on entering the LAN lobby for as long as the player has never set a nickname, filled in with the current one. Cancel leaves the player on the LAN screen with it, to be asked again the next time.'''
 
 [[topic.rule]]
 id = "default-nickname"

@@ -51,8 +51,8 @@ title = "The name box"
 
 [[topic.rule]]
 id = "name-box"
-tags = ["game", "data", "guess"]
-text = '''The name box is 344 by 27, with a thin gold border, at (54, 465) in the Load dialog and (54, 471) in the Save dialog; in Kohan II it's 453 by 25 at (43, 506) in both. Its text sits at the left, white, the size of the list's entries. When opening or a click in the list fills the box, the whole text is highlighted in blue, with the cursor, a thin upright bar, just after it; typing then replaces it (the guess: replacing wasn't tried).'''
+tags = ["game", "data"]
+text = '''The name box is 344 by 27, with a thin gold border, at (54, 465) in the Load dialog and (54, 471) in the Save dialog; in Kohan II it's 453 by 25 at (43, 506) in both. Its text sits at the left, white, the size of the list's entries. When opening or a click in the list fills the box, the whole text is highlighted in blue, with the cursor, a thin upright bar, just after it; typing then replaces it.'''
 
 [[topic]]
 title = "The buttons"
@@ -64,7 +64,7 @@ checked = ["aa", "k2"]
 text = '''
 There are three buttons in a row: Load (or Save), Delete and Cancel. In AA each is 182 by 46, at y 538 and x 241, 423 and 605; in Kohan II 174 by 55, at y 541 and x 239, 428 and 621. They're the menus' buttons, with their words in the `large` font, centred, in white. There's no New Folder or Refresh.
 
-Delete is greyed while the entry selected is the save of the game being played, and, over Kohan II's campaign screen before any game has been played, while nothing is selected. Otherwise it's usable: with nothing selected in a match, pressing it does nothing. Load and Save are never greyed: an unusable Load is refused with a message box instead ([saved-games](saved-games.toml#load-refusals)), and Save with an empty name does nothing. A greyed button's words turn grey (60% in AA); AA's keeps its plain picture, Kohan II's has a grey one.
+Delete is greyed while the entry selected is the save the game being played was loaded from or, in the lobby, the one chosen to play. Otherwise it's usable, even with nothing selected, when pressing it does nothing. The exception is Kohan II's campaign screen before any lobby or match has been opened in that run of the game: there it's greyed while nothing is selected. Load and Save are never greyed: an unusable Load is refused with a message box instead ([saved-games](saved-games.toml#load-refusals)), and Save with an empty name does nothing. A greyed button's words turn grey (60% in AA); AA's keeps its plain picture, Kohan II's has a grey one.
 '''
 
 [[topic.rule]]
@@ -72,7 +72,16 @@ id = "nothing-else"
 tags = ["game"]
 text = '''Nothing else shows on either dialog: no description box, no notice and no world rules.'''
 
-[[open]]
-q = '''Over a menu screen with nothing selected, is Delete greyed in AA too, and does it stay greyed after a game has been played or loaded in the same run? It's been seen greyed only in Kohan II before any game.'''
-by = "analysis"
-asked = 2026-12-30
+[[topic]]
+title = "Over the lobby"
+
+[[topic.rule]]
+id = "over-lobby"
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''The lobby behind the Load dialog can't be used, though it goes on updating: a click on its buttons or chat box does nothing, and what's typed still goes in the name box.'''
+
+[[topic.rule]]
+id = "during-countdown"
+tags = ["game"]
+text = '''The dialog can be opened during the launch countdown, but pressing Load then only closes it: what's to be played stays as it was, the countdown goes on, and the host gets one line, "Cannot issue command while launch is counting down" ([multiplayer](multiplayer.toml#changes-during-countdown)). If the countdown runs out with the dialog up, the dialog goes with the lobby and nothing in it is loaded.'''
