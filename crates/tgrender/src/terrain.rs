@@ -71,6 +71,7 @@ struct PreparedGround {
     textures: Image,
     masks: Image,
     fog: Image,
+    tiles: Image,
 }
 
 struct PreparedWater {
@@ -94,6 +95,7 @@ impl Prepared {
                     textures: images.add(g.textures),
                     masks: images.add(g.masks),
                     fog: images.add(g.fog),
+                    tiles: images.add(g.tiles),
                 },
             };
             (g.mesh, material)
@@ -125,13 +127,18 @@ impl Prepared {
 const TEXTURE_SIZE: usize = 256;
 /// Side of each water animation frame.
 const FRAME_SIZE: usize = 128;
+/// Side of each transition mask.
+const MASK_SIZE: usize = 32;
+
+/// Which terrain is drawn over which: its priority, then its place in the
+/// map's table.
+type Rank = (i32, u16);
 
 /// A terrain type used by the map, as one layer of the texture array.
 struct Kind {
     image: Image,
     repeat: [f32; 2],
-    /// Blend order: priority, then position in the map's table.
-    order: (i32, u16),
+    rank: Rank,
 }
 
 /// Builds a map's ground and water, `fade` fading its edge to black, all
@@ -147,8 +154,8 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         if layer_of.contains_key(&tile.terrain) {
             continue;
         }
-        if kinds.len() == blend::MAX_TYPES {
-            warn!("more than {} terrain types", blend::MAX_TYPES);
+        if kinds.len() == blend::MAX_TERRAINS {
+            warn!("more than {} terrain types", blend::MAX_TERRAINS);
             break;
         }
         let name = &terrain.names[tile.terrain as usize];
@@ -167,7 +174,7 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         kinds.push(Kind {
             image,
             repeat: variation.map_or([8.0, 8.0], |v| v.repeat),
-            order: (variation.map_or(0, |v| v.priority), tile.terrain),
+            rank: (variation.map_or(0, |v| v.priority), tile.terrain),
         });
     }
     // Tiles of types past the limit borrow the first type.
@@ -221,33 +228,32 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         }
     });
     let land = (!kinds.is_empty()).then(|| {
-        let masks = blend::mask_array(&game.transition_masks());
-        let order: Vec<(i32, u16)> = terrain
-            .tiles
-            .iter()
-            .map(|t| kinds[layer(t.terrain) as usize].order)
+        let sets = game.transition_sets(&terrain.biome);
+        let order: Vec<(Rank, u32)> = (terrain.tiles.iter())
+            .map(|t| {
+                let layer = layer(t.terrain);
+                (kinds[layer as usize].rank, layer)
+            })
             .collect();
-        let mesh = ground_mesh(ground, side, |x, y| match masks {
-            Some(_) => Layers::of(side, x, y, &order, |&(_, t)| layer(t)),
-            None => Layers::single(layer(terrain.at(x, y).terrain)),
-        });
-        let mut repeats = [Vec4::ONE; blend::MAX_TYPES];
+        let tiles = blended(side, &order, sets.len());
+        let mut repeats = [Vec4::ONE; blend::MAX_TERRAINS];
         for (r, k) in repeats.iter_mut().zip(&kinds) {
             *r = Vec4::new(k.repeat[0], k.repeat[1], 0.0, 0.0);
         }
         let textures = textures::texture_array(kinds.into_iter().map(|k| k.image).collect());
         PreparedGround {
-            mesh,
+            mesh: ground_mesh(ground, side),
             layers: blend::Layers {
                 repeats,
-                edge: Vec4::new(ground.size(), fade, 0.0, 0.0),
+                edge: Vec4::new(ground.size(), fade, CELL_SIZE, 0.0),
                 light: {
                     let [ambient, diffuse] = game.terrain_light();
                     Vec4::new(ambient, diffuse, 0.0, 0.0)
                 },
             },
             textures,
-            masks: masks.unwrap_or_else(blend::empty_masks),
+            masks: load_masks(game, &sets),
+            tiles,
             fog: blend::fog_image(side, vec![255; side * side]),
         }
     });
@@ -259,100 +265,72 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
     }
 }
 
-/// The terrain layers of one tile and their masks, as the blend shader
-/// reads them from vertex attributes.
-struct Layers {
-    kinds: [u32; blend::MAX_LAYERS],
-    masks: [u32; blend::MAX_LAYERS],
+/// What every tile shows, by its place in `order`, which ranks the map's
+/// terrains and gives each one's layer of the texture array. `sets`
+/// transition sets have masks; without any, each tile shows only its own
+/// terrain.
+fn blended(side: usize, order: &[(Rank, u32)], sets: usize) -> Image {
+    let tiles: Vec<_> = (order.iter().enumerate())
+        .map(|(k, &own)| {
+            if sets == 0 {
+                let alone = blend::Layer {
+                    terrain: own.1,
+                    mask: None,
+                };
+                return (0, vec![alone]);
+            }
+            let layers = blend::layers(|east, north| {
+                let x = (k % side).checked_add_signed(east as isize)?;
+                let y = (k / side).checked_add_signed(north as isize)?;
+                (x < side && y < side).then(|| order[y * side + x])
+            });
+            let layers = (layers.into_iter())
+                .map(|l| blend::Layer {
+                    terrain: l.terrain.1,
+                    mask: l.mask,
+                })
+                .collect();
+            (blend::mask_set(k, sets), layers)
+        })
+        .collect();
+    blend::tile_image(side, &tiles)
 }
 
-impl Layers {
-    fn single(kind: u32) -> Self {
-        Layers {
-            kinds: [kind; blend::MAX_LAYERS],
-            masks: [blend::EMPTY_MASK; blend::MAX_LAYERS],
-        }
+/// Every mask of each transition set, `prefixes` starting their files'
+/// paths.
+fn load_masks(game: &GameData, prefixes: &[String]) -> Image {
+    let mut masks: Vec<Image> = (prefixes.iter())
+        .flat_map(|prefix| blend::MASKS.map(|parts| format!("{prefix}{parts}.tga")))
+        .map(|path| {
+            load_texture(game, &path, MASK_SIZE).unwrap_or_else(|| {
+                warn!("transition mask {path} missing");
+                solid([1.0; 3], MASK_SIZE)
+            })
+        })
+        .collect();
+    if masks.is_empty() {
+        warn!("no terrain transition masks");
+        masks.push(solid([1.0; 3], MASK_SIZE));
     }
-
-    /// The terrains of a tile's centre, edges and corners, lowest first,
-    /// each edge or corner holding the lowest of the tiles that meet there.
-    /// Each layer's mask covers the edges and corners holding exactly that
-    /// terrain, so neighbouring tiles agree along their shared edge.
-    fn of<K: Ord + Copy>(
-        side: usize,
-        x: usize,
-        y: usize,
-        order: &[K],
-        layer: impl Fn(&K) -> u32,
-    ) -> Self {
-        let tile = |dx: i32, dy: i32| {
-            let (cx, cy) = (x as i32 + dx, y as i32 + dy);
-            let inside = (0..side as i32).contains(&cx) && (0..side as i32).contains(&cy);
-            inside.then(|| order[cy as usize * side + cx as usize])
-        };
-        let own = order[y * side + x];
-        let cell = |dx: i32, dy: i32| {
-            [(dx, 0), (0, dy), (dx, dy)]
-                .into_iter()
-                .filter(|&(a, b)| (a, b) != (0, 0))
-                .filter_map(|(a, b)| tile(a, b))
-                .fold(own, Ord::min)
-        };
-        let mut present: Vec<K> = (-1..=1)
-            .flat_map(|dy| (-1..=1).map(move |dx| cell(dx, dy)))
-            .collect();
-        present.sort();
-        present.dedup();
-        let present = &present[present.len().saturating_sub(blend::MAX_LAYERS)..];
-
-        let mut layers = Layers::single(layer(&present[0]));
-        for (i, k) in present.iter().enumerate().skip(1) {
-            let mut pattern = 0;
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    if (dx, dy) != (0, 0) && cell(dx, dy) == *k {
-                        pattern |= blend::bit(dx, dy);
-                    }
-                }
-            }
-            layers.kinds[i] = layer(k);
-            layers.masks[i] = blend::fill_sides(pattern) as u32;
-        }
-        layers
-    }
+    blend::mask_image(masks)
 }
 
-/// Quads for every tile, four unshared vertices each so the layer
-/// attributes stay constant across a tile.
-fn ground_mesh(ground: &Ground, side: usize, layers: impl Fn(usize, usize) -> Layers) -> Mesh {
-    let count = side * side * 4;
-    let mut positions = Vec::with_capacity(count);
-    let mut normals = Vec::with_capacity(count);
-    let mut uvs = Vec::with_capacity(count);
-    let mut kinds = Vec::with_capacity(count);
-    let mut masks = Vec::with_capacity(count);
-    for y in 0..side {
-        for x in 0..side {
-            let l = layers(x, y);
-            let k = l.kinds.map(|k| k as f32);
-            let m = [(l.masks[1] + 512 * l.masks[2]) as f32, l.masks[3] as f32];
-            for (dx, dy) in CORNERS {
-                let (cx, cy) = (x + dx, y + dy);
-                let (wx, wy) = (cx as f32 * CELL_SIZE, cy as f32 * CELL_SIZE);
-                positions.push(world(wx, wy, ground.at(cx, cy)).to_array());
-                normals.push(normal(ground, cx, cy));
-                uvs.push([dx as f32, 1.0 - dy as f32]);
-                kinds.push(k);
-                masks.push(m);
-            }
-        }
-    }
+/// Quads for every tile. The shader finds what each shows by where it is.
+fn ground_mesh(ground: &Ground, side: usize) -> Mesh {
+    let corners =
+        || (0..side * side).flat_map(|k| CORNERS.map(|(dx, dy)| (k % side + dx, k / side + dy)));
+    let positions: Vec<_> = corners()
+        .map(|(x, y)| {
+            let (east, north) = (x as f32 * CELL_SIZE, y as f32 * CELL_SIZE);
+            world(east, north, ground.at(x, y)).to_array()
+        })
+        .collect();
+    let normals = corners().map(|(x, y)| normal(ground, x, y)).collect();
+    let uvs = vec![[0.0, 0.0]; positions.len()];
     let flips: Vec<bool> = (0..side * side)
-        .map(|i| flip(ground, i % side, i / side))
+        .map(|k| flip(ground, k % side, k / side))
         .collect();
     quads(positions, normals, uvs, &flips)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, kinds)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, masks)
 }
 
 /// The water surface over every tile that touches water, coloured by the
@@ -487,29 +465,5 @@ mod tests {
         for (x, y) in [(0, 2), (4, 2), (2, 0), (2, 4), (0, 0), (4, 4)] {
             assert_eq!(normal(&ground, x, y), inside, "{x},{y}");
         }
-    }
-
-    #[test]
-    fn corners_take_the_lowest_tile_meeting_there() {
-        // A 3x3 map of terrain 1 with terrain 0 south of the middle tile.
-        let mut order = vec![1; 9];
-        order[1] = 0;
-        let l = Layers::of(3, 1, 1, &order, |&k| k);
-        assert_eq!(&l.kinds[..2], &[0, 1]);
-        // The south-west and south-east corners touch the lower tile too.
-        let north_and_sides = [(-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
-            .into_iter()
-            .fold(0, |p, (dx, dy)| p | blend::bit(dx, dy));
-        assert_eq!(l.masks[1], north_and_sides as u32);
-        assert_eq!(l.masks[2], blend::EMPTY_MASK);
-    }
-
-    #[test]
-    fn lower_tiles_take_nothing_from_higher_neighbours() {
-        let mut order = vec![0; 9];
-        order[1] = 1;
-        let l = Layers::of(3, 1, 1, &order, |&k| k);
-        assert_eq!(l.kinds, [0; blend::MAX_LAYERS]);
-        assert_eq!(l.masks, [blend::EMPTY_MASK; blend::MAX_LAYERS]);
     }
 }

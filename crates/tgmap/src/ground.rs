@@ -231,8 +231,13 @@ const WATERLINE: f32 = 0.5;
 /// Where in its terrain's range a mountain tile's extra height lies, from 0
 /// to just under 1, fixed by the tile's row-major index.
 fn tile_share(k: usize) -> f32 {
-    let r = (k as u64 * 4723 + 6323) % 6997 % 1000;
-    r as f32 / 1000.0
+    (tile_roll(k) % 1000) as f32 / 1000.0
+}
+
+/// The number that picks what varies from tile to tile, the same in every
+/// match, for the tile with row-major index `k`.
+pub fn tile_roll(k: usize) -> u64 {
+    (k as u64 * 4723 + 6323) % 6997
 }
 
 /// How an object that follows the ground sits on it, in world axes with z up.

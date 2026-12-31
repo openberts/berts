@@ -91,6 +91,9 @@ pub struct Biome {
     /// The terrains it has, in the order it lists them.
     #[serde(default)]
     pub terrain: Vec<BiomeTerrain>,
+    /// The transition sets its tiles take their masks from.
+    #[serde(default)]
+    pub transition_set: Vec<BiomeTransitionSet>,
     pub cloud_info: Option<CloudInfo>,
 }
 
@@ -123,6 +126,11 @@ pub struct Weather {
 #[derive(Debug, Clone, Deserialize)]
 pub struct BiomeTerrain {
     pub terrain_ids: Option<Id>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BiomeTransitionSet {
+    pub set_ids: Option<Id>,
 }
 
 /// How a biome's water terrain is coloured.
@@ -1630,6 +1638,7 @@ pub struct Translate {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TransitionSet {
+    pub ids: Option<Id>,
     /// Start of the mask file names, relative to the transition set's file.
     pub path_prefix: Option<String>,
 }
