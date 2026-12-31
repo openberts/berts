@@ -37,6 +37,7 @@ impl Plugin for LaidPlugin {
             Screen::Campaign,
             Screen::Debriefing,
             Screen::Score,
+            Screen::Loading,
         ];
         for screen in screens {
             app.add_systems(OnExit(screen), leave);
