@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Packs AA's built program into an archive to download, with all it needs to run.
+"""Packs the built program into an archive to download, with all it needs to run.
 
-The archive holds one folder: the program, this project's data for it, what tells
+The archive holds one folder: the program, this project's data for each game, what tells
 people how to play, and the licences of everything built into the program.
 """
 
@@ -14,14 +14,15 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME = "aa"
+CRATE = "client"
+PROGRAM = "berts"
 LICENCE_WORDS = ("license", "licence", "copying", "notice", "copyright")
 FONT_LICENCES = ("ofl", "ufl")
 
 
 def version() -> str:
-    """The version the game gives itself."""
-    return tomllib.loads((ROOT / "crates" / GAME / "Cargo.toml").read_text("utf-8"))["package"]["version"]
+    """The version the program gives itself."""
+    return tomllib.loads((ROOT / "crates" / CRATE / "Cargo.toml").read_text("utf-8"))["package"]["version"]
 
 
 def dependencies(target: str) -> list[dict]:
@@ -34,7 +35,7 @@ def dependencies(target: str) -> list[dict]:
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
     members = set(metadata["workspace_members"])
-    waiting = [id for id in members if packages[id]["name"] == GAME]
+    waiting = [id for id in members if packages[id]["name"] == CRATE]
     seen = set(waiting)
     while waiting:
         for dep in nodes[waiting.pop()]["deps"]:
@@ -82,7 +83,7 @@ def licences(packages: list[dict]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--version", action="store_true", help="print the game's version and exit")
+    parser.add_argument("--version", action="store_true", help="print the program's version and exit")
     parser.add_argument("--program", type=Path, help="the built program")
     parser.add_argument("--platform", help="what to call the platform in the archive's name")
     parser.add_argument("--target", help="Rust target it was built for")
@@ -95,15 +96,13 @@ def main() -> None:
         parser.error("--program, --platform and --target are needed")
 
     windows = "windows" in args.target
-    name = f"{GAME}-{version()}-{args.platform}"
+    name = f"{PROGRAM}-{version()}-{args.platform}"
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / name
         folder.mkdir()
         shutil.copy2(args.program, folder)
-        for data in ("common", GAME):
-            shutil.copytree(ROOT / "data" / data, folder / "data" / data, ignore=shutil.ignore_patterns(".DS_Store"))
-        shutil.copy2(ROOT / "data" / "README.md", folder / "data")
+        shutil.copytree(ROOT / "data", folder / "data", ignore=shutil.ignore_patterns(".DS_Store"))
         shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
         shutil.copy2(ROOT / "packaging" / "PLAYING.txt", folder)
         (folder / "THIRD-PARTY-LICENCES.txt").write_text(licences(dependencies(args.target)), "utf-8")

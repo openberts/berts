@@ -708,6 +708,20 @@ impl GameData {
             .collect()
     }
 
+    /// The words the game's players give its cheats by, each with the long
+    /// name of its cheat, from the `[CheatWord]` blocks in this project's
+    /// own data.
+    pub fn cheat_words(&self) -> Vec<(String, String)> {
+        let files = self.modern_files();
+        (scoped(&files).into_iter())
+            .flat_map(|file| {
+                file.read::<defs::CheatWord>("CheatWord")
+                    .collect::<Vec<_>>()
+            })
+            .filter_map(|c| Some((c.word?.trim().to_string(), c.cheat?.trim().to_string())))
+            .collect()
+    }
+
     /// One of the interface's fonts, by its `ids` as a label names it:
     /// `[Font]` in a `.tgi` file in `Fonts/`, whose first `[CharacterSet]`
     /// gives the face.

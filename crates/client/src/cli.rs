@@ -1,22 +1,18 @@
-//! The command line a game's program is run with.
+//! The command line the program is run with.
 
 use std::net::SocketAddr;
 
 use bevy::prelude::*;
 
-use crate::Program;
-
-pub(crate) fn usage(program: &Program) -> String {
-    let Program {
-        name, example_map, ..
-    } = program;
+pub(crate) fn usage(name: &str) -> String {
     format!(
         "\
 usage:
   {name} <game dir> [options]
-      set up a game from the menus
+      set up a game from the menus: <game dir> is the folder your copy of
+      AA or K2 is installed in
   {name} <game dir> <map> [options]
-      play a map, e.g. \"{example_map}\"
+      play a map, e.g. \"(2v2)Berlin\"
   {name} <game dir> --random <type>[:<metres>] [options]
       play a random map of a type, e.g. rmc_france:448, at its first size
       unless given one, with as few sides as that size suits

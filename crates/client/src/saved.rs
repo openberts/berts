@@ -36,13 +36,14 @@ use crate::ui::Tooltips;
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet};
 
-/// The options file's name, in the program's own folder for its
-/// configuration.
+/// The options file's name, in a folder for the game.
 const FILE: &str = "options.toml";
 
-/// Where `program`'s options are kept, if the platform has somewhere.
-pub fn default_path(program: &str) -> Option<PathBuf> {
-    let dirs = directories::ProjectDirs::from("", "", program)?;
+/// Where the options for the game tagged `tag` are kept, if the platform has
+/// somewhere: a folder of its own, since its saves and campaign progress go
+/// beside them.
+pub fn default_path(tag: &str) -> Option<PathBuf> {
+    let dirs = directories::ProjectDirs::from("", "", tag)?;
     Some(dirs.config_dir().join(FILE))
 }
 
@@ -52,8 +53,8 @@ pub fn default_path(program: &str) -> Option<PathBuf> {
 pub(crate) struct Scratch(PathBuf);
 
 impl Scratch {
-    pub(crate) fn new(program: &str) -> Scratch {
-        let folder = std::env::temp_dir().join(format!("{program}-run-{}", std::process::id()));
+    pub(crate) fn new(tag: &str) -> Scratch {
+        let folder = std::env::temp_dir().join(format!("{tag}-run-{}", std::process::id()));
         // Left by an earlier run that had this process's number.
         let _ = std::fs::remove_dir_all(&folder);
         Scratch(folder)

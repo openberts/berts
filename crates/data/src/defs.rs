@@ -3257,3 +3257,11 @@ pub struct CompanyLogo {
     /// none if it's all logo.
     pub within: Option<[f32; 4]>,
 }
+
+/// The word a game's players give one of its cheats by.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CheatWord {
+    pub word: Option<String>,
+    /// The cheat's long name, the same in every game, e.g. `fog`.
+    pub cheat: Option<String>,
+}

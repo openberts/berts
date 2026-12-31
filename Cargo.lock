@@ -3,13 +3,6 @@
 version = 4
 
 [[package]]
-name = "aa"
-version = "0.1.0-alpha"
-dependencies = [
- "client",
-]
-
-[[package]]
 name = "ab_glyph"
 version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2349,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.1.0"
+version = "0.1.0-alpha"
 dependencies = [
  "axum",
  "base64",
@@ -4104,13 +4097,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "k2"
-version = "0.1.0-alpha"
-dependencies = [
- "client",
 ]
 
 [[package]]

@@ -1,0 +1,37 @@
+;; The words the game's players give its cheats by in the chat bar.
+
+[CheatWord]
+{
+	word = lasik
+	cheat = fog
+}
+
+[CheatWord]
+{
+	word = gimme
+	cheat = money
+}
+
+[CheatWord]
+{
+	word = victoryismine
+	cheat = win
+}
+
+[CheatWord]
+{
+	word = wasted
+	cheat = lose
+}
+
+[CheatWord]
+{
+	word = knowitall
+	cheat = experience
+}
+
+[CheatWord]
+{
+	word = impatient
+	cheat = nowait
+}

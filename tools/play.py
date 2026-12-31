@@ -136,12 +136,12 @@ def main_checkout():
     return Path(common).parent
 
 
-def build(game):
-    """Builds a game's program from this checkout, answering with where it is."""
-    if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", game],
+def build():
+    """Builds the program from this checkout, answering with where it is."""
+    if subprocess.run(["cargo", "build", "--release", "--quiet", "-p", "client"],
                       cwd=ROOT, stdout=sys.stderr).returncode:
-        raise Failed(f"couldn't build {game}")
-    return ROOT / "target/release" / game
+        raise Failed("couldn't build it")
+    return ROOT / "target/release/berts"
 
 
 def start(map, game, port, dir, seed=1, hud="modern", window=False, args=()):
@@ -152,7 +152,7 @@ def start(map, game, port, dir, seed=1, hud="modern", window=False, args=()):
     data = os.environ.get(f"{game.upper()}_INSTALL")
     if not data:
         raise Failed(f"no game folder: set {game.upper()}_INSTALL")
-    program = build(game)
+    program = build()
     options, log = dir / "options.toml", dir / "game.log"
     options.write_text(f"hud = {json.dumps(hud)}\n")
     with open(log, "w") as logged:

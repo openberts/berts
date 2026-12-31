@@ -1,7 +1,7 @@
 //! Plays the matches of a game on TimeGate's engine, set up in a custom
 //! game's lobby or on a map given on the command line, or hosted elsewhere
-//! and joined. Everything comes from the game's data but what a [`Program`]
-//! gives: each game's own program is a [`run`] with its own.
+//! and joined. Which game it is comes from the folder it's given, as
+//! everything about it does: from the game's data, then this project's own.
 //!
 //! You play one of the map's sides, or watch, and the computer plays the rest. Click one of your units or its
 //! banner to select its organization, Shift+click to add an organization to the
@@ -138,9 +138,7 @@ use cli::{Options, usage};
 use clock::keep_time;
 use commanding::{choose_formation, keep_selection, select, selection_sounds};
 use data::GameData;
-use loading::{
-    LoadingScreen, Pending, StageWords, join, load, open_screen, own_game, ready, stop_awaiting,
-};
+use loading::{LoadingScreen, Pending, StageWords, join, load, open_screen, ready, stop_awaiting};
 use map::{Map, Recruits};
 use marks::{TINTS, setup_overlays, show_focus, show_health, show_model_marks};
 use orders::Orders;
@@ -158,40 +156,23 @@ use views::{
     spawn_views,
 };
 
-/// What a game's program says of it that its data doesn't.
-#[derive(Clone)]
-pub struct Program {
-    /// The program's name, for its usage, errors and the folder its
-    /// options are kept in.
-    pub name: &'static str,
-    /// What the game's data calls the game, as [`GameData::is_of`] takes
-    /// it: the program plays only data of its own game.
-    pub tag: &'static str,
-    /// A map of the game's to name in the usage.
-    pub example_map: &'static str,
-    /// The program's version, shown on the main menu.
-    pub version: &'static str,
-    /// The words the game's players give its cheats by, each with the long
-    /// name of the cheat, as [`cheats::Cheats`] has them.
-    pub cheats: &'static [(&'static str, &'static str)],
-}
-
 /// How our interface looks for the game, from this project's own data
-/// ([`GameData::modern_interface`]) and the [`Program`].
+/// ([`GameData::modern_interface`]).
 #[derive(Resource, Clone)]
 pub(crate) struct Look {
     /// What the game is called on its window, and on the main menu
-    /// without a logo: the program's name where the data doesn't say.
+    /// without a logo: its tag where the data doesn't say.
     pub(crate) title: String,
     /// The path in the data of the image crowning the main menu.
     pub(crate) logo: Option<String>,
     /// What the main menu stands over, if anything.
     pub(crate) backdrop: Option<backdrop::View>,
+    /// The program's version, shown on the main menu.
     pub(crate) version: &'static str,
 }
 
 impl Look {
-    fn new(program: &Program, look: &data::defs::ModernInterface) -> Look {
+    fn new(tag: &str, look: &data::defs::ModernInterface) -> Look {
         let backdrop = look.backdrop_map.clone().and_then(|map| {
             let Some(focus) = look.backdrop_focus else {
                 warn!("no backdrop_focus for the backdrop {map}");
@@ -206,10 +187,10 @@ impl Look {
             })
         });
         Look {
-            title: (look.title.clone()).unwrap_or_else(|| program.name.to_string()),
+            title: (look.title.clone()).unwrap_or_else(|| tag.to_string()),
             logo: look.logo.clone(),
             backdrop,
-            version: program.version,
+            version: env!("CARGO_PKG_VERSION"),
         }
     }
 }
@@ -487,8 +468,9 @@ fn random_map(
     Ok((setup.name.clone(), random))
 }
 
-/// Plays the game `program` is of, as its command line asks.
-pub fn run(program: Program) -> ExitCode {
+/// Plays the game in the folder the command line gives, as it asks, for the
+/// program called `program`.
+pub fn run(program: &str) -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--mcp-tools") {
         let tools = serde_json::to_string(&drive::tools()).expect("tools serialize");
@@ -517,13 +499,13 @@ pub fn run(program: Program) -> ExitCode {
         settings,
     }) = cli::parse(&mut args)
     else {
-        eprintln!("{}", usage(&program));
+        eprintln!("{}", usage(program));
         return ExitCode::from(2);
     };
     let log = match render::log::plugin(log.as_deref()) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("{}: {e}", program.name);
+            eprintln!("{program}: {e}");
             return ExitCode::from(2);
         }
     };
@@ -531,10 +513,10 @@ pub fn run(program: Program) -> ExitCode {
     if let Some(asked) = mcp_asked {
         let (taking, client) = drive::Remote::new();
         remote = Some(taking);
-        let game = match drive::Game::new(program.name, client, mcp_log) {
+        let game = match drive::Game::new(program, client, mcp_log) {
             Ok(game) => game,
             Err(e) => {
-                eprintln!("{}: {e}", program.name);
+                eprintln!("{program}: {e}");
                 return ExitCode::from(2);
             }
         };
@@ -551,14 +533,14 @@ pub fn run(program: Program) -> ExitCode {
             }
         };
         if let Err(e) = served {
-            eprintln!("{}: {e}", program.name);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     }
     let perf = match perf.as_deref().map(perf::Recording::create).transpose() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("{}: {e}", program.name);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -570,14 +552,15 @@ pub fn run(program: Program) -> ExitCode {
             (dir, Some(map))
         }
         _ => {
-            eprintln!("{}", usage(&program));
+            eprintln!("{}", usage(program));
             return ExitCode::from(2);
         }
     };
     let opened = GameData::open(&PathBuf::from(dir)).and_then(|mut game| {
-        own_game(&game, program.tag).map_err(|e| format!("{dir}: {e}"))?;
+        let tag = (game.tag().map(str::to_string))
+            .ok_or_else(|| format!("{dir}: no game named in the data"))?;
         game.give_user_settings(&settings);
-        for depot in own_data(program.tag)? {
+        for depot in own_data(&tag)? {
             game.add_depot(&depot)?;
         }
         let faces = ui::Faces::read(&game)?;
@@ -603,7 +586,7 @@ pub fn run(program: Program) -> ExitCode {
     let (game, map, random, faces, brief) = match opened {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{}: {e}", program.name);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -613,23 +596,23 @@ pub fn run(program: Program) -> ExitCode {
             .collect();
         if !offered.contains(&asked.to_string()) {
             eprintln!(
-                "{}: no handicap {asked}, only {}",
-                program.name,
+                "{program}: no handicap {asked}, only {}",
                 offered.join(", ")
             );
             return ExitCode::from(2);
         }
     }
+    let tag = game.tag().expect("checked as it was opened");
     // What's kept is the player's own, which a run for testing, without a
     // window or driven, neither takes nor changes: unless
     // given somewhere else to keep it, it keeps things in a folder of its
     // own for the run, so saving and loading still work.
     let testing = windowless || remote.is_some();
-    let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(program.name));
+    let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(tag));
     let options: Option<std::path::PathBuf> = match (saved, &scratch) {
         (Some(path), _) => Some(path.into()),
         (None, Some(scratch)) => Some(scratch.options()),
-        (None, None) => saved::default_path(program.name),
+        (None, None) => saved::default_path(tag),
     };
     let saved = options
         .clone()
@@ -650,13 +633,13 @@ pub fn run(program: Program) -> ExitCode {
     let joined = match joining.transpose() {
         Ok(j) => j.map(|(link, welcome, at, reachable)| ((link, welcome, at), reachable)),
         Err(e) => {
-            eprintln!("{}: {e}", program.name);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
 
     let modern = game.modern_interface();
-    let look = Look::new(&program, &modern);
+    let look = Look::new(tag, &modern);
     let mut app = App::new();
     let mut window = shot::window(look.title.clone(), screenshot.is_some());
     // Its size, and whether it fills the screen, are chosen in the options.
@@ -733,7 +716,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(Seed(seed))
         .insert_resource(Dev(dev))
         .insert_resource(cheats::Cheats {
-            words: program.cheats,
+            words: game.cheat_words(),
             allowed: game.allow_cheats(),
         });
     plays(&mut app);
