@@ -365,6 +365,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         followers: raising.followers(),
         constructed: game.constructed(),
         ranked_with_regiments: game.ranked_with_regiments(),
+        purposes: game.purposes(),
         uncommanded: game.uncommanded(),
         untold: game.untold(),
         economy: game.economy_rules(),

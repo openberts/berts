@@ -1221,6 +1221,7 @@ impl World {
         (unit.awaited, unit.health) = (false, full);
         unit.stand_at(at, line);
         unit.descent = Some(Descent::new(from, at, lands));
+        self.join_side(self.units[u].id);
         self.score_made(u);
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.

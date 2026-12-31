@@ -42,6 +42,9 @@ pub struct Rules {
     /// The templates whose lone movers are selected along with regiments,
     /// such as a depot's truck.
     pub ranked_with_regiments: HashSet<Id>,
+    /// What each template's things are for, for stepping through those of
+    /// a sort, by template.
+    pub purposes: HashMap<Id, data::Purpose>,
     /// The templates of which no player commands a thing standing alone,
     /// such as a supply drop's crate.
     pub uncommanded: HashSet<Id>,
@@ -484,6 +487,7 @@ impl Default for Rules {
             followers: HashMap::new(),
             constructed: HashSet::new(),
             ranked_with_regiments: HashSet::new(),
+            purposes: HashMap::new(),
             uncommanded: HashSet::new(),
             untold: HashSet::new(),
             economy: Default::default(),

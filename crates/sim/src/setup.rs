@@ -58,6 +58,7 @@ impl World {
                 .map(|(t, role)| (role, map::owner(t), t.head.template.as_str())),
         );
         world.settlements = map.settlements.clone();
+        world.join_as_stored(map);
         for s in 0..world.settlements.len() {
             world.give_layout(s);
         }
@@ -244,6 +245,7 @@ impl World {
             time: 0.0,
             loaded: false,
             next_id: 1,
+            joins: BTreeMap::new(),
             next_commission: 0,
             badges: BTreeMap::new(),
             jobs: BTreeMap::new(),

@@ -41,6 +41,7 @@ pub mod options_dialog;
 mod organizations;
 mod outcome;
 mod properties;
+mod purposes;
 mod rampaging;
 mod random_maps;
 mod reads;
@@ -113,6 +114,7 @@ pub use objectives::{ObjectiveLook, ObjectiveLooks};
 pub use options_dialog::{OptionsDialog, OptionsPage};
 pub use organizations::{Formation, Layout, OrganizationComponent, Ranges};
 pub use properties::PropertyLook;
+pub use purposes::Purpose;
 pub use rampaging::Rampage;
 pub use random_maps::{
     Around, Attach, BalanceRules, BlobShape, BrushKind, HeightNoise, LobbyRandomMap, MicroBlobs,
