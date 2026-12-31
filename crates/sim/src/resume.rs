@@ -537,7 +537,7 @@ impl World {
                 false => c.path.clone(),
             };
             let r = unit.organization;
-            let leads = self.pacer_unit(r) == Some(u) || self.lone(r);
+            let leads = self.leader_unit(r) == Some(u) || self.lone(r);
             map::SavedRoute {
                 to: c.goal.unwrap_or(unit.position),
                 points: c.path.clone(),
@@ -606,10 +606,9 @@ impl World {
     }
 
     /// Where a saved game has the leader of the organization at `r`, or
-    /// with none alive, the middle of it.
+    /// with nobody left to lead it, where the organization is.
     pub fn saved_leader_position(&self, r: usize) -> [f32; 2] {
-        let leader = self.organizations[r].leader_unit();
-        match leader.filter(|&u| self.units[u].alive()) {
+        match self.leader_unit(r) {
             Some(u) => self.saved_position(u),
             None => self.centre(r),
         }

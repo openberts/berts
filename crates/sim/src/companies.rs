@@ -470,7 +470,7 @@ pub(crate) mod tests {
         assert_eq!(w.apply(1, led.clone()), Err(Refused::Unable));
         w.gain_hero(1, &Id::from("andyr"));
         w.apply(1, led).unwrap();
-        let captain = w.organizations[0].leader_unit().unwrap();
+        let captain = w.organizations[0].primary_unit().unwrap();
         assert_eq!(w.units[captain].template.as_str(), "andyr");
         assert_eq!(w.organizations[0].units.len(), 5);
     }
@@ -538,7 +538,7 @@ pub(crate) mod tests {
         w.apply(1, recruit("company_pikeman")).unwrap();
         assert_eq!(w.organizations[0].task.rally, Some([30.0, 30.0]));
         let r = &w.organizations[0];
-        let captain = r.leader_unit().unwrap();
+        let captain = r.primary_unit().unwrap();
         let before = distance(w.units[captain].position, [30.0, 30.0]);
         run(&mut w, 2.0);
         assert!(distance(w.units[captain].position, [30.0, 30.0]) < before);

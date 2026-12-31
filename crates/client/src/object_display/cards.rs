@@ -294,7 +294,7 @@ const MOST_SMALL_BARS: usize = 9;
 /// The unit leading an organization, else its first unit.
 fn leader(sim: &World, r: usize) -> usize {
     let organization = &sim.organizations[r];
-    (organization.leader_unit()).unwrap_or(organization.units[0])
+    (sim.leader_unit(r)).unwrap_or(organization.units[0])
 }
 
 #[cfg(test)]
@@ -478,7 +478,7 @@ mod tests {
         sim.organizations[0].units.push(sim.units.len());
         sim.units.push(officer);
         assert_eq!(leader(&sim, 0), sim.organizations[0].units[0]);
-        sim.organizations[0].leader = Some(1);
+        sim.organizations[0].primary = Some(1);
         assert_eq!(leader(&sim, 0), sim.organizations[0].units[1]);
     }
 

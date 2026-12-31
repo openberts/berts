@@ -59,7 +59,7 @@ impl World {
         match piece {
             Piece::Building(_) if self.can_move(piece) => self.stands_at(piece),
             Piece::Building(b) => self.outline_aim(b, self.centre(r)),
-            Piece::Organization(e) => match self.pacer_unit(e).filter(|_| self.lone(e)) {
+            Piece::Organization(e) => match self.leader_unit(e).filter(|_| self.lone(e)) {
                 Some(v) => self.unit_outline_aim(v, self.centre(r)),
                 None => self.stands_at(piece),
             },
@@ -150,7 +150,7 @@ impl World {
     /// The soft bounding radius of the organization at `r`, a unit on
     /// its own; a regiment has none.
     fn lone_soft(&self, r: usize) -> f32 {
-        let unit = self.pacer_unit(r).filter(|_| self.lone(r));
+        let unit = self.leader_unit(r).filter(|_| self.lone(r));
         unit.and_then(|u| self.soft_shape(u))
             .map_or(0.0, bounding_radius)
     }
@@ -202,7 +202,7 @@ impl World {
             let Some(piece) = self.company(r).filter(|_| self.lone(r)) else {
                 continue;
             };
-            let Some(u) = self.pacer_unit(r) else {
+            let Some(u) = self.leader_unit(r) else {
                 continue;
             };
             let moving = self.underway(r);
@@ -229,7 +229,7 @@ impl World {
             let middle = self.stands_at(piece);
             let onto = match piece {
                 Piece::Building(b) => Some(Target::Building(b)),
-                Piece::Organization(e) => self.pacer_unit(e).map(Target::Unit),
+                Piece::Organization(e) => self.leader_unit(e).map(Target::Unit),
             };
             let outline = to != middle && to != here;
             let to = match onto.filter(|_| outline) {
@@ -329,7 +329,7 @@ impl World {
     /// Whether the leader of the regiment at `r` is still on the route he
     /// was handed.
     fn driving_on(&self, r: usize) -> bool {
-        let leader = self.pacer_unit(r);
+        let leader = self.leader_unit(r);
         self.organizations[r].route_end.is_some()
             && leader.is_some_and(|l| self.units[l].course.goal.is_some())
     }

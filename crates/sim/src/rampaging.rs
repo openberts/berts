@@ -63,7 +63,7 @@ impl World {
                     if self.underway(r) || self.organizations[r].arriving {
                         continue;
                     }
-                    let leader = self.pacer_unit(r).map(|u| self.units[u].position);
+                    let leader = self.leader_unit(r).map(|u| self.units[u].position);
                     match distance(leader.unwrap_or(self.centre(r)), to) <= ARRIVED {
                         true => self.decide_rampage(r, &rampage),
                         false => self.rest_for(r, AFTER_GIVING_UP),

@@ -48,7 +48,7 @@ impl World {
                     continue;
                 }
                 let own = self.tile_terrains.at(self.units[u].position);
-                let leads = Some(p) == organization.pacer;
+                let leads = Some(p) == organization.leader;
                 let with = own == under || leads || self.judged_with(u);
                 self.units[u].terrain = if with { under } else { own };
             }

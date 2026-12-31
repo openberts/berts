@@ -822,7 +822,7 @@ impl World {
             && !self.lone(r)
             && unit.astray.is_none()
             && unit.errand.is_none();
-        let leader = self.pacer_unit(r).filter(|&l| keeping_place && l != u);
+        let leader = self.leader_unit(r).filter(|&l| keeping_place && l != u);
         let Some(l) = leader else {
             return unit.facing;
         };

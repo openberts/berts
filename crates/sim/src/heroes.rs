@@ -125,7 +125,7 @@ impl World {
     /// The hero leading the company at `r`, if one does.
     pub fn led_by(&self, r: usize) -> Option<&Pooled> {
         let organization = self.organizations.get(r)?;
-        let captain = organization.leader_unit()?;
+        let captain = organization.primary_unit()?;
         (self.heroes(organization.owner).iter()).find(|h| h.unit == Some(captain))
     }
 
@@ -143,7 +143,7 @@ impl World {
     /// giving its captain's place.
     pub fn may_change_captain(&self, r: usize) -> Result<usize, Refused> {
         let organization = &self.organizations[r];
-        let place = organization.leader.ok_or(Refused::Unable)?;
+        let place = organization.primary.ok_or(Refused::Unable)?;
         if self.lacks_supply(r) {
             return Err(Refused::Unsettled);
         }
@@ -233,7 +233,7 @@ impl World {
             return;
         };
         let organization = &self.organizations[r];
-        let (owner, place) = (organization.owner, organization.leader.unwrap_or(0));
+        let (owner, place) = (organization.owner, organization.primary.unwrap_or(0));
         let health = self.hero_health(organization.units[place]);
         if let Some(pooled) = self.pooled_mut(owner, &hero) {
             pooled.health = health;
@@ -252,7 +252,7 @@ impl World {
     /// template's own captain, lost until resupply brings it.
     fn restore_captain(&mut self, r: usize) {
         let organization = &self.organizations[r];
-        let place = organization.leader.unwrap_or(0);
+        let place = organization.primary.unwrap_or(0);
         let raised = self.rules.raisable.get(&organization.template);
         let captain = raised.and_then(|o| o.members.get(o.primary.unwrap_or(0)));
         let Some(mut member) = captain.cloned() else {
@@ -339,7 +339,7 @@ impl World {
                     (pooled.health, pooled.fallen, pooled.unit) = (0.0, true, None);
                 }
                 let organization = &self.organizations[r];
-                if organization.leader_unit() == Some(u) {
+                if organization.primary_unit() == Some(u) {
                     self.restore_captain(r);
                 }
                 (self.notices).push(Notice::HeroKilled {
@@ -492,7 +492,7 @@ pub(crate) mod tests {
 
     fn captain(w: &World, r: usize) -> &crate::Unit {
         let organization = &w.organizations[r];
-        &w.units[organization.leader_unit().unwrap()]
+        &w.units[organization.primary_unit().unwrap()]
     }
 
     fn attach(r: usize) -> crate::Command {
@@ -538,7 +538,7 @@ pub(crate) mod tests {
         w.pooled_mut(1, &Id::from("andyr")).unwrap().health = 0.5;
         w.apply(1, recruit.clone()).unwrap();
         assert_eq!(
-            w.hero_health(w.organizations[0].leader_unit().unwrap()),
+            w.hero_health(w.organizations[0].primary_unit().unwrap()),
             0.5
         );
         assert_eq!(w.led_by(0).unwrap().hero.as_str(), "andyr");
@@ -567,7 +567,7 @@ pub(crate) mod tests {
         };
         (w.rules.combat_effects).insert(Id::from("andyr_level_1"), heroic);
         w.apply(1, recruit_led("andyr")).unwrap();
-        let u = w.organizations[0].leader_unit().unwrap();
+        let u = w.organizations[0].primary_unit().unwrap();
         w.gain_experience(0, 40.0);
         let andyr = w.pooled(1, &Id::from("andyr")).unwrap();
         assert_eq!((andyr.experience, andyr.level), (40.0, 1));

@@ -298,12 +298,11 @@ impl World {
 const ATTRITION: (f32, f32) = (0.75, 1.75);
 
 impl World {
-    /// Where an organization is for supply: where its leader is, or, with its
-    /// leader lost, the middle of those left.
+    /// Where the organization at `r`'s leader is, or, with nobody left to
+    /// lead it, where the organization is.
     pub fn leader_position(&self, r: usize) -> [f32; 2] {
-        let leader = self.organizations[r].leader_unit().map(|u| &self.units[u]);
-        match leader.filter(|u| u.alive()) {
-            Some(u) => u.position,
+        match self.leader_unit(r) {
+            Some(u) => self.units[u].position,
             None => self.centre(r),
         }
     }
@@ -408,7 +407,7 @@ impl World {
     /// one, and never while it falls by parachute.
     pub(crate) fn judged_with(&self, u: usize) -> bool {
         let unit = &self.units[u];
-        let leads = self.pacer_unit(unit.organization) == Some(u);
+        let leads = self.leader_unit(unit.organization) == Some(u);
         leads
             || (unit.descent.is_none()
                 && unit
@@ -423,7 +422,7 @@ impl World {
         let r = self.units[u].organization;
         let zone = zones.entry(r).or_insert_with(|| self.control_zone(r));
         let with = self.with_organization_in(zone, u);
-        let leader = self.pacer_unit(r).filter(|_| with);
+        let leader = self.leader_unit(r).filter(|_| with);
         let stood = leader.map(|l| displacement(self.units[l].position, self.units[u].position));
         let unit = &mut self.units[u];
         unit.stood = stood.or(unit.stood);
@@ -447,7 +446,7 @@ impl World {
     /// As [`World::with_organization`], given its organization's
     /// [`World::control_zone`].
     fn with_organization_in(&self, zone: &Zone, u: usize) -> bool {
-        let leads = self.pacer_unit(self.units[u].organization) == Some(u);
+        let leads = self.leader_unit(self.units[u].organization) == Some(u);
         leads || (self.units[u].descent.is_none() && self.in_zone(zone, Target::Unit(u)))
     }
 
@@ -639,17 +638,22 @@ impl World {
             let unit = &self.units[organization.units[p]];
             !unit.alive() && unit.left.is_none() && rate(organization.units[p]).0 > 0.0
         };
-        // The leader's place comes before the rest, in their order.
-        let places: Vec<usize> = (organization.leader.into_iter())
-            .chain((0..organization.units.len()).filter(|&p| Some(p) != organization.leader))
-            .collect();
+        // One place comes before the rest, in their order: to heal, that of
+        // whoever leads now, and to fill, the primary slot's
+        // ([supply#resupply-order]).
+        //
+        // [supply#resupply-order]: ../../../docs/spec/supply.toml
+        let after = |first: Option<usize>| {
+            let rest = (0..organization.units.len()).filter(move |&p| Some(p) != first);
+            first.into_iter().chain(rest)
+        };
         let near = |&p: &usize| self.judged_with(organization.units[p]);
-        if let Some(&p) = places.iter().find(|p| hurt(p) && near(p)) {
+        if let Some(p) = after(self.leader(r)).find(|p| hurt(p) && near(p)) {
             let (u, (rate, health)) = (organization.units[p], rate(organization.units[p]));
             let healed = rate * self.healing_multiplier(u) * health;
             let unit = &mut self.units[u];
             unit.health = (unit.health + healed).min(health);
-        } else if let Some(&p) = places.iter().find(|p| lost(p)) {
+        } else if let Some(p) = after(organization.primary).find(|p| lost(p)) {
             let (rate, health) = rate(organization.units[p]);
             let gained = rate * self.resupply_multiplier(r) * health;
             let built = self.organizations[r].replacing[p] + gained;
@@ -1419,7 +1423,7 @@ mod tests {
         let lost = w.organizations[1].units[2];
         w.units[lost].die(0.0);
         // Its leader strayed from where the regiment stands.
-        let leader = w.organizations[1].leader_unit().unwrap();
+        let leader = w.organizations[1].primary_unit().unwrap();
         w.units[leader].position[0] += 3.0;
         let at = [5.0, 5.0];
         put_organization(&mut w, 1, at);
@@ -1715,10 +1719,35 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_is_where_who_took_over_is() {
+        let mut w = division();
+        let leader = succeeded(&mut w);
+        w.units[leader].position = [40.0, 41.0];
+        assert_eq!(w.leader_position(1), [40.0, 41.0]);
+        assert_eq!(w.saved_leader_position(1), [40.0, 41.0]);
+        assert_eq!(w.leading(1), leader);
+    }
+
+    #[test]
+    fn who_took_over_is_healed_first() {
+        let mut w = supplied_division();
+        let leader = succeeded(&mut w);
+        let second = w.organizations[1].units[1];
+        w.units[second].with = Some(true);
+        let half = w.max_health(leader) / 2.0;
+        for u in [second, leader] {
+            w.units[u].health = half;
+        }
+        run(&mut w, 1.0);
+        assert!(w.units[leader].health > half);
+        assert_eq!(w.units[second].health, half);
+    }
+
+    #[test]
     fn members_are_judged_against_the_regiments_own_position() {
         let w = &mut supplied_division();
         let units = w.organizations[1].units.clone();
-        let leader = units[w.organizations[1].leader.unwrap()];
+        let leader = units[w.organizations[1].primary.unwrap()];
         let member = *units.iter().find(|&&u| u != leader).unwrap();
         let [x, y] = w.units[leader].position;
         w.units[member].position = [x + 1.0, y];
@@ -1734,7 +1763,7 @@ mod tests {
     fn members_are_judged_with_their_regiment_on_their_own_beats_and_as_they_stop() {
         let w = &mut supplied_division();
         let units = w.organizations[1].units.clone();
-        let leader = units[w.organizations[1].leader.unwrap()];
+        let leader = units[w.organizations[1].primary.unwrap()];
         let member = *units.iter().find(|&&u| u != leader).unwrap();
         let home = w.units[member].position;
         assert!(w.judged_with(member));
@@ -1781,7 +1810,7 @@ mod tests {
         // Its leader out of the gun's reach, the rest well away from him
         // and in it.
         let units = w.organizations[1].units.clone();
-        let leader = units[w.organizations[1].leader.unwrap()];
+        let leader = units[w.organizations[1].primary.unwrap()];
         for &u in &units {
             w.units[u].position = match u == leader {
                 true => [10.0, 90.0],

@@ -830,6 +830,17 @@ pub(crate) fn division() -> World {
     w
 }
 
+/// Has the captain of a [`division`]'s company fall with its second member
+/// astray, so that its third takes over, returning who that is.
+pub(crate) fn succeeded(w: &mut World) -> usize {
+    let units = w.organizations[1].units.clone();
+    w.units[units[0]].die(0.0);
+    w.units[units[1]].with = Some(false);
+    w.keep_leaders();
+    assert_eq!(w.leader_unit(1), Some(units[2]));
+    units[2]
+}
+
 /// [`division`] a couple of seconds on, its company attached and in
 /// supply.
 pub(crate) fn supplied_division() -> World {

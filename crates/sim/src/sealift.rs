@@ -912,7 +912,7 @@ impl World {
         let to = boat.sent_to;
         let organization = &self.organizations[r];
         let ashore = |u: usize| !self.units[u].awaited && self.units[u].walked_out_of.is_none();
-        if organization.leader_unit().is_some_and(ashore) {
+        if organization.primary_unit().is_some_and(ashore) {
             self.boats[b].sent = true;
             self.order_move(r, to, None);
         }
@@ -1578,12 +1578,8 @@ pub(crate) mod tests {
             let organization = &mut w.organizations[r];
             organization.units.truncate(released);
             organization.arriving = false;
-            // None leads it from aboard, nor paces it.
-            for place in [
-                &mut organization.primary,
-                &mut organization.leader,
-                &mut organization.pacer,
-            ] {
+            // None leads it from aboard.
+            for place in [&mut organization.primary, &mut organization.leader] {
                 *place = place.filter(|&p| p < released);
             }
         }

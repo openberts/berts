@@ -1092,7 +1092,7 @@ impl World {
             })
             .filter_map(|(i, &r)| {
                 let speed = self.unhurried_speed(r);
-                let l = self.pacer_unit(r)?;
+                let l = self.leader_unit(r)?;
                 let mut left = self.units[l].route_left();
                 if let (Some(range), Some(&[_, ahead])) = (zone, g.places.get(i)) {
                     left = (left - (range + buffer + ahead)).max(0.0);
@@ -1180,8 +1180,8 @@ mod tests {
         w.organizations[0].units = vec![0];
         w.organizations[second].units = vec![1];
         w.units[1].organization = second;
-        w.organizations[0].leader = Some(0);
-        w.organizations[second].leader = Some(0);
+        w.organizations[0].primary = Some(0);
+        w.organizations[second].primary = Some(0);
         for r in [0, second] {
             w.organizations[r].speed = 2.0;
         }

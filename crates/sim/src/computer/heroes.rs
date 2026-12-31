@@ -75,7 +75,7 @@ impl Companies {
     fn of(picture: &Picture) -> Companies {
         let world = picture.world;
         let (ready, waiting) = (picture.organizations.iter().copied())
-            .filter(|&r| world.organizations[r].leader.is_some() && world.led_by(r).is_none())
+            .filter(|&r| world.organizations[r].primary.is_some() && world.led_by(r).is_none())
             .partition(|&r| world.may_change_captain(r).is_ok());
         Companies { ready, waiting }
     }

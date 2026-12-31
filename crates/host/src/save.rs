@@ -683,7 +683,7 @@ impl Saving<'_> {
         // A building is the one member of the organization it stands in.
         let leads = match o.unpacked_into {
             Some(_) => Some(0),
-            None => world.pacer(r),
+            None => world.leader(r),
         };
         let mut leader = -1;
         let mut members = members.into_iter().enumerate();

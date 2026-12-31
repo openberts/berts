@@ -238,7 +238,7 @@ impl World {
             && unit.speed_max > 0.0
             && unit.walked_out_of.is_none()
             && !self.lone(r)
-            && self.pacer_unit(r) != Some(u)
+            && self.leader_unit(r) != Some(u)
     }
 
     /// Whether what the unit at `u` is doing is something other than a
@@ -277,14 +277,14 @@ impl World {
     /// get to, or its leader is driving.
     pub(crate) fn regiment_moving(&self, r: usize) -> bool {
         self.organizations[r].route_end.is_some()
-            || self.pacer_unit(r).is_some_and(|l| self.units[l].moving())
+            || self.leader_unit(r).is_some_and(|l| self.units[l].moving())
     }
 
     /// Whether the unit at `u` is with its regiment: its leader, or inside
     /// its control zone.
     pub(crate) fn with_regiment(&self, u: usize) -> bool {
         let r = self.units[u].organization;
-        self.pacer_unit(r) == Some(u) || self.control_zone(r).holds(self.units[u].position)
+        self.leader_unit(r) == Some(u) || self.control_zone(r).holds(self.units[u].position)
     }
 
     /// Sends the unit at `u`, a regiment's member, after `t` on its own,

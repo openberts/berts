@@ -269,7 +269,7 @@ impl World {
         if !used.is_some_and(|l| l.supply_used && !l.recruit_full) {
             return;
         }
-        let leader = self.organizations[r].leader.unwrap_or(0);
+        let leader = self.organizations[r].primary.unwrap_or(0);
         for (p, &u) in self.organizations[r].units.iter().enumerate() {
             // Only those resupply can bring.
             let rate = self.rules.resupply_rates.get(&self.units[u].template);
