@@ -530,9 +530,6 @@ pub struct Organization {
     /// had as it packed, which it unpacks with whatever befalls the truck:
     /// 1 for one that never was a building.
     pub packed_health: f32,
-    /// The place in `units` of its leader, whose position is the
-    /// organization's for supply.
-    pub leader: Option<usize>,
     /// The HQ it's attached to, by its organization's object id.
     pub hq: Option<u32>,
     /// Whether it was in supply at its last look.
@@ -616,9 +613,9 @@ pub struct Organization {
     pub given_speed: f32,
     /// The speed it handed its members last tick.
     pub handed: f32,
-    /// The place in `units` of the member the rest follow on the move:
-    /// its leader while that's present, else the one that took over.
-    pub pacer: Option<usize>,
+    /// The place in `units` of the member that led it when last kept: see
+    /// [`World::leader`], which answers for now.
+    pub leader: Option<usize>,
     /// What it was doing when it last checked whether it's targeted.
     pub checked_as: Option<&'static str>,
     /// Whether its leader's route is only the first stage of a way too
@@ -807,9 +804,10 @@ pub struct Task {
 }
 
 impl Organization {
-    /// The unit that leads it, while it has a leader.
-    pub fn leader_unit(&self) -> Option<usize> {
-        self.leader.map(|p| self.units[p])
+    /// The unit in its layout's primary slot, alive or not, for a layout
+    /// that has one: for who leads it, see [`World::leader_unit`].
+    pub fn primary_unit(&self) -> Option<usize> {
+        self.primary.map(|p| self.units[p])
     }
 
     /// Each member's place in the formation it's in now.
@@ -829,11 +827,10 @@ impl Organization {
 
     /// The member at `p`'s place in the formation it's in now, from its
     /// position: the formation's offset for it as written, but the
-    /// position itself for its leader, or whoever leads in its place,
-    /// and for its primary slot's member, whatever offset those are
-    /// given; the position too for one the formation has no place for.
+    /// position itself for its leader and for its primary slot's
+    /// member, whatever offset those are given; the position too for one the formation has no place for.
     pub fn offset_of(&self, p: usize) -> [f32; 2] {
-        let leads = [self.primary, self.leader, self.pacer].contains(&Some(p));
+        let leads = [self.primary, self.leader].contains(&Some(p));
         match leads {
             true => [0.0, 0.0],
             false => self.offsets().get(p).copied().unwrap_or_default(),
@@ -2370,7 +2367,7 @@ impl World {
         timed!(self.forget_deaths());
         timed!(self.forget_dealt());
         timed!(self.forget_out_of_reach());
-        timed!(self.keep_pacers());
+        timed!(self.keep_leaders());
         timed!(self.keep_targeted());
         timed!(self.travel());
         timed!(self.keep_banners());
@@ -2522,8 +2519,8 @@ digest!(Sides { names, computers, people } skip {
 digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, uncommanded, housed, units, speed, position, banner, facing, formation, combat, retreat,
-    operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, rested_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
+    operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, hq, in_supply, replacing, bombarded, properties,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, rested_in, leader, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, zone_inside, queue, gathering,
 } skip {

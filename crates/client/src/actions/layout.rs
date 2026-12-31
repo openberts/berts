@@ -189,7 +189,7 @@ pub(crate) fn offered(
     // A company leads with its captain, whose place a hero takes.
     let led = has.heroes
         && (selected.iter())
-            .any(|&r| sim.organizations[r].leader.is_some() && !sim.lone(r) && !packed(&r));
+            .any(|&r| sim.organizations[r].primary.is_some() && !sim.lone(r) && !packed(&r));
     let hqs = sim.hqs();
     let attachable = (selected.iter())
         .any(|&r| sim.organizations[r].engaged.is_empty() && hqs.iter().any(|h| sim.suits(h, r)));
@@ -980,7 +980,7 @@ mod tests {
         assert!(ids(offered(&w, None, &[0], GameHas::default(), None)).is_empty());
         // A hero takes a captain's place, which this has none of.
         assert!(ids(offered(&w, None, &[0], heroes, None)).is_empty());
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         assert_eq!(
             ids(offered(&w, None, &[0], heroes, None)),
             ["attach", "detach"]
@@ -1037,7 +1037,7 @@ mod tests {
         company.members.push(second);
         company.formations[0].offsets.push([1.0, 0.0]);
         let mut w = fresh_with(rules, &[company]);
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         w.gain_hero(1, &andyr);
         let told = |w: &sim::World| told_refused(w, 1, Give::DetachHero, 0);
         // With no hero to let go of, it's only greyed.

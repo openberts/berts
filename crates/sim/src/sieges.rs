@@ -217,7 +217,7 @@ impl World {
         let Some((siege, s)) = self.besieging(r) else {
             return;
         };
-        let Some(leader) = self.pacer_unit(r) else {
+        let Some(leader) = self.leader_unit(r) else {
             return;
         };
         let organization = &self.organizations[r];
@@ -308,7 +308,7 @@ impl World {
         let r = self.units[u].organization;
         let leads = self.units[u].errand.is_none()
             && self.organizations[r].engaged.is_empty()
-            && self.pacer_unit(r) == Some(u);
+            && self.leader_unit(r) == Some(u);
         let Some((_, s)) = self.besieging(r).filter(|_| leads) else {
             return Vec::new();
         };

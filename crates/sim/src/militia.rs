@@ -595,7 +595,7 @@ pub(crate) mod tests {
             near.organizations[r].position
         );
         let first = &edge.units[edge.organizations[e].units[0]];
-        assert_eq!(edge.pacer_unit(e), Some(edge.organizations[e].units[0]));
+        assert_eq!(edge.leader_unit(e), Some(edge.organizations[e].units[0]));
         let [x, y] = first.position;
         assert!(edge.on_map([x, y]) && !(5.0..75.0).contains(&x), "{x} {y}");
         let (far, f) = let_out(60.0);
@@ -603,7 +603,7 @@ pub(crate) mod tests {
             panic!()
         };
         assert!(!far.units[lost].alive() && far.units[came].alive());
-        assert_eq!(far.pacer_unit(f), Some(came));
+        assert_eq!(far.leader_unit(f), Some(came));
         let out = |p: &&crate::Berth| p.outside.is_some();
         assert_eq!(
             far.buildings[HALL]

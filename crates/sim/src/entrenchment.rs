@@ -82,15 +82,12 @@ impl World {
     }
 
     /// Whether the organization at `r`'s leader can move at all: one led
-    /// by a thing that can't never entrenches. Without a leader, any
-    /// member that can will do.
+    /// by a thing that can't never entrenches
+    /// ([stances#immobile-leader-never-entrenches]).
+    ///
+    /// [stances#immobile-leader-never-entrenches]: ../../../docs/spec/stances.toml
     fn leader_moves(&self, r: usize) -> bool {
-        let organization = &self.organizations[r];
-        let moves = |&u: &usize| self.units[u].speed_max > 0.0;
-        match organization.leader {
-            Some(p) => moves(&organization.units[p]),
-            None => organization.units.iter().any(moves),
-        }
+        (self.leader_unit(r)).is_some_and(|u| self.units[u].speed_max > 0.0)
     }
 
     /// The entrenched state's properties the organization at `r` takes:
@@ -408,6 +405,18 @@ mod tests {
         w.units[0].speed_max = 2.0;
         run(&mut w, 40.0);
         assert!(!w.entrenched(0));
+    }
+
+    #[test]
+    fn who_took_over_decides_whether_a_regiment_can_entrench() {
+        let mut w = division();
+        let leader = succeeded(&mut w);
+        let captain = w.organizations[1].units[0];
+        w.units[captain].speed_max = 0.0;
+        assert!(w.leader_moves(1));
+        w.units[captain].speed_max = 1.0;
+        w.units[leader].speed_max = 0.0;
+        assert!(!w.leader_moves(1));
     }
 
     #[test]

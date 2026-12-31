@@ -424,10 +424,7 @@ impl World {
     ///
     /// [movement#unorganized-regiment-routes]: ../../../docs/spec/movement.toml
     pub(crate) fn break_formation(&mut self, r: usize) {
-        // Whoever leads in a lost leader's place has the regiment's own
-        // position for his, as the leader would.
-        let leader = self.pacer_unit(r).map(|l| self.units[l].position);
-        let [lx, ly] = leader.unwrap_or_else(|| self.leader_position(r));
+        let [lx, ly] = self.leader_position(r);
         let places = (self.organizations[r].units.iter())
             .map(|&u| {
                 let unit = &self.units[u];
@@ -588,21 +585,16 @@ impl World {
         score
     }
 
-    /// What the organization at `r`'s leader moves over, or its first
-    /// surviving member's.
+    /// What the organization at `r`'s leader moves over.
     fn leader_domain(&self, r: usize) -> map::Domain {
         self.units[self.leading(r)].domain
     }
 
-    /// The unit at the organization at `r`'s head: its leader, or its
-    /// first surviving member.
+    /// The unit that leads the organization at `r`, or, with nobody left to,
+    /// its first.
     pub(crate) fn leading(&self, r: usize) -> usize {
-        let organization = &self.organizations[r];
-        let leader = organization.leader_unit();
-        leader
-            .filter(|&u| self.units[u].alive())
-            .or_else(|| self.survivors(r).next())
-            .unwrap_or(organization.units[0])
+        self.leader_unit(r)
+            .unwrap_or(self.organizations[r].units[0])
     }
 
     /// Plays a tick of morale: routs running their course, and on each
@@ -633,8 +625,8 @@ impl World {
             }
             Mind::Reforming { until } => {
                 let organization = &self.organizations[r];
-                let leader = organization.leader_unit();
-                let leaderless = leader.is_some_and(|u| !self.units[u].alive());
+                let primary = organization.primary_unit();
+                let leaderless = primary.is_some_and(|u| !self.units[u].alive());
                 let engaged = !organization.engaged.is_empty();
                 if now >= until || !self.underway(r) || leaderless || engaged {
                     self.organizations[r].mind = Mind::Steady;

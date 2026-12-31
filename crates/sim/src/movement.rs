@@ -989,7 +989,7 @@ impl World {
         self.organizations[organization].task.pending = None;
         let far = !within(self.regiment_position(organization), target, SETTING_OFF);
         let alone = self.lone(organization);
-        let leader = self.pacer_unit(organization);
+        let leader = self.leader_unit(organization);
         let on_it = leader.is_some_and(|l| self.right_at(l, target));
         if far && (on_it || leader.is_some_and(|l| self.no_route(l, target))) {
             self.stay(organization, ordered.then_some(facing));
@@ -1111,7 +1111,7 @@ impl World {
             .collect();
         let r = &self.organizations[organization];
         let exact = self.exact_move(organization);
-        let leader = self.pacer_unit(organization).filter(|_| r.travelling);
+        let leader = self.leader_unit(organization).filter(|_| r.travelling);
         let lone = self.lone(organization);
         let mut places = self.destination_places(organization);
         let lead = leader.and_then(|l| places.iter().find(|(u, _)| *u == l).copied());
@@ -1330,7 +1330,7 @@ impl World {
     /// [movement#destination-made-standable]: ../../../docs/spec/movement.toml
     fn resting_places(&self, r: usize) -> Vec<(usize, [f32; 2])> {
         let mut places = self.formation_places(r);
-        let Some(l) = self.pacer_unit(r).filter(|_| !self.lone(r)) else {
+        let Some(l) = self.leader_unit(r).filter(|_| !self.lone(r)) else {
             return places;
         };
         let around = Surroundings::new(self);
@@ -1364,7 +1364,7 @@ impl World {
             {
                 continue;
             }
-            let Some(l) = self.pacer_unit(r) else {
+            let Some(l) = self.leader_unit(r) else {
                 continue;
             };
             if self.lone(r) && self.units[l].course.goal.is_none() {
@@ -1454,7 +1454,7 @@ impl World {
                 self.look_in(r, RESENT_LOOK);
                 continue;
             }
-            let Some(l) = self.pacer_unit(r) else {
+            let Some(l) = self.leader_unit(r) else {
                 continue;
             };
             // A long way's stage is done once the regiment's own position
@@ -1831,7 +1831,7 @@ impl World {
             None => return,
         };
         let (Some(l), Some(&end), Some(&next)) = (
-            self.pacer_unit(r),
+            self.leader_unit(r),
             route.points.first(),
             route.points.last(),
         ) else {
@@ -2382,7 +2382,7 @@ impl World {
             .bombard
             .is_some_and(|b| !b.moving);
         let for_itself = unit.errand.is_some() || unit.closing.is_some() || shelling;
-        unit.walking_out && !for_itself && !self.lone(r) && self.pacer_unit(r) == Some(u)
+        unit.walking_out && !for_itself && !self.lone(r) && self.leader_unit(r) == Some(u)
     }
 
     /// Whether the unit at `u` can only be sent over ground joined to where
@@ -2438,7 +2438,7 @@ impl World {
     /// Nothing for one that's well ahead of its place.
     fn place_pace(&self, r: usize, u: usize, regiment: f32, own: f32) -> f32 {
         let organization = &self.organizations[r];
-        let Some(lp) = self.pacer(r) else {
+        let Some(lp) = self.leader(r) else {
             return 1.0;
         };
         let leader = &self.units[organization.units[lp]];
@@ -2498,26 +2498,29 @@ impl World {
         }
     }
 
-    /// The place in the organization at `r` of the member the rest keep
-    /// their places from: its leader whenever that's present, else the one
-    /// that took over, else the one that takes over now.
-    pub fn pacer(&self, r: usize) -> Option<usize> {
+    /// The place in the organization at `r` of the member that leads it: the
+    /// one in its primary slot whenever that's present, else the one that
+    /// took over, else the one that takes over now
+    /// ([movement#regiment-leader]). None once it has no members left.
+    ///
+    /// [movement#regiment-leader]: ../../../docs/spec/movement.toml
+    pub fn leader(&self, r: usize) -> Option<usize> {
         let organization = &self.organizations[r];
         let present = |&p: &usize| self.units[organization.units[p]].alive();
-        (organization.leader.filter(present))
-            .or(organization.pacer.filter(present))
-            .or_else(|| self.next_pacer(r))
+        (organization.primary.filter(present))
+            .or(organization.leader.filter(present))
+            .or_else(|| self.successor(r))
     }
 
-    /// The unit of the organization at `r` that [`World::pacer`] picks.
-    pub(crate) fn pacer_unit(&self, r: usize) -> Option<usize> {
-        self.pacer(r).map(|p| self.organizations[r].units[p])
+    /// The unit of the organization at `r` that [`World::leader`] picks.
+    pub fn leader_unit(&self, r: usize) -> Option<usize> {
+        self.leader(r).map(|p| self.organizations[r].units[p])
     }
 
     /// Who takes over leading the organization at `r` from a leader gone:
     /// the first of its members, in its layout's order, that's with it,
     /// and failing that the first present at all.
-    fn next_pacer(&self, r: usize) -> Option<usize> {
+    fn successor(&self, r: usize) -> Option<usize> {
         let organization = &self.organizations[r];
         let present = |&p: &usize| self.units[organization.units[p]].alive();
         let with = |p: &usize| present(p) && self.units[organization.units[*p]].with != Some(false);
@@ -2526,16 +2529,16 @@ impl World {
             .or_else(|| (0..organization.units.len()).find(present))
     }
 
-    /// Has each organization keep who leads it: the member in its leader's
-    /// place whenever there is one, else whoever took over from it, until
+    /// Has each organization keep who leads it: the member in its primary
+    /// slot whenever there is one, else whoever took over from it, until
     /// that one goes too.
-    pub(crate) fn keep_pacers(&mut self) {
+    pub(crate) fn keep_leaders(&mut self) {
         for r in 0..self.organizations.len() {
-            let pacer = self.pacer(r);
+            let leader = self.leader(r);
             let organization = &mut self.organizations[r];
             // Its position slides to a new leader rather than jump to him.
-            organization.banner.with_leader &= organization.pacer == pacer;
-            organization.pacer = pacer;
+            organization.banner.with_leader &= organization.leader == leader;
+            organization.leader = leader;
         }
     }
 
@@ -2574,7 +2577,7 @@ impl World {
             if self.waiting_for_group(r) {
                 continue;
             }
-            let leader = self.pacer_unit(r).map(|l| &self.units[l]);
+            let leader = self.leader_unit(r).map(|l| &self.units[l]);
             let driving = leader.is_some_and(|l| l.moving());
             // A leader going after a target of its own is no guide to the
             // place its members are making for.
@@ -2872,7 +2875,7 @@ impl World {
     /// Whether the unit at `u` leads a regiment along its route.
     fn leads_route(&self, u: usize) -> bool {
         let r = self.units[u].organization;
-        !self.lone(r) && self.organizations[r].route_end.is_some() && self.pacer_unit(r) == Some(u)
+        !self.lone(r) && self.organizations[r].route_end.is_some() && self.leader_unit(r) == Some(u)
     }
 
     /// Whether the regiment at `r`, led by the unit at `l`, is on a stage of
@@ -3122,7 +3125,7 @@ impl World {
         for r in 0..self.organizations.len() {
             let banner = &mut self.organizations[r].banner;
             banner.previous = banner.at;
-            let Some(l) = self.pacer_unit(r) else {
+            let Some(l) = self.leader_unit(r) else {
                 continue;
             };
             let leader = self.units[l].position;
@@ -3169,7 +3172,7 @@ impl World {
     ///
     /// [object-display#map-banner-raised]: ../../../docs/spec/object-display.toml
     pub fn banner_raised(&self, r: usize) -> bool {
-        let Some(l) = self.pacer_unit(r) else {
+        let Some(l) = self.leader_unit(r) else {
             return false;
         };
         let organization = &self.organizations[r];
@@ -3381,7 +3384,7 @@ mod tests {
         // One that takes over has it too, and the place left keeps its
         // offset.
         w.units[0].die(0.0);
-        w.keep_pacers();
+        w.keep_leaders();
         let places = w.destination_places(0);
         assert_eq!(places, [(0, [9.0, 30.0]), (1, [10.0, 30.0])]);
     }
@@ -3679,7 +3682,7 @@ mod tests {
     #[test]
     fn a_regiments_own_position_is_its_leaders_on_the_march() {
         let mut w = moved_with_the_right_hand_man_at([11.0, 1.0]);
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         run(&mut w, 1.0);
         for _ in 0..crate::testing::steps_in(3.0) {
             w.tick();
@@ -3691,7 +3694,7 @@ mod tests {
     #[test]
     fn a_regiments_banner_is_raised_while_its_leader_drives_or_its_position_slides() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         assert!(!w.banner_raised(0), "standing");
         move_to(&mut w, 7, 0, [10.0, 70.0]);
         w.plan_pending();
@@ -3719,7 +3722,7 @@ mod tests {
     #[test]
     fn a_standing_regiments_own_position_stays_put_whatever_its_leader_does() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         let at = w.organizations[0].banner.at;
         w.units[0].position = [at[0], at[1] + 10.0];
         run(&mut w, 3.0);
@@ -3731,7 +3734,7 @@ mod tests {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         // 0.1 × the regiment's 2 would be well under the floor of 0.5.
         w.rules.catchup_speed = 0.1;
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         w.units[0].speed_max = 0.0;
         let [x, y] = w.organizations[0].banner.at;
         w.units[0].position = [x, y + 10.0];
@@ -3783,7 +3786,7 @@ mod tests {
     #[test]
     fn members_follow_the_leaders_route_alongside_it_meeting_its_corners() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.organizations[0].pacer = None;
+        w.organizations[0].leader = None;
         w.organizations[0].travelling = true;
         // North to 9,30, then east to 29,30: a right turn.
         let route = vec![[29.0, 30.0], [9.0, 30.0]];
@@ -4536,7 +4539,7 @@ mod tests {
     fn a_herds_member_mills_about_then_takes_up_the_route_moved_by_where_it_stood() {
         let w = herd_set_off(true);
         assert!(w.unorganized(0));
-        let l = w.pacer_unit(0).unwrap();
+        let l = w.leader_unit(0).unwrap();
         let m = 1 - l;
         let (lead, unit) = (&w.units[l].course, &w.units[m].course);
         // Its first point is a spot of its own near where it stands.
@@ -4559,7 +4562,7 @@ mod tests {
     fn a_regiment_in_a_formation_that_isnt_organized_or_herding_doesnt_mill_about() {
         let w = herd_set_off(false);
         assert!(w.unorganized(0));
-        let l = w.pacer_unit(0).unwrap();
+        let l = w.leader_unit(0).unwrap();
         let (lead, unit) = (&w.units[l].course, &w.units[1 - l].course);
         assert_eq!(unit.path.len(), lead.path.len());
         let [dx, dy] = crate::displacement(w.units[l].position, w.units[1 - l].position);
@@ -4701,22 +4704,22 @@ mod tests {
         w.organizations[0].units.push(2);
         let offsets = &mut w.organizations[0].formations[0].offsets;
         offsets.push([3.0, 0.0]);
-        w.organizations[0].leader = Some(0);
-        w.keep_pacers();
-        assert_eq!(w.organizations[0].pacer, Some(0));
+        w.organizations[0].primary = Some(0);
+        w.keep_leaders();
+        assert_eq!(w.organizations[0].leader, Some(0));
         w.units[0].die(0.0);
         w.units[1].with = Some(false);
-        w.keep_pacers();
-        assert_eq!(w.organizations[0].pacer, Some(2));
+        w.keep_leaders();
+        assert_eq!(w.organizations[0].leader, Some(2));
         // It keeps the lead once the straggler's back.
         w.units[1].with = Some(true);
-        w.keep_pacers();
-        assert_eq!(w.organizations[0].pacer, Some(2));
+        w.keep_leaders();
+        assert_eq!(w.organizations[0].leader, Some(2));
         // Until its leader's place is filled again.
         w.units[0].died = None;
         w.units[0].health = 1.0;
-        w.keep_pacers();
-        assert_eq!(w.pacer(0), Some(0));
+        w.keep_leaders();
+        assert_eq!(w.leader(0), Some(0));
     }
 
     /// A unit on its own, a vehicle turning round a radius of 2.
@@ -4962,7 +4965,7 @@ mod tests {
         for unit in &mut w.units {
             unit.shape = Some(Shape::Circle { radius: 0.5 });
         }
-        let l = w.pacer_unit(0).unwrap();
+        let l = w.leader_unit(0).unwrap();
         w.units[l].stand_at([10.0, 11.0], [1.0, 0.0]);
         let (water, house, beyond) = ([17.0, 11.0], [24.0, 11.0], [33.0, 11.0]);
         for to in [water, house, beyond] {
@@ -5000,7 +5003,7 @@ mod tests {
             world(Pathing::uniform(20, Domain::Land)),
             &[building(5, 7, [24.0, 11.0])],
         );
-        let l = w.pacer_unit(0).unwrap();
+        let l = w.leader_unit(0).unwrap();
         let u = (0..w.units.len()).find(|&u| u != l).unwrap();
         let to = [33.0, 11.0];
         for v in [u, l] {

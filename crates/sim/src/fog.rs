@@ -382,7 +382,7 @@ impl World {
     pub(crate) fn strays(&self, r: usize, u: usize, from: [f32; 2]) -> bool {
         let organization = &self.organizations[r];
         let control = organization.control(&self.rules.guard_rules);
-        if organization.units.len() < 2 || organization.leader_unit() == Some(u) || control <= 0.0 {
+        if organization.units.len() < 2 || self.leader_unit(r) == Some(u) || control <= 0.0 {
             return false;
         }
         !within(self.units[u].position, from, control)
@@ -845,5 +845,14 @@ mod tests {
         assert!(!w.strays(0, 1, from));
         w.organizations[0].control_range = 10.0;
         assert!(w.strays(0, 1, from) && !w.strays(0, 0, from));
+    }
+
+    #[test]
+    fn who_took_over_never_strays() {
+        let mut w = division();
+        let leader = succeeded(&mut w);
+        let second = w.organizations[1].units[1];
+        let away = [90.0, 90.0];
+        assert!(!w.strays(1, leader, away) && w.strays(1, second, away));
     }
 }

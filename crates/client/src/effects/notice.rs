@@ -123,7 +123,7 @@ pub(super) fn held(sim: &World, unit: usize) -> Vec<Id> {
         return Vec::new();
     }
     let organization = &sim.organizations[sim.units[unit].organization];
-    let leads = alive && organization.leader.map(|p| organization.units[p]) == Some(unit);
+    let leads = sim.leader_unit(sim.units[unit].organization) == Some(unit);
     let regiments = (organization.properties.iter()).filter(|_| leads);
     let mut out: Vec<Id> = Vec::new();
     for p in sim.lasting(unit).chain(regiments.map(|h| &h.property)) {
@@ -529,11 +529,17 @@ mod tests {
             until: 100.0,
             by: None,
         });
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         let leader = w.organizations[0].units[0];
         assert_eq!(held(&w, leader), [Id::from("resupplied")]);
-        w.organizations[0].leader = None;
+        // Once he's dead, whoever took over does.
+        let next = w.units.len();
+        w.units.push(w.units[leader].clone());
+        w.organizations[0].units.push(next);
+        assert!(held(&w, next).is_empty());
+        w.units[leader].died = Some(w.time);
         assert!(held(&w, leader).is_empty());
+        assert_eq!(held(&w, next), [Id::from("resupplied")]);
     }
 
     #[test]
@@ -547,7 +553,7 @@ mod tests {
             by: None,
         };
         let leader = w.organizations[0].units[0];
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         w.organizations[0].properties.push(hold("resupplied"));
         w.units[leader].properties.push(hold("courage"));
         assert_eq!(held(&w, leader), ["courage", "resupplied"].map(Id::from));

@@ -444,7 +444,7 @@ impl World {
         }
         // With no way there, or sent off and going nowhere, it can't get
         // any nearer.
-        let leader = self.pacer_unit(r);
+        let leader = self.leader_unit(r);
         if leader.is_some_and(|l| self.no_route(l, there)) {
             return false;
         }
@@ -1187,7 +1187,7 @@ pub(crate) mod tests {
         w.units.push(captain);
         w.units.push(later);
         w.organizations[0].units = vec![2, 0, 3];
-        w.organizations[0].leader = Some(0);
+        w.organizations[0].primary = Some(0);
         w.apply(1, build([10.0, 16.0])).unwrap();
         run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
         // The engineer still to come joins as the site goes up.

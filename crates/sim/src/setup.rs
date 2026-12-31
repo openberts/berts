@@ -389,7 +389,6 @@ impl World {
             unpacks: organization.unpacks.clone(),
             unpacked_into: None,
             packed_health: 1.0,
-            leader: organization.primary,
             primary: organization.primary,
             slots: organization.slots.clone(),
             locked_bombard: organization.locked_bombard,
@@ -428,7 +427,7 @@ impl World {
             handed: 0.0,
             // The leader the map records, else the primary slot's member,
             // else, with no primary slot, the first.
-            pacer: (organization.leader)
+            leader: (organization.leader)
                 .or(organization.primary)
                 .or((!organization.members.is_empty()).then_some(0)),
             checked_as: None,
@@ -763,12 +762,12 @@ mod tests {
         o.members.push(member(52, [6.0, 5.0], 2.0));
         o.formations[0].offsets.push([1.0, 0.0]);
         let r = w.add_organization(&o);
-        assert_eq!(w.organizations[r].pacer, Some(0));
+        assert_eq!(w.organizations[r].leader, Some(0));
         o.leader = Some(1);
         let r = w.add_organization(&o);
-        assert_eq!(w.organizations[r].pacer, Some(1));
-        w.keep_pacers();
-        assert_eq!(w.organizations[r].pacer, Some(1));
+        assert_eq!(w.organizations[r].leader, Some(1));
+        w.keep_leaders();
+        assert_eq!(w.organizations[r].leader, Some(1));
     }
 
     #[test]

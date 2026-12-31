@@ -1225,7 +1225,7 @@ impl World {
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];
-        let leads = organization.leader_unit() == Some(u);
+        let leads = organization.primary_unit() == Some(u);
         if leads && organization.position == appeared {
             let organization = &mut self.organizations[r];
             (organization.position, organization.banner) = (lands, crate::Banner::at(lands));
@@ -1524,7 +1524,7 @@ pub(crate) mod tests {
         assert_eq!(w.organizations[r].facing, [1.0, 0.0]);
         // It still forms up round where its leader lands.
         run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
-        let leader = w.organizations[r].leader_unit().unwrap();
+        let leader = w.organizations[r].primary_unit().unwrap();
         let lands = w.units[leader].descent.expect("falling").lands();
         assert_eq!(w.organizations[r].position, lands);
     }
@@ -1541,7 +1541,7 @@ pub(crate) mod tests {
         w.deliveries.clear();
         w.resume_deliveries(&[saved]);
         run_until(&mut w, 60.0, |w| w.deliveries[0].released == 3);
-        let leader = w.organizations[r].leader_unit().unwrap();
+        let leader = w.organizations[r].primary_unit().unwrap();
         let lands = w.units[leader].descent.expect("falling").lands();
         assert_eq!(w.organizations[r].position, lands);
     }
