@@ -1,6 +1,6 @@
 //! A question asked over everything else and answered Ok or Cancel, as the
 //! game asks before doing what can't be undone, such as quitting. Over the
-//! match it's a [message box](../../../docs/spec/message-boxes.toml#not-modal),
+//! match it's a [message box](../../../docs/spec/message-boxes.toml#which),
 //! which leaves the rest of the match playable while it's up.
 
 use bevy::ecs::observer::IntoEntityObserver;
@@ -10,7 +10,8 @@ use bevy::ui_widgets::Activate;
 
 use crate::Screen;
 use crate::components::{Control, ControlOf, Described};
-use crate::drawn::{self, Drawn, Picture};
+use crate::drawn::{self, Drawn, Draws, Picture};
+use crate::fields::{self, Field, Focused, field};
 use crate::keys::Chord;
 use crate::transfer::{self, NumberBox};
 use crate::ui::{self, Font, layer};
@@ -145,6 +146,7 @@ impl Plugin for ConfirmPlugin {
         app.init_resource::<Confirming>()
             .init_resource::<Keys>()
             .add_systems(PreUpdate, answer_keys.in_set(Answers).after(InputSystems))
+            .add_systems(Update, follow_typing.after(fields::type_in))
             .add_systems(
                 PostUpdate,
                 draw.in_set(Draw).before(bevy::ui::UiSystems::Prepare),
@@ -288,13 +290,88 @@ pub fn offer<M>(
         .id()
 }
 
+/// A question's box to type in, for either interface to draw.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct TextBox {
+    /// What says what's typed in it.
+    pub control: Entity,
+    /// The most characters it takes.
+    longest: usize,
+}
+
+/// Where what a [`TextBox`] holds is typed.
+#[derive(Component)]
+struct Typing;
+
+/// Gives a question a box to type in, called `id` and holding `text`.
+pub(crate) fn text_box(
+    commands: &mut Commands,
+    asked: Asked,
+    id: &str,
+    text: &str,
+    longest: usize,
+) {
+    let control = commands
+        .spawn((Control::new(id, text), ControlOf(asked.root)))
+        .observe(press_box)
+        .id();
+    let text_box = TextBox { control, longest };
+    commands.entity(asked.root).insert(text_box);
+}
+
+impl TextBox {
+    /// The field it's typed in, holding `text`.
+    /// selected to type over ([message-boxes#text-field-opening]).
+    ///
+    /// [message-boxes#text-field-opening]: ../../../docs/spec/message-boxes.toml
+    pub(crate) fn field(&self, text: &str) -> Field {
+        Field {
+            selected: !text.is_empty(),
+            ..Field::new(text, self.longest)
+        }
+    }
+
+    /// Has `field` be where it's typed, and gives it the keyboard.
+    pub(crate) fn takes(&self, field: &mut EntityCommands) {
+        field.insert((Typing, Draws(self.control)));
+        let id = field.id();
+        field.commands().insert_resource(Focused(Some(id)));
+    }
+}
+
+/// Gives the keyboard to the box, as pressing it does.
+fn press_box(
+    activate: On<Activate>,
+    mut commands: Commands,
+    boxes: Query<(Entity, &Draws), With<Typing>>,
+) {
+    if let Some((entity, _)) = boxes.iter().find(|(_, of)| of.0 == activate.entity) {
+        commands.trigger(Activate { entity });
+    }
+}
+
+/// A box what's typed in has changed.
+type Retyped = (With<Typing>, Changed<Field>);
+
+/// Has each box's control say what's typed in it.
+fn follow_typing(boxes: Query<(&Field, &Draws), Retyped>, mut controls: Query<&mut Control>) {
+    for (field, of) in &boxes {
+        if let Ok(mut control) = controls.get_mut(of.0)
+            && control.words != field.text
+        {
+            control.words.clone_from(&field.text);
+        }
+    }
+}
+
 /// A question not drawn yet: what it asks, whether it's a
-/// [`MessageBox`], and its number box if it has one.
+/// [`MessageBox`], and its number box or box to type in if it has one.
 type Undrawn = (
     Entity,
     &'static Asking,
     Has<MessageBox>,
     Option<&'static NumberBox>,
+    Option<&'static TextBox>,
 );
 
 /// Draws in our look each question that's up and not drawn yet: a box
@@ -305,7 +382,7 @@ pub(crate) fn draw(
     described: Described,
     answers: Query<&Answer>,
 ) {
-    for (root, question, message_box, number) in &questions {
+    for (root, question, message_box, number, typed) in &questions {
         let parts = described.controls(root);
         let dialog = commands
             .spawn((
@@ -329,9 +406,20 @@ pub(crate) fn draw(
             .id();
         let words = ui::text(question.words.clone(), Font::Question);
         commands.spawn((words, ChildOf(dialog)));
-        match number {
-            Some(&number) => transfer::draw(&mut commands, dialog, number, &parts),
-            None => _ = commands.entity(dialog).add_child(question.body),
+        if number.is_some() || typed.is_some() {
+            // Nothing's put in it, and it would take room beside the box.
+            (commands.entity(question.body).entry::<Node>())
+                .and_modify(|mut body| body.display = Display::None);
+        }
+        match (number, typed) {
+            (Some(&number), _) => transfer::draw(&mut commands, dialog, number, &parts),
+            (_, Some(typed)) => {
+                let held = parts.iter().find(|part| part.entity == typed.control);
+                let held = held.map_or("", |part| &part.control.words);
+                let field = field(typed.field(held), percent(100));
+                typed.takes(&mut commands.spawn((ChildOf(dialog), field)));
+            }
+            _ => _ = commands.entity(dialog).add_child(question.body),
         }
         let row = commands
             .spawn((
@@ -391,9 +479,9 @@ type Up = (Entity, Has<MessageBox>);
 /// presses an answer that [`accepts`], and the cancel key one that
 /// [`cancels`]. A message box takes both keys for itself, so neither also
 /// opens the chat line or the game menu, and the cancel key does nothing
-/// to a box that has no answer for it, such as a notice with only Ok
-/// ([message-boxes](../../../docs/spec/message-boxes.toml#keys-go-to-the-box)).
-/// Any other question the cancel key takes down.
+/// to a box that has no answer for it, nor to a notice with only Ok
+/// ([message-boxes](../../../docs/spec/message-boxes.toml#keys)).
+/// Any other the cancel key takes down.
 fn answer_keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     chords: Res<Keys>,
@@ -413,6 +501,11 @@ fn answer_keys(
     if accept.is_none() && cancel.is_none() {
         return;
     }
+    let notice = |question: Entity| {
+        let mut given = (described.controls(question).into_iter())
+            .filter_map(|part| answers.get(part.entity).ok());
+        given.next().is_some_and(|a| a.accepts) && given.next().is_none()
+    };
     let mut used = (false, false);
     for (question, message_box) in &questions {
         let answer = |wanted: fn(&Answer) -> bool| {
@@ -429,7 +522,7 @@ fn answer_keys(
         if cancel.is_some() {
             match answer(|a| a.cancels) {
                 Some(entity) => commands.trigger(Activate { entity }),
-                None if message_box => {}
+                None if message_box || notice(question) => {}
                 None => {
                     commands.entity(question).try_despawn();
                 }
@@ -557,6 +650,16 @@ mod tests {
         assert!(!answered(&app) && !asking(&mut app));
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(!keys.just_pressed(KeyCode::Escape));
+    }
+
+    #[test]
+    fn a_notice_over_a_menu_is_answered_by_enter_alone() {
+        let mut app = bare();
+        notice(&mut app, Screen::MainMenu);
+        assert!(!key(&mut app, KeyCode::Escape), "Escape is used up");
+        assert!(asking(&mut app) && !answered(&app));
+        key(&mut app, KeyCode::Enter);
+        assert!(answered(&app) && !asking(&mut app));
     }
 
     #[test]

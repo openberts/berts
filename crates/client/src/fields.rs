@@ -2,11 +2,13 @@
 //! at a time, taken by pressing it, and Enter in it tells whatever
 //! listens.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
+use crate::confirm::{MessageBox, Question};
 use crate::ui::{Font, Surface, Theme, card, clickable, padded, text};
 
 pub struct FieldsPlugin;
@@ -85,6 +87,24 @@ fn focus(pressed: On<Activate>, mut fields: Query<&mut Field>, mut focused: ResM
     }
 }
 
+/// The questions up that hold the keyboard to themselves, and what's in
+/// them ([message-boxes#modal]).
+///
+/// [message-boxes#modal]: ../../../docs/spec/message-boxes.toml
+#[derive(SystemParam)]
+pub(crate) struct Holding<'w, 's> {
+    questions: Query<'w, 's, (), (With<Question>, Without<MessageBox>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl Holding<'_, '_> {
+    /// Whether one keeps `field`, which isn't in it, from being typed in.
+    fn from(&self, field: Entity) -> bool {
+        !self.questions.is_empty()
+            && !(self.parents.iter_ancestors(field)).any(|a| self.questions.contains(a))
+    }
+}
+
 /// Types what's pressed into the field that has the keyboard.
 pub(crate) fn type_in(
     mut commands: Commands,
@@ -92,8 +112,12 @@ pub(crate) fn type_in(
     keys: Res<ButtonInput<KeyCode>>,
     mut focused: ResMut<Focused>,
     mut fields: Query<&mut Field>,
+    held: Holding,
 ) {
     let field = focused.0;
+    if field.is_some_and(|field| held.from(field)) {
+        return presses.clear();
+    }
     let Some(mut typed) = field.and_then(|f| fields.get_mut(f).ok()) else {
         // Gone with its screen.
         if focused.0.is_some_and(|f| !fields.contains(f)) {
@@ -203,6 +227,22 @@ pub(crate) fn type_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_keeps_the_keyboard_from_what_its_over() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let behind = world.spawn_empty().id();
+        let held = |world: &mut World, field| {
+            let from = move |held: Holding| held.from(field);
+            world.run_system_once(from).unwrap()
+        };
+        assert!(!held(&mut world, behind));
+        let question = world.spawn(Question).id();
+        let within = world.spawn(ChildOf(question)).id();
+        assert!(held(&mut world, behind));
+        assert!(!held(&mut world, within));
+    }
 
     fn typed(field: Field, keys: &[(KeyCode, Key)]) -> Field {
         let mut app = App::new();
