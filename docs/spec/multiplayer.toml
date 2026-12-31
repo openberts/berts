@@ -1068,9 +1068,9 @@ text = '''When nothing remembered fits, the lobby picks from the setups the Team
 
 [[topic.rule]]
 id = "multiplayer-only-lobby-items"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 checked = ["aa", "k2"]
-text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), the ping marks on slots, and the whole right-hand part of the chat panel (the people list, its toggles and the bar behind them). In a single-player custom game their places are left empty; the Teams dropdown and the rest of the screen are the same. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
+text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), the ping marks on slots, and the whole right-hand part of the chat panel (all of `PlayersListboxPanel`: the people list, the toggles, the bar behind them with its end pieces and, in Kohan II, the panel's frame). In a single-player custom game none of these is drawn, and nothing moves or widens to fill their places. Where the people panel would be, AA still shows an empty framed box, because the box is the screen's own (`StagingPlayerListTile`), not the panel's. In Kohan II the box is the panel's, so there's none, just the menu background. The Teams dropdown and the rest of the screen are the same. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
 
 [[topic.rule]]
 id = "lobby-teams-label"
