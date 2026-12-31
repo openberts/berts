@@ -52,12 +52,7 @@ impl LogLetters {
     /// read.
     pub(super) fn of(line: &Widget, kit: &mut Kit) -> LogLetters {
         let row = line.bounds(Rect::SCREEN);
-        let row = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: row.width(),
-            bottom: row.height(),
-        };
+        let row = row.own();
         let stock = LogLetters::on_screen();
         let icon = line.child(LINE_ICON).map_or(stock.icon, |i| i.bounds(row));
         let text = line.child(LINE_TEXT);

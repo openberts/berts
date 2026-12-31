@@ -36,9 +36,8 @@ const CANCEL: &str = "CancelButton";
 /// pixels.
 const TAB_GAP: f32 = 12.0;
 
-/// The dialogs' layouts, while the original's interface is up.
-#[derive(Resource)]
-pub(crate) struct Look {
+/// The dialogs' layouts.
+struct Look {
     save: Widget,
     load: Widget,
 }
@@ -58,17 +57,6 @@ impl Look {
     }
 }
 
-pub(super) fn read(mut commands: Commands, data: Res<Data>) {
-    if let Some(look) = Look::of(&data.0) {
-        commands.insert_resource(look);
-    }
-}
-
-/// Forgets the dialogs' layouts as the original's interface comes down.
-pub(super) fn leave(mut commands: Commands) {
-    commands.remove_resource::<Look>();
-}
-
 /// The selected save's preview, filled in as the selection changes.
 #[derive(Component)]
 pub(crate) struct Preview {
@@ -78,49 +66,22 @@ pub(crate) struct Preview {
     gem: Option<(Handle<Image>, UVec2)>,
 }
 
-/// Draws the dialog in the original's look where it's up over the match and
-/// not drawn yet.
+/// Draws the dialog in the original's look where it's up and not drawn yet.
 pub(super) fn draw(
-    commands: Commands,
-    look: Res<Look>,
-    drawing: Drawing,
-    roots: Query<Entity, Undrawn>,
-    entries: Query<(&SaveEntry, &ui::Chosen)>,
-    described: Described,
-    open: ResMut<Dialog>,
-) {
-    if !roots.is_empty() {
-        draw_in(&look, commands, drawing, roots, entries, described, open);
-    }
-}
-
-/// [`draw`], over a menu, whose layouts are read as they're needed.
-pub(super) fn draw_over_menu(
-    commands: Commands,
-    data: Res<Data>,
-    drawing: Drawing,
-    roots: Query<Entity, Undrawn>,
-    entries: Query<(&SaveEntry, &ui::Chosen)>,
-    described: Described,
-    open: ResMut<Dialog>,
-) {
-    if roots.is_empty() {
-        return;
-    }
-    if let Some(look) = Look::of(&data.0) {
-        draw_in(&look, commands, drawing, roots, entries, described, open);
-    }
-}
-
-fn draw_in(
-    look: &Look,
     mut commands: Commands,
+    data: Res<Data>,
     mut drawing: Drawing,
     roots: Query<Entity, Undrawn>,
     entries: Query<(&SaveEntry, &ui::Chosen)>,
     described: Described,
     mut open: ResMut<Dialog>,
 ) {
+    if roots.is_empty() {
+        return;
+    }
+    let Some(look) = Look::of(&data.0) else {
+        return;
+    };
     drawing.draw(|kit| {
         for root in &roots {
             let widget = match described.control(root, saves::SAVE) {
@@ -168,9 +129,7 @@ fn dialog(
     // Its title is blank, and nothing else of its layout shows
     // ([file-dialogs#nothing-else]).
     let at = widget.bounds(Rect::SCREEN);
-    if let Some(view) = &widget.view {
-        laid::elements(commands, stage, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, stage, widget, Rect::SCREEN, kit);
     if let Some(panel) = widget.child(LIST_PANEL) {
         list(commands, stage, (panel, at), rows, kit);
     }
@@ -210,9 +169,7 @@ fn list(
     kit: &mut Kit,
 ) {
     let at = panel.bounds(within);
-    if let Some(view) = &panel.view {
-        laid::elements(commands, stage, view, within, kit);
-    }
+    laid::view(commands, stage, panel, within, kit);
     let Some(listbox) = panel.child(LIST) else {
         return;
     };
@@ -235,9 +192,7 @@ fn preview(
     kit: &mut Kit,
 ) {
     let at = panel.bounds(within);
-    if let Some(view) = &panel.view {
-        laid::elements(commands, stage, view, within, kit);
-    }
+    laid::view(commands, stage, panel, within, kit);
     let column = laid::scrolling(commands, stage, panel, at, kit.pictures);
     let Some(part) = panel.find(PREVIEW).and_then(Widget::label_part) else {
         return;

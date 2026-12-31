@@ -59,9 +59,7 @@ pub(super) fn window<'c>(
         crate::ui::Blocks,
         ChildOf(window),
     ));
-    if let Some(view) = &widget.view {
-        laid::elements(commands, window, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, window, widget, Rect::SCREEN, kit);
     commands.entity(window)
 }
 

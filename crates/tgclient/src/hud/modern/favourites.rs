@@ -68,7 +68,6 @@ pub fn spawn(mut commands: Commands, looks: Option<Res<Looks>>) {
 fn button(bar: &mut ChildSpawnerCommands, looks: &Looks, slot: usize) {
     let ([_, _], [columns, _]) = looks.corner(0);
     let mut button = bar.spawn((
-        FavouriteButton(slot),
         Hovered::default(),
         Node {
             flex_direction: FlexDirection::Column,

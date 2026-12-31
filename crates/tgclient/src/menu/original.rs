@@ -2,10 +2,8 @@
 //! fitted to the window at the layouts' 4:3 shape, over the menus'
 //! [`background`](crate::background).
 
-use bevy::image::CompressedImageFormatSupport;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use bevy::ui_widgets::Button;
 use tgdata::widgets::Rect;
 
@@ -13,12 +11,11 @@ use super::{Column, MARK, MenuPage, PageLink, Part};
 use crate::background::{self, Background};
 use crate::components::Described;
 use crate::drawn::{self, Drawn, Picture};
-use crate::hud::original::Pictures;
+use crate::hud::original::Drawing;
 use crate::hud::original::laid::{self, Drawer, Kit, Laid, Stage};
-use crate::hud::original::lettering::Letters;
 use crate::ui::ButtonId;
 use crate::video::Looping;
-use crate::{Data, Look, Screen};
+use crate::{Look, Screen};
 
 /// The layout files.
 const MAIN: &str = "UI/Menus/main.tgi";
@@ -86,49 +83,21 @@ fn button(part: Part, page: MenuPage) -> &'static str {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage(
     mut commands: Commands,
-    data: Res<Data>,
     look: Res<Look>,
     background: Res<Background>,
     link: Single<Entity, (With<PageLink>, Without<Drawn>)>,
     described: Described,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
+    mut drawing: Drawing,
 ) {
-    let game = &data.0;
     let on_screen = || DespawnOnExit(Screen::MainMenu);
     commands.spawn((Camera2d, Drawer, on_screen()));
-    let window = commands
-        .spawn((
-            on_screen(),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
-    let strings = game.strings();
-    let mut kit = Kit {
-        pictures: &mut Pictures::new(game, None, &mut images, formats.0).without_logos(),
-        letters: &mut Letters::default(),
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let background = background.0.as_ref();
-    backing(&mut commands, stage, background, look.version, &mut kit);
+    let window = (on_screen(), laid::window(Color::BLACK));
+    let window = commands.spawn(window).id();
+    let stage = laid::stage(&mut commands, window);
+    drawing.draw(|kit| {
+        let background = background.0.as_ref();
+        backing(&mut commands, stage, background, look.version, kit);
+    });
     commands.entity(*link).insert(Drawn);
     for control in described.controls(*link) {
         let mut button = commands.spawn((
@@ -159,9 +128,7 @@ pub(crate) fn behind(
     let Some(panel) = widgets.iter().find(|w| w.name == name) else {
         return;
     };
-    if let Some(view) = &panel.view {
-        laid::elements(commands, stage, view, Rect::SCREEN, kit);
-    }
+    laid::view(commands, stage, panel, Rect::SCREEN, kit);
     let within = panel.bounds(Rect::SCREEN);
     for part in [Part::NewGame, Part::Multiplayer, Part::Options, Part::Exit] {
         if let Some(widget) = panel.child(button(part, MenuPage::Top)) {
@@ -187,23 +154,13 @@ fn backing(
     kit: &mut Kit,
 ) {
     if let Some(background) = background {
-        commands.spawn((
-            Laid::over(Rect::SCREEN, Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(background.clone()).with_mode(NodeImageMode::Stretch),
-            Pickable::IGNORE,
-            ChildOf(stage),
-        ));
+        commands.spawn(laid::pictured(stage, Rect::SCREEN, background.clone()));
     }
     if let Some(globe) = kit.game().screen_widget(background::FILE, GLOBE) {
         let videos = Looping::new(globe.videos.clone(), 0, kit.pictures.images());
         commands.spawn((
-            Laid::over(globe.bounds(Rect::SCREEN), Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(videos.image.clone()).with_mode(NodeImageMode::Stretch),
+            laid::pictured(stage, globe.bounds(Rect::SCREEN), videos.image.clone()),
             videos,
-            Pickable::IGNORE,
-            ChildOf(stage),
         ));
     }
     if let Some(logo) = kit.game().screen_widget(background::FILE, LOGO) {
@@ -246,13 +203,7 @@ fn backing(
             right: BADGE.right - across,
             bottom: BADGE.bottom - down,
         };
-        commands.spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(mark).with_mode(NodeImageMode::Stretch),
-            Pickable::IGNORE,
-            ChildOf(stage),
-        ));
+        commands.spawn(laid::pictured(stage, at, mark));
     }
 }
 
@@ -266,55 +217,37 @@ pub(super) fn spawn(
     controls: Single<Entity, (With<Column>, Without<Drawn>)>,
     described: Described,
     parts: Query<&Part>,
-    data: Res<Data>,
-    mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<Face>>,
-    formats: Res<CompressedImageFormatSupport>,
+    mut drawing: Drawing,
 ) {
     let page = *page.get();
     commands.entity(*controls).insert(Drawn);
     let (file, name) = laid_out(page);
-    let game = &data.0;
-    let widgets = game.menu_widgets(file);
-    let Some(panel) = widgets.iter().find(|w| w.name == name) else {
-        return;
-    };
-    let strings = game.strings();
-    let mut kit = Kit {
-        pictures: &mut Pictures::new(game, None, &mut images, formats.0).without_logos(),
-        letters: &mut Letters::default(),
-        faces: &mut faces,
-        strings: &strings,
-    };
-    let column = commands
-        .spawn((
-            DespawnOnExit(page),
-            Laid::over(Rect::SCREEN, Vec2::ZERO),
-            Node::default(),
-            Pickable::IGNORE,
-            ChildOf(*stage),
-        ))
-        .id();
-    if let Some(view) = &panel.view {
-        laid::elements(&mut commands, column, view, Rect::SCREEN, &mut kit);
-    }
-    let within = panel.bounds(Rect::SCREEN);
-    for control in described.controls(*controls) {
-        let Ok(&part) = parts.get(control.entity) else {
-            continue;
+    drawing.draw(|kit| {
+        let widgets = kit.game().menu_widgets(file);
+        let Some(panel) = widgets.iter().find(|w| w.name == name) else {
+            return;
         };
-        let Some(widget) = panel.child(button(part, page)) else {
-            continue;
-        };
-        let placed = (widget, within);
-        let mut drawn = laid::button(
-            &mut commands,
-            column,
-            placed,
-            "",
-            control.disabled,
-            &mut kit,
-        );
-        drawn::draws(&mut drawn, control.entity);
-    }
+        let column = commands
+            .spawn((
+                DespawnOnExit(page),
+                Laid::over(Rect::SCREEN, Vec2::ZERO),
+                Node::default(),
+                Pickable::IGNORE,
+                ChildOf(*stage),
+            ))
+            .id();
+        laid::view(&mut commands, column, panel, Rect::SCREEN, kit);
+        let within = panel.bounds(Rect::SCREEN);
+        for control in described.controls(*controls) {
+            let Ok(&part) = parts.get(control.entity) else {
+                continue;
+            };
+            let Some(widget) = panel.child(button(part, page)) else {
+                continue;
+            };
+            let (placed, disabled) = ((widget, within), control.disabled);
+            let mut drawn = laid::button(&mut commands, column, placed, "", disabled, kit);
+            drawn::draws(&mut drawn, control.entity);
+        }
+    });
 }

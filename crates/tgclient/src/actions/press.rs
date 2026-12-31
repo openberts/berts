@@ -764,8 +764,6 @@ impl Presser<'_, '_> {
         crate::confirm::confirm(&mut self.commands, &self.words, Screen::Match, sure, ok);
     }
 
-    /// Tells the player the selected building at `building` won't recruit
-    /// the `i`th item of its menu, where the game says why.
     /// Has the `i`th entry of the menu of the lone unit at `u`, such as a
     /// battleship's, aimed for delivery, once the menu has judged the
     /// press as it does a building's
@@ -795,6 +793,8 @@ impl Presser<'_, '_> {
         }
     }
 
+    /// Tells the player `recruiter` won't recruit the `i`th item of its
+    /// menu, where the game says why.
     fn refuse_recruit(&mut self, recruiter: tgsim::Target, i: usize, refused: tgsim::Refused) {
         let log = self.log.as_deref();
         let Some(text) = recruit_refused(&self.sim.0, &self.looks, log, recruiter, i, refused)

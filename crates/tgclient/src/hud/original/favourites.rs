@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use tgdata::widgets::{Rect, ViewElement, Widget};
 
-use super::{Drawer, Step, holding, moved, object, on_screen, placed_in, reach};
+use super::{Drawer, Step, holding, object, on_screen, placed_in, reach};
 use crate::actions::Shown;
 use crate::company_editor;
 use crate::favourites::{self, Bar, FavouriteButton, Looks, Picture};
@@ -44,12 +44,7 @@ impl Built {
         let button = widget.find("FavoriteButton")?;
         let size = button.bounds(Rect::SCREEN);
         let size = Vec2::new(size.width(), size.height());
-        let own = Rect {
-            left: 0.0,
-            top: 0.0,
-            right: size.x,
-            bottom: size.y,
-        };
+        let own = Rect::sized(size.x, size.y);
         let panel = button.child("DecalPanel")?;
         let face = panel.bounds(own);
         let frame = (panel.view.iter())
@@ -87,7 +82,7 @@ impl Built {
         let buttons = (0..looks.slots()).map(|slot| {
             let left = at.left + (slot % columns) as f32 * cell.x + gap.x;
             let top = at.top + (slot / columns) as f32 * cell.y + gap.y;
-            moved(own, left, top)
+            own.moved(left, top)
         });
         let highlight = (widget.view.iter().flat_map(|v| &v.children))
             .filter(|e| e.when.iter().any(|w| w == "TARGETED"))
@@ -122,12 +117,8 @@ impl Built {
                 ));
             }
             for (slot, &at) in self.buttons.iter().enumerate() {
-                let own = moved(at, -at.left, -at.top);
-                let mut button = bar.spawn((
-                    FavouriteButton(slot),
-                    placed_in(at, self.at),
-                    Hovered::default(),
-                ));
+                let own = at.own();
+                let mut button = bar.spawn((placed_in(at, self.at), Hovered::default()));
                 favourites::draws(&mut button, slot);
                 button.with_children(|button| {
                     let held = Held {

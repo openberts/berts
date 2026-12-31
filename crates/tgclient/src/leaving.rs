@@ -13,6 +13,8 @@ use tgsim::{Objective, Outcome, Standing};
 use crate::campaigns::{Campaigns, Playing, Progress};
 use crate::components::{Control, ControlOf, Described};
 use crate::drawn::{self, Drawn};
+use crate::hud::Hud;
+use crate::hud::original::Drawing;
 use crate::orders::Orders;
 use crate::score::Kind;
 use crate::ui::{Font, Ink, Surface, label, panel};
@@ -26,7 +28,15 @@ impl Plugin for LeavingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnExit(Screen::Match), put_away)
             .add_systems(Update, note_people.run_if(resource_added::<Sim>))
-            .add_systems(OnEnter(Screen::Debriefing), (describe, spawn).chain());
+            .add_systems(
+                OnEnter(Screen::Debriefing),
+                (
+                    describe,
+                    draw_original.run_if(resource_equals(Hud::Original)),
+                    draw_modern.run_if(resource_equals(Hud::Modern)),
+                )
+                    .chain(),
+            );
         // A match can also be left, or fail to load, before it's begun.
         for entered in [
             Screen::MainMenu,
@@ -384,17 +394,29 @@ fn play(campaign: usize, mission: usize, replay: bool) -> impl Fn(On<Activate>, 
     }
 }
 
+/// Draws the debriefing as the original interface does.
+fn draw_original(
+    mut commands: Commands,
+    controls: Single<Entity, With<DebriefingControls>>,
+    debrief: Res<Debrief>,
+    mut drawing: Drawing,
+) {
+    if let Some(debriefed) = &debrief.campaign {
+        commands.entity(*controls).insert(Drawn);
+        drawing.draw(|kit| original::spawn(&mut commands, &debrief, debriefed, kit));
+    }
+}
+
+/// Draws the debriefing in this project's own interface.
 #[allow(clippy::too_many_arguments)]
-fn spawn(
+fn draw_modern(
     mut commands: Commands,
     controls: Single<Entity, With<DebriefingControls>>,
     described: Described,
     debrief: Res<Debrief>,
     data: Res<crate::Data>,
     outcome: Res<crate::outcome::Words>,
-    hud: Res<crate::hud::Hud>,
     mut images: ResMut<Assets<Image>>,
-    mut faces: ResMut<Assets<bevy::text::Font>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let game = &data.0;
@@ -403,19 +425,6 @@ fn spawn(
     };
     let controls = *controls;
     commands.entity(controls).insert(Drawn);
-    if *hud == crate::hud::Hud::Original {
-        let (images, faces) = (&mut *images, &mut *faces);
-        original::spawn(
-            &mut commands,
-            &debrief,
-            debriefed,
-            game,
-            images,
-            faces,
-            formats.0,
-        );
-        return;
-    }
     let strings = game.strings();
     let said = crate::ui::said(&strings);
     let [completed, failed] = debrief.icons.clone().map(|path| {

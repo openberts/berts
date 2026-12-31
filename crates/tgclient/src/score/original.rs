@@ -1,18 +1,14 @@
 //! The score screen as the original interface draws it, from its layout,
 //! fitted to the window as a [debriefing](crate::leaving) is.
 
-use bevy::image::CompressedImageFormats;
 use bevy::prelude::*;
-use bevy::text::Font as Face;
 use tgdata::Strings;
 use tgdata::widgets::{Rect, ViewElement, Widget};
 
 use super::{Page, Part, Shown, graph};
 use crate::Screen;
 use crate::drawn;
-use crate::hud::original::Pictures;
-use crate::hud::original::laid::{self, Kit, Laid, Stage};
-use crate::hud::original::lettering::Letters;
+use crate::hud::original::laid::{self, Kit, Laid};
 use crate::ui::Gem;
 
 pub(super) const FILE: &str = "UI/Menus/scoring.tgi";
@@ -94,55 +90,26 @@ pub(super) fn most_marks(widgets: &[Widget]) -> [usize; 2] {
 pub(super) fn spawn(
     commands: &mut Commands,
     page: &Page,
-    (game, widgets): (&tgdata::GameData, &[Widget]),
+    widgets: &[Widget],
     gem: &Gem,
-    images: &mut Assets<Image>,
-    faces: &mut Assets<Face>,
-    formats: CompressedImageFormats,
+    kit: &mut Kit,
 ) {
     let named = |name: &str| widgets.iter().find(|w| w.name == name);
-    let strings = game.strings();
+    let images = kit.pictures.images();
     let gem_size = (gem.0.as_ref()).and_then(|g| images.get(g).map(|i| i.size_f32()));
-    let mut pictures = Pictures::new(game, None, images, formats);
-    let mut letters = Letters::default();
-    let mut kit = Kit {
-        pictures: &mut pictures,
-        letters: &mut letters,
-        faces,
-        strings: &strings,
-    };
-    let kit = &mut kit;
     let on_screen = (Shown, DespawnOnExit(Screen::Score));
     commands.spawn((Camera2d, laid::Drawer, on_screen));
-    let window = commands
-        .spawn((
-            Shown,
-            DespawnOnExit(Screen::Score),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
+    let window = (
+        Shown,
+        DespawnOnExit(Screen::Score),
+        laid::window(Color::BLACK),
+    );
+    let window = commands.spawn(window).id();
+    let stage = laid::stage(commands, window);
 
     if let Some(chart) = named(CHART) {
         let at = chart.bounds(Rect::SCREEN);
-        if let Some(view) = &chart.view {
-            laid::elements(commands, stage, view, Rect::SCREEN, kit);
-        }
+        laid::view(commands, stage, chart, Rect::SCREEN, kit);
         tabs(commands, stage, (chart, at), page, kit);
         if let Some(sheet) = named(SHEET) {
             let gem = gem.0.clone().zip(gem_size);
@@ -150,9 +117,7 @@ pub(super) fn spawn(
         }
     }
     if let Some(widget) = named(GRAPH) {
-        if let Some(view) = &widget.view {
-            laid::elements(commands, stage, view, Rect::SCREEN, kit);
-        }
+        laid::view(commands, stage, widget, Rect::SCREEN, kit);
         graphed(commands, stage, widget, page, kit);
     }
     let replay = page.replay.map(|_| (REPLAY, Part::Replay));
@@ -221,12 +186,7 @@ fn table(
         let Some(widget) = kind.and_then(|(name, _)| panel.find(name)) else {
             continue;
         };
-        let at = widget.bounds(Rect {
-            left: 0.0,
-            top: 0.0,
-            right: items.width(),
-            bottom: items.height(),
-        });
+        let at = widget.bounds(items.own());
         let laid = Laid {
             width: Some(at.width()),
             height: Some(at.height()),

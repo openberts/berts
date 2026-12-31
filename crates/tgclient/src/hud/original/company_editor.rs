@@ -11,11 +11,10 @@ use bevy::ui_widgets::Button;
 use tgdata::widgets::{Rect, Widget};
 
 use super::laid::{self, Kit, Laid, Pushed};
-use super::{Drawing, moved, tips, windows};
+use super::{Drawing, tips, windows};
 use crate::Loaded;
 use crate::company_editor::{
-    self, Candidate, Candidates, Editor, Filling, Listed, Model, Open, Panel, Part, Placed,
-    RecruitButton, Shell, UnitIcon, WIDGET,
+    self, Candidates, Editor, Filling, Listed, Model, Open, Panel, Part, Shell, UnitIcon, WIDGET,
 };
 use crate::intent::LeftOnly;
 
@@ -64,7 +63,7 @@ fn put_up(commands: &mut Commands, widget: &Widget, open: &Open, kit: &mut Kit) 
             continue;
         };
         let placed = slot.bounds(at);
-        let placed = moved(placed, 0.0, down);
+        let placed = placed.moved(0.0, down);
         down += placed.height() + number("definition_panel_vertical_offset");
         position(commands, stage, (slot, placed), panel, kit);
     }
@@ -80,16 +79,8 @@ fn put_up(commands: &mut Commands, widget: &Widget, open: &Open, kit: &mut Kit) 
             continue;
         };
         let mut button = laid::button(commands, stage, (button, at), "", false, kit);
-        if does == Part::Recruit {
-            button.insert(RecruitButton);
-        }
         company_editor::draws(&mut button, does);
     }
-}
-
-/// The rectangle as big as `at` that what's in it is placed in.
-fn own(at: Rect) -> Rect {
-    moved(at, -at.left, -at.top)
 }
 
 /// Puts up `panel`, laid out by `widget` over `at`: its border, its name
@@ -101,7 +92,7 @@ fn position(
     panel: &Panel,
     kit: &mut Kit,
 ) {
-    let within = own(at);
+    let within = at.own();
     let place = Laid::over(at, Vec2::ZERO);
     let node = (place, Node::default(), Hovered::default(), ChildOf(stage));
     let holder = commands.spawn(node).id();
@@ -129,12 +120,12 @@ fn position(
         if let Some(client) = clear.child("Client")
             && let Some(view) = &client.view
         {
-            let at = client.bounds(own(clear.bounds(within)));
+            let at = client.bounds(clear.bounds(within).own());
             let place = (Laid::over(at, Vec2::ZERO), Pushed::on(clear, at));
             let node = (place, Node::default(), Pickable::IGNORE, ChildOf(button));
             let cross = commands.spawn(node).id();
             for child in &view.children {
-                laid::elements(commands, cross, child, own(at), kit);
+                laid::elements(commands, cross, child, at.own(), kit);
             }
         }
     }
@@ -164,38 +155,35 @@ pub(super) fn fill(
     let Some(open) = &editor.0 else {
         return;
     };
-    let panel = |slot: usize| open.panels.iter().find(|p| p.slot == slot);
-    for (entity, mut list) in &mut lists {
-        let Some(panel) = panel(list.slot) else {
-            continue;
-        };
-        let showing = (open.listed(panel), panel.pages());
-        if list.shown.as_ref() == Some(&showing) {
-            continue;
-        }
-        commands.entity(entity).despawn_children();
-        if let Some(widget) = part(&look.0, panel, "CandidateElementPanel") {
-            drawing.draw(|kit| {
-                candidates(&mut commands, entity, widget, panel, &showing, kit);
-            });
-        }
-        list.shown = Some(showing);
+    let lists: Vec<_> = (lists.iter_mut())
+        .filter_map(|(entity, list)| Some((entity, list.into_inner().changed(open)?)))
+        .collect();
+    let fillings: Vec<_> = (fillings.iter_mut())
+        .filter_map(|(entity, mut filling)| Some((entity, filling.changed(open)?)))
+        .collect();
+    for (entity, _) in &lists {
+        commands.entity(*entity).despawn_children();
     }
-    for (entity, mut filling) in &mut fillings {
-        let Some(panel) = panel(filling.slot) else {
-            continue;
-        };
-        let unit = open.placed(panel).cloned();
-        if filling.shown.as_ref() == Some(&unit) {
-            continue;
-        }
-        commands.entity(entity).despawn_children();
-        if let (Some(unit), Some(widget)) = (&unit, part(&look.0, panel, "DefinitionElementPanel"))
-        {
-            drawing.draw(|kit| placed(&mut commands, entity, widget, panel, unit, kit));
-        }
-        filling.shown = Some(unit);
+    for (entity, _) in &fillings {
+        commands.entity(*entity).despawn_children();
     }
+    if lists.is_empty() && fillings.is_empty() {
+        return;
+    }
+    // All at once, so that pictures they share are read once.
+    drawing.draw(|kit| {
+        for (entity, (panel, showing)) in lists {
+            if let Some(widget) = part(&look.0, panel, "CandidateElementPanel") {
+                candidates(&mut commands, entity, widget, panel, showing, kit);
+            }
+        }
+        for (entity, (panel, unit)) in fillings {
+            let widget = part(&look.0, panel, "DefinitionElementPanel");
+            if let (Some(unit), Some(widget)) = (unit, widget) {
+                placed(&mut commands, entity, widget, panel, unit, kit);
+            }
+        }
+    });
 }
 
 /// The part of `panel`'s widget called `name`.
@@ -221,30 +209,26 @@ fn candidates(
     (listed, pages): &(Vec<Listed>, [bool; 2]),
     kit: &mut Kit,
 ) {
-    let area = own(widget.bounds(Rect::SCREEN));
+    let area = widget.bounds(Rect::SCREEN).own();
     let arrows = ["ButtonScrollUp", "ButtonScrollDown"].map(|name| widget.child(name));
     let arrow = arrows[0].map_or(0.0, |a| a.bounds(area).width());
     let gap = widget.fields.number::<f32>("separation_buttons_scroll");
     let room = area.width() - arrow - gap.unwrap_or(0.0);
     let columns = panel.places.columns();
     if let Some(button) = widget.child("CandidateButton") {
-        let size = own(button.bounds(area));
+        let size = button.bounds(area).own();
         let across = apart(columns[0] + columns[1], size.width(), room);
         let down = apart(panel.places.lines, size.height(), area.height());
         for candidate in listed {
             let Listed { unit, offered, .. } = candidate;
             let (x, y) = (candidate.column as f32, candidate.row as f32);
-            let at = moved(size, x * across, y * down);
+            let at = size.moved(x * across, y * down);
             let mut drawn = commands.spawn((
                 Laid::over(at, Vec2::ZERO),
                 Node::default(),
                 Button,
                 Hovered::default(),
                 LeftOnly,
-                Candidate {
-                    unit: unit.clone(),
-                    offered: *offered,
-                },
                 ChildOf(parent),
             ));
             company_editor::draws(&mut drawn, Part::Candidate(panel.slot, unit.clone()));
@@ -259,12 +243,10 @@ fn candidates(
             let line = divider.bounds(area);
             // Halfway across the gap after the builders.
             let x = (columns[0] - 1) as f32 * across + (size.width() + across) / 2.0;
-            commands.spawn((
-                Laid::over(moved(line, x - line.left, 0.0), Vec2::ZERO),
-                Node::default(),
-                ImageNode::new(image.0).with_mode(NodeImageMode::Stretch),
-                Pickable::IGNORE,
-                ChildOf(parent),
+            commands.spawn(laid::pictured(
+                parent,
+                line.moved(x - line.left, 0.0),
+                image.0,
             ));
         }
     }
@@ -274,7 +256,7 @@ fn candidates(
         };
         // Flush with the right.
         let at = arrow.bounds(area);
-        let right = moved(area, area.width() - at.right, 0.0);
+        let right = area.moved(area.width() - at.right, 0.0);
         let mut button = laid::button(commands, parent, (arrow, right), "", false, kit);
         company_editor::draws(&mut button, Part::Scroll(panel.slot, n == 1));
     }
@@ -317,10 +299,10 @@ fn placed(
     unit: &tgdata::Id,
     kit: &mut Kit,
 ) {
-    let area = own(widget.bounds(Rect::SCREEN));
+    let area = widget.bounds(Rect::SCREEN).own();
     let button = |commands: &mut Commands, at: Rect| {
         let place = (Laid::over(at, Vec2::ZERO), Node::default());
-        let press = (Button, Hovered::default(), LeftOnly, Placed(panel.slot));
+        let press = (Button, Hovered::default(), LeftOnly);
         let mut button = commands.spawn((place, press, ChildOf(parent)));
         company_editor::draws(&mut button, Part::Placed(panel.slot));
         button.id()
@@ -331,7 +313,9 @@ fn placed(
         };
         let at = model.bounds(area);
         let id = button(commands, at);
-        let within = model.child("Model").map_or(own(at), |m| m.bounds(own(at)));
+        let within = model
+            .child("Model")
+            .map_or(at.own(), |m| m.bounds(at.own()));
         commands.spawn((
             Laid::over(within, Vec2::ZERO),
             Node::default(),
@@ -350,14 +334,14 @@ fn placed(
     let Some(decal) = widget.child("ButtonDecal") else {
         return;
     };
-    let size = own(decal.bounds(area));
+    let size = decal.bounds(area).own();
     let lines = widget.fields.number::<usize>("lines").unwrap_or(1).max(1);
     let columns = panel.number.div_ceil(lines);
     let across = apart(columns, size.width(), area.width());
     let down = apart(lines, size.height(), area.height());
     for n in 0..panel.number {
         let (x, y) = ((n % columns) as f32, (n / columns) as f32);
-        let id = button(commands, moved(size, x * across, y * down));
+        let id = button(commands, size.moved(x * across, y * down));
         picture(commands, id, (decal, size), unit, false, kit);
     }
 }

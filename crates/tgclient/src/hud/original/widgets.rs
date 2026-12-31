@@ -41,35 +41,12 @@ pub(crate) fn switch<'a>(
     said: Option<&str>,
     kit: &mut Kit,
 ) -> EntityCommands<'a> {
-    let button = commands
-        .spawn((
-            Laid::over(at, Vec2::ZERO),
-            Node::default(),
-            Button,
-            Hovered::default(),
-            crate::ui::Blocks,
-            RelativeCursorPosition::default(),
-            ChildOf(parent),
-        ))
-        .id();
-    if let Some(click) = laid::pressed(widget, Click::TOGGLE) {
-        commands.entity(button).insert(click);
-    }
-    let own = own(at);
+    let button = laid::pressable(commands, parent, (widget, at), Click::TOGGLE);
+    let own = at.own();
     for child in widget.view.iter().flat_map(|v| &v.children) {
         laid::looks(commands, button, child, own, said, kit);
     }
     commands.entity(button)
-}
-
-/// `at`, from its own corner.
-fn own(at: Rect) -> Rect {
-    Rect {
-        left: 0.0,
-        top: 0.0,
-        right: at.width(),
-        bottom: at.height(),
-    }
 }
 
 /// How a slider's grip moves along it, in the layouts' pixels.
@@ -131,10 +108,10 @@ pub(crate) fn slider(
     commands: &mut Commands,
     parent: Entity,
     (widget, at): (&Widget, Rect),
-    (control, level): (Entity, &Level),
+    (control, level, ends): (Entity, &Level, &[String; 2]),
     kit: &mut Kit,
 ) {
-    let own = own(at);
+    let own = at.own();
     let (from, to) = Slides::stretch(widget, own.right);
     let slider = commands
         .spawn((
@@ -167,8 +144,8 @@ pub(crate) fn slider(
     };
     let mut says = Vec::new();
     if shows("show_minmax") {
-        says.push(("MinBoundLabel", &level.ends[0], false));
-        says.push(("MaxBoundLabel", &level.ends[1], false));
+        says.push(("MinBoundLabel", &ends[0], false));
+        says.push(("MaxBoundLabel", &ends[1], false));
     }
     if shows("show_current_val") {
         says.push(("CurrentValueLabel", &level.words, true));
@@ -215,7 +192,7 @@ pub(crate) fn slider(
         commands.entity(grip).insert(click);
     }
     if let Some(look) = widget.child("Grip") {
-        let inside = self::own(grip_at);
+        let inside = grip_at.own();
         let disabled = look.children.iter().flat_map(|c| &c.parts);
         for part in look.view.iter().flat_map(|v| &v.children).chain(disabled) {
             laid::looks(commands, grip, part, inside, None, kit);
@@ -332,11 +309,7 @@ pub(crate) fn slide(
             .at
             .map(|at| Vec2::new(slides.grip_at(level.share), at.y));
         laid.set_if_neq(Laid { at, ..*laid });
-        match (disabled, greyed) {
-            (true, false) => _ = commands.entity(slides.grip).insert(InteractionDisabled),
-            (false, true) => _ = commands.entity(slides.grip).remove::<InteractionDisabled>(),
-            _ => {}
-        }
+        crate::components::disable(&mut commands.entity(slides.grip), greyed, disabled);
     }
 }
 
@@ -393,20 +366,14 @@ pub(crate) fn dropdown(
             continue;
         };
         commands.spawn((
-            Laid::over(part.bounds.place(at), Vec2::ZERO),
-            Node::default(),
-            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
+            laid::pictured(parent, part.bounds.place(at), image),
             WhileOpen { opener, open },
             crate::ui::visible(closed),
-            Pickable::IGNORE,
-            ChildOf(parent),
         ));
     }
     let mut words = None;
     if let Some(shown) = widget.child(SELECTED) {
-        if let Some(view) = &shown.view {
-            laid::elements(commands, parent, view, at, kit);
-        }
+        laid::view(commands, parent, shown, at, kit);
         commands.spawn((
             Laid::over(at, Vec2::ZERO),
             Node::default(),
@@ -450,6 +417,40 @@ fn list_at(dropdown: Rect, list: &Widget, rows: usize) -> (Rect, f32) {
     (at, row)
 }
 
+/// On what opens a dropdown's list, where the list goes: under the
+/// dropdown, which is a copy of the layout's.
+#[derive(Component)]
+pub(crate) struct Opens {
+    pub stage: Entity,
+    pub dropdown: Widget,
+    pub at: Rect,
+}
+
+/// The list that's open, as drawn.
+#[derive(Component)]
+pub(crate) struct List;
+
+/// Draws the [`list`] under what `opens` it, saying so there, while it's
+/// `up`.
+pub(crate) fn open_list(
+    commands: &mut Commands,
+    (opens, opened): (&Opens, &mut Mut<Opened>),
+    up: bool,
+    choices: &[(Entity, &str)],
+    marker: impl Bundle + Clone,
+    drawing: &mut super::Drawing,
+) {
+    opened.set_if_neq(Opened(up));
+    if !up {
+        return;
+    }
+    let under = (&opens.dropdown, opens.at);
+    let list = drawing.draw(|kit| list(commands, opens.stage, under, choices, marker, kit));
+    if let Some(list) = list.flatten() {
+        commands.entity(list).insert(List);
+    }
+}
+
 /// The list the dropdown over `at` opens, over the rest of the interface,
 /// offering `choices`, each a control and what it's called. What's pressed
 /// of it is given `marker`. None offers more than its list shows at once,
@@ -483,9 +484,7 @@ pub(crate) fn list(
         crate::ui::Blocks,
         ChildOf(frame),
     ));
-    if let Some(view) = &list.view {
-        laid::elements(commands, frame, view, at, kit);
-    }
+    laid::view(commands, frame, list, at, kit);
     let look = list.child(LIST_ROW);
     let margin = list.fields.number("vertical_item_offset").unwrap_or(0.0);
     for (i, &(control, name)) in choices.iter().enumerate() {
@@ -684,9 +683,7 @@ pub(crate) fn edit_box<'a>(
     kit: &mut Kit,
 ) -> EntityCommands<'a> {
     let at = widget.bounds(within);
-    if let Some(view) = &widget.view {
-        laid::elements(commands, parent, view, within, kit);
-    }
+    laid::view(commands, parent, widget, within, kit);
     let label = widget.child(TYPED);
     let words = label.and_then(Widget::label_part);
     let label_at = label.map_or(at, |l| l.bounds(at));

@@ -339,6 +339,10 @@ pub fn tell(
     if said.0 != tip {
         said.0 = tip;
     }
+    let designs = (telling.designs.as_ref()).is_some_and(|d| d.is_changed());
+    if !(telling.editor.is_changed() || sim.is_changed() || looks.is_changed() || designs) {
+        return;
+    }
     let drafted = draft_tip(&telling, &sim.0, &looks);
     if telling.drafted.0 != drafted {
         telling.drafted.0 = drafted;
@@ -353,6 +357,8 @@ pub(super) struct Grounds<'a> {
     pub(super) building: Option<usize>,
     /// What the selection's recruit menus are of.
     pub(super) recruiter: Option<tgsim::Target>,
+    /// What the selection can build.
+    pub(super) builds: &'a [tgdata::Id],
     pub(super) from: &'a From<'a>,
 }
 
@@ -363,6 +369,7 @@ impl Grounds<'_> {
             page,
             building,
             recruiter,
+            builds,
             ..
         } = *self;
         let (sim, looks) = (self.from.sim, self.from.looks);
@@ -373,7 +380,6 @@ impl Grounds<'_> {
         let topics = looks.topics(sim, building);
         let list = building.map_or(&[][..], |b| sim.research_list(b));
         let list = &list[..list.len().min(topics.len())];
-        let builds = builds(sim, self.selected, building);
         // Why it can't be pressed, when that's down to the player.
         let mut why = None;
         let mut table = Vec::new();
@@ -387,7 +393,7 @@ impl Grounds<'_> {
             self.selected,
             building,
             recruiter,
-            &builds,
+            builds,
         );
         let name = match entry {
             Entry::Ally(n) => self.from.ally_names.get(n).map_or("", String::as_str),
@@ -453,7 +459,7 @@ impl Grounds<'_> {
         };
         let lists = Lists {
             menu,
-            builds: &builds,
+            builds,
             upgrades: upgrades(sim, building),
             team: &looks.team,
             researches: list,

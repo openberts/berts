@@ -303,11 +303,7 @@ fn keep(
                 .is_some_and(|(sim, player)| sim.0.check(player, &special_ops::probe(n)).is_ok()),
             _ => true,
         };
-        match (usable, disabled) {
-            (true, true) => _ = commands.entity(entity).remove::<InteractionDisabled>(),
-            (false, false) => _ = commands.entity(entity).insert(InteractionDisabled),
-            _ => {}
-        }
+        crate::components::disable(&mut commands.entity(entity), disabled, !usable);
         let there = match which {
             HudControl::Idle(kind) => idle.get(kind),
             HudControl::Close(panel) => displays.is_open(panel),

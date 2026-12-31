@@ -66,9 +66,7 @@ pub(super) fn spawn(
         for child in &widget.children {
             let child_at = child.bounds(at);
             if let Some(&(_, primary)) = LISTS.iter().find(|(name, _)| child.name == *name) {
-                if let Some(view) = &child.view {
-                    laid::elements(&mut commands, window, view, at, kit);
-                }
+                laid::view(&mut commands, window, child, at, kit);
                 let column = laid::scrolling(&mut commands, window, child, child_at, kit.pictures);
                 let first = offset - (laid::items(child, child_at).top - child_at.top);
                 commands.entity(column).insert(List {
@@ -91,12 +89,7 @@ pub(super) fn spawn(
 /// How the window's `line` draws each objective.
 fn line_look(window: &Widget, line: &Widget, kit: &mut Kit) -> Lines {
     let at = line.bounds(window.bounds(Rect::SCREEN));
-    let row = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: at.width(),
-        bottom: at.height(),
-    };
+    let row = at.own();
     let icon = line.child(LINE_ICON).map_or(row, |i| i.bounds(row));
     let text = line.child(LINE_TEXT).and_then(|text| {
         let part = text.label_part()?;

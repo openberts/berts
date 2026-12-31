@@ -90,12 +90,7 @@ pub(super) fn build(floater: &Widget, within: &[Step], drawer: &mut Drawer) -> B
 /// Where each group's button goes in the list's bounds `at`: a tenth of its
 /// width each from its left edge, each as big as `button` says.
 fn places(at: Rect, button: Option<&Widget>) -> Vec<Rect> {
-    let origin = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: at.width(),
-        bottom: at.height(),
-    };
+    let origin = at.own();
     let size = button.map_or(origin, |b| b.bounds(origin));
     let step = at.width() / GROUPS as f32;
     (0..GROUPS)

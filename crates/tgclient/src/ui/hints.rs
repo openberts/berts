@@ -319,6 +319,14 @@ pub(crate) fn tooltip_words(world: &mut World) -> Option<Vec<String>> {
     (!lines.is_empty()).then_some(lines)
 }
 
+/// Puts `node` at `edges`, its left, right, top and bottom, leaving it
+/// unchanged where it's there already, so that it isn't laid out again.
+fn put(node: &mut Mut<Node>, edges: [Val; 4]) {
+    if [node.left, node.right, node.top, node.bottom] != edges {
+        [node.left, node.right, node.top, node.bottom] = edges;
+    }
+}
+
 /// Shows the hint under the pointer: in its pane's box, or beside the
 /// pointer, on the side with more room.
 #[allow(clippy::too_many_arguments)]
@@ -378,18 +386,21 @@ pub(super) fn hint(
         if let (true, Some((part, place))) = (by_pointer, under) {
             let corner = place.translation - part.size / 2.0;
             let scale = part.inverse_scale_factor;
-            (node.left, node.right) = (px(corner.x * scale), Val::Auto);
-            let bottom = corner.y + part.size.y;
-            (node.top, node.bottom) = (px(bottom * scale), Val::Auto);
+            let down = (corner.y + part.size.y) * scale;
+            put(
+                &mut node,
+                [px(corner.x * scale), Val::Auto, px(down), Val::Auto],
+            );
         } else if let (true, Some((cursor, window))) = (by_pointer, at) {
             const GAP: f32 = 16.0;
             // Each way, on the side of the pointer with more of the window.
             let beside = |at: f32, across: f32| match at > across / 2.0 {
-                true => (Val::Auto, px((across - at + GAP) / scale.0)),
-                false => (px((at + GAP) / scale.0), Val::Auto),
+                true => [Val::Auto, px((across - at + GAP) / scale.0)],
+                false => [px((at + GAP) / scale.0), Val::Auto],
             };
-            (node.left, node.right) = beside(cursor.x, window.x);
-            (node.top, node.bottom) = beside(cursor.y, window.y);
+            let [left, right] = beside(cursor.x, window.x);
+            let [top, bottom] = beside(cursor.y, window.y);
+            put(&mut node, [left, right, top, bottom]);
         }
         let parts = match name {
             Some(name) => [
