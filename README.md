@@ -1,6 +1,5 @@
 <p>
-<img src="docs/banner-aa.jpg" width="49%" alt="AA's emblem">
-<img src="docs/banner-k2.jpg" width="49%" alt="K2's emblem">
+<img src="docs/banner.svg" width="100%" alt="BE|RTS">
 </p>
 
 [![CI](https://github.com/openberts/berts/actions/workflows/ci.yml/badge.svg)](https://github.com/openberts/berts/actions/workflows/ci.yml)

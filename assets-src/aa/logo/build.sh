@@ -1,9 +1,9 @@
 #!/bin/sh
-# Rebuilds AA's logo, app icons and the README banner.
+# Rebuilds AA's logo and app icons.
 #
 #   assets-src/aa/logo/build.sh
 #
-# Needs ImageMagick 7 (`magick`) and python3.
+# Needs ImageMagick 7 (`magick`).
 
 src=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$src/../../.." && pwd)
@@ -15,5 +15,4 @@ logo=$root/mods/aa/modernui/Modern/logo.png
 icons=$root/packaging/aa/icons
 . "$root/assets-src/logo.sh"
 
-python3 "$root/assets-src/banner.py" "$logo" "$root/docs/banner-aa.jpg" "$work" 2304 "rgb(48,50,36)"
-echo "wrote $logo, $icons and docs/banner-aa.jpg"
+echo "wrote $logo and $icons"
