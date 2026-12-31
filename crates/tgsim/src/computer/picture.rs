@@ -479,11 +479,6 @@ impl<'w> Picture<'w> {
         health_share(self.world, r)
     }
 
-    /// An organization's share of its morale left, for one that has any.
-    pub fn morale(&self, r: usize) -> f32 {
-        morale_share(self.world, r)
-    }
-
     /// The side's net money a minute.
     pub fn money_rate(&self) -> f32 {
         let money = crate::economy::money(&self.world.rules.economy);
@@ -540,6 +535,20 @@ pub(super) fn health_share(world: &World, r: usize) -> f32 {
         (h + world.units[u].health, m + world.max_health(u))
     });
     if most > 0.0 { have / most } else { 1.0 }
+}
+
+/// The average of the shares of their full health the members of the
+/// organization at `r` have left, one missing counting as having none.
+pub(super) fn average_health(world: &World, r: usize) -> f32 {
+    let places = world.organizations[r].units.len();
+    let have: f32 = (world.survivors(r))
+        .map(|u| world.health_share(Target::Unit(u)).unwrap_or(1.0))
+        .sum();
+    if places > 0 {
+        have / places as f32
+    } else {
+        1.0
+    }
 }
 
 /// The organization at `r`'s share of its morale left, for one that has

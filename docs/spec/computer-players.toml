@@ -15,7 +15,7 @@ text = '''Every major side that no person plays gets one computer player, and no
 [[topic.rule]]
 id = "takeover-mid-match"
 tags = ["code"]
-text = '''A computer player that takes over a side mid-match, when its player leaves or is dropped, is an ordinary one: a profile as at launch, a fresh plan, all the side's things to command. It doesn't carry on what the earlier player was doing; what belongs to the side (its things, queues, flares) stays. Which sides get one, its name and profile: Taking over a side in [multiplayer](multiplayer.toml).'''
+text = '''A computer player that takes over a side mid-match, when its player leaves or is dropped, is an ordinary one: a profile as at launch, a fresh plan, all the side's things to command. It doesn't carry on what the earlier player was doing; what belongs to the side (its things, queues, flares) stays. The units already there never recover ([who-recovers](#who-recovers)). Which sides get one, its name and profile: Taking over a side in [multiplayer](multiplayer.toml).'''
 
 [[topic.rule]]
 id = "own-machine-only"
@@ -399,7 +399,7 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | defend a thing (`DEFEND_ACTOR`) | each defend flare on a mobile thing | sends units to it |
 | air attack (`AIR_ATTACK`) | every thing not its own (when SVars `UseAirAttacks`) | has an airfield send its attack at it |
 | bombard (`BOMBARD`) | every thing not its own | has a bombarder in range shell it |
-| recover (`RECOVER`) | each of its units | takes a damaged or shaken unit back to supply |
+| recover (`RECOVER`) | each of its land units, with exceptions ([who-recovers](#who-recovers)) | takes a damaged or shaken unit back to supply |
 | repair (`REPAIR`) | every building | sends a builder to repair one of its own or an ally's |
 | explore (`EXPLORE`) | as many as the mood says | scouts a region |
 | build (`BUILD`) | each structure each of its settlements can offer (Kohan II) | builds it there ([Settlement structures](#settlement-structures)) |
@@ -2332,7 +2332,17 @@ text = '''Every reacting think it decides retreats, sends recovered units back, 
 [[topic.rule]]
 id = "retreat"
 tags = ["code"]
-text = '''Retreat: a regiment that is fighting, not marked as retreating ([retreat-mark](#retreat-mark)), below `unit_retreat_max_health` (0.3) average health and able to recover (morale below `critical_morale`, or supply to go to) looks at the fight around it: itself and those fighting it, out to `unit_retreat_depth` (1) steps of who fights whom, own side against theirs by combat value. If the enemy has any and the ratio is below `unit_retreat_cv_ratio` (0.9), it retreats with chance `unit_retreat_probability` (1), which means it goes over to its recover goal. There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.'''
+text = '''
+Each of its land units, a regiment or a lone unit, on any goal or on none, goes over to its recover goal when all of these hold:
+- something is attacking it, or it remembers a bombarder ([supply](supply.toml#bombarder-memory)). Attacking something that doesn't attack it isn't enough;
+- it has a recover goal ([who-recovers](#who-recovers)), isn't on it and isn't marked as retreating ([retreat-mark](#retreat-mark)), and may be ordered ([thing-control-off](#thing-control-off));
+- its average health, a regiment's missing members counting as 0, is below `unit_retreat_max_health` (0.3);
+- it's able to recover: its morale is below `critical_morale`, or there's supply to go to;
+- it's losing: its own combat value ÷ that of everything attacking it or remembered as bombarding it is no more than `unit_retreat_cv_ratio` (0.9), and theirs is above 0. At `unit_retreat_depth` 1 friends fighting beside it don't count;
+- a chance of `unit_retreat_probability` (1) comes up.
+
+It leaves any goal it serves and gets its recover orders at that think ([recover-orders](#recover-orders)), which move a regiment but not a lone unit ([recover-lone-unit](#recover-lone-unit)). There's no retreat of a whole region and no halting a retreat: those template fields aren't in AA.
+'''
 
 [[topic.rule]]
 id = "return-to-fight"
@@ -2354,7 +2364,7 @@ text = '''Going back to the fight ([return-to-fight](#return-to-fight)), a unit 
 id = "retreat-mark"
 tags = ["code"]
 text = '''
-A unit is marked as retreating when it goes over to its recover goal (from a losing fight, under bombardment, or as a newly made unit already hurt), and when another goal it serves sends it to recover before giving it any orders ([recover-before-defence](#recover-before-defence)). While marked:
+A unit is marked as retreating when it goes over to its recover goal (from a losing fight, under bombardment, or on [arriving hurt](#arrives-hurt)), and when another goal it serves sends it to recover before giving it any orders ([recover-before-defence](#recover-before-defence)). While marked:
 - it isn't sent to recover by a losing fight or by bombardment ([retreat](#retreat), [bombarded-cant-move](#bombarded-cant-move));
 - reacting doesn't pick it to attack targets or move it to its goal's region ([reaction-targets](#reaction-targets)), but looks after its recovery ([return-to-fight](#return-to-fight));
 - its recover goal keeps a priority until it's fully healed ([recover-priority](#recover-priority)), so the goal it serves goes on sending it to recover;
@@ -2482,10 +2492,10 @@ id = "bombarded-cant-move"
 tags = ["code", "data"]
 text = '''
 A bombarded thing that can't move goes over to its recover goal, as a losing regiment does ([retreat](#retreat)), when at that think:
-- it, or one of its members, is packing, unpacking or unpacked: in AA, a Division HQ regiment whose HQ stands unpacked or is packing or unpacking, or a truck unpacking on its spot. What shells it, how far off, and whether it could reach or hit it play no part;
-- it isn't moving or engaged, and has no order from it still waiting to go out ([order-spacing](#order-spacing)), as one given earlier in the same reacting think would be;
+- it, or one of its members, is packing, unpacking or unpacked. As it needs a recover goal too ([who-recovers](#who-recovers)), in AA that's only a Division HQ regiment unpacking for the first time since it came to the side, or a lone truck unpacking. What shells it, how far off, and whether it could reach or hit it play no part;
+- it isn't moving or engaged, and has no order from the computer player still waiting to go out ([order-spacing](#order-spacing)). Orders from the last planning think, from earlier reacting thinks and from earlier in this one all count the same, recover orders held for planning ([recover-orders-held](#recover-orders-held)) included. Once any order to it goes out it no longer counts as waiting, even with others still to come. An order that's dropped ([orders-per-think-cap](#orders-per-think-cap)), or whose target is gone when its turn comes, goes on counting until another order to it goes out;
 - it has a recover goal ([who-recovers](#who-recovers)), may be ordered ([thing-control-off](#thing-control-off)), isn't marked as retreating ([retreat-mark](#retreat-mark)) and isn't on that goal.
-Health, morale and chance don't come into it. It's taken off whatever goal it serves, whatever that's worth, and given its recover orders at once ([recover-orders](#recover-orders)); packing or unpacking it has no commands, so they're dropped ([commands](commands.toml#packing-unpacking-no-commands)), and unpacked it can't move. So all that's seen is its old goal losing it. A Division HQ that packs up then goes where its recover orders send it when they're next given. The shelling stopping doesn't end it: it leaves the goal as any recovering unit does ([return-to-fight](#return-to-fight)), and if it's on another goal while still bombarded and unable to move, the next reacting think sends it back.
+Health, morale and chance don't come into it. It's taken off whatever goal it serves, whatever that's worth, and given its recover orders at once ([recover-orders](#recover-orders)); packing or unpacking it has no commands, so they're dropped ([commands](commands.toml#packing-unpacking-no-commands)). So all that's seen is its old goal losing it. The shelling stopping doesn't end it: it leaves the goal as any recovering unit does ([return-to-fight](#return-to-fight)), and if it's on another goal while still bombarded and unable to move, the next reacting think sends it back.
 '''
 
 [[topic.rule]]
@@ -2536,12 +2546,32 @@ under = "Fighting"
 [[topic.rule]]
 id = "who-recovers"
 tags = ["code", "data"]
-text = '''Only a unit that can move and isn't `water_based` has a recover goal: regiments of land units, and lone land units such as supply trucks. Every ship (battleships, carriers and water transports, all `water_based` through `AAUnitSea`) has none, so it is never sent to recover, whether by the goal's priority, by the retreat from a losing fight ([retreat](#retreat)), when bombarded ([bombarded-cant-move](#bombarded-cant-move)) or from a fighting goal it would rather leave. A hurt ship carries on with whatever goal it has.'''
+text = '''
+A unit gets a recover goal when it comes to the computer player's side, if at that moment it can move and isn't `water_based`: a regiment of land units, or a lone land unit such as a supply truck. One without is never sent to recover, whether by the goal's priority, by a losing fight ([retreat](#retreat)), when bombarded ([bombarded-cant-move](#bombarded-cant-move)) or with its whole goal ([recover-whole-goal](#recover-whole-goal)), and carries on with whatever goal it has, however hurt. Without one are:
+- every ship (battleships, carriers and water transports, all `water_based` through `AAUnitSea`);
+- a Division HQ regiment that came to the side unpacked, or has finished unpacking since it came. Packing up again doesn't give it one;
+- every unit a side already had when a computer player took it over from a person mid-match ([takeover-mid-match](#takeover-mid-match)). Those that come to it later get theirs.
+A unit without one gets one if it comes to a side anew, by changing sides or when a saved game is loaded, and passes the test then.
+'''
+quirk = '''Units losing the goal by unpacking, or lacking it after a takeover, looks like an oversight: nothing else about them changes, and the goal was evidently meant for every land unit.'''
 
 [[topic.rule]]
 id = "recover-priority"
 tags = ["code", "data"]
-text = '''Each unit that has a recover goal ([who-recovers](#who-recovers)) gives it a priority: the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); while the unit is marked as retreating ([retreat-mark](#retreat-mark)) both count at any health and morale, so there's a priority until both are full. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not marked as retreating it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
+text = '''Only a regiment with `supply_used` gives its recover goal ([who-recovers](#who-recovers)) a priority. For a lone unit, or a Division HQ regiment (`supply_used = false`), it's always 0, so those go over to recovering only from a losing fight or bombardment, or are sent with their whole goal ([recover-whole-goal](#recover-whole-goal)). The priority is the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health (the average, missing members counting as 0) is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); while the unit is marked as retreating ([retreat-mark](#retreat-mark)) both count at any health and morale, so there's a priority until both are full. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not marked as retreating it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
+
+[[topic.rule]]
+id = "arrives-hurt"
+tags = ["code"]
+text = '''
+A unit given a recover goal on coming to the side ([who-recovers](#who-recovers)) is looked at once, at that moment, and goes straight onto the goal, marked as retreating ([retreat-mark](#retreat-mark)), if the goal's priority ([recover-priority](#recover-priority)) is above 0: a regiment below `max_hp` or `max_morale`. Whether it's able to recover, in supply, in a fight or under computer control plays no part, nor does chance.
+- A regiment newly made, however that is (recruited, delivered, made by a trigger), is looked at before any of its members are there. So it always counts as hurt, whatever its units' health.
+- One that changes sides, is there at the start of a match or comes with a loaded game is judged by its health and morale as they are.
+- A regiment that gains members, packs up, unpacks or gets off a transport isn't looked at again.
+
+It gets no recover orders for this, then or at any reacting think. The next planning think lets it go like any unit on its recover goal ([recover-worth](#recover-worth)), its mark ending, so arriving hurt never by itself sends a unit to recover. Until then neither a losing fight nor bombardment does either. After that it's treated as any other: while it serves no goal only those two send it to recover, and a goal that takes it may ([recover-before-defence](#recover-before-defence)), as with a recruited regiment still short of most of its members.
+'''
+quirk = '''A unit that arrives hurt was evidently meant to go and recover at once, and a new regiment to be judged by its members.'''
 
 [[topic.rule]]
 id = "recover-worth"

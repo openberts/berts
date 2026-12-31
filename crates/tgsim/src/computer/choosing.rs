@@ -1346,7 +1346,7 @@ impl<'a> Board<'a> {
                 .map_or(0.0, |goal| goal.priority);
         }
         let marked = matches!(self.had(r), Some(Told::Recover(_)));
-        let priority = fighting::recover_priority(self.planner, self.picture, r, marked);
+        let priority = fighting::recover_priority(self.planner, self.picture.world, r, marked);
         if priority <= 0.0 {
             return 0.0;
         }
@@ -1416,7 +1416,7 @@ impl<'a> Board<'a> {
                 whole: false,
             };
         }
-        let able = |r: usize| fighting::recovers(world, r);
+        let able = |r: usize| fighting::recovers(self.planner, world, r);
         let left: f32 = (on.iter())
             .filter(|&&(_, r)| able(r) && !units.contains(&r))
             .map(|&(_, r)| combat_value(world, Piece::Organization(r)))
