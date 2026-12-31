@@ -733,7 +733,7 @@ fn show_details(
                     ..default()
                 },
                 children![
-                    lobby::side_mark(&gem, player),
+                    lobby::side_mark(&gem, player.rgb),
                     text(player.name.clone(), Font::Body)
                 ],
             ));

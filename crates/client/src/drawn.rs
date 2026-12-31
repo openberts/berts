@@ -182,18 +182,26 @@ pub(crate) fn follow(
 fn warn_undrawn(
     components: Query<Entity, Added<Drawn>>,
     described: Described,
+    shown: Query<&Visibility>,
     drawn: Query<&Draws>,
 ) {
     for component in &components {
-        for id in undrawn(component, &described, &drawn) {
+        for id in undrawn(component, &described, &shown, &drawn) {
             warn!("the interface draws nothing for {id}");
         }
     }
 }
 
-fn undrawn(component: Entity, described: &Described, drawn: &Query<&Draws>) -> Vec<String> {
+fn undrawn(
+    component: Entity,
+    described: &Described,
+    shown: &Query<&Visibility>,
+    drawn: &Query<&Draws>,
+) -> Vec<String> {
+    let there = |control| shown.get(control) != Ok(&Visibility::Hidden);
     (described.controls(component).into_iter())
-        .filter(|part| !part.disabled && !drawn.iter().any(|of| of.0 == part.entity))
+        .filter(|part| !part.disabled && there(part.entity))
+        .filter(|part| !drawn.iter().any(|of| of.0 == part.entity))
         .map(|part| part.control.id.clone())
         .collect()
 }
@@ -241,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn a_control_nothings_drawn_for_is_noticed_unless_its_disabled() {
+    fn a_control_nothings_drawn_for_is_noticed_unless_it_cant_be_used() {
         use crate::components::ControlOf;
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
@@ -251,12 +259,14 @@ mod tests {
         world.spawn(Draws(drawn));
         world.spawn(control("missed"));
         world.spawn((control("greyed"), InteractionDisabled));
+        world.spawn((control("hidden"), Visibility::Hidden));
         fn missed(
             up: Single<Entity, With<Drawn>>,
             described: Described,
+            shown: Query<&Visibility>,
             drawn: Query<&Draws>,
         ) -> Vec<String> {
-            undrawn(*up, &described, &drawn)
+            undrawn(*up, &described, &shown, &drawn)
         }
         let missed = world.run_system_once(missed).unwrap();
         assert_eq!(missed, ["missed"]);

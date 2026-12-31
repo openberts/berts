@@ -317,7 +317,7 @@ pub struct Dropdown {
 
 /// What a [`Dropdown`] shows for a choice: words, after a picture if it has
 /// one, and a [`Hint`] if it has one.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shown {
     pub icon: Option<Handle<Image>>,
     pub words: String,

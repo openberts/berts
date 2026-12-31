@@ -4,21 +4,22 @@
 //! told, and launching when the host's countdown runs out.
 
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use std::path::Path;
 use std::sync::Arc;
 
 use host::{Choice, Holding, NotJoined, Refusal, Told};
 
+use crate::components::{Control, ControlOf};
+use crate::drawn;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::lan::{Hosting, Notice, Staged};
 use crate::loading::{HostedAt, Pending};
-use crate::lobby::Lobby;
+use crate::lobby::{Button, Lobby, LobbyScreen};
 use crate::messages::filled;
 use crate::saves::game_menu::UserFolder;
-use crate::ui::{
-    self, Chosen, Font, Ink, SpawnButton, Surface, called, label, panel, text, toggle,
-};
+use crate::ui::{self, Chosen, Font, Ink, Surface, called, label, panel, text, toggle};
 use crate::{Data, Screen, confirm};
 
 /// The most lines the log keeps.
@@ -34,13 +35,21 @@ impl Plugin for StagingPlugin {
         app.init_resource::<Log>()
             .init_resource::<Reported>()
             .init_resource::<Chatting>()
+            .init_resource::<Standing>()
+            .init_resource::<Others>()
             .add_systems(OnEnter(Screen::Lobby), open_log)
             .add_systems(
                 Update,
-                // Each checks for itself, since what runs between them, the
-                // driver's clicks among it, can leave the game.
-                (launch_hosted, follow, show_controls, show_log, show_people)
-                    .chain()
+                (
+                    (launch_hosted, follow, stand, offer_people)
+                        .chain()
+                        .before(crate::lobby::Draw),
+                    (show_controls, show_log, show_people)
+                        .chain()
+                        .after(crate::lobby::Draw),
+                )
+                    // Each checks for itself, since what runs between them, the
+                    // driver's clicks among it, can leave the game.
                     .distributive_run_if(in_state(Screen::Lobby))
                     .distributive_run_if(resource_exists::<Staged>),
             )
@@ -176,7 +185,7 @@ words_default!(Words);
 #[derive(Resource, Default)]
 struct Log(Vec<String>);
 
-/// Where the lobby's multiplayer controls go, and its log.
+/// Where our own interface draws the lobby's multiplayer controls.
 #[derive(Component)]
 pub(crate) struct Controls;
 /// Where the log's latest lines are listed, in the lobby and in the
@@ -217,10 +226,19 @@ impl Talk {
     }
 }
 
-/// A button in the list of people, picking the person at this client to
+/// A control in the list of people, picking the person at this client to
 /// whisper to or not.
 #[derive(Component)]
 struct Pick(u32);
+
+/// The control that says what's typed.
+#[derive(Component, Debug, PartialEq)]
+struct SendButton;
+
+/// The controls for the people listed to whisper to, with the names they're
+/// listed by.
+#[derive(Resource, Default)]
+struct Others(Vec<(Entity, String)>);
 
 /// The host of a match launched here, waiting for the game's own end to
 /// hear that it has been.
@@ -253,8 +271,38 @@ fn open_log(
     *chatting = Chatting::default();
 }
 
-/// Lays out the log and the box to chat in, in `panel`.
-pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
+/// Describes on `screen` what a game between machines has besides what's
+/// chosen for its sides.
+pub(crate) fn describe(commands: &mut Commands, screen: Entity) {
+    let control = |id: &str, words: &str| (Control::new(id, words), ControlOf(screen));
+    (commands.spawn((control("lobby.settings.bar", ""), Button::Bar)))
+        .observe(crate::lan::open_settings);
+    (commands.spawn((control("lobby.settings", "Game Settings"), Button::Settings)))
+        .observe(crate::lan::open_settings);
+    (commands.spawn((control("lobby.abort", "Abort"), Button::Abort))).observe(
+        |_: On<Activate>, mut staged: ResMut<Staged>| staged.choose(Choice::Launch(false)),
+    );
+    (commands.spawn((control("lobby.launch", "Launch"), Button::Launch)))
+        .observe(|_: On<Activate>, mut staged: ResMut<Staged>| staged.choose(Choice::Launch(true)));
+    (commands.spawn((control("lobby.ready", "Ready"), Button::Ready))).observe(
+        |_: On<Activate>, mut staged: ResMut<Staged>, standing: Res<Standing>| {
+            staged.choose(Choice::Ready(!standing.ready));
+        },
+    );
+    (commands.spawn((control("lobby.exit", "Exit"), Button::Exit))).observe(ask_exit);
+    for to in Talk::ALL {
+        let id = format!("lobby.chat.{}", to.name().to_lowercase());
+        (commands.spawn((control(&id, to.name()), to))).observe(
+            move |_: On<Activate>, mut chatting: ResMut<Chatting>| {
+                chatting.to = to;
+            },
+        );
+    }
+    (commands.spawn((control("lobby.send", "Send"), SendButton))).observe(send_pressed);
+}
+
+/// Draws the log and the box to chat in, in `parent`.
+pub(crate) fn draw_log(commands: &mut Commands, parent: Entity) {
     let log = commands
         .spawn((
             ChildOf(parent),
@@ -295,16 +343,8 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
         ))
         .id();
     for to in Talk::ALL {
-        commands
-            .spawn((
-                ChildOf(talk),
-                toggle(to.name(), Font::Body),
-                called(format!("lobby.chat.{}", to.name().to_lowercase())),
-                to,
-            ))
-            .observe(move |_: On<Activate>, mut chatting: ResMut<Chatting>| {
-                chatting.to = to;
-            });
+        let mut button = commands.spawn((ChildOf(talk), toggle(to.name(), Font::Body)));
+        drawn::draws_the(&mut button, to);
     }
     commands.spawn((
         ChildOf(people),
@@ -344,7 +384,8 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
             called("lobby.chat"),
         ))
         .observe(send_entered);
-    commands.spawn_button(row, "Send", Font::Body, "lobby.send", send_pressed);
+    let mut send = commands.spawn((ChildOf(row), ui::button("Send", Font::Body)));
+    drawn::draws_the(&mut send, SendButton);
 }
 
 /// What saying something needs besides the box it's typed in.
@@ -446,49 +487,73 @@ fn hears(lobby: &Lobby, said: &host::protocol::Said, me: u32, side: Option<u32>)
     }
 }
 
-/// The list the people are in, which each visit to the lobby makes anew,
-/// the people listed, by name and client, and who what's typed goes to.
-type PeopleShown = (Entity, Vec<(String, u32)>, Chatting);
+/// The screen the people were last offered on, and who they were, by name
+/// and client.
+type PeopleOffered = (Entity, Vec<(String, u32)>);
 
-/// Lists the people in the game but the one here, by name, each to pick
-/// to whisper to, and marks who what's typed goes to.
-fn show_people(
+/// Keeps a control for each person in the game but the one here, by name, to
+/// pick to whisper to, and marks who what's typed goes to.
+#[allow(clippy::too_many_arguments)]
+fn offer_people(
     mut commands: Commands,
     staged: Res<Staged>,
     chatting: Res<Chatting>,
-    list: Single<Entity, With<People>>,
-    mut talks: Query<(&Talk, &mut Chosen)>,
-    mut shown: Local<Option<PeopleShown>>,
+    screen: Single<Entity, With<LobbyScreen>>,
+    mut talks: Query<(Entity, &Talk, Option<&mut Chosen>)>,
+    mut picks: Query<(Entity, &Pick, &mut Chosen), Without<Talk>>,
+    mut others: ResMut<Others>,
+    mut offered: Local<Option<PeopleOffered>>,
 ) {
+    for (control, to, chosen) in &mut talks {
+        let now = Chosen(*to == chatting.to);
+        match chosen {
+            Some(mut chosen) => _ = chosen.set_if_neq(now),
+            None => _ = commands.entity(control).insert(now),
+        }
+    }
     let me = staged.entry.me();
     let mut people: Vec<(String, u32)> = (staged.entry.staging().guests.iter())
         .filter(|g| g.client != me)
         .map(|g| (g.name.clone(), g.client))
         .collect();
     people.sort();
-    for (to, mut chosen) in &mut talks {
-        chosen.set_if_neq(Chosen(*to == chatting.to));
-    }
-    let list = *list;
-    let now = Some((list, people, chatting.clone()));
-    if *shown == now {
+    // Each visit to the lobby describes it anew.
+    let now = Some((*screen, people));
+    if *offered == now {
+        for (_, Pick(client), mut chosen) in &mut picks {
+            chosen.set_if_neq(Chosen(chatting.picked.contains(client)));
+        }
         return;
     }
-    *shown = now;
-    commands.entity(list).despawn_children();
-    let Some((_, people, _)) = shown.as_ref() else {
-        return;
-    };
-    for (name, client) in people {
-        commands
-            .spawn((
-                ChildOf(list),
-                toggle(name.clone(), Font::Body),
-                called(format!("lobby.chat.person.{}", ui::slug(name))),
-                Pick(*client),
-            ))
-            .insert(Chosen(chatting.picked.contains(client)))
-            .observe(pick);
+    *offered = now;
+    for (control, ..) in &picks {
+        commands.entity(control).despawn();
+    }
+    others.0.clear();
+    for (name, client) in offered.iter().flat_map(|(_, people)| people) {
+        let id = format!("lobby.chat.person.{}", ui::slug(name));
+        let mut control = commands.spawn((
+            Control::new(id, name),
+            ControlOf(*screen),
+            Pick(*client),
+            Chosen(chatting.picked.contains(client)),
+        ));
+        control.observe(pick);
+        others.0.push((control.id(), name.clone()));
+    }
+}
+
+/// Lists the people there are to whisper to.
+fn show_people(mut commands: Commands, others: Res<Others>, lists: Query<(Entity, Ref<People>)>) {
+    for (list, added) in &lists {
+        if !others.is_changed() && !added.is_added() {
+            continue;
+        }
+        commands.entity(list).despawn_children();
+        for (control, name) in &others.0 {
+            let mut button = commands.spawn((ChildOf(list), toggle(name.clone(), Font::Body)));
+            drawn::draws(&mut button, *control);
+        }
     }
 }
 
@@ -903,144 +968,142 @@ fn launch_hosted(
     commands.insert_resource(Launched(Box::new(host)));
 }
 
-/// What the controls were drawn for, to draw them again only once it
-/// changes.
-#[derive(PartialEq)]
-struct ControlsShown {
+/// How the game being staged stands, for what's drawn of it.
+#[derive(Resource, Default, Clone, PartialEq)]
+struct Standing {
     name: String,
     people: usize,
     most: usize,
     locked: bool,
-    countdown: Option<u32>,
+    counting: bool,
     ready: bool,
     host: bool,
     watching: bool,
 }
 
-/// Fills the lobby's right-hand controls: the game's name and how full it
-/// is, Launch or Abort for its host and Ready for the rest, and Exit.
-fn show_controls(
+/// Keeps the lobby's controls as the game being staged stands: Launch or
+/// Abort for its host and Ready for the rest.
+fn stand(
     mut commands: Commands,
-    // Gone once the game has launched.
-    staged: Option<Res<Staged>>,
-    words: Res<Words>,
-    controls: Single<Entity, With<Controls>>,
-    mut shown: Local<Option<ControlsShown>>,
+    staged: Res<Staged>,
+    mut standing: ResMut<Standing>,
+    mut buttons: Query<(Entity, &Button, &mut Control, Has<InteractionDisabled>)>,
+    added: Query<(), Added<Button>>,
 ) {
-    let Some(staged) = staged else {
-        return;
-    };
     let staging = staged.entry.staging();
     let me = staging.guest(staged.entry.me());
-    let host = me.is_some_and(|g| g.host);
-    let ready = me.is_some_and(|g| g.ready);
-    let watching = me.is_none_or(|g| g.side.is_none());
-    let now = ControlsShown {
+    let now = Standing {
         name: staging.name.clone(),
         people: staging.guests.len(),
         most: staging.most,
         locked: staging.locked,
-        countdown: staging.countdown,
-        ready,
-        host,
-        watching,
+        counting: staging.countdown.is_some(),
+        ready: me.is_some_and(|g| g.ready),
+        host: me.is_some_and(|g| g.host),
+        watching: me.is_none_or(|g| g.side.is_none()),
     };
-    if shown.as_ref() == Some(&now) && !staged.is_added() {
+    if !standing.set_if_neq(now) && added.is_empty() {
         return;
     }
-    *shown = Some(now);
-    let controls = *controls;
-    commands.entity(controls).despawn_children();
-    let lock = match staging.locked {
+    for (entity, button, mut control, disabled) in &mut buttons {
+        let (there, usable) = match button {
+            Button::Settings => (true, standing.host),
+            Button::Launch => (standing.host && !standing.counting, true),
+            Button::Abort => (standing.host && standing.counting, true),
+            Button::Ready => (!standing.host, !standing.watching),
+            _ => (true, true),
+        };
+        if *button == Button::Bar && control.words != standing.name {
+            control.words.clone_from(&standing.name);
+        }
+        let mut button_now = commands.entity(entity);
+        button_now.insert(ui::visible(there));
+        if *button == Button::Ready {
+            button_now.insert(Chosen(standing.ready));
+        }
+        crate::components::disable(&mut button_now, disabled, !usable);
+    }
+}
+
+/// Fills our own lobby's right-hand controls: the game's name and how full
+/// it is, then its buttons.
+fn show_controls(
+    mut commands: Commands,
+    standing: Res<Standing>,
+    words: Res<Words>,
+    places: Query<(Entity, Ref<Controls>)>,
+    buttons: Query<(
+        Entity,
+        &Button,
+        &Control,
+        &Visibility,
+        Has<InteractionDisabled>,
+    )>,
+) {
+    for (place, added) in &places {
+        if !standing.is_changed() && !added.is_added() {
+            continue;
+        }
+        commands.entity(place).despawn_children();
+        for which in [
+            Button::Bar,
+            Button::Settings,
+            Button::Launch,
+            Button::Abort,
+            Button::Ready,
+            Button::Exit,
+        ] {
+            let mut found = buttons.iter().filter(|(_, b, ..)| **b == which);
+            let Some((entity, _, control, there, disabled)) = found.next() else {
+                continue;
+            };
+            if *there == Visibility::Hidden {
+                continue;
+            }
+            match which {
+                Button::Bar => show_bar(&mut commands, place, entity, &standing, &words),
+                Button::Ready if !disabled => {
+                    let ready = (ChildOf(place), toggle(&control.words, Font::Large));
+                    let mut ready = commands.spawn(ready);
+                    ready.insert(Chosen(standing.ready));
+                    drawn::draws(&mut ready, entity);
+                }
+                _ => {
+                    let part = (entity, control.words.as_str(), disabled);
+                    crate::lobby::button(&mut commands, place, part, Font::Large);
+                }
+            }
+        }
+    }
+}
+
+/// Draws the game's name and how full it is, `control` opening its settings
+/// as they're pressed.
+fn show_bar(
+    commands: &mut Commands,
+    place: Entity,
+    control: Entity,
+    standing: &Standing,
+    words: &Words,
+) {
+    let lock = match standing.locked {
         true => " (password)",
         false => "",
     };
-    // Clicking the game's name and how full it is opens its settings, though
-    // nothing shows it can be.
-    let bar = commands
-        .spawn((
-            ChildOf(controls),
-            bevy::ui_widgets::Button,
-            called("lobby.settings.bar"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .observe(crate::lan::open_settings)
-        .id();
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        ..default()
+    };
+    let mut bar = commands.spawn((ChildOf(place), bevy::ui_widgets::Button, node));
+    drawn::draws(&mut bar, control);
+    let bar = bar.id();
     commands.spawn((
         ChildOf(bar),
-        text(format!("{}{lock}", staging.name), Font::Large),
+        text(format!("{}{lock}", standing.name), Font::Large),
     ));
-    let players = filled(
-        &words.players,
-        &[&staging.guests.len().to_string(), &staging.most.to_string()],
-    );
+    let full = [standing.people.to_string(), standing.most.to_string()];
+    let players = filled(&words.players, &[&full[0], &full[1]]);
     commands.spawn((ChildOf(bar), label(players, Font::Body, Ink::Muted)));
-    match host {
-        true => {
-            _ = commands.spawn_button(
-                controls,
-                "Game Settings",
-                Font::Large,
-                "lobby.settings",
-                crate::lan::open_settings,
-            )
-        }
-        false => {
-            _ = commands.spawn((
-                ChildOf(controls),
-                ui::disabled("Game Settings", Font::Large),
-            ))
-        }
-    }
-    match host {
-        true if staging.countdown.is_some() => {
-            commands.spawn_button(
-                controls,
-                "Abort",
-                Font::Large,
-                "lobby.abort",
-                |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Launch(false));
-                },
-            );
-        }
-        true => {
-            commands.spawn_button(
-                controls,
-                "Launch",
-                Font::Large,
-                "lobby.launch",
-                |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Launch(true));
-                },
-            );
-        }
-        false if watching => {
-            commands.spawn((ChildOf(controls), ui::disabled("Ready", Font::Large)));
-            return_exit(&mut commands, controls);
-            return;
-        }
-        false => {
-            commands
-                .spawn((
-                    ChildOf(controls),
-                    ui::toggle("Ready", Font::Large),
-                    called("lobby.ready"),
-                ))
-                .insert(ui::Chosen(ready))
-                .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                    staged.choose(Choice::Ready(!ready));
-                });
-        }
-    }
-    return_exit(&mut commands, controls);
-}
-
-fn return_exit(commands: &mut Commands, controls: Entity) {
-    commands.spawn_button(controls, "Exit", Font::Large, "lobby.exit", ask_exit);
 }
 
 fn ask_exit(
@@ -1087,13 +1150,11 @@ fn show_log(mut commands: Commands, log: Res<Log>, lists: Query<(Entity, Ref<Log
 }
 
 /// Marks a person's slot in `row`: the host's mark on whoever runs the
-/// host, a ready mark on the others with a side, how fast their link is,
-/// and Kick for the host on anyone else's.
+/// host, a ready mark on the others with a side, and how fast their link is.
 pub(crate) fn marks(
     commands: &mut Commands,
     row: Entity,
     guest: &host::Guest,
-    hosting: bool,
     look: &crate::connection::Look,
     words: &Words,
 ) {
@@ -1131,18 +1192,6 @@ pub(crate) fn marks(
             ui::Hint(format!("Ping: {ping}")),
         ));
     }
-    if hosting && !guest.host {
-        let client = guest.client;
-        commands.spawn_button(
-            row,
-            "Kick",
-            Font::Body,
-            format!("lobby.kick.{}", ui::slug(&guest.name)),
-            move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                staged.choose(Choice::Kick(client));
-            },
-        );
-    }
 }
 
 #[cfg(test)]
@@ -1170,6 +1219,8 @@ mod tests {
             .init_resource::<Log>()
             .init_resource::<Reported>()
             .init_resource::<Chatting>()
+            .init_resource::<Standing>()
+            .init_resource::<Others>()
             .add_systems(OnEnter(Screen::Lobby), open_log);
         let mut history = crate::messages::testing::log();
         history.post("GENERIC_ERROR", "Ann: gg".to_string(), None, 0.0);
