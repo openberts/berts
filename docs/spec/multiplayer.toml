@@ -1145,8 +1145,9 @@ text = '''Two controls open it. One is the action panel's Game Settings button (
 
 [[topic.rule]]
 id = "game-settings-dialog"
-tags = ["data"]
-text = '''It isn't Create's dialog but `UI/Shared/multiplayer_options_dialog.tgi`: the title "Multiplayer Options", the same Game Name and Password boxes, Max Players dropdown and Observers toggle as Create (same labels), a "Port" line showing the port the game is actually on, so 7291 for a second game on one machine (see [the host's port](#host-port); it can't be changed here), and "Ok" and "Cancel". The password is shown as typed, not masked, as in Create.'''
+tags = ["code", "game", "data"]
+checked = ["aa", "k2"]
+text = '''It isn't Create's dialog but one of its own ([its spec](game-settings-dialog.toml)), with the same Game Name and Password boxes, Max Players dropdown and Observers toggle, and the port the game is actually on, so 7291 for a second game on one machine (see [the host's port](#host-port)), which can't be changed here. The password is shown as typed, not masked, as in Create.'''
 
 [[topic.rule]]
 id = "game-settings-start"
@@ -1161,7 +1162,7 @@ text = '''Cancel closes it with nothing changed. Ok closes it and sends all four
 [[topic.rule]]
 id = "game-settings-kept"
 tags = ["code"]
-text = '''Ok also keeps the password, most players and observers setting with the player's preferences, the same ones Create starts from, so the next Create offers them. The name isn't kept: Create goes on offering the name last entered in Create (see [the Create dialog's defaults](#create-game-defaults)).'''
+text = '''Ok also keeps the password, most players and observers setting with the player's preferences, the same ones Create starts from, so the next Create offers them, even when the changes themselves were [refused during the countdown](#game-settings-countdown). The name isn't kept: Create goes on offering the name last entered in Create (see [the Create dialog's defaults](#create-game-defaults)).'''
 
 [[topic.rule]]
 id = "game-settings-effects"
@@ -1176,7 +1177,7 @@ What each change does to the game:
 
 [[topic.rule]]
 id = "game-settings-countdown"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''During the launch countdown the dialog still opens, but every change is refused: Ok then posts "Cannot issue command while launch is counting down" four times on the host's machine, one for each order (see [changes during the countdown](#changes-during-countdown)), and the countdown goes on.'''
 
 [[topic]]
@@ -1424,11 +1425,12 @@ under = "The multiplayer lobby"
 
 [[topic.rule]]
 id = "launch"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''
 Launch is the host's. Pressing it:
 - For a random map with more players in slots than the map recommends, first a box "Number of players exceeds map recommendation.  Map may fail to generate.  Continue anyway?" (`ui_staging_recommended_num_players_message_box`, button "Continue").
 - While a countdown runs, it does nothing.
+- If there's only one person in the game, the match launches at once, with no countdown and whether or not they're ready.
 - If anyone isn't ready, there's no countdown: that press is the "ask everyone to become ready", and there's no other control for it. Every machine posts a line. The host: "Requesting that all players become ready." (`host_requested_players_ready`, `GENERIC_EVENT`), then for each person whose machine lacks the file, "%s does not have %s. File cannot be transferred." (person, file; for a film "%s does not have the source file for %s. File cannot be transferred.") as warnings, whether or not the file is on its way. Everyone else, by their own state: "Host has requested that all players become ready." if ready or holding the file (`GENERIC_EVENT`); "Host has requested that all players become ready. You must wait until the file transfer is complete." while their file is still coming; "Host has requested that all players become ready. You do not have the file and cannot select ready." if it can't be sent (both warnings). Observers are treated alike: one holding the file gets the plain line, one without it the line for their file's state, and the host's warning names them.
 - If everyone is ready, every machine posts "Beginning Launch Countdown" (`launch_countdown_begin`, `GENERIC_EVENT`) and the countdown starts.
 '''
