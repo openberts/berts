@@ -2,7 +2,7 @@
 //! its own side gave all its allies, and its own, which it places for
 //! itself as the match goes and nobody else knows of.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use super::picture::{Picture, fixed};
 use tgdata::CommandId;
@@ -386,32 +386,39 @@ impl Watch {
     }
 
     /// The enemy regiments that side `player` has beaten since it last
-    /// looked, each with where it fell. A lone unit is no regiment, and one
-    /// that unpacks or is disbanded isn't beaten.
+    /// looked, each with where it stood
+    /// ([computer-players#beaten-regiment-flare]). A lone unit is no
+    /// regiment, and one that unpacks or is disbanded isn't beaten.
+    ///
+    /// [computer-players#beaten-regiment-flare]: ../../../../docs/spec/computer-players.toml
     fn beaten(&mut self, world: &World, player: u32) -> Vec<(usize, [f32; 2])> {
         let mut out = Vec::new();
-        let enemy = |side| world.sides.relation(player, side) == tgmap::Relation::Enemy;
-        let by_it = |struck: Option<crate::Struck>| struck.is_some_and(|s| s.by == player);
-        let mut thinned = std::mem::take(&mut self.arriving);
+        // Those that have lost someone, each with when it last did, if since
+        // the last look.
+        let mut thinned: BTreeMap<usize, Option<f32>> = (std::mem::take(&mut self.arriving))
+            .into_iter()
+            .map(|r| (r, None))
+            .collect();
         for death in world.recent_deaths() {
             if death.number <= self.deaths {
                 continue;
             }
             match death.what {
-                Target::Unit(u) => thinned.push(world.units[u].organization),
+                Target::Unit(u) => {
+                    thinned.insert(world.units[u].organization, Some(death.at));
+                }
                 // An unpacked HQ is all there is of its regiment.
                 Target::Building(b) => {
                     let building = &world.buildings[b];
                     let hq = building.unpacked_from.filter(|&r| !world.lone(r));
-                    if let Some(r) = hq.filter(|_| enemy(death.owner) && by_it(building.struck)) {
+                    let won = || won(world, player, building.struck, death.owner, death.at);
+                    if let Some(r) = hq.filter(|_| won()) {
                         out.push((r, building.position));
                     }
                 }
             }
         }
-        thinned.sort_unstable();
-        thinned.dedup();
-        for r in thinned {
+        for (r, last) in thinned {
             let o = &world.organizations[r];
             if !world.destroyed(r) {
                 if o.arriving {
@@ -422,14 +429,40 @@ impl Watch {
             let disbanded =
                 |&u: &usize| matches!(world.units[u].left, Some(crate::Left::Disbanded(_)));
             let died = o.unpacked_into.is_none() && !o.units.iter().any(disbanded);
-            if died && !world.lone(r) && enemy(o.owner) && by_it(o.struck) {
-                let dead = |&u: &usize| world.units[u].died.is_some();
-                let dead: Vec<usize> = o.units.iter().copied().filter(dead).collect();
-                out.push((r, world.average(&dead)));
+            // One that died with its transport did so just now.
+            let at = last.unwrap_or(world.time);
+            if died && !world.lone(r) && won(world, player, o.struck, o.owner, at) {
+                out.push((r, world.regiment_position(r)));
             }
         }
         out
     }
+}
+
+/// Whether the death at `at` of a regiment of `owner`'s, whose last enemy
+/// hit was `struck`, is a win of a thing of side `player`'s
+/// ([computer-players#beaten-regiment-flare]).
+///
+/// [computer-players#beaten-regiment-flare]: ../../../../docs/spec/computer-players.toml
+fn won(world: &World, player: u32, struck: Option<crate::Struck>, owner: u32, at: f32) -> bool {
+    let Some(hit) = struck.filter(|s| s.by == player) else {
+        return false;
+    };
+    let there = match hit.from {
+        // The side's alone, as a strike's is.
+        None => false,
+        Some(Target::Unit(u)) if world.lone(world.units[u].organization) => world.unit_on_map(u),
+        Some(Target::Unit(u)) => {
+            let unit = &world.units[u];
+            unit.left.is_none() && unit.died.is_none_or(|died| died > at)
+        }
+        Some(Target::Building(b)) => match world.buildings[b].gone() {
+            true => (world.remains_gone_at(b)).is_some_and(|gone| world.time < gone),
+            false => true,
+        },
+    };
+    let enemy = world.sides.relation(player, owner) == tgmap::Relation::Enemy;
+    there && enemy && at - hit.at <= world.rules.kill_credit_seconds
 }
 
 /// The flares side `player` places on what's bombarding its things, one
@@ -581,20 +614,64 @@ mod tests {
     #[test]
     fn a_regiment_it_beats_leaves_an_additive_attack_flare_where_it_fell() {
         let mut w = world();
-        let fell = w.centre(1);
+        // Its own position, however far its members strayed from it.
+        let stood = w.regiment_position(1);
+        w.units[w.organizations[1].units[0]].position = [20.0, 40.0];
+        // Nor wherever it was headed.
+        w.organizations[1].position = [30.0, 50.0];
         let beaten = flared(&mut w, |w| {
-            w.organizations[1].struck = Some(struck(1, None, w.time));
+            w.organizations[1].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             w.destroy(1);
         });
         assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
-        assert_eq!(beaten[0].at, fell);
+        assert_eq!(beaten[0].at, stood);
+    }
+
+    // computer-players#beaten-regiment-flare
+    #[test]
+    fn beating_a_regiment_takes_a_recent_last_hit_by_a_thing_of_its_own() {
+        let gun = Some(Target::Unit(0));
+        // Whether it flares player 2's regiment dying `after` seconds from
+        // side `by`'s hit from `from`, once `change` has changed the match.
+        let wins = |by, from, after: f32, change: &dyn Fn(&mut World)| {
+            let mut w = world();
+            w.rules.kill_credit_seconds = 2.0;
+            let flares = flared(&mut w, |w| {
+                w.organizations[1].struck = Some(struck(by, from, w.time - after));
+                change(w);
+                w.destroy(1);
+            });
+            !flares.is_empty()
+        };
+        let same = |_: &mut World| {};
+        assert!(wins(1, gun, 1.0, &same));
+        assert!(!wins(1, gun, 3.0, &same));
+        assert!(!wins(3, gun, 1.0, &same));
+        // A strike's hit is no thing's.
+        assert!(!wins(1, None, 1.0, &same));
+        // A regiment's unit has to be alive still.
+        let dead = |w: &mut World| {
+            w.kill(0);
+            w.units[0].died = Some(w.time - 0.5);
+        };
+        assert!(!wins(1, gun, 1.0, &dead));
+        // A building counts while its remains lie.
+        let house = Some(Target::Building(0));
+        let razed = |lie: f32| {
+            move |w: &mut World| {
+                w.rules.remains.insert("house".into(), [lie, 0.0]);
+                w.fall(0, None);
+            }
+        };
+        assert!(wins(1, house, 1.0, &razed(5.0)));
+        assert!(!wins(1, house, 1.0, &razed(0.0)));
     }
 
     /// What player 1 flares for itself as `r`, last hit by it, goes from the
     /// match by `go`.
     fn flared_as_it_goes(w: &mut World, r: usize, go: impl FnOnce(&mut World)) -> Vec<Own> {
         flared(w, |w| {
-            w.organizations[r].struck = Some(struck(1, None, w.time));
+            w.organizations[r].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             go(w);
         })
     }
@@ -612,6 +689,7 @@ mod tests {
         let unpacked = flared_as_it_goes(&mut w, truck, |w| {
             w.apply(2, unpack(truck, [50.0, 60.0])).unwrap();
             run_until(w, 60.0, |w| w.organizations[truck].unpacked_into.is_some());
+            w.organizations[truck].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
         });
         assert!(unpacked.is_empty(), "{unpacked:?}");
         let disbanded = flared_as_it_goes(&mut w, 1, |w| w.disband(1));
@@ -632,8 +710,8 @@ mod tests {
             let mut watch = Watch::default();
             watch.look(&w, 1, &numbers);
             let first = w.organizations[1].units[0];
-            let fell = w.units[first].position;
-            w.organizations[1].struck = Some(struck(1, None, w.time));
+            let stood = w.regiment_position(1);
+            w.organizations[1].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             w.kill(first);
             assert!(watch.look(&w, 1, &numbers).is_empty());
             match disbands {
@@ -645,7 +723,7 @@ mod tests {
                 assert!(flares.is_empty(), "{flares:?}");
             } else {
                 assert_eq!(one(&flares), (Asks::Attack, None, 200.0, true));
-                assert_eq!(flares[0].at, fell);
+                assert_eq!(flares[0].at, stood);
             }
             assert!(watch.look(&w, 1, &numbers).is_empty());
         }
@@ -657,7 +735,7 @@ mod tests {
         let r = stored_hq(&mut w);
         assert!(!w.lone(r));
         let beaten = flared(&mut w, |w| {
-            w.buildings[0].struck = Some(struck(1, None, w.time));
+            w.buildings[0].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             w.fall(0, None);
         });
         assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
@@ -665,7 +743,7 @@ mod tests {
         // A building that's no regiment isn't.
         let mut w = with_buildings(skirmish(), &[building(9, 2, [60.0, 60.0])]);
         let plain = flared(&mut w, |w| {
-            w.buildings[0].struck = Some(struck(1, None, w.time));
+            w.buildings[0].struck = Some(struck(1, Some(Target::Unit(0)), w.time));
             w.fall(0, None);
         });
         assert!(plain.is_empty(), "{plain:?}");
