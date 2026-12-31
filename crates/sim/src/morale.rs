@@ -73,7 +73,7 @@ impl World {
         let organization = &self.organizations[r];
         organization.mind == Mind::Steady
             && organization.order == Order::Move
-            && organization.engaged.is_empty()
+            && !organization.interrupted()
             && !self.underway(r)
     }
 
@@ -116,7 +116,7 @@ impl World {
         let organization = &self.organizations[r];
         matches!(organization.mind, Mind::Steady | Mind::Exhausted)
             && organization.order == Order::Move
-            && organization.engaged.is_empty()
+            && !organization.interrupted()
             && organization.task.guard.is_none()
             && organization.task.explore.is_none()
             && !organization.task.bombarding

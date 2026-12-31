@@ -117,7 +117,7 @@ impl World {
             if self.destroyed(r) || self.organizations[r].arriving {
                 continue;
             }
-            if !self.organizations[r].engaged.is_empty() {
+            if self.organizations[r].interrupted() {
                 if let Some(e) = &mut self.organizations[r].task.explore {
                     e.fought = true;
                 }
@@ -209,7 +209,7 @@ impl World {
             .flat_map(|group| group.organizations.iter().copied())
             .filter(|&o| {
                 let o = (o != r).then(|| &self.organizations[o]);
-                o.is_some_and(|o| o.task.explore.is_some() && o.engaged.is_empty())
+                o.is_some_and(|o| o.task.explore.is_some() && !o.interrupted())
             })
             .collect();
         for o in followers {

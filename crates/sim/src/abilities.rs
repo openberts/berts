@@ -430,24 +430,47 @@ impl World {
     /// The tier of `enemy` as the organization at `r` sees it: an
     /// organization's is its highest member's.
     pub(crate) fn piece_tier(&self, r: usize, enemy: crate::Piece) -> u8 {
-        match enemy {
-            crate::Piece::Organization(e) => (self.survivors(e))
-                .map(|v| self.tier_from(r, Target::Unit(v)))
-                .max()
-                .unwrap_or(0),
-            crate::Piece::Building(b) => self.tier_from(r, Target::Building(b)),
-        }
+        (self.targets_of(enemy))
+            .map(|t| self.tier_from(r, t))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// [`World::piece_tier`], but for what a queued order would make of it.
+    pub(crate) fn ordered_tier(&self, r: usize, enemy: crate::Piece) -> u8 {
+        (self.targets_of(enemy))
+            .map(|t| self.tier_if(t, self.attack_ordered(r, t)))
+            .max()
+            .unwrap_or(0)
     }
 
     /// [`World::tier`] for the units of the organization at `r`, which
     /// is the same for each of them.
     fn tier_from(&self, r: usize, t: Target) -> u8 {
+        let queued = || match (
+            self.organizations[r].sent_to_attack(),
+            self.queued_target(r),
+        ) {
+            (None, Some((_, Some(u)))) => Some(t == Target::Unit(u)),
+            (None, Some((e, None))) => Some(self.piece(t) == e),
+            _ => None,
+        };
+        self.tier_if(t, queued().unwrap_or_else(|| self.attack_ordered(r, t)))
+    }
+
+    /// Whether `t` is of what the organization at `r` is pursuing, with no
+    /// walls in its way.
+    fn attack_ordered(&self, r: usize, t: Target) -> bool {
+        match self.organizations[r].order {
+            Order::Pursue(e) => self.piece(t) == e && !self.walls_in_way(r),
+            _ => false,
+        }
+    }
+
+    /// The tier of `t`, `attacked` if it's the attack target.
+    fn tier_if(&self, t: Target, attacked: bool) -> u8 {
         let Some(f) = self.fighter(t) else {
             return 0;
-        };
-        let attacked = match (self.organizations[r].order, t) {
-            (Order::Pursue(e), t) => self.piece(t) == e && !self.walls_in_way(r),
-            _ => false,
         };
         let armed = !f.weapons.is_empty();
         let aggressive = match t {

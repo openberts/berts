@@ -4,7 +4,7 @@ use map::Obstacle;
 
 use crate::bumping::Surroundings;
 use crate::geometry::{bounding_radius, distance};
-use crate::{EXACT_REACH, PURSUIT_DRIFT, Piece, Target, World, drifted, heading, within};
+use crate::{EXACT_REACH, Order, PURSUIT_DRIFT, Piece, Target, World, drifted, heading, within};
 
 /// How small the gap between a unit on its own and a thing that can move,
 /// by their soft bounding circles, has to be for the unit to have come
@@ -172,18 +172,31 @@ impl World {
     }
 
     /// Whether the organization at `r` keeps company with something: moved
-    /// onto it, with no fight on, and both still there. What it was moved
-    /// onto is forgotten once gone.
-    fn company(&mut self, r: usize) -> Option<Piece> {
+    /// onto it, with no fight or chase on, and both still there. What it was
+    /// moved onto is forgotten once gone, and a regiment on its way there
+    /// stands where it is.
+    pub(crate) fn company(&mut self, r: usize) -> Option<Piece> {
         let piece = self.organizations[r].task.follow?;
         if self.destroyed(r) {
             return None;
         }
         if self.left(piece) {
-            self.organizations[r].task.follow = None;
+            // Its order's over, a fight on the way or not
+            // ([combat#efficiency-target]).
+            //
+            // [combat#efficiency-target]: ../../../docs/spec/combat.toml
+            let stop = !self.lone(r) && !self.organizations[r].interrupted() && self.on_its_way(r);
+            let organization = &mut self.organizations[r];
+            (organization.task.follow, organization.task.resume) = (None, None);
+            if organization.order == Order::Attack {
+                organization.order = Order::Move;
+            }
+            if stop {
+                self.stand_here(r);
+            }
             return None;
         }
-        self.organizations[r].engaged.is_empty().then_some(piece)
+        (!self.organizations[r].interrupted()).then_some(piece)
     }
 
     /// Has each unit on its own moved onto something see to it at its

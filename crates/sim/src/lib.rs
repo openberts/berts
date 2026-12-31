@@ -792,15 +792,17 @@ pub struct Task {
     /// Whether it's carrying out an order to bombard, which makes its
     /// shots bombardment.
     pub bombarding: bool,
-    /// The enemy organization it last broke off to run after, out of
-    /// formation, as that pulled back out of its control zone: a chase
-    /// while it's still pursuing that enemy, as [`Organization::chasing`]
-    /// has it.
+    /// The enemy organization it's broken off a fight to run after, out of
+    /// formation, as that pulled back out of its control zone: what its
+    /// attack order is on, or what the first order in its queue is
+    /// ([combat#chase-attack-target-only]).
+    ///
+    /// [combat#chase-attack-target-only]: ../../../docs/spec/combat.toml
     pub chased: Option<usize>,
-    /// Whether the fight it's in drew it off a chase, which then can't
-    /// start again until that fight ends, unless what it chased is the
-    /// target it hands its members.
-    pub chase_held: bool,
+    /// While it chases what a queued order is on, what
+    /// [`resume`](Self::resume) held for the order that interrupted, kept
+    /// from counting as somewhere it's on its way to until the chase ends.
+    put_off: Option<([f32; 2], [f32; 2])>,
 }
 
 impl Organization {
@@ -859,9 +861,31 @@ impl Organization {
         self.task = Task::default();
     }
 
-    /// Whether it's chasing the enemy it's pursuing, out of formation.
+    /// Whether it's chasing an enemy, out of formation.
     pub fn chasing(&self) -> bool {
-        matches!(self.order, Order::Pursue(Piece::Organization(e)) if self.task.chased == Some(e))
+        self.task.chased.is_some()
+    }
+
+    /// Whether a fight, or a chase out of one, has it leave its order be
+    /// for now.
+    pub(crate) fn interrupted(&self) -> bool {
+        !self.engaged.is_empty() || self.chasing()
+    }
+
+    /// What its attack order is on, with the one unit of it that names if
+    /// it does. Going after a guard's intruder is no attack order.
+    pub(crate) fn sent_to_attack(&self) -> Option<(Piece, Option<usize>)> {
+        match self.order {
+            Order::Pursue(e) if self.task.guard.is_none() => Some((e, self.task.quarry)),
+            _ => None,
+        }
+    }
+
+    /// Whether it's chasing what a queued order is on, not its attack
+    /// order's own target.
+    pub(crate) fn chasing_queued(&self) -> bool {
+        let own = |e| self.sent_to_attack() == Some((Piece::Organization(e), None));
+        self.task.chased.is_some_and(|e| !own(e))
     }
 
     /// Whether it's resting at the post it guards, which has it stand in
@@ -2556,7 +2580,7 @@ digest!(Task {
     bombard,
     bombarding,
     chased,
-    chase_held,
+    put_off,
 });
 
 digest!(Pending {

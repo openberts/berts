@@ -274,7 +274,7 @@ impl World {
             .task
             .bombard
             .is_some_and(|b| b.target == target)
-            && organization.engaged.is_empty()
+            && !organization.interrupted()
             && !matches!(target, Shelled::Place(_))
     }
 
@@ -304,7 +304,7 @@ impl World {
         let due = |i: usize| crate::staggered(now, step, i, REORDER);
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if organization.task.bombard.is_none() || !organization.engaged.is_empty() || !due(r) {
+            if organization.task.bombard.is_none() || organization.interrupted() || !due(r) {
                 continue;
             }
             self.order_bombarders(r);
@@ -643,7 +643,7 @@ impl World {
     pub(crate) fn end_bombard(&mut self, r: usize, why: Ended) {
         let organization = &self.organizations[r];
         let moving = organization.task.bombard.is_some_and(|b| b.moving);
-        if moving && organization.engaged.is_empty() && self.underway(r) {
+        if moving && !organization.interrupted() && self.underway(r) {
             self.stand_here(r);
         }
         let organization = &mut self.organizations[r];

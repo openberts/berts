@@ -48,9 +48,8 @@ impl World {
                 continue;
             }
             let o = &self.organizations[r];
-            let taken_over = o.mind != crate::morale::Mind::Steady
-                || o.order != Order::Move
-                || !o.engaged.is_empty();
+            let taken_over =
+                o.mind != crate::morale::Mind::Steady || o.order != Order::Move || o.interrupted();
             match o.task.rampage {
                 None if !taken_over && self.free_to_rampage(r) => {
                     let look = self.time;
