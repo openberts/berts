@@ -1,8 +1,8 @@
 You need your own installed copy of Axis & Allies (2004) or Kohan II: Kings of
 War. None of their files are in this download.
 
-Keep everything in this folder together: the program reads the data and mods
-folders beside it.
+On Windows and Linux, keep everything in this folder together: the program reads
+the data and mods folders beside it.
 
 To play, open a terminal in this folder and give the program the folder your
 copy of either game is installed in. It plays whichever game it finds there.
@@ -10,7 +10,10 @@ copy of either game is installed in. It plays whichever game it finds there.
 Windows:
     .\berts.exe "C:\path\to\Axis and Allies"
 
-macOS and Linux:
+macOS, where opening the app itself does nothing:
+    ./berts.app/Contents/MacOS/berts "/path/to/Axis and Allies"
+
+Linux:
     ./berts "/path/to/Axis and Allies"
 
 Run it with nothing after its name to see its options.

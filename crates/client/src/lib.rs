@@ -123,6 +123,7 @@ mod video;
 mod watch;
 mod waypoints;
 mod weather;
+mod window_icon;
 mod world_war;
 
 use std::collections::HashMap;
@@ -419,19 +420,26 @@ fn shot_due(after: Res<ShotAfter>, started: Option<Res<MatchStarted>>, time: Res
     started.is_some_and(|s| time.elapsed_secs_f64() - s.0 >= after.0)
 }
 
-/// The folder that has this project's own `data` and `mods`: the first at or
-/// above the program's, as an install of the program or the checkout it was
-/// built in does. It's known by a file only ours has, since an install of a
-/// game can have a `data` folder too.
+/// A file only this project's own `data` has, since an install of a game can
+/// have a `data` folder too.
+const OURS: &str = "data/Fonts/modern.tgi";
+
+/// The folder that has this project's own `data` and `mods`.
 fn own_root() -> Result<PathBuf, String> {
-    const OURS: &str = "data/Fonts/modern.tgi";
     let program = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .map_err(|e| format!("can't find where the program is: {e}"))?;
-    (program.ancestors().skip(1))
-        .find(|dir| dir.join(OURS).is_file())
-        .map(Path::to_path_buf)
+    own_root_of(&program)
         .ok_or_else(|| format!("no {OURS} beside {} or above it", program.display()))
+}
+
+/// The first folder with our own data at or above `program`'s, as an install
+/// of the program or the checkout it was built in has it, or in a `Resources`
+/// folder there, as a macOS app does.
+fn own_root_of(program: &Path) -> Option<PathBuf> {
+    (program.ancestors().skip(1))
+        .flat_map(|dir| [dir.to_path_buf(), dir.join("Resources")])
+        .find(|dir| dir.join(OURS).is_file())
 }
 
 /// The name and random map of the setup `asked` for, at `size` metres or
@@ -854,6 +862,7 @@ fn plays(app: &mut App) {
         .add_plugins(speech::SpeechPlugin)
         .add_plugins(subtitles::SubtitlesPlugin)
         .add_plugins(weather::WeatherPlugin)
+        .add_plugins(window_icon::WindowIconPlugin)
         .add_plugins(banner::BannerPlugin)
         .init_resource::<hud::Hud>()
         // The menu's backdrop has a camera too, which stays put.
@@ -1313,6 +1322,27 @@ fn title_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_data_is_found_beside_the_program_or_in_its_app() {
+        let temp = std::env::temp_dir().join(format!("own-root-{}", std::process::id()));
+        for (program, root) in [
+            ("folder/berts", "folder"),
+            ("checkout/target/release/berts", "checkout"),
+            (
+                "berts.app/Contents/MacOS/berts",
+                "berts.app/Contents/Resources",
+            ),
+        ] {
+            let (program, root) = (temp.join(program), temp.join(root));
+            assert_eq!(own_root_of(&program), None);
+            let ours = root.join(OURS);
+            std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
+            std::fs::write(ours, "").unwrap();
+            assert_eq!(own_root_of(&program), Some(root));
+        }
+        std::fs::remove_dir_all(temp).unwrap();
+    }
 
     #[test]
     fn every_system_can_start() {

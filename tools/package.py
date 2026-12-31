@@ -2,11 +2,13 @@
 """Packs the built program into an archive to download, with all it needs to run.
 
 The archive holds one folder: the program, this project's data and its mods of each game, what tells
-people how to play, and the licences of everything built into the program.
+people how to play, and the licences of everything built into the program. For macOS the program is
+an app, with the data and mods inside it.
 """
 
 import argparse
 import json
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CRATE = "client"
 PROGRAM = "berts"
+APP_ID = "io.github.openberts.berts"
 LICENCE_WORDS = ("license", "licence", "copying", "notice", "copyright")
 FONT_LICENCES = ("ofl", "ufl")
 
@@ -81,6 +84,43 @@ def licences(packages: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def add_program(program: Path, folder: Path, resources: Path) -> None:
+    """Puts the program in `folder`, and what it reads as it runs in `resources`."""
+    shutil.copy2(program, folder)
+    for own in ("data", "mods"):
+        # The bench map is only for timing the game.
+        shutil.copytree(ROOT / own, resources / own, ignore=shutil.ignore_patterns(".DS_Store", "bench"))
+
+
+def add_app(program: Path, folder: Path) -> None:
+    """Puts the program in `folder` as a macOS app."""
+    app = folder / f"{PROGRAM}.app"
+    contents = app / "Contents"
+    macos, resources = contents / "MacOS", contents / "Resources"
+    macos.mkdir(parents=True)
+    resources.mkdir()
+    add_program(program, macos, resources)
+    shutil.copy2(ROOT / "packaging" / "icons" / "icon.icns", resources)
+    # Apple's versions are only numbers.
+    number = version().split("-")[0]
+    info = {
+        "CFBundleIdentifier": APP_ID,
+        "CFBundleName": PROGRAM,
+        "CFBundleExecutable": program.name,
+        "CFBundleIconFile": "icon",
+        "CFBundlePackageType": "APPL",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleShortVersionString": number,
+        "CFBundleVersion": number,
+        "LSApplicationCategoryType": "public.app-category.strategy-games",
+        "NSHighResolutionCapable": True,
+        "NSLocalNetworkUsageDescription": "To find and play games with others on your network.",
+    }
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    # Signed by nobody in particular, without which Apple silicon won't run it.
+    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--version", action="store_true", help="print the program's version and exit")
@@ -101,10 +141,10 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / name
         folder.mkdir()
-        shutil.copy2(args.program, folder)
-        for own in ("data", "mods"):
-            # The bench map is only for timing the game.
-            shutil.copytree(ROOT / own, folder / own, ignore=shutil.ignore_patterns(".DS_Store", "bench"))
+        if "apple" in args.target:
+            add_app(args.program, folder)
+        else:
+            add_program(args.program, folder, folder)
         shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
         shutil.copy2(ROOT / "packaging" / "PLAYING.txt", folder)
         (folder / "THIRD-PARTY-LICENCES.txt").write_text(licences(dependencies(args.target)), "utf-8")
