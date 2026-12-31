@@ -9,6 +9,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::fog::fog_light;
 
 struct Animation {
     // Texture repeat in world units (xy), frames per second (z) and the
@@ -16,8 +17,8 @@ struct Animation {
     params: vec4<f32>,
     // How far the wind has carried the texture, in repeats (xy).
     drift: vec4<f32>,
-    // Fog texture widths per world unit (x).
-    fog_scale: vec4<f32>,
+    // The fog's grid, as fog.wesl takes it.
+    fog_grid: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> animation: Animation;
@@ -43,7 +44,7 @@ fn fragment(
     // The depth colour is lit on its own and capped, and only then takes
     // the texture's colour, which darkens it a good deal.
     let lit = apply_pbr_lighting(pbr_input);
-    let light = textureSample(fog, fog_sampler, place * animation.fog_scale.x).r;
+    let light = fog_light(fog, fog_sampler, animation.fog_grid, place);
     var out: FragmentOutput;
     out.color = vec4(saturate(lit.rgb) * t.rgb * light, lit.a * t.a);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

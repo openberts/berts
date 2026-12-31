@@ -6,6 +6,7 @@ mod cache;
 pub mod camera;
 mod compiling;
 pub mod decals;
+pub mod fog;
 mod glow;
 mod highlight;
 pub mod light;
@@ -33,6 +34,7 @@ pub mod textures;
 pub mod warm;
 pub mod water;
 
+pub use fog::GroundFog;
 pub use highlight::SpecularColour;
 pub use rig::Playing;
 
@@ -99,8 +101,9 @@ pub struct Animate;
 impl Plugin for MapRenderPlugin {
     fn build(&self, app: &mut App) {
         // The shader has to be registered before the material that loads it.
-        // A module the shaders import is loaded and kept, as importing it
-        // doesn't load it.
+        // The modules the shaders import are loaded and kept, as importing
+        // them doesn't load them.
+        bevy::shader::load_shader_library!(app, "fog.wesl");
         bevy::shader::load_shader_library!(app, "lighting.wesl");
         embedded_asset!(app, "blend.wesl");
         embedded_asset!(app, "decals.wesl");
@@ -192,31 +195,6 @@ impl Plugin for MapRenderPlugin {
                     ),
                 ),
             );
-    }
-}
-
-/// The fog of war over a map, which the game draws and the ground,
-/// what's laid on it and the water are dimmed by.
-#[derive(Resource, Clone)]
-pub struct GroundFog {
-    /// As [`blend::fog_image`] makes it. Many materials share it, so it's
-    /// written over rather than replaced, at the size it is.
-    pub image: Handle<Image>,
-    /// The map's size, in world units.
-    pub(crate) size: f32,
-}
-
-impl GroundFog {
-    pub fn new(image: Handle<Image>, size: f32) -> GroundFog {
-        GroundFog { image, size }
-    }
-
-    /// Widths of its picture per world unit.
-    pub(crate) fn scale(&self) -> f32 {
-        match self.size > 0.0 {
-            true => 1.0 / self.size,
-            false => 0.0,
-        }
     }
 }
 

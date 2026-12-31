@@ -70,8 +70,7 @@ pub struct Blend {
     #[texture(103, dimension = "2d_array")]
     #[sampler(104)]
     pub masks: Handle<Image>,
-    /// How brightly each tile shows through the fog of war, one texel a
-    /// tile, row-major from the south-west corner.
+    /// The [`GroundFog`](crate::GroundFog)'s picture.
     #[texture(105)]
     #[sampler(106)]
     pub fog: Handle<Image>,
@@ -90,6 +89,8 @@ pub struct Layers {
     /// How much of the sun's ambient (x) and diffuse (y) light the ground
     /// reflects.
     pub light: Vec4,
+    /// The [`FogGrid`](crate::fog::FogGrid)'s uniform.
+    pub fog: Vec4,
 }
 
 impl MaterialExtension for Blend {
@@ -264,18 +265,6 @@ pub(crate) fn tile_image(side: usize, tiles: &[(usize, Vec<Layer<u32>>)]) -> Ima
 pub(crate) fn mask_image(masks: Vec<Image>) -> Image {
     let mut image = textures::texture_array(masks);
     // A mask covers exactly one tile, so its edges don't wrap.
-    image.sampler = ImageSampler::linear();
-    image
-}
-
-/// A fog of `side` texels a side, blended between tiles, from how brightly
-/// each tile shows, row-major from the south-west corner: 255 for as it
-/// is.
-pub fn fog_image(side: usize, light: Vec<u8>) -> Image {
-    let size = UVec2::splat(side.max(1) as u32);
-    let mut image = textures::image_2d(size, 1, light, TextureFormat::R8Unorm);
-    // Clamped at the edges, as Bevy's default address mode is, so the
-    // map's borders don't take the far side's fog.
     image.sampler = ImageSampler::linear();
     image
 }

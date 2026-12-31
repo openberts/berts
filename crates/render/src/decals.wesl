@@ -7,10 +7,11 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::fog::fog_light;
 
 struct Fogged {
-    // Fog texture widths per world unit (x).
-    scale: vec4<f32>,
+    // The fog's grid, as fog.wesl takes it.
+    grid: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> fogged: Fogged;
@@ -35,7 +36,7 @@ fn fragment(
 
     // Game space: x east, y north.
     let ground = vec2(in.world_position.x, -in.world_position.z);
-    let light = textureSample(fog, fog_sampler, ground * fogged.scale.x).r;
+    let light = fog_light(fog, fog_sampler, fogged.grid, ground);
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr_input, vec4(c.rgb * light, c.a));
     return out;

@@ -53,8 +53,8 @@ pub struct OnGround {
     #[texture(101)]
     #[sampler(102)]
     pub(crate) fog: Option<Handle<Image>>,
-    /// [`GroundFog::scale`] of that fog.
-    pub(crate) fog_scale: f32,
+    /// [`GroundFog::uniform`] of that fog.
+    pub(crate) fog_grid: Vec4,
 }
 
 impl OnGround {
@@ -63,7 +63,7 @@ impl OnGround {
         OnGround {
             lift,
             fog: fog.map(|f| f.image.clone()),
-            fog_scale: fog.map_or(0.0, GroundFog::scale),
+            fog_grid: GroundFog::uniform(fog),
         }
     }
 }
@@ -71,14 +71,12 @@ impl OnGround {
 /// [`OnGround`]'s uniform as the shader reads it.
 #[derive(ShaderType)]
 pub struct Fogged {
-    scale: Vec4,
+    grid: Vec4,
 }
 
 impl From<&OnGround> for Fogged {
     fn from(o: &OnGround) -> Fogged {
-        Fogged {
-            scale: Vec4::new(o.fog_scale, 0.0, 0.0, 0.0),
-        }
+        Fogged { grid: o.fog_grid }
     }
 }
 
@@ -286,14 +284,6 @@ mod tests {
         const { assert!(WATER_SORT < -10_000.0) };
         // Yet lifted over the ground, higher layers more.
         assert!(0 < low.extension.lift && low.extension.lift < high.extension.lift);
-    }
-
-    #[test]
-    fn fog_is_stretched_over_the_whole_map() {
-        let fog = GroundFog::new(Handle::default(), 256.0);
-        let scale = |fog| Fogged::from(&OnGround::new(10, fog)).scale.x;
-        assert_eq!(scale(Some(&fog)) * 256.0, 1.0);
-        assert_eq!(scale(None), 0.0);
     }
 
     #[test]

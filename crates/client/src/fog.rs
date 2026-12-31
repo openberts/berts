@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use data::Id;
+use render::fog::FogGrid;
 use render::screen::{Blocks, Standing};
 use render::shade::Shade;
 use render::space::{map_point, world};
@@ -22,6 +23,10 @@ const EXPLORED_LIGHT: f32 = 0.5;
 const UNEXPLORED_LIGHT: f32 = 0.0;
 /// How long the shade takes to follow a change of sight, in real seconds.
 const FADE_SECONDS: f32 = 0.5;
+/// How near a darker tile, in tiles, ground has that tile's shade outright.
+const TOUCHING: f32 = 0.1;
+/// The square of how far, in tiles, a darker tile's shade reaches.
+const REACH_SQUARED: f32 = 0.9;
 
 /// How bright ground looks under the fog, of its full brightness.
 pub fn brightness(seen: Seen) -> f32 {
@@ -83,86 +88,159 @@ pub struct Fog {
 /// ([fog](../../../docs/spec/fog.toml#shade-fade)).
 #[derive(Default)]
 struct Shades {
-    /// The share of its brightness each tile shows, row-major from the
-    /// south-west corner; empty while nothing's hidden.
+    /// How the tiles stood when last followed; empty while nothing's hidden.
+    tiles: Vec<Seen>,
+    /// Where the points shaded are; none while nothing's hidden.
+    grid: Option<FogGrid>,
+    /// The share of its brightness each of the grid's points shows.
     shown: Vec<f32>,
-    /// What each tile showed when its block's fade began.
+    /// What each point showed when its patch's fade began.
     from: Vec<f32>,
-    /// What each tile is to show once its block's fade ends.
+    /// What each point is to show once its patch's fade ends.
     to: Vec<f32>,
-    /// How long each block's fade has run, for those fading.
+    /// How long each patch's fade has run, for those fading.
     fades: HashMap<[usize; 2], f32>,
     /// Whether any changed this frame.
     changed: bool,
 }
 
 impl Shades {
-    /// Moves the fades on by `seconds`, and starts those of the blocks where
-    /// `tiles`, `side` to a side, now stand differently. Without `blocks`
-    /// nothing fades.
-    fn follow(&mut self, tiles: &[Seen], side: usize, blocks: Option<&Blocks>, seconds: f32) {
+    /// Moves the fades on by `seconds`, and starts those of the patches
+    /// where `tiles`, `side` to a side, now stand differently. The patches
+    /// are the map's `blocks`.
+    fn follow(&mut self, tiles: &[Seen], side: usize, blocks: &Blocks, seconds: f32) {
         self.changed = false;
-        let Some(blocks) = blocks.filter(|_| self.shown.len() == tiles.len()) else {
-            let to: Vec<f32> = tiles.iter().map(|&s| brightness(s)).collect();
-            self.changed = self.shown != to;
-            self.shown.clone_from(&to);
-            self.from.clone_from(&to);
-            self.to = to;
-            self.fades.clear();
+        if tiles.is_empty() {
+            if self.grid.is_some() {
+                *self = Shades {
+                    changed: true,
+                    ..default()
+                };
+            }
             return;
-        };
-        // Tiles along a block's side.
+        }
+        let grid = FogGrid::new(side as f32 * tgck::map::CELL_SIZE, blocks.size());
+        // Tiles along a patch's side.
         let across = ((blocks.size() / tgck::map::CELL_SIZE) as usize).max(1);
+        if self.grid != Some(grid) {
+            let mut shown = vec![0.0; grid.side() * grid.side()];
+            for patch in (0..grid.across()).flat_map(|y| (0..grid.across()).map(move |x| [x, y])) {
+                soften(tiles, side, &grid, across, patch, &mut shown);
+            }
+            *self = Shades {
+                tiles: tiles.to_vec(),
+                grid: Some(grid),
+                from: shown.clone(),
+                to: shown.clone(),
+                shown,
+                fades: HashMap::new(),
+                changed: true,
+            };
+            return;
+        }
         let on_screen = |[x, y]: [usize; 2]| {
             let middle = [x, y].map(|b| (b as f32 + 0.5) * blocks.size());
             blocks.standing(world(middle[0], middle[1], 0.0)) == Standing::InView
         };
-        let within = |[x, y]: [usize; 2]| {
-            let span = |b: usize| b * across..((b + 1) * across).min(side);
-            span(y).flat_map(move |ty| span(x).map(move |tx| ty * side + tx))
-        };
         let Shades {
+            tiles: before,
             shown,
             from,
             to,
             fades,
             changed,
+            ..
         } = self;
-        fades.retain(|&block, ran| {
+        fades.retain(|&patch, ran| {
             *ran += seconds;
-            let share = match on_screen(block) {
+            let share = match on_screen(patch) {
                 true => (*ran / FADE_SECONDS).min(1.0),
                 false => 1.0,
             };
-            for i in within(block) {
+            for (i, _) in grid.within(patch) {
                 shown[i] = from[i].lerp(to[i], share);
             }
             *changed = true;
             share < 1.0
         });
+        // A tile's softening reaches the patches it touches.
         let mut turned = HashSet::new();
-        for (i, (to, &seen)) in to.iter_mut().zip(tiles).enumerate() {
-            let light = brightness(seen);
-            if *to != light {
-                *to = light;
-                turned.insert([i % side / across, i / side / across]);
+        for (i, (before, &now)) in before.iter_mut().zip(tiles).enumerate() {
+            if *before != now {
+                *before = now;
+                let touched = |t: usize| {
+                    t.saturating_sub(1) / across..=((t + 1) / across).min(grid.across() - 1)
+                };
+                for y in touched(i / side) {
+                    turned.extend(touched(i % side).map(|x| [x, y]));
+                }
             }
         }
-        for block in turned {
-            if on_screen(block) {
-                for i in within(block) {
+        for patch in turned {
+            soften(tiles, side, &grid, across, patch, to);
+            if on_screen(patch) {
+                for (i, _) in grid.within(patch) {
                     from[i] = shown[i];
                 }
-                fades.insert(block, 0.0);
+                fades.insert(patch, 0.0);
             } else {
-                for i in within(block) {
+                for (i, _) in grid.within(patch) {
                     shown[i] = to[i];
                 }
-                fades.remove(&block);
+                fades.remove(&patch);
                 *changed = true;
             }
         }
     }
+}
+
+/// Works out the shade of each point of the patch at `patch`, `across` of
+/// `tiles` a side, into its place in `shades`.
+fn soften(
+    tiles: &[Seen],
+    side: usize,
+    grid: &FogGrid,
+    across: usize,
+    patch: [usize; 2],
+    shades: &mut [f32],
+) {
+    for (i, share) in grid.within(patch) {
+        let [x, y] = [0, 1].map(|a| (patch[a] as f32 + share[a]) * across as f32);
+        shades[i] = softened(tiles, side, [x, y]);
+    }
+}
+
+/// How brightly the ground shows at `at`, counted in tiles, with the edges
+/// of darker tiles softened into it
+/// ([fog](../../../docs/spec/fog.toml#shade-edges)).
+fn softened(tiles: &[Seen], side: usize, at: [f32; 2]) -> f32 {
+    let [x, y] = at.map(|v| v.floor() as isize);
+    let [across, up] = at.map(f32::fract);
+    let light = |x: isize, y: isize| {
+        let on = |v: isize| (0..side as isize).contains(&v);
+        // Beyond the map is as if never seen.
+        match on(x) && on(y) {
+            true => brightness(tiles[y as usize * side + x as usize]),
+            false => UNEXPLORED_LIGHT,
+        }
+    };
+    let mut shade = light(x, y);
+    // In the order the spec has them take their share: `fog#shade-edges-order`.
+    for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+        let darker = light(x + dx, y + dy);
+        if darker >= shade {
+            continue;
+        }
+        // To the middle of the side they share, or the corner.
+        let [to_x, to_y] = [dx, dy].map(|d| (d + 1) as f32 / 2.0);
+        let distance = (across - to_x).hypot(up - to_y);
+        if distance < TOUCHING {
+            shade = darker;
+        } else if distance * distance < REACH_SQUARED {
+            shade = (shade - (1.0 - distance) * (1.0 - darker)).max(darker);
+        }
+    }
+    shade
 }
 
 impl Fog {
@@ -255,29 +333,19 @@ impl Fog {
         self.building(b) == Look::Remembered && sim.buildings[b].fighter.targetable
     }
 
-    /// How much light the ground under each tile keeps, row-major from
-    /// the south-west corner: the share of its brightness it looks.
+    /// How brightly the ground shows at each of the fog's points, 255 for
+    /// as it is.
     fn light(&self) -> impl Iterator<Item = u8> + '_ {
-        (self.shades.shown.iter()).map(|&s| (s * 255.0).round() as u8)
+        self.shades.shown.iter().map(|&s| (s * 255.0 + 0.5) as u8)
     }
 
-    /// How brightly the ground shows at `at`, 255 for as it is: what
-    /// [`shade_ground`]'s picture gives there, blended between the middles
-    /// of tiles.
-    pub fn shade(&self, [x, y]: [f32; 2]) -> u8 {
-        if self.shades.shown.is_empty() {
-            return 255;
-        }
-        let last = self.side - 1;
-        let along = |v: f32| {
-            let v = (v / tgck::map::CELL_SIZE - 0.5).clamp(0.0, last as f32);
-            let low = v as usize;
-            (low, (low + 1).min(last), v.fract())
-        };
-        let ((west, east, across), (south, north, up)) = (along(x), along(y));
-        let light = |x: usize, y: usize| self.shades.shown[y * self.side + x];
-        let row = |y| light(west, y).lerp(light(east, y), across);
-        (row(south).lerp(row(north), up) * 255.0).round() as u8
+    /// How brightly a thing standing at `at` shows, 255 for as it is: as
+    /// the ground does at the point nearest it
+    /// ([fog](../../../docs/spec/fog.toml#shade-points)).
+    pub fn shade(&self, at: [f32; 2]) -> u8 {
+        self.shades.grid.map_or(255, |grid| {
+            (self.shades.shown[grid.nearest(at)] * 255.0 + 0.5) as u8
+        })
     }
 
     /// How each tile stands, row-major from the south-west corner, and
@@ -405,8 +473,11 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
 /// Has the shades follow how the ground now stands, in real time whatever
 /// the match's speed.
 pub fn fade(mut fog: ResMut<Fog>, blocks: Option<Res<Blocks>>, time: Res<Time<Real>>) {
+    let Some(blocks) = blocks else {
+        return;
+    };
     let fog = &mut *fog;
-    (fog.shades).follow(&fog.tiles, fog.side, blocks.as_deref(), time.delta_secs());
+    (fog.shades).follow(&fog.tiles, fog.side, &blocks, time.delta_secs());
 }
 
 /// Draws the ground, and what's laid on it, darkened where the person's
@@ -427,7 +498,7 @@ pub fn shade_ground(
         true => vec![255; texels],
         false => fog.light().collect(),
     };
-    debug_assert_eq!(light.len(), texels, "one texel a tile");
+    debug_assert_eq!(light.len(), texels, "one texel a point");
     image.data = Some(light);
 }
 
@@ -545,6 +616,7 @@ mod tests {
     fn things_dim_whole_by_the_ground_under_their_middle() {
         let mut app = App::new();
         app.init_resource::<Time<Real>>()
+            .insert_resource(blocks(4))
             .add_systems(Update, (fade, dim_things).chain());
         let thing = |app: &mut App, x| {
             let thing = crate::views::thing_at(
@@ -552,10 +624,10 @@ mod tests {
                 data::Footing::Ground,
                 1,
                 "tree",
-                [x, 1.0],
+                [x, 4.0],
                 [0.0, 1.0],
             );
-            let at = Transform::from_translation(render::space::world(x, 1.0, 0.0));
+            let at = Transform::from_translation(render::space::world(x, 4.0, 0.0));
             app.world_mut().spawn((MapObject(thing), at)).id()
         };
         // Two tiles seen, then two only explored.
@@ -567,13 +639,13 @@ mod tests {
             ..default()
         };
         app.insert_resource(fog(row.repeat(4)));
-        let [seen, edge, recalled, flare] = [1.0, 4.0, 7.0, 7.0].map(|x| thing(&mut app, x));
+        let [seen, edge, recalled, flare] = [2.1, 2.7, 5.0, 5.0].map(|x| thing(&mut app, x));
         app.world_mut().entity_mut(flare).insert(Undimmed);
         app.update();
         let shade = |app: &App, e| app.world().get::<Shade>(e).unwrap().0;
         assert_eq!(
             [seen, edge, recalled, flare].map(|e| shade(&app, e)),
-            [255, 191, 128, 255]
+            [248, 184, 128, 255]
         );
         // Lifting the fog brightens them again.
         app.insert_resource(fog(Vec::new()));
@@ -586,13 +658,15 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Assets<Image>>()
             .init_resource::<Time<Real>>()
+            .insert_resource(blocks(4))
             .add_systems(Update, (fade, shade_ground).chain());
+        let grid = FogGrid::new(8.0, 8.0);
         let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-        let image = images.add(render::blend::fog_image(2, vec![255; 4]));
-        app.insert_resource(GroundFog::new(image.clone(), 4.0));
+        let image = images.add(render::fog::fog_image(&grid));
+        app.insert_resource(GroundFog::new(image.clone(), grid));
         let mut shaded = |tiles: Vec<Seen>| {
             app.insert_resource(Fog {
-                side: 2,
+                side: 4,
                 tiles,
                 fresh: true,
                 ..default()
@@ -601,59 +675,126 @@ mod tests {
             let images = app.world().resource::<Assets<Image>>();
             images.get(&image).unwrap().data.clone().unwrap()
         };
-        let [unseen, dim, seen] = [Seen::Unexplored, Seen::Explored, Seen::Visible];
-        assert_eq!(shaded(vec![unseen, dim, seen, dim]), [0, 128, 255, 128]);
+        let light = shaded(vec![Seen::Explored; 16]);
+        assert_eq!([light[0], light[7 * 16 + 7]], [0, 128]);
         // Lifting the fog keeps the size, which what's bound to it relies on.
-        assert_eq!(shaded(Vec::new()), [255; 4]);
+        assert_eq!(shaded(Vec::new()), [255; 256]);
+    }
+
+    /// The blocks of a flat map of `side` tiles, all in view.
+    fn blocks(side: usize) -> Blocks {
+        let ground = map::Ground::from_heights(vec![0.0; (side + 1) * (side + 1)]);
+        Blocks::new(&ground, 8.0, [-10.0, 14.0])
+    }
+
+    /// The shade at `at` in the middle tile of nine, visible but for those
+    /// `others` tells of by how far they are from it.
+    fn middle(others: &[([usize; 2], Seen)], [x, y]: [f32; 2]) -> f32 {
+        let mut tiles = [Seen::Visible; 9];
+        for &([x, y], seen) in others {
+            tiles[y * 3 + x] = seen;
+        }
+        let shade = softened(&tiles, 3, [1.0 + x, 1.0 + y]);
+        (shade * 100.0).round() / 100.0
+    }
+
+    #[test]
+    fn edges_soften_within_the_brighter_tile() {
+        // `fog#shade-edges`
+        let west = [0, 1, 2].map(|y| ([0, y], Seen::Explored));
+        assert_eq!(middle(&west, [0.25, 0.5]), 0.5);
+        assert_eq!(middle(&west, [0.75, 0.5]), 0.78);
+        assert_eq!(middle(&west, [0.99, 0.5]), 1.0);
+        // The darker tile keeps its own shade right up to the edge.
+        let mut tiles = [Seen::Visible; 9];
+        tiles[4] = Seen::Explored;
+        assert_eq!(softened(&tiles, 3, [1.0, 1.5]), 0.5);
+        // The map's border is black, though it's seen.
+        assert_eq!(softened(&[Seen::Visible; 9], 3, [0.0, 1.5]), 0.0);
+        assert_eq!(softened(&[Seen::Visible; 9], 3, [3.0, 1.5]), 0.0);
+    }
+
+    #[test]
+    fn darker_tiles_take_their_share_in_order() {
+        // `fog#shade-edges-order`
+        let sides = |low, high| [([0, 1], low), ([2, 1], high)];
+        let (dim, black) = (Seen::Explored, Seen::Unexplored);
+        assert_eq!(middle(&sides(dim, black), [0.5, 0.5]), 0.25);
+        assert_eq!(middle(&sides(black, dim), [0.5, 0.5]), 0.5);
+        assert_eq!(middle(&sides(black, dim), [0.25, 0.5]), 0.25);
+        assert_eq!(middle(&sides(black, dim), [0.75, 0.5]), 0.5);
+    }
+
+    /// The point at `[x, y]` of 12 tiles' 3 patches a side, 16 points to a
+    /// patch.
+    fn point([x, y]: [usize; 2]) -> usize {
+        y * 48 + x
     }
 
     #[test]
     fn shade_follows_sight_over_half_a_second_in_each_block_on_screen() {
-        // `fog#shade-fade`: 8 tiles a side make 4 blocks.
-        let ground = map::Ground::from_heights(vec![0.0; 81]);
-        let blocks = Blocks::new(&ground, 8.0, [-10.0, 14.0]);
-        let mut tiles = vec![Seen::Explored; 64];
+        // `fog#shade-fade`
+        let blocks = blocks(12);
+        let mut tiles = vec![Seen::Visible; 144];
         let mut shades = Shades::default();
-        shades.follow(&tiles, 8, Some(&blocks), 0.1);
-        assert_eq!(shades.shown, [0.5; 64], "nothing to fade from");
+        shades.follow(&tiles, 12, &blocks, 0.1);
+        // Points in the middle patch: in its south-west tile, and its
+        // north-east one.
+        let [low, high] = [[17, 17], [30, 30]].map(point);
+        let shown = |s: &Shades, i: usize| s.shown[i];
+        assert_eq!(shown(&shades, low), 1.0, "nothing to fade from");
 
-        // The south-west block's corner comes into sight.
-        tiles[0] = Seen::Visible;
-        shades.follow(&tiles, 8, Some(&blocks), 0.1);
-        assert_eq!(shades.shown[0], 0.5);
-        shades.follow(&tiles, 8, Some(&blocks), 0.25);
-        assert_eq!(shades.shown[0], 0.75);
+        tiles[4 * 12 + 4] = Seen::Explored;
+        shades.follow(&tiles, 12, &blocks, 0.1);
+        assert_eq!(shown(&shades, low), 1.0);
+        shades.follow(&tiles, 12, &blocks, 0.25);
+        assert_eq!(shown(&shades, low), 0.75);
 
-        // Another tile of the block starts its half second again from there;
-        // another block's runs apart.
-        tiles[1] = Seen::Visible;
-        shades.follow(&tiles, 8, Some(&blocks), 0.0);
-        shades.follow(&tiles, 8, Some(&blocks), 0.125);
-        tiles[7] = Seen::Unexplored;
-        shades.follow(&tiles, 8, Some(&blocks), 0.125);
-        assert_eq!([0, 1, 7].map(|i| shades.shown[i]), [0.875, 0.75, 0.5]);
-        shades.follow(&tiles, 8, Some(&blocks), 0.25);
-        assert_eq!([0, 1, 7].map(|i| shades.shown[i]), [1.0, 1.0, 0.25]);
-        shades.follow(&tiles, 8, Some(&blocks), 0.25);
-        assert_eq!(shades.shown[7], 0.0);
+        // Another tile of the patch starts its half second again from there.
+        tiles[7 * 12 + 7] = Seen::Explored;
+        shades.follow(&tiles, 12, &blocks, 0.0);
+        shades.follow(&tiles, 12, &blocks, 0.25);
+        assert_eq!([low, high].map(|i| shown(&shades, i)), [0.625, 0.75]);
+        shades.follow(&tiles, 12, &blocks, 0.25);
+        assert_eq!([low, high].map(|i| shown(&shades, i)), [0.5, 0.5]);
         assert!(shades.changed);
-        shades.follow(&tiles, 8, Some(&blocks), 0.25);
+        shades.follow(&tiles, 12, &blocks, 0.25);
         assert!(!shades.changed);
+    }
+
+    #[test]
+    fn a_change_fades_the_patches_its_tile_touches() {
+        // `fog#shade-fade`
+        let blocks = blocks(12);
+        let mut tiles = vec![Seen::Visible; 144];
+        let mut shades = Shades::default();
+        shades.follow(&tiles, 12, &blocks, 0.0);
+        // The middle patch's south-west tile.
+        tiles[4 * 12 + 4] = Seen::Explored;
+        shades.follow(&tiles, 12, &blocks, 0.0);
+        let mut fading: Vec<_> = shades.fades.keys().copied().collect();
+        fading.sort();
+        assert_eq!(fading, [[0, 0], [0, 1], [1, 0], [1, 1]]);
+        // The patches either side of where they meet show it alike.
+        shades.follow(&tiles, 12, &blocks, 0.25);
+        let [west, east] = [[15, 17], [16, 17]].map(|p| shades.shown[point(p)]);
+        assert_eq!([west, east], [0.75, 0.75]);
     }
 
     #[test]
     fn ground_off_screen_shows_its_new_shade_at_once() {
         // `fog#shade-fade`: a map of one block, with the rest of the tiles
         // beyond it, which count as off screen.
-        let ground = map::Ground::from_heights(vec![0.0; 25]);
-        let blocks = Blocks::new(&ground, 8.0, [-10.0, 14.0]);
-        let mut tiles = vec![Seen::Explored; 64];
+        let blocks = blocks(4);
+        let mut tiles = vec![Seen::Explored; 144];
         let mut shades = Shades::default();
-        shades.follow(&tiles, 8, Some(&blocks), 0.0);
-        tiles[0] = Seen::Visible;
-        tiles[7] = Seen::Visible;
-        shades.follow(&tiles, 8, Some(&blocks), 0.1);
-        assert_eq!([0, 7].map(|i| shades.shown[i]), [0.5, 1.0]);
+        shades.follow(&tiles, 12, &blocks, 0.0);
+        tiles[2 * 12 + 2] = Seen::Unexplored;
+        tiles[6 * 12 + 6] = Seen::Unexplored;
+        shades.follow(&tiles, 12, &blocks, 0.1);
+        let within = |at: [f32; 2]| shades.shown[shades.grid.unwrap().nearest(at)];
+        assert_eq!(within([5.0, 5.0]), 0.5);
+        assert_eq!(within([13.0, 13.0]), 0.0);
         assert!(shades.changed);
     }
 
