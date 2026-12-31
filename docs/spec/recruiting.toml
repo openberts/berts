@@ -483,7 +483,28 @@ text = '''Denizen companies (out of a building) pay no upkeep, produce nothing a
 id = "aa-recruit-queue"
 tags = ["code"]
 only = ["aa"]
-text = '''The order joins the building's queue, takes the template's recruit time, and has the regiment and building limits checked when it reaches the front: [economy](economy.toml#paying-for-commissions).'''
+text = '''The order joins the building's queue, takes the template's `recruit_time` for a regiment or the [single-unit time](#single-unit-recruit-time) otherwise, and has the regiment and building limits checked when it reaches the front: [economy](economy.toml#paying-for-commissions).'''
+
+[[topic.rule]]
+id = "single-unit-recruit-time"
+tags = ["code", "data"]
+only = ["aa"]
+checked = ["aa", "k2"]
+text = '''
+A single unit, one that isn't a regiment, takes 1 / `resupply_rate` seconds of game time to recruit or commission, from its own template's `ElementComponent`: the time it would take to [heal](supply.toml) from nothing. Every single unit AA's recruiters list, all of them trucks, inherits 0.1 from `AAUnit`, so each takes 10 seconds.
+- Only the template's value counts: nothing that changes how fast units resupply, such as a technology, shortens it, nor does it matter who recruits.
+- With a rate of 0, or none given (the component's own default is 0), it takes no real time: it's finished at the next [simulation tick](multiplayer.toml#simulation-ticks) after it reaches the front of the queue. No recruit in the shipped data is like this.
+
+Kohan II's program has the same rule, but nothing there is [recruited through a queue](#kohan-ii-no-queue).
+'''
+
+[[topic.rule.example]]
+given = { resupply_rate = 0.1 }
+then = { seconds = 10.0 }
+
+[[topic.rule.example]]
+given = { resupply_rate = 0.05 }
+then = { seconds = 20.0 }
 
 [[topic.rule]]
 id = "battleship-queue"

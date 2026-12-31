@@ -227,8 +227,8 @@ fn strip_block_comments(text: &str, warnings: &mut Vec<Warning>) -> String {
         } else if !commented && !quoted && c == ';' {
             commented = true;
         } else if !commented && rest.starts_with("/*") {
-            // The close is looked for from the opening `*`, so `/*/` is a
-            // whole comment, as the game reads it.
+            // The close is looked for from the opening `*`
+            // (`docs/spec/data.toml#comments`).
             let len = match rest[1..].find("*/") {
                 Some(end) => end + 3,
                 None => {
@@ -362,6 +362,9 @@ impl Parser {
                     };
                     let header = self.header(inner, line);
                     self.close_section();
+                    if let Some(why) = self.misworded(&header) {
+                        self.reject(line, why);
+                    }
                     self.stack.push(Frame {
                         block: Block {
                             header,
@@ -388,6 +391,31 @@ impl Parser {
                 }
             }
         }
+    }
+
+    /// Why the game rejects the file for a section with this header, opened
+    /// where the parser is (`docs/spec/data.toml#header-words`).
+    fn misworded(&self, header: &Header) -> Option<String> {
+        let is = |w: &str, names: &[&str]| names.iter().any(|n| w.eq_ignore_ascii_case(n));
+        // The last word is the name, whatever it is.
+        let before = header.words.split_last().map_or(&[][..], |(_, rest)| rest);
+        let slot = !before.is_empty() && before.iter().all(|w| is(w, &["optional", "list"]));
+        let defines = matches!(before, [w] if is(w, &["Template"]));
+        if slot {
+            let mut around = self.stack.iter().filter_map(|f| f.block.kind());
+            if !around.any(|k| is(k, &["Template"])) {
+                return Some(format!("[{}] outside a template", header.words.join(" ")));
+            }
+        } else if !before.is_empty() && !defines {
+            return Some(format!("unexpected words in [{}]", header.words.join(" ")));
+        }
+        let mut keys = header.attrs.iter().map(|(k, _)| k);
+        if let Some(key) = keys.find(|k| !inherit::is_template_attr(k) && !is(k, &["language"])) {
+            return Some(format!("unexpected {key}= in a header"));
+        }
+        let has = |of: &dyn Fn(&str) -> bool| header.attrs.iter().any(|(k, _)| of(k));
+        (has(&inherit::is_template_attr) && has(&|k| is(k, &["language"])))
+            .then(|| "language= on a block using a template".into())
     }
 
     fn header(&mut self, inner: &str, line: usize) -> Header {

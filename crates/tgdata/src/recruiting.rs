@@ -213,15 +213,13 @@ impl GameData {
     }
 
     /// Seconds recruiting or commissioning one of each template takes, by
-    /// template id: an organization's recruit time, else the inverse of
-    /// how fast it resupplies.
+    /// template id: an organization's recruit time, else a single unit's.
     pub fn recruit_times(&self) -> HashMap<Id, f32> {
         self.by_template(|t| match &t.organization_component {
             Some(o) => o.recruit_time,
             None => {
-                let rate = t.element_component.as_ref()?.resupply_rate?;
-                // The game takes half a tick for what never resupplies.
-                Some(if rate > 0.0 { 1.0 / rate } else { 0.05 })
+                let element = t.element_component.as_ref()?;
+                Some(single_unit_time(element.resupply_rate))
             }
         })
     }
@@ -531,10 +529,27 @@ fn upkeep<'a>(
         .filter_map(|t| t.economy_component.as_ref()?.upkeep.as_ref())
 }
 
+/// Seconds recruiting a single unit that resupplies at `rate` takes
+/// ([recruiting#single-unit-recruit-time]).
+///
+/// [recruiting#single-unit-recruit-time]: ../../../docs/spec/recruiting.toml
+fn single_unit_time(rate: Option<f32>) -> f32 {
+    rate.filter(|&r| r > 0.0).map_or(0.0, |r| 1.0 / r)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Formation;
+
+    #[test]
+    fn a_single_unit_takes_as_long_as_healing_from_nothing() {
+        assert_eq!(single_unit_time(Some(0.1)), 10.0);
+        assert_eq!(single_unit_time(Some(0.05)), 20.0);
+        for never in [Some(0.0), None] {
+            assert_eq!(single_unit_time(never), 0.0);
+        }
+    }
 
     #[test]
     fn a_structure_is_met_by_what_it_upgrades_into_however_far_by_any_id() {

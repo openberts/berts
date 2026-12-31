@@ -829,9 +829,9 @@ fn integer<T: std::str::FromStr>(text: &str) -> Option<T> {
 }
 
 /// A number that may have a fraction: as [`whole`] reads it, divided by 100
-/// where the text has a `%`. Where `text` is a number followed by more
-/// digits and points, as in the typo `1.5.0`, the number, which is what the
-/// game reads. Other trailing text, such as a unit, still fails.
+/// where the text has a `%`, and ending at a second decimal point
+/// (`docs/spec/data.toml#fraction-numbers`). Other trailing text, such as a
+/// unit, still fails.
 fn float<T: Fraction>(text: &str) -> Option<T> {
     let percent = text.contains('%');
     let text = text.replace('%', "");

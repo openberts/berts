@@ -101,7 +101,7 @@ id = "city-centre-contested"
 tags = ["code"]
 only = ["aa"]
 checked = ["aa"]
-text = '''A city centre gives supply only while its city isn't contested ([buildings](buildings.toml), Holding a city): while nobody is in the city's zone, or the owner's side (the owner and its allies) has more weight there than the owner's enemies do. With equal weights it gives none. So an empty owned city supplies its side, and so does one where the owner's side has any weight and no enemy is there. The city is re-weighed, and the provider re-checked, once a second each, so the zone follows within a second or two.'''
+text = '''A city centre gives supply only while its city isn't contested ([buildings](buildings.toml), Holding a city): while nobody is in the city's zone, or the owner's side (the owner and its allies) has more weight there than the owner's enemies do. With equal weights it gives none. The exception is a city where an enemy has weight and the owner itself has none, only an ally: that [isn't contested](buildings.toml#city-contested), so it gives supply whatever the weights. So an empty owned city supplies its side, and so does one where the owner's side has any weight and no enemy is there. The city is re-weighed, and the provider re-checked, once a second each, so the zone follows within a second or two.'''
 
 [[topic.rule]]
 id = "empty-city-supplies"

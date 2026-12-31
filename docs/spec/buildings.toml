@@ -303,7 +303,23 @@ text = '''An occupant's weight is its combat value ([combat](combat.toml#combat-
 [[topic.rule]]
 id = "city-ownership"
 tags = ["code"]
-text = '''An owned city stays its owner's unless enemies of the owner have weight in it and the owner's side has none. Then, and for an unowned city, it goes to the first player with weight in it whom no one present threatens and no ally outweighs or is threatened.'''
+text = '''
+An owned city stays its owner's while the owner itself has any weight in it, or no enemy of the owner has. An ally's weight doesn't count as the owner's here. When an enemy has weight there and the owner has none, the city goes the way an unowned one does: to the first player with weight in it who isn't threatened and has no ally there who is threatened or outweighs them. A player is threatened while any enemy of theirs has weight in the city. If nobody qualifies, the city stays as it was.
+
+So when the owner has nothing of weight left but an ally of the owner and an enemy both do, the city doesn't change hands: the two threaten each other, and neither can take it. It falls to the enemy once the ally's weight there is gone too, and stays the owner's if it's the enemy's that goes. (That takes the ally to be that enemy's enemy as well, as within teams; an ally who isn't is unthreatened, and can take the city itself.)
+'''
+
+[[topic.rule.example]]
+given = { owner_weight = 0, ally_weight = 5, enemy_weight = 20 }
+then = { holder = "owner", contested = false }
+
+[[topic.rule.example]]
+given = { owner_weight = 0, ally_weight = 0, enemy_weight = 20 }
+then = { holder = "enemy", contested = false }
+
+[[topic.rule.example]]
+given = { owner_weight = 1, ally_weight = 5, enemy_weight = 20 }
+then = { holder = "owner", contested = true }
 
 [[topic.rule]]
 id = "independent-city-falls"
@@ -318,7 +334,8 @@ text = '''The same weights decide whether a held city gives supply: [supply](sup
 [[topic.rule]]
 id = "city-contested"
 tags = ["code"]
-text = '''An owned city is contested while anyone is in its zone and the owner's side (the owner and its allies) doesn't outweigh the owner's enemies there: equal weights count as contested. It isn't contested in the moment the owner itself has no weight there and an enemy has, since the city then changes hands instead (above).'''
+text = '''An owned city is contested while anyone is in its zone and the owner's side (the owner and its allies) doesn't outweigh the owner's enemies there: equal weights count as contested. But it's never contested while the owner itself has no weight there and an enemy has, whether the city changes hands or an ally's presence [keeps it the owner's](#city-ownership).'''
+quirk = '''An enemy facing only the owner's ally leaves the city uncontested, still giving supply, however much it outweighs the ally, though it would be contested if the owner had the least weight there. The game evidently takes it that a city whose owner has nothing left in it is about to change hands.'''
 
 [[topic.rule]]
 id = "city-reweighing"

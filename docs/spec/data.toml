@@ -136,6 +136,37 @@ tags = ["code"]
 text = '''A definition naming a template (`Template=` or `Inherit=`) takes from it, at every level of nesting, each field it doesn't set itself; a field it does set wins. Templates of templates chain the same way.'''
 
 [[topic.rule]]
+id = "template-or-inherit"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+`Template=` holds a block to what its template has, while `Inherit=` lets it add to that. In a block that says `Template=`, each of these is a load error that [rejects the whole file](#rejected-file-defines-nothing):
+- a field or a section that the template, with all it inherits, doesn't have;
+- leaving unset a field the template declares with no value (`fixed morale_value`), unless the block is a template or inside one.
+
+A section naming no template follows the block it's in, and is held to that block's template's section of the same name. In the shipped files only `Inherit=` blocks, nearly all of them interface layouts, add anything.
+'''
+
+[[topic.rule]]
+id = "header-words"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''
+Besides the block's name, a header can hold only these, in any letter case:
+- before the name: `Template` (the block defines a template), or, on a section inside a template, `optional`, `list` or both;
+- after the name: `Template=` or `Inherit=`;
+- `language=`, before or after the name, which a block using a template can't have.
+
+Anything else in it, such as `[View Template=X Layer=3]`, is a load error that [rejects the whole file](#rejected-file-defines-nothing), and so is `optional` or `list` outside a template.
+'''
+
+[[topic.rule]]
+id = "header-words-not-inherited"
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''A section written again takes nothing from the header of the inherited section it fills in from, whether or not it names another template: what its own header says is all that counts. So a template that writes an inherited `optional` section without that word has one that isn't optional, and everything built on it gets the section: `ElementComponent` is `optional` in the `Actor` template, but `Unit` writes a plain `[ElementComponent]`, so every unit has one. An `optional` section a template doesn't write stays `optional` for whatever is built on that template. A section written under a `list` one is an [entry](#list-entry-or-section) of the list.'''
+
+[[topic.rule]]
 id = "section-merging"
 tags = ["code"]
 text = '''A section the definition also has is combined field by field like this. A section only the template has is copied in, unless the template marks it `optional`: then a thing that doesn't write it has none.'''
@@ -229,7 +260,7 @@ text = '''A value that starts and ends with `"` is quoted text: the quotes are d
 [[topic.rule]]
 id = "comments"
 tags = ["code"]
-text = '''`;` comments out the rest of its line; anything after it, `/*` included, is ignored, so in `x = 1 ; note /* still open` `x` is `1` and the next line is read as usual. `/*` starts a comment that runs to the next `*/`, on the same line or a later one, and is cut out of whatever it sits in. Quotes don't shield it: `name = "a /* b */ c"` reads `a  c` (two spaces), and `name = "a /* b"` leaves the value `"a`, whose closing quote is missing, which is a load error that [rejects the file](#rejected-file-defines-nothing); the comment then runs on through the lines after it until a `*/`.'''
+text = '''`;` comments out the rest of its line; anything after it, `/*` included, is ignored, so in `x = 1 ; note /* still open` `x` is `1` and the next line is read as usual. `/*` starts a comment that runs to the next `*/`, on the same line or a later one, and is cut out of whatever it sits in. The `*` that opens it can be the one that closes it, so `/*/` is a whole comment; a `*` ending one line and a `/` starting the next don't close it. Quotes don't shield it: `name = "a /* b */ c"` reads `a  c` (two spaces), and `name = "a /* b"` leaves the value `"a`, whose closing quote is missing, which is a load error that [rejects the file](#rejected-file-defines-nothing); the comment then runs on through the lines after it until a `*/`.'''
 
 [[topic.rule]]
 id = "spaced-value-is-text"
@@ -245,7 +276,7 @@ text = '''A field the game reads as a number (whole or with a fraction), true/fa
 id = "text-into-template-number"
 tags = ["code"]
 text = '''
-In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section ([a list section's](#list-sections) included). A template's line that names its type makes its value that type (`float x = 2`), and does so with no value after it too (`string ids`, `localized name`): `string` is unquoted text, `localized` quoted text. A field declared with no value that a block leaves unset has no value, and the game reading it refuses the block; one the game never reads refuses nothing.
+In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section ([a list section's](#list-sections) included). A template's line that names its type makes its value that type (`float x = 2`), and does so with no value after it too (`string ids`, `localized name`): `string` is unquoted text, `localized` quoted text. A field declared with no value that a block leaves unset is a load error under `Template=` ([template-or-inherit](#template-or-inherit)). Under `Inherit=` it has no value, and the game reading it refuses the block; one the game never reads refuses nothing.
 - Template holds a number with a fraction or a fixed-point number: a whole number in the block becomes that kind (`7` where the template has `0.5` is 7). Text is a load error that [rejects the whole file](#rejected-file-defines-nothing).
 - Template holds true/false: `1` and `0` are taken as true and false. Text, or any other whole number, rejects the whole file.
 - Template holds quoted text: unquoted `null`, in any case, is empty quoted text; other unquoted text rejects the whole file; a whole number is taken as quoted text (`name = 5` is the display text `5`).
@@ -334,8 +365,21 @@ text = '''Every field the game reads as fixed-point has a line naming it `fixed`
 
 [[topic.rule]]
 id = "fraction-numbers"
-tags = ["code"]
-text = '''Numbers with a fraction: the number as written, divided by 100 when the text contains `%`. So `80` is 80, `80%` is 0.8 and `0.8` is 0.8. In a list of two or three numbers each is read this way on its own.'''
+tags = ["code", "data"]
+checked = ["aa", "k2"]
+text = '''Numbers with a fraction: the number as written, divided by 100 when the text contains `%`. So `80` is 80, `80%` is 0.8 and `0.8` is 0.8. A second decimal point ends the number, and the digits after it are ignored: `1.5.0` is 1.5 and `-3.25.1.0` is -3.25, still a number with a fraction and no load error. In a list of two or three numbers each is read this way on its own, so the `creation_offset = 2.5, 1.5.0` of AA's `usa_hq_infantry` is 2.5, 1.5. Fixed-point numbers are read the same way. (On a `string` line such a value is text, kept whole: `string Version = 1.0.5.0`.)'''
+
+[[topic.rule.example]]
+given = { text = "1.5.0" }
+then = { value = 1.5 }
+
+[[topic.rule.example]]
+given = { text = "-3.25.1.0" }
+then = { value = -3.25 }
+
+[[topic.rule.example]]
+given = { text = "2.5, 1.5.0" }
+then = { values = [2.5, 1.5] }
 
 [[topic.rule]]
 id = "whole-numbers-percent"
