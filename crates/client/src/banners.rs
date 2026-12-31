@@ -1,0 +1,1086 @@
+//! The banner over each organization: a plate in its owner's colour showing
+//! what the organization is and the badge of the HQ it's attached to, with
+//! crossed rifles behind it while it's engaged, brackets around it while
+//! the cursor is on it, a border while it's out of supply or its side
+//! can't pay its upkeep, a mark while it's entrenched and its rank.
+
+use std::collections::{HashMap, HashSet};
+
+use bevy::ecs::query::QueryFilter;
+use bevy::ecs::system::SystemParam;
+use bevy::image::CompressedImageFormatSupport;
+use bevy::light::NotShadowCaster;
+use bevy::prelude::*;
+use data::{GameData, Id};
+use render::camera::RtsCamera;
+use render::overlay::{BannerBuild, BannerImages, Brackets, mark_material};
+use render::space::world;
+use render::stored::stored;
+use sim::Moved;
+
+use crate::marks::{HealthBar, tint};
+use crate::pointing::InFocus;
+use crate::selection::{Selection, Thing};
+use crate::ui::visible;
+use crate::{Drawn, Focus, Leaders, Loaded, Local, Screen, Sim, TINTS};
+
+/// How the model of a banner that has none to measure is taken to be built:
+/// as the games' own are.
+const USUAL: BannerBuild = BannerBuild {
+    across: 2.41,
+    middle: 0.043,
+    top: 1.204,
+};
+
+/// How far towards the camera each of a banner's layers stands from the one
+/// under it, as a share of the banner's size: enough for depth to keep them
+/// in order, too little to put one banner's over another's
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-overlap)).
+const LAYER_GAP: f32 = 0.005;
+
+/// The banner of the organization at this index into the sim's organizations.
+#[derive(Component)]
+pub struct Banner {
+    organization: usize,
+    plate: Entity,
+    engaged: Entity,
+    focus: Entity,
+    out_of_supply: Entity,
+    shortage: Entity,
+    entrenched: Entity,
+    rank: Entity,
+    frame: Entity,
+    badge: Entity,
+    wears: Option<Worn>,
+    /// The experience level its rank shows, once shown: none for one that
+    /// earns no experience.
+    ranked: Option<Option<usize>>,
+    /// The side whose faction's banner it shows, drawn again on a change.
+    owner: u32,
+    /// How far over the ground it stands at rest.
+    stands: f32,
+    /// How its model is built, where it has one to measure.
+    build: Option<BannerBuild>,
+    /// How far across its brackets are, in its model's units.
+    brackets: f32,
+}
+
+/// Whether an organization's banner was raised when last looked at, and the
+/// game time that last changed
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-rise)).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Rise {
+    raised: bool,
+    since: f32,
+}
+
+impl Default for Rise {
+    fn default() -> Rise {
+        Rise {
+            raised: false,
+            since: f32::NEG_INFINITY,
+        }
+    }
+}
+
+impl Rise {
+    /// Takes in whether it's `raised` at game time `now`.
+    fn look(&mut self, raised: bool, now: f32) {
+        if self.raised != raised {
+            *self = Rise { raised, since: now };
+        }
+    }
+
+    /// How far over its height at rest it stands at `now`, raised by
+    /// `height` over `seconds`.
+    fn over(&self, now: f32, (height, seconds): (f32, f32)) -> f32 {
+        let gone = ((now - self.since) / seconds.max(f32::EPSILON)).clamp(0.0, 1.0);
+        height * if self.raised { gone } else { 1.0 - gone }
+    }
+}
+
+/// Where a shown banner is on the view: its rect in the window's logical
+/// pixels and how near the camera it stands, larger nearer.
+#[derive(Component, Default, Clone, Copy, PartialEq)]
+pub struct OnScreen {
+    rect: Rect,
+    near: f32,
+}
+
+/// The HQ whose badge a banner shows, by its id, and the side that HQ
+/// picked it for: a banner is drawn again when either changes.
+pub type Worn = (u32, Option<u32>);
+
+/// The side the HQ with this id drew its badge for.
+pub fn badge_side(sim: &sim::World, hq: u32) -> Option<u32> {
+    sim.badge(hq)?.side
+}
+
+/// The badge an organization of `template` wears when it's attached to, or
+/// is, the HQ with this id. Any of a nation's templates finds its badges.
+pub fn badge(
+    sim: &sim::World,
+    banners: &mut BannerImages,
+    game: &GameData,
+    images: &mut Assets<Image>,
+    template: &str,
+    hq: u32,
+) -> Option<Handle<Image>> {
+    let held = sim.badge(hq)?;
+    let badge = held.badge?;
+    match &held.nation {
+        Some(nation) => banners.nation_badge(game, images, nation, badge),
+        None => banners.badge(game, images, template, badge),
+    }
+}
+
+/// The HQ whose badge the organization at `r` wears: the one it's attached to,
+/// or the one it is.
+pub fn wears(sim: &sim::World, hqs: &[sim::Hq], r: usize) -> Option<u32> {
+    let organization = &sim.organizations[r];
+    let is_hq = hqs.iter().any(|h| h.id == organization.id);
+    organization.hq.or(is_hq.then_some(organization.id))
+}
+
+/// How long the upkeep shortage's border shows for, and then doesn't, in
+/// seconds.
+const FLASH: f32 = 0.5;
+
+/// The templates of organizations that fly no banner and that players can't
+/// focus or select, such as animal herds.
+#[derive(Resource, Default)]
+pub struct Scenery(HashSet<Id>);
+
+impl Scenery {
+    /// Whether the organization at this index into the sim's organizations is
+    /// scenery.
+    pub fn has(&self, sim: &sim::World, organization: usize) -> bool {
+        self.0.contains(&sim.organizations[organization].template)
+    }
+
+    /// Whether the organization at `r` can't be picked on the map: scenery,
+    /// unless it's a boat on its trip or a delivery's plane, which fly no
+    /// banner but are picked like anything else
+    /// ([deliveries#selecting-a-boat], [deliveries#plane-picked-in-the-air]).
+    ///
+    /// [deliveries#selecting-a-boat]: ../../../docs/spec/deliveries.toml
+    /// [deliveries#plane-picked-in-the-air]: ../../../docs/spec/deliveries.toml
+    pub fn unpickable(&self, sim: &sim::World, r: usize) -> bool {
+        let carrier = || sim.ferrying(r) || crate::deliveries::delivery_plane(sim, r);
+        self.has(sim, r) && !(sim.lone(r) && carrier())
+    }
+}
+
+/// What banners over the map are drawn with: their images in the world's
+/// colours, each on a square facing the camera.
+#[derive(Resource)]
+pub struct MapBanners {
+    images: BannerImages,
+    square: Handle<Mesh>,
+}
+
+/// Loads what banners are drawn with, over the map and in the interface.
+pub fn setup_banners(
+    mut commands: Commands,
+    loaded: Res<Loaded>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    formats: Res<CompressedImageFormatSupport>,
+) {
+    let game = &loaded.game;
+    commands.insert_resource(BannerImages::load(game, formats.0, true));
+    commands.insert_resource(MapBanners {
+        images: BannerImages::load(game, formats.0, false),
+        square: meshes.add(Rectangle::new(1.0, 1.0)),
+    });
+    commands.insert_resource(Scenery(game.scenery()));
+}
+
+/// Spawns a banner's layers, each drawn over those before it.
+struct Layers<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    materials: &'a mut Assets<StandardMaterial>,
+    square: Handle<Mesh>,
+    spawned: Vec<Entity>,
+}
+
+impl Layers<'_, '_, '_> {
+    /// A layer showing `image` in `colour`, filling the banner; clear where
+    /// there's none, as for a banner with no frame.
+    fn add(&mut self, image: &Option<Handle<Image>>, colour: Color, shown: bool) -> Entity {
+        let colour = if image.is_some() { colour } else { Color::NONE };
+        // Solid where it shows, like any model, so what's nearer covers it
+        // ([object-display](../../../docs/spec/object-display.toml#map-banner-in-scene)).
+        let material = StandardMaterial {
+            alpha_mode: AlphaMode::Mask(0.5),
+            depth_bias: 0.0,
+            ..mark_material(image.clone(), colour)
+        };
+        let gap = self.spawned.len() as f32 * LAYER_GAP;
+        let layer = self.commands.spawn((
+            Mesh3d(self.square.clone()),
+            MeshMaterial3d(self.materials.add(material)),
+            Transform::from_xyz(0.0, 0.0, gap),
+            visible(shown),
+            NotShadowCaster,
+            Pickable::IGNORE,
+        ));
+        let layer = layer.id();
+        self.spawned.push(layer);
+        layer
+    }
+
+    /// The layer showing `brackets` round a banner built as `build`, hidden
+    /// until it's in focus.
+    fn add_brackets(&mut self, brackets: Option<Brackets>, build: Option<BannerBuild>) -> Entity {
+        let across = brackets.as_ref().map_or(0.0, |b| b.across);
+        let layer = self.add(&brackets.map(|b| b.image), Color::WHITE, false);
+        let gap = (self.spawned.len() - 1) as f32 * LAYER_GAP;
+        let size = bracket_size(across, build);
+        (self.commands.entity(layer)).insert(Transform::from_xyz(0.0, 0.0, gap).with_scale(size));
+        layer
+    }
+}
+
+/// How big brackets `across` wide are drawn on a banner built as `build`,
+/// as a share of its square
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-decals-brackets)).
+fn bracket_size(across: f32, build: Option<BannerBuild>) -> Vec3 {
+    let share = across / build.unwrap_or(USUAL).across;
+    Vec3::new(share, share, 1.0)
+}
+
+/// A banner, hidden until it's placed, to hold its layers.
+fn root() -> impl Bundle {
+    (
+        Transform::default(),
+        Visibility::Hidden,
+        OnScreen::default(),
+        DespawnOnExit(Screen::Match),
+    )
+}
+
+/// Shows `image` in `colour` on the layer drawn with `material`, clear where
+/// there's none.
+fn paint(
+    materials: &mut Assets<StandardMaterial>,
+    material: &MeshMaterial3d<StandardMaterial>,
+    image: Option<Handle<Image>>,
+    colour: Color,
+) {
+    let colour = stored(if image.is_some() { colour } else { Color::NONE });
+    let Some(drawn) = materials.get(&material.0) else {
+        return;
+    };
+    if drawn.base_color == colour && drawn.base_color_texture == image {
+        return;
+    }
+    if let Some(mut drawn) = materials.get_mut(&material.0) {
+        drawn.base_color = colour;
+        drawn.base_color_texture = image;
+    }
+}
+
+/// Puts the layer drawn with `material` in `colour`, unless it has no image
+/// and so stays clear.
+fn recolour(
+    materials: &mut Assets<StandardMaterial>,
+    material: &MeshMaterial3d<StandardMaterial>,
+    colour: Color,
+) {
+    let colour = stored(colour);
+    let Some(drawn) = materials.get(&material.0) else {
+        return;
+    };
+    if drawn.base_color_texture.is_none() || drawn.base_color == colour {
+        return;
+    }
+    if let Some(mut drawn) = materials.get_mut(&material.0) {
+        drawn.base_color = colour;
+    }
+}
+
+/// The colour of the side with this id's banners.
+fn owner_colour(sim: &sim::World, owner: u32) -> Color {
+    Color::srgb_from_array(sim.sides.rgb(owner))
+}
+
+/// How a banner built as `build`, its model's origin at `origin`, stands as
+/// `camera`, at `view` and zoomed to `zoom`, sees it: square to the view and
+/// scaled by the zoom alone
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-size)),
+/// and where that is on the view; none when none of it is on screen.
+fn place(
+    camera: &Camera,
+    view: &Transform,
+    zoom: f32,
+    build: Option<BannerBuild>,
+    origin: Vec3,
+) -> Option<(Transform, OnScreen)> {
+    let build = build.unwrap_or(USUAL);
+    let at = origin + Vec3::Y * build.middle * zoom;
+    let across = build.across * zoom;
+    let p = camera
+        .world_to_viewport(&GlobalTransform::from(*view), at)
+        .ok()?;
+    // How many times its half-height the view is away, unset until the
+    // camera has first been drawn.
+    let focal = camera.clip_from_view().y_axis.y;
+    if !(focal.is_finite() && focal > 0.0) {
+        return None;
+    }
+    let depth = depth(view, at);
+    // The view's height in world units at that depth.
+    let height = 2.0 * depth / focal;
+    let side = across / height * camera.logical_viewport_size()?.y;
+    let rect = Rect::from_center_size(p, Vec2::splat(side));
+    if !crate::ui_scale::overlaps_view(camera, rect) {
+        return None;
+    }
+    let transform = Transform {
+        translation: at,
+        rotation: view.rotation,
+        scale: Vec3::splat(across),
+    };
+    Some((transform, OnScreen { rect, near: -depth }))
+}
+
+/// How far ahead of the camera at `view` `at` is.
+fn depth(view: &Transform, at: Vec3) -> f32 {
+    (at - view.translation).dot(*view.forward())
+}
+
+/// The layers every banner has, shown as they apply to `owner`: the plate
+/// in its colour, the shortage border flashing while it can't pay its
+/// upkeep and the brackets, tinted by how it stands toward the local
+/// player, while it's in focus. `short` holds whether each owner met so far
+/// can't pay.
+#[allow(clippy::too_many_arguments)]
+fn show_layers<F: QueryFilter>(
+    layers: &mut Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), F>,
+    materials: &mut Assets<StandardMaterial>,
+    [plate, shortage, focus]: [Entity; 3],
+    sim: &sim::World,
+    local: Option<u32>,
+    owner: u32,
+    focused: bool,
+    short: &mut HashMap<u32, bool>,
+    time: &Time<Real>,
+) {
+    if let Ok((material, _)) = layers.get(plate) {
+        recolour(materials, material, owner_colour(sim, owner));
+    }
+    if let Ok((_, mut v)) = layers.get_mut(shortage) {
+        let short = *(short.entry(owner)).or_insert_with(|| sim.short(owner).is_some());
+        v.set_if_neq(visible(
+            short && time.elapsed_secs() % (2.0 * FLASH) < FLASH,
+        ));
+    }
+    if let Ok((material, mut v)) = layers.get_mut(focus) {
+        v.set_if_neq(visible(focused));
+        if focused {
+            recolour(materials, material, TINTS[tint(sim, local, owner)]);
+        }
+    }
+}
+
+/// The banner over an unpacked HQ, by the building's index into the sim's
+/// and the HQ's id.
+#[derive(Component)]
+pub struct HqBanner {
+    building: usize,
+    hq: u32,
+    /// The side it was made for, whose badge and frame it shows.
+    owner: u32,
+    plate: Entity,
+    focus: Entity,
+    shortage: Entity,
+    /// How far over the ground it stands.
+    stands: f32,
+    /// How its model is built, where it has one to measure.
+    build: Option<BannerBuild>,
+}
+
+/// Spawns a banner for each HQ building that has none yet, in its
+/// division's badge.
+#[allow(clippy::too_many_arguments)]
+pub fn add_hq_banners(
+    mut commands: Commands,
+    loaded: Res<Loaded>,
+    sim: Res<Sim>,
+    leaders: Res<Leaders>,
+    mut drawn: (ResMut<MapBanners>, ResMut<Assets<Image>>),
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    flying: Query<&HqBanner>,
+    mut bare: bevy::prelude::Local<HashSet<usize>>,
+) {
+    if sim.is_added() {
+        bare.clear();
+    }
+    if !sim.is_changed() {
+        return;
+    }
+    for b in 0..sim.0.buildings.len() {
+        if bare.contains(&b) {
+            continue;
+        }
+        let hq = sim.0.hq_of(b).filter(|_| !sim.0.buildings[b].gone());
+        let (Some(hq), Some(template)) = (hq, sim.0.hq_template(b)) else {
+            continue;
+        };
+        let owner = sim.0.buildings[b].owner;
+        let flies = |f: &HqBanner| f.building == b && f.hq == hq && f.owner == owner;
+        if flying.iter().any(flies) {
+            continue;
+        }
+        let (banners, assets) = (&mut drawn.0.images, &mut *drawn.1);
+        let icon = banners.icon(&loaded.game, assets, template);
+        let looks = banners.layers(&loaded.game, assets, template, leaders.banner(owner));
+        let build = banners.build(&loaded.game, template, leaders.banner(owner));
+        let stands = banners.stands(template);
+        let badge = badge(&sim.0, banners, &loaded.game, assets, template, hq);
+        let brackets = banners.brackets(&loaded.game, assets, template);
+        // Its template names none, and never will.
+        if icon.is_none() {
+            bare.insert(b);
+            continue;
+        }
+        let root = commands.spawn(root()).id();
+        let mut layers = Layers {
+            commands: &mut commands,
+            materials: &mut materials,
+            square: drawn.0.square.clone(),
+            spawned: Vec::new(),
+        };
+        let plate = layers.add(&looks.plate, Color::WHITE, true);
+        layers.add(&icon, Color::WHITE, true);
+        layers.add(&looks.frame, Color::WHITE, true);
+        layers.add(&badge, Color::WHITE, true);
+        let shortage = layers.add(&looks.shortage, Color::WHITE, false);
+        let focus = layers.add_brackets(brackets, build);
+        let spawned = layers.spawned;
+        commands
+            .entity(root)
+            .add_children(&spawned)
+            .insert(HqBanner {
+                building: b,
+                hq,
+                owner,
+                plate,
+                focus,
+                shortage,
+                stands,
+                build,
+            });
+    }
+}
+
+/// Places each standing HQ's banner over it, in its owner's colour, and
+/// takes down those of HQs that are gone or have changed side, which fly
+/// another.
+#[allow(clippy::too_many_arguments)]
+pub fn show_hq_banners(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    loaded: Res<Loaded>,
+    local: Res<Local>,
+    focus: InFocus,
+    time: Res<Time<Real>>,
+    cameras: Query<(&Camera, &Transform, &RtsCamera)>,
+    mut banners: Query<
+        (
+            Entity,
+            &HqBanner,
+            &mut Transform,
+            &mut OnScreen,
+            &mut Visibility,
+        ),
+        Without<RtsCamera>,
+    >,
+    mut layers: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<HqBanner>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    fog: Res<crate::fog::Fog>,
+    mut short: bevy::prelude::Local<HashMap<u32, bool>>,
+) {
+    let Ok((camera, view, rts)) = cameras.single() else {
+        return;
+    };
+    let zoom = rts.zoomed();
+    let letterboxed = crate::curtains::hides_banners(&sim);
+    // Whether each owner met since the sim last changed can't pay its
+    // upkeep.
+    if sim.is_changed() {
+        short.clear();
+    }
+    for (entity, banner, mut transform, mut on_screen, mut visibility) in &mut banners {
+        let b = banner.building;
+        let building = &sim.0.buildings[b];
+        let stale = sim.0.hq_of(b) != Some(banner.hq) || building.owner != banner.owner;
+        if building.gone() || stale {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let [x, y] = building.position;
+        let over = world(x, y, loaded.map.ground.height_at([x, y]) + banner.stands);
+        let seen = fog.building(b) == crate::fog::Look::Shown && !letterboxed;
+        let Some((placed, shown)) = seen
+            .then_some(over)
+            .and_then(|over| place(camera, view, zoom, banner.build, over))
+        else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        transform.set_if_neq(placed);
+        on_screen.set_if_neq(shown);
+        let shown = [banner.plate, banner.shortage, banner.focus];
+        let focused = focus.holds(Thing::Building(b));
+        let owner = building.owner;
+        show_layers(
+            &mut layers,
+            &mut materials,
+            shown,
+            &sim.0,
+            local.0,
+            owner,
+            focused,
+            &mut short,
+            &time,
+        );
+    }
+}
+
+/// Spawns a banner, hidden until [`show_banners`] places it, for each
+/// organization that has none yet: those the map starts with and any raised
+/// since.
+#[allow(clippy::too_many_arguments)]
+pub fn add_banners(
+    mut commands: Commands,
+    loaded: Res<Loaded>,
+    sim: Res<Sim>,
+    scenery: Res<Scenery>,
+    leaders: Res<Leaders>,
+    mut drawn: ResMut<MapBanners>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut have: bevy::prelude::Local<usize>,
+) {
+    // Organizations are only ever added, at the end, until another match.
+    if sim.is_added() {
+        *have = 0;
+    }
+    let new = sim.0.organizations.iter().enumerate().skip(*have);
+    *have = sim.0.organizations.len();
+    for (r, organization) in new {
+        if scenery.has(&sim.0, r) {
+            continue;
+        }
+        let banners = &mut drawn.images;
+        let template = organization.template.as_str();
+        let icon = banners.icon(&loaded.game, &mut images, template);
+        let faction = leaders.banner(organization.owner);
+        let looks = banners.layers(&loaded.game, &mut images, template, faction);
+        let build = banners.build(&loaded.game, template, faction);
+        let stands = banners.stands(template);
+        let brackets = banners.brackets(&loaded.game, &mut images, template);
+        let across = brackets.as_ref().map_or(0.0, |b| b.across);
+        // Only organization templates name a banner icon, so a unit outside
+        // one, such as a supply truck, flies no banner.
+        if icon.is_none() {
+            continue;
+        }
+        let root = commands.spawn(root()).id();
+        let mut layers = Layers {
+            commands: &mut commands,
+            materials: &mut materials,
+            square: drawn.square.clone(),
+            spawned: Vec::new(),
+        };
+        let white = Color::WHITE;
+        let engaged = layers.add(&looks.engaged, white, false);
+        let colour = owner_colour(&sim.0, organization.owner);
+        let plate = layers.add(&looks.plate, colour, true);
+        layers.add(&icon, white, true);
+        let frame = layers.add(&looks.frame, white, true);
+        let out_of_supply = layers.add(&looks.out_of_supply, white, false);
+        let shortage = layers.add(&looks.shortage, white, false);
+        let entrenched = layers.add(&looks.entrenched, white, false);
+        let rank = layers.add(&None, white, false);
+        // Over the frame's lower edge.
+        let badge = layers.add(&None, white, false);
+        let focus = layers.add_brackets(brackets, build);
+        let spawned = layers.spawned;
+        let banner = Banner {
+            organization: r,
+            plate,
+            engaged,
+            focus,
+            out_of_supply,
+            shortage,
+            entrenched,
+            rank,
+            frame,
+            badge,
+            wears: None,
+            ranked: None,
+            owner: organization.owner,
+            stands,
+            build,
+            brackets: across,
+        };
+        (commands.entity(root).add_children(&spawned)).insert((banner, Rise::default()));
+    }
+}
+
+/// An organization's banner, and how it's placed.
+type Placed<'w> = (
+    Entity,
+    &'w Banner,
+    &'w mut Rise,
+    &'w mut Transform,
+    &'w mut OnScreen,
+    &'w mut Visibility,
+);
+
+/// Places each live organization's banner over its own position
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-height)),
+/// nearer ones over farther, and shows its rifles and brackets as they
+/// apply; takes down those of organizations gone for good.
+#[allow(clippy::too_many_arguments)]
+pub fn show_banners(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    loaded: Res<Loaded>,
+    drawn: Res<Drawn>,
+    local: Res<Local>,
+    focus: InFocus,
+    flashes: Res<crate::marks::Flashes>,
+    fixed: Res<Time<Fixed>>,
+    time: Res<Time<Real>>,
+    cameras: Query<(&Camera, &Transform, &RtsCamera)>,
+    mut banners: Query<Placed, Without<RtsCamera>>,
+    mut layers: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<Banner>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    fog: Res<crate::fog::Fog>,
+    mut short: bevy::prelude::Local<HashMap<u32, bool>>,
+    images: Res<MapBanners>,
+) {
+    // This frame's camera, which moves after transforms propagate.
+    let Ok((camera, view, rts)) = cameras.single() else {
+        return;
+    };
+    let zoom = rts.zoomed();
+    let t = fixed.overstep_fraction();
+    let now = sim.time_at(t);
+    let raise = images.images.raise();
+    let ground = &loaded.map.ground;
+    let letterboxed = crate::curtains::hides_banners(&sim);
+    // Whether each owner met since the sim last changed can't pay its
+    // upkeep.
+    if sim.is_changed() {
+        short.clear();
+    }
+    for (entity, banner, mut rise, mut transform, mut on_screen, mut visibility) in &mut banners {
+        if sim.0.gone_for_good(banner.organization) {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let organization = &sim.0.organizations[banner.organization];
+        let live = || {
+            organization
+                .units
+                .iter()
+                .map(|&u| &sim.0.units[u])
+                .filter(|u| u.alive())
+        };
+        let count = live().count();
+        // Unpacked, or on its way in or out, its building flies the banner.
+        let housed = organization
+            .unpacked_into
+            .is_some_and(|b| sim.0.hq_of(b).is_some());
+        // One being dropped is where it'll form up, until all are down.
+        let awaited = (organization.units.first())
+            .filter(|_| organization.arriving)
+            .map(|&u| &sim.0.units[u]);
+        let at = awaited.or(live().next()).filter(|_| !housed).map(|first| {
+            let [x, y] = match awaited {
+                Some(_) => organization.position,
+                None => organization.banner.drawn_at(t),
+            };
+            let footing = drawn.0.footing(first.template.as_str());
+            world(x, y, ground.stand_at(footing, [x, y]) + banner.stands)
+        });
+        // With none down for the fog to show, as the ground there is.
+        let dropping = awaited.is_some() && count == 0;
+        let seen = fog.shows_organization(&sim.0, banner.organization)
+            || dropping && fog.at(organization.position) == sim::Seen::Visible;
+        let at = at.filter(|_| seen);
+        let stand = |rise: &Rise| {
+            let at = at? + Vec3::Y * rise.over(now, raise);
+            place(camera, view, zoom, banner.build, at)
+        };
+        // Only one in sight and on screen, letterboxed or not, is looked at.
+        if stand(&rise).is_some() {
+            rise.look(sim.0.banner_raised(banner.organization), now);
+        }
+        let Some((placed, shown)) = stand(&rise).filter(|_| !letterboxed) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        transform.set_if_neq(placed);
+        on_screen.set_if_neq(shown);
+        if let Ok((_, mut v)) = layers.get_mut(banner.engaged) {
+            v.set_if_neq(visible(!organization.engaged.is_empty()));
+        }
+        if let Ok((_, mut v)) = layers.get_mut(banner.out_of_supply) {
+            v.set_if_neq(visible(sim.0.lacks_supply(banner.organization)));
+        }
+        if let Ok((_, mut v)) = layers.get_mut(banner.entrenched) {
+            v.set_if_neq(visible(sim.0.entrenched(banner.organization)));
+        }
+        // Its owner's colour, whoever that is now.
+        let shown = [banner.plate, banner.shortage, banner.focus];
+        let focused = focus.holds(Thing::Organization(banner.organization));
+        let flashed = crate::marks::Flashed::Organization(banner.organization);
+        let focused = flashes.marked(flashed, focused, time.elapsed_secs());
+        let owner = organization.owner;
+        show_layers(
+            &mut layers,
+            &mut materials,
+            shown,
+            &sim.0,
+            local.0,
+            owner,
+            focused,
+            &mut short,
+            &time,
+        );
+    }
+}
+
+/// Shows on each banner the badge of the HQ its organization is attached
+/// to, or is, and the banner of the faction of the side it's now on.
+#[allow(clippy::too_many_arguments)]
+pub fn badge_banners(
+    loaded: Res<Loaded>,
+    sim: Res<Sim>,
+    leaders: Res<Leaders>,
+    mut images: (ResMut<MapBanners>, ResMut<Assets<Image>>),
+    mut banners: Query<&mut Banner>,
+    mut layers: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility), Without<Banner>>,
+    mut sizes: Query<&mut Transform, Without<Banner>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    // Attachments and HQs change only as the sim does, and a banner raised
+    // since it last did needs its badge all the same. Reading that through
+    // the one query, since a second on `Banner` would conflict with it.
+    if !sim.is_changed() && !banners.iter_mut().any(|banner| banner.is_added()) {
+        return;
+    }
+    let hqs = sim.0.hqs();
+    for mut banner in &mut banners {
+        let organization = &sim.0.organizations[banner.organization];
+        if banner.owner != organization.owner {
+            banner.owner = organization.owner;
+            let (banners, assets) = (&mut images.0.images, &mut *images.1);
+            let faction = leaders.banner(organization.owner);
+            let template = organization.template.as_str();
+            let looks = banners.layers(&loaded.game, assets, template, faction);
+            banner.build = banners.build(&loaded.game, template, faction);
+            if let Ok(mut transform) = sizes.get_mut(banner.focus) {
+                transform.scale = bracket_size(banner.brackets, banner.build);
+            }
+            let drawn = [
+                (
+                    banner.plate,
+                    looks.plate,
+                    owner_colour(&sim.0, organization.owner),
+                ),
+                (banner.frame, looks.frame, Color::WHITE),
+                (banner.engaged, looks.engaged, Color::WHITE),
+                (banner.out_of_supply, looks.out_of_supply, Color::WHITE),
+                (banner.shortage, looks.shortage, Color::WHITE),
+                (banner.entrenched, looks.entrenched, Color::WHITE),
+            ];
+            for (layer, image, colour) in drawn {
+                if let Ok((material, _)) = layers.get(layer) {
+                    paint(&mut materials, material, image, colour);
+                }
+            }
+            banner.ranked = None;
+        }
+        let ranked = Some(sim.0.level_reached(banner.organization));
+        if banner.ranked != ranked {
+            banner.ranked = ranked;
+            let (banners, assets) = (&mut images.0.images, &mut *images.1);
+            let flies = (
+                organization.template.as_str(),
+                leaders.banner(organization.owner),
+            );
+            let image = ranked
+                .flatten()
+                .and_then(|level| banners.rank(&loaded.game, assets, flies, level));
+            if let Ok((material, mut visibility)) = layers.get_mut(banner.rank) {
+                visibility.set_if_neq(visible(image.is_some()));
+                paint(&mut materials, material, image, Color::WHITE);
+            }
+        }
+        let wears = wears(&sim.0, &hqs, banner.organization).map(|hq| (hq, badge_side(&sim.0, hq)));
+        if banner.wears == wears {
+            continue;
+        }
+        banner.wears = wears;
+        let organization = &sim.0.organizations[banner.organization];
+        let template = &organization.template;
+        let (banners, assets) = (&mut images.0.images, &mut *images.1);
+        let Ok((material, mut visibility)) = layers.get_mut(banner.badge) else {
+            continue;
+        };
+        let badge = wears.and_then(|(hq, _)| {
+            badge(&sim.0, banners, &loaded.game, assets, template.as_str(), hq)
+        });
+        visibility.set_if_neq(visible(badge.is_some()));
+        paint(&mut materials, material, badge, Color::WHITE);
+    }
+}
+
+/// Where the morale bars of the selected organizations go: over the banners
+/// that show, once they're placed for the frame
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-bar)).
+#[derive(SystemParam)]
+pub struct MoraleBars<'w, 's> {
+    organizations: Query<'w, 's, Flown<Banner>, Without<HealthBar>>,
+    hqs: Query<'w, 's, Flown<HqBanner>, Without<HealthBar>>,
+}
+
+/// What [`MoraleBars`] reads of a banner.
+type Flown<B> = (&'static B, &'static Transform, &'static Visibility);
+
+/// A morale bar to draw.
+pub struct MoraleBar {
+    pub at: Vec3,
+    /// How many world units one of its model's is.
+    pub scale: f32,
+    /// How much of its organization's most morale is left.
+    pub share: f32,
+}
+
+impl MoraleBars<'_, '_> {
+    /// Those to draw of what's selected, `rise` being how high a bar's
+    /// middle is over its model's origin.
+    pub fn over(&self, sim: &sim::World, selection: &Selection, rise: f32) -> Vec<MoraleBar> {
+        let selected = |r: &usize| selection.organizations().contains(r);
+        let organizations = (self.organizations.iter())
+            .map(|(banner, at, v)| (banner.organization, banner.build, at, v))
+            .filter(|(r, ..)| selected(r));
+        let hqs = (self.hqs.iter()).filter_map(|(banner, at, v)| {
+            let r = sim.buildings[banner.building].unpacked_from?;
+            let picked = selection.building() == Some(banner.building) || selected(&r);
+            picked.then_some((r, banner.build, at, v))
+        });
+        let mut bars = Vec::new();
+        for (r, build, banner, visibility) in organizations.chain(hqs) {
+            let organization = &sim.organizations[r];
+            if *visibility == Visibility::Hidden || organization.morale_max <= 0.0 {
+                continue;
+            }
+            let Some(build) = build else {
+                continue;
+            };
+            let (at, scale) = bar_place(banner, build, rise);
+            bars.push(MoraleBar {
+                at,
+                scale,
+                share: organization.morale / organization.morale_max,
+            });
+        }
+        bars
+    }
+}
+
+/// Where the middle of the bar over a banner placed at `banner` goes, and
+/// how many world units one of its model's is: straight up in the world
+/// from the banner, at the banner's scale
+/// ([object-display](../../../docs/spec/object-display.toml#map-banner-bar-place)).
+fn bar_place(banner: &Transform, build: BannerBuild, rise: f32) -> (Vec3, f32) {
+    let scale = banner.scale.x / build.across;
+    let up = (build.top + rise) * scale;
+    (banner.translation + Vec3::Y * up, scale)
+}
+
+/// What [`under_cursor`] reads of a banner.
+pub type Pointed<B> = (&'static B, &'static OnScreen, &'static Visibility);
+
+/// The organization or HQ building whose banner `cursor`, in the window's
+/// logical pixels, is on: the nearest where they overlap, and an
+/// organization's over an HQ's as near.
+pub fn under_cursor(
+    cursor: Option<Vec2>,
+    organizations: &Query<Pointed<Banner>>,
+    hqs: &Query<Pointed<HqBanner>>,
+) -> Option<Focus> {
+    let cursor = cursor?;
+    let on = |shown: &OnScreen, visibility: &Visibility| {
+        shown.rect.contains(cursor) && *visibility != Visibility::Hidden
+    };
+    let hqs = (hqs.iter())
+        .filter(|(_, shown, v)| on(shown, v))
+        .map(|(banner, shown, _)| (Focus::Building(banner.building), shown.near));
+    let organizations = (organizations.iter())
+        .filter(|(_, shown, v)| on(shown, v))
+        .map(|(banner, shown, _)| (Focus::Organization(banner.organization), shown.near));
+    // Organizations come last, to win where they're as near.
+    nearest(hqs.chain(organizations))
+}
+
+/// The nearest drawn of what banners fly for, each given with how near, and
+/// the last of those as near.
+fn nearest(banners: impl Iterator<Item = (Focus, f32)>) -> Option<Focus> {
+    banners
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .map(|(focus, _)| focus)
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn badge_banners_queries_are_disjoint() {
+        // Conflicting queries panic as the system is set up, before its
+        // missing resources make it fail.
+        let _ = World::new().run_system_once(badge_banners);
+    }
+
+    #[test]
+    fn a_morale_bar_stands_over_its_banner_at_its_scale() {
+        // Turned to the camera, which the bar's height takes no notice of.
+        let banner = Transform {
+            translation: Vec3::new(1.0, 5.0, 2.0),
+            rotation: Quat::from_rotation_x(-0.7),
+            scale: Vec3::splat(4.0),
+        };
+        let build = BannerBuild {
+            across: 2.0,
+            middle: 0.0,
+            top: 1.25,
+        };
+        let (at, scale) = bar_place(&banner, build, 0.75);
+        assert_eq!(scale, 2.0);
+        assert!(at.abs_diff_eq(Vec3::new(1.0, 9.0, 2.0), 1e-5), "{at}");
+    }
+
+    #[test]
+    fn brackets_keep_their_own_size_on_any_banner() {
+        let built = |across| {
+            Some(BannerBuild {
+                across,
+                middle: 0.0,
+                top: 1.0,
+            })
+        };
+        for across in [2.0, 4.0] {
+            let size = bracket_size(3.0, built(across));
+            assert_eq!(size * across, Vec3::new(3.0, 3.0, across));
+        }
+        assert_eq!(bracket_size(USUAL.across, None), Vec3::ONE);
+    }
+
+    #[test]
+    fn nearest_banner_wins() {
+        let (organization, building) = (Focus::Organization(3), Focus::Building(1));
+        assert_eq!(nearest([].into_iter()), None);
+        assert_eq!(nearest([(building, 9.0)].into_iter()), Some(building));
+        // Whichever kind is nearer, whatever order they come in.
+        let banners = [(building, 5.0), (organization, 2.0)];
+        assert_eq!(nearest(banners.into_iter()), Some(building));
+        assert_eq!(nearest(banners.into_iter().rev()), Some(building));
+        let banners = [(building, 2.0), (organization, 5.0)];
+        assert_eq!(nearest(banners.into_iter()), Some(organization));
+        // As near as each other, the later wins.
+        let banners = [(building, 4.0), (organization, 4.0)];
+        assert_eq!(nearest(banners.into_iter()), Some(organization));
+    }
+
+    #[test]
+    fn a_banner_rises_evenly_and_turns_from_the_far_end() {
+        let raise = (2.0, 0.5);
+        let mut rise = Rise::default();
+        assert_eq!(rise.over(0.0, raise), 0.0);
+        rise.look(true, 10.0);
+        rise.look(true, 10.2);
+        assert_eq!(rise.over(10.0, raise), 0.0);
+        assert_eq!(rise.over(10.25, raise), 1.0);
+        assert_eq!(rise.over(20.0, raise), 2.0);
+        // Stopped halfway up, it sinks from the top.
+        let mut stopped = rise;
+        stopped.look(false, 10.25);
+        assert_eq!(stopped.over(10.25, raise), 2.0);
+        assert_eq!(stopped.over(10.5, raise), 1.0);
+        // Off again halfway down, it rises from the bottom.
+        stopped.look(true, 10.5);
+        assert_eq!(stopped.over(10.5, raise), 0.0);
+        // One that takes no time is there at once.
+        assert_eq!(rise.over(10.1, (2.0, 0.0)), 2.0);
+    }
+
+    #[test]
+    fn cursor_picks_among_the_banners_it_is_on() {
+        let mut world = World::new();
+        let none = Entity::PLACEHOLDER;
+        let cursor = Vec2::new(50.0, 50.0);
+        let pointed = |over: bool, near: f32, visibility: Visibility| {
+            let at = if over { cursor } else { -cursor };
+            let rect = Rect::from_center_size(at, Vec2::splat(10.0));
+            (OnScreen { rect, near }, visibility)
+        };
+        let organization = |organization: usize| Banner {
+            organization,
+            plate: none,
+            engaged: none,
+            focus: none,
+            out_of_supply: none,
+            shortage: none,
+            entrenched: none,
+            rank: none,
+            frame: none,
+            badge: none,
+            wears: None,
+            ranked: None,
+            owner: 0,
+            stands: 0.0,
+            build: None,
+            brackets: 0.0,
+        };
+        let hq = |building: usize| HqBanner {
+            building,
+            hq: 0,
+            owner: 0,
+            plate: none,
+            focus: none,
+            shortage: none,
+            stands: 0.0,
+            build: None,
+        };
+        let picked = |world: &mut World| {
+            let pick = move |organizations: Query<Pointed<Banner>>,
+                             hqs: Query<Pointed<HqBanner>>| {
+                under_cursor(Some(cursor), &organizations, &hqs)
+            };
+            world.run_system_once(pick).unwrap()
+        };
+        // Those the cursor is off, or that are hidden, don't count.
+        world.spawn((organization(3), pointed(false, 9.0, Visibility::Inherited)));
+        world.spawn((hq(4), pointed(true, 9.0, Visibility::Hidden)));
+        assert_eq!(picked(&mut world), None);
+        world.spawn((hq(1), pointed(true, 2.0, Visibility::Inherited)));
+        assert_eq!(picked(&mut world), Some(Focus::Building(1)));
+        // An organization's wins over an HQ's as near; a nearer HQ's over it.
+        world.spawn((organization(7), pointed(true, 2.0, Visibility::Inherited)));
+        assert_eq!(picked(&mut world), Some(Focus::Organization(7)));
+        world.spawn((hq(2), pointed(true, 5.0, Visibility::Inherited)));
+        assert_eq!(picked(&mut world), Some(Focus::Building(2)));
+    }
+}

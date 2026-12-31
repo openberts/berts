@@ -1,0 +1,580 @@
+//! What a button's tooltip says: what it does, costs and needs, or why
+//! it can't be pressed.
+
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use sim::{Lacking, Researchable};
+
+use crate::company_editor::{Editor, Telling};
+use crate::favourites::{self, Favourite, FavouriteButton};
+use crate::keys::Bindings;
+use crate::resource_bar::{Preview, Previewed};
+use crate::ui::Marked;
+use crate::{Local, Selection, Sim};
+
+use super::aim::{Struck, attack_at};
+use super::layout::{builds, upgrades};
+use super::looks::{Looks, Quantity, look_of};
+use super::menu::{Action, Actions, Contents, From};
+use super::press::{Lists, bound};
+use super::{Aim, Entry, Give, ORDERS, Page, Refusal, Shown, Slot};
+
+/// What the tooltip says: the button's name, what it does, a table of
+/// such as what it costs, and why it can't be pressed.
+#[derive(Clone, PartialEq, Default, Debug)]
+pub struct Tip {
+    /// A line over the title for another key that works on it, marked.
+    pub(crate) ahead: Option<Marked>,
+    /// The button's name, with the key that presses it marked.
+    pub title: Marked,
+    pub help: Option<String>,
+    /// What it needs, where that's said ahead of what it costs.
+    pub(crate) needs: Option<String>,
+    pub table: Vec<Row>,
+    /// Lines under the table.
+    pub notes: Vec<String>,
+    pub why: Option<String>,
+    /// Lines under all that, such as what a company's made up of, each
+    /// group apart from what's above it.
+    pub(crate) groups: Vec<Vec<favourites::Line>>,
+}
+
+impl Tip {
+    /// Whether anything's said under its title.
+    pub(crate) fn more(&self) -> bool {
+        self.help.is_some()
+            || self.needs.is_some()
+            || !self.table.is_empty()
+            || !self.notes.is_empty()
+            || self.why.is_some()
+            || !self.groups.is_empty()
+    }
+}
+
+/// A row of the tooltip's table, such as Cost and what it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Row {
+    pub label: String,
+    pub amounts: Vec<Quantity>,
+}
+
+/// Previews on the resource bar what the order being aimed, or the
+/// button under the cursor, would do to the economy, and forgets a
+/// refusal once the cursor's left its button, whichever interface draws
+/// the grid.
+#[allow(clippy::too_many_arguments)]
+pub fn hover(
+    page: Res<Page>,
+    selection: Res<Selection>,
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    shown: Res<Shown>,
+    local: Res<Local>,
+    editor: Res<Editor>,
+    actions: Actions,
+    slots: Query<(&Slot, &Hovered)>,
+    favourites: Query<(&FavouriteButton, &Hovered)>,
+    mut refusal: ResMut<Refusal>,
+    mut preview: ResMut<Preview>,
+) {
+    for (slot, hover) in &slots {
+        if !hover.get() && refusal.0.is_some_and(|(s, _)| s == slot.0) {
+            refusal.0 = None;
+        }
+    }
+    let (selected, building) = (selection.organizations(), selection.building());
+    // What was under the cursor goes with the selection.
+    let previewed = match crate::selection::commanded(&sim.0, local.0, &selection) {
+        // While a company's being designed, what it would cost is all
+        // that's previewed ([recruiting#editor-preview]).
+        //
+        // [recruiting#editor-preview]: ../../../../docs/spec/recruiting.toml
+        true if let Some(open) = &editor.0 => open.company(&sim.0).map(|company| {
+            Previewed::Commission(sim::Target::Building(open.building), Box::new(company))
+        }),
+        true => {
+            let recruiter = super::recruiter(&sim.0, &selection);
+            let favourite = company_under(&favourites, &shown, &sim.0, building);
+            favourite
+                .map(|(_, b, company)| {
+                    Previewed::Commission(sim::Target::Building(b), Box::new(company))
+                })
+                .or_else(|| {
+                    previewed(
+                        *page,
+                        &sim.0,
+                        &looks,
+                        under(&slots, &actions).map(|action| action.entry),
+                        selected,
+                        (building, recruiter),
+                    )
+                })
+        }
+        false => None,
+    };
+    if preview.0 != previewed {
+        preview.0 = previewed;
+    }
+}
+
+/// The action whose button is under the cursor.
+fn under<'a>(slots: &Query<(&Slot, &Hovered)>, actions: &'a Actions<'_, '_>) -> Option<&'a Action> {
+    (slots.iter())
+        .filter(|(_, hover)| hover.get())
+        .find_map(|(slot, _)| actions.at(slot.0))
+}
+
+/// What the button under the cursor would do to the economy, or else the
+/// order being aimed.
+pub(crate) fn previewed(
+    page: Page,
+    sim: &sim::World,
+    looks: &Looks,
+    hovered: Option<Entry>,
+    selected: &[usize],
+    (building, recruiter): (Option<usize>, Option<sim::Target>),
+) -> Option<Previewed> {
+    let unpacking = match selected {
+        &[r] => Some(r).filter(|&r| {
+            sim.organizations
+                .get(r)
+                .is_some_and(|r| r.unpacks.is_some())
+        }),
+        _ => None,
+    };
+    let built = |i| builds(sim, selected, building).into_iter().nth(i);
+    match hovered {
+        Some(Entry::Recruit(i)) => (looks.menu(sim, recruiter).get(i)).and_then(|r| {
+            Some(Previewed::Commission(
+                recruiter?,
+                Box::new(r.organization.clone()?),
+            ))
+        }),
+        Some(Entry::Research(i)) => {
+            let list = building.map_or(&[][..], |b| sim.research_list(b));
+            list.get(i).cloned().map(Previewed::Research)
+        }
+        Some(Entry::Order(i)) if ORDERS[i].1 == Some(Give::Aim(Aim::Unpack)) => {
+            unpacking.map(Previewed::Unpack)
+        }
+        Some(Entry::Build(i) | Entry::Structure(i)) => built(i).map(Previewed::Build),
+        // What it does now counts until the new building stands
+        // ([economy#upgrade-preview]).
+        //
+        // [economy#upgrade-preview]: ../../../../docs/spec/economy.toml
+        Some(Entry::Upgrade(i)) => {
+            let into = upgrades(sim, building).get(i);
+            into.cloned().map(Previewed::Build)
+        }
+        _ => match page {
+            Page::Placing(i) | Page::PlacingStructure(i) => built(i).map(Previewed::Build),
+            Page::Aiming(Aim::Unpack) => unpacking.map(Previewed::Unpack),
+            Page::Delivering(_) => (looks.delivered(sim, recruiter, page))
+                .and_then(|r| Some(Previewed::Commission(recruiter?, Box::new(r.clone())))),
+            _ => None,
+        },
+    }
+}
+
+/// The favourite under the cursor, by its slot, with the building at the
+/// centre of its settlement and the company it makes.
+fn company_under(
+    buttons: &Query<(&FavouriteButton, &Hovered)>,
+    shown: &Shown,
+    sim: &sim::World,
+    building: Option<usize>,
+) -> Option<(usize, usize, map::Organization)> {
+    let slot = favourites::hovered(buttons)?;
+    let favourite = shown.favourite(slot)?;
+    // The bar may be from before the selection changed.
+    let settlement = favourites::settlement(sim, building)?;
+    let company = sim.design(settlement, &favourite.design)?;
+    Some((slot, building?, company))
+}
+
+/// The tooltip of the `favourite` whose key is `key` and which makes
+/// `company` at the building at `building` ([recruiting#design-tooltip]).
+///
+/// [recruiting#design-tooltip]: ../../../../docs/spec/recruiting.toml
+fn favourite_tip(
+    favourite: &Favourite,
+    key: Option<&crate::keys::KeyName>,
+    sim: &sim::World,
+    looks: &Looks,
+    building: usize,
+    company: &map::Organization,
+) -> Tip {
+    let title = favourite.title.as_str();
+    Tip {
+        title: key.map_or_else(|| Marked::plain(title), |key| key.lead(title)),
+        table: match favourite.offered() {
+            true => looks.economy(sim, building, company),
+            false => Vec::new(),
+        },
+        why: required(&favourite.lacks, looks),
+        groups: vec![favourite.lines.clone()],
+        ..default()
+    }
+}
+
+/// What the company editor says of the design in hand, whatever isn't
+/// offered of it.
+fn draft_tip(telling: &Telling, sim: &sim::World, looks: &Looks) -> Option<Tip> {
+    let open = telling.editor.0.as_ref()?;
+    let (at, player) = ((open.building, open.settlement), open.player);
+    let designs = telling.designs.as_ref()?;
+    let design = open.design.clone();
+    let mut drawn = favourites::favourite(sim, designs, &looks.names, design, at, player)?;
+    drawn.lacks = Lacking::default();
+    drawn.lines.iter_mut().for_each(|line| line.offered = true);
+    let company = open.company(sim)?;
+    Some(favourite_tip(
+        &drawn,
+        None,
+        sim,
+        looks,
+        open.building,
+        &company,
+    ))
+}
+
+/// The line for the key that keeps the company editor's design in the
+/// favourite's `slot`, while that's open.
+fn save_line(telling: &Telling, bindings: &Bindings, slot: usize) -> Option<Marked> {
+    telling.editor.0.as_ref()?;
+    let key = bindings.key(&favourites::saves_in(slot))?;
+    let (before, after) = telling.designs.as_ref()?.save.split_once("%s")?;
+    Some(Marked {
+        before: format!("{before}("),
+        key: key.name().to_string(),
+        after: format!("){after}"),
+    })
+}
+
+/// What the tooltip says something `lacks`, if it can be named.
+pub(crate) fn required(lacks: &Lacking, looks: &Looks) -> Option<String> {
+    let names: Vec<String> = (lacks.properties.iter())
+        .chain(&lacks.structures)
+        .map(|id| looks.names.get(id).map_or(id.to_string(), Clone::clone))
+        .collect();
+    (!names.is_empty()).then(|| format!("{}: {}", looks.requires, names.join(", ")))
+}
+
+/// Why `favourite` can't be recruited now, if that's for what it needs.
+pub(super) fn favourite_why(favourite: &Favourite, looks: &Looks) -> Option<String> {
+    (!favourite.offered())
+        .then(|| required(&favourite.lacks, looks).unwrap_or("Not available".into()))
+}
+
+/// Why each of the favourites bar's buttons that can't do anything now
+/// can't, `editing` a design or not.
+pub(crate) fn favourite_whys(shown: &Shown, looks: &Looks, editing: bool) -> Vec<Option<String>> {
+    (shown.favourites.iter().flatten())
+        .map(|f| match f {
+            // Any can be loaded into the company editor.
+            _ if editing => None,
+            Some(f) => favourite_why(f, looks),
+            None => Some("Empty".into()),
+        })
+        .collect()
+}
+
+/// What the tooltip says, whichever interface shows it.
+#[derive(Resource, Default)]
+pub struct Said(pub Option<Tip>);
+
+/// Has the tooltip say what the grid's button under the cursor is, or else
+/// what the order being aimed wants.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn tell(
+    page: Res<Page>,
+    selection: Res<Selection>,
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    (shown, actions): (Res<Shown>, Actions),
+    (slots, favourites): (
+        Query<(&Slot, &Hovered)>,
+        Query<(&FavouriteButton, &Hovered)>,
+    ),
+    local: Res<Local>,
+    focus: Res<crate::Focus>,
+    bindings: Res<Bindings>,
+    tooltips: Res<crate::ui::Tooltips>,
+    mut telling: Telling,
+    mut said: ResMut<Said>,
+) {
+    let building = selection.building();
+    // Others' things have only the team commands, as if nothing of the
+    // player's were selected.
+    let (selected, building) = match crate::selection::commanded(&sim.0, local.0, &selection) {
+        true => (selection.organizations(), building),
+        false => (&[][..], None),
+    };
+    let tip = match shown.commanded {
+        true => {
+            let hovered = under(&slots, &actions).map(|action| action.tip.clone());
+            let hovered = hovered.or_else(|| {
+                let slot = shown
+                    .favourites
+                    .as_ref()
+                    .and(favourites::hovered(&favourites))?;
+                let ahead = save_line(&telling, &bindings, slot);
+                let Some((_, b, company)) = company_under(&favourites, &shown, &sim.0, building)
+                else {
+                    return ahead.is_some().then(|| Tip { ahead, ..default() });
+                };
+                let key = bindings.key(&favourites::asks(slot));
+                let favourite = shown.favourite(slot)?;
+                let tip = favourite_tip(favourite, key, &sim.0, &looks, b, &company);
+                Some(Tip { ahead, ..tip })
+            });
+            let hovered = hovered.or_else(|| telling.under(&sim.0, &looks));
+            // What an order being aimed wants is said whatever the option,
+            // as is everything while a company's being designed.
+            let hovered = hovered.filter(|_| tooltips.0 || telling.editor.0.is_some());
+            prompted(hovered, *page, &looks, &sim.0, selected, local.0, *focus)
+        }
+        false => None,
+    };
+    if said.0 != tip {
+        said.0 = tip;
+    }
+    let designs = (telling.designs.as_ref()).is_some_and(|d| d.is_changed());
+    if !(telling.editor.is_changed() || sim.is_changed() || looks.is_changed() || designs) {
+        return;
+    }
+    let drafted = draft_tip(&telling, &sim.0, &looks);
+    if telling.drafted.0 != drafted {
+        telling.drafted.0 = drafted;
+    }
+}
+
+/// What an action's tooltip is worked out from.
+pub(super) struct Grounds<'a> {
+    pub(super) page: Page,
+    pub(super) contents: &'a Contents,
+    pub(super) selected: &'a [usize],
+    pub(super) building: Option<usize>,
+    /// What the selection's recruit menus are of.
+    pub(super) recruiter: Option<sim::Target>,
+    /// What the selection can build.
+    pub(super) builds: &'a [data::Id],
+    pub(super) from: &'a From<'a>,
+}
+
+impl Grounds<'_> {
+    /// The name of the action in `slot`, `entry`, and its tooltip.
+    pub(super) fn of(&self, slot: usize, entry: Entry) -> (String, Tip) {
+        let Grounds {
+            page,
+            building,
+            recruiter,
+            builds,
+            ..
+        } = *self;
+        let (sim, looks) = (self.from.sim, self.from.looks);
+        let Contents {
+            lacks, researches, ..
+        } = self.contents;
+        let menu = looks.menu(sim, recruiter);
+        let topics = looks.topics(sim, building);
+        let list = building.map_or(&[][..], |b| sim.research_list(b));
+        let list = &list[..list.len().min(topics.len())];
+        // Why it can't be pressed, when that's down to the player.
+        let mut why = None;
+        let mut table = Vec::new();
+        let mut notes = Vec::new();
+        // A greyed technology's tooltip says only what it wants.
+        let mut only = None;
+        let look = look_of(
+            entry,
+            sim,
+            looks,
+            self.selected,
+            building,
+            recruiter,
+            builds,
+        );
+        let name = match entry {
+            Entry::Ally(n) => self.from.ally_names.get(n).map_or("", String::as_str),
+            _ => look.name.as_str(),
+        };
+        let ready = self.contents.faces[slot].as_ref().is_some_and(|f| f.ready);
+        match entry {
+            Entry::Research(i) => {
+                let topic = &topics[i];
+                table.extend(topic.economy.iter().cloned());
+                notes.extend(topic.notes.iter().cloned());
+                if let Researchable::Lacking(missing) = &researches[i] {
+                    let names: Vec<String> = (missing.iter())
+                        .map(|id| looks.names.get(id).map_or(id.to_string(), Clone::clone))
+                        .collect();
+                    let with = [topic.look.name.as_str(), &names.join(", ")];
+                    only = Some(fill(&looks.research_requires, &with));
+                }
+            }
+            Entry::Build(i) | Entry::Structure(i) => {
+                if let Some(b) = builds.get(i).and_then(|t| looks.buildable(t)) {
+                    table.extend(b.economy.iter().cloned());
+                    notes.extend(b.notes.iter().cloned());
+                }
+            }
+            Entry::Upgrade(i) => {
+                if let Some(b) = looks.upgrade(sim, building, i) {
+                    table.extend(b.economy.iter().cloned());
+                }
+            }
+            Entry::Recruit(i) => {
+                let mut economy = menu[i].economy.clone();
+                // What it costs here, shown rounded up as it's charged.
+                if let (true, Some(at), Some(cost)) =
+                    (menu[i].costed, recruiter, economy.first_mut())
+                {
+                    let times = sim.multiplier_at(at);
+                    for q in &mut cost.amounts {
+                        q.amount = (q.amount * times).ceil();
+                    }
+                }
+                table.extend(economy);
+                why = required(&lacks[i], looks);
+            }
+            _ => {}
+        }
+        let refused = (self.from.refusal.0)
+            .filter(|(s, _)| *s == slot)
+            .map(|(_, r)| r);
+        // In the game's words where it has them, as the log says it.
+        let said = match (entry, refused, recruiter) {
+            (Entry::Recruit(i), Some(r), Some(at)) => {
+                super::press::recruit_refused(sim, looks, self.from.log, at, i, r)
+            }
+            _ => None,
+        };
+        let why = match (ready, why, refused) {
+            (_, _, Some(_)) if said.is_some() => said,
+            (_, _, Some(refused)) => Some(refused_why(refused).to_string()),
+            (true, _, _) => None,
+            (false, Some(why), _) => Some(why),
+            (false, None, _) => Some(look.disabled.clone().unwrap_or("Not yet".into())),
+        };
+        let lists = Lists {
+            menu,
+            builds,
+            upgrades: upgrades(sim, building),
+            team: &looks.team,
+            researches: list,
+        };
+        let names = bound(entry, page, lists);
+        let by_slot = super::widget(slot);
+        let key = names
+            .iter()
+            .chain([&by_slot])
+            .find_map(|action| self.from.bindings.key(action));
+        let help = match (entry, building) {
+            (Entry::Sell, Some(b)) => {
+                (look.help.as_deref()).map(|help| fill(help, &[&sim.sale_value(b).to_string()]))
+            }
+            _ => look.help.clone(),
+        };
+        let tip = match only {
+            Some(only) => Tip {
+                title: Marked::plain(only.as_str()),
+                ..default()
+            },
+            None => Tip {
+                title: match key {
+                    Some(key) => key.mark(name),
+                    None => Marked::plain(name),
+                },
+                help,
+                table,
+                notes,
+                why,
+                ..default()
+            },
+        };
+        (name.to_string(), tip)
+    }
+}
+
+/// The tooltip of the button under the cursor, or with none, what the
+/// order being aimed wants.
+fn prompted(
+    hovered: Option<Tip>,
+    page: Page,
+    looks: &Looks,
+    sim: &sim::World,
+    selected: &[usize],
+    local: Option<u32>,
+    focus: crate::Focus,
+) -> Option<Tip> {
+    let prompt = |title: &str| {
+        Some(Tip {
+            title: Marked::plain(title),
+            ..default()
+        })
+    };
+    match (hovered, page) {
+        (Some(tip), _) => Some(tip),
+        (None, Page::Aiming(Aim::Unpack)) => prompt("Left click where to unpack"),
+        (None, Page::Aiming(Aim::Attack)) => {
+            prompt(match local.map(|p| attack_at(sim, p, focus)) {
+                Some(Struck::Friend(_)) => "Can't attack a friend",
+                Some(Struck::Neutral(_)) => "Can't attack a neutral",
+                _ => "Left click an enemy or where to attack",
+            })
+        }
+        (None, Page::Aiming(Aim::Bombard)) => prompt("Left click what or where to bombard"),
+        (None, Page::Aiming(Aim::Guard)) => prompt("Left click what or where to guard"),
+        (None, Page::Aiming(Aim::Repair)) => prompt("Left click what to repair"),
+        (None, Page::Aiming(Aim::Explore)) => prompt("Left click where to explore"),
+        (None, Page::Aiming(_)) => prompt("Left click where to go"),
+        (None, Page::Rally) => prompt("Left click where new regiments go"),
+        (None, Page::AirAttack) => prompt("Left click on a target to air attack"),
+        (None, Page::AirRecon) => prompt("Left click where to scout"),
+        (None, Page::Delivering(_)) => prompt("Left click where to deploy"),
+        (None, Page::Flaring(i, _)) if looks.gives_building(i) => prompt("Left click what to give"),
+        (None, Page::Flaring(i, _)) if looks.requests_building(i) => {
+            prompt("Left click what to ask for")
+        }
+        (None, Page::Flaring(..)) => prompt("Left click what or where to flare"),
+        (None, Page::PlacingStructure(_)) => prompt("Left click where to build"),
+        (None, Page::Placing(i)) => {
+            let built = builds(sim, selected, None).into_iter().nth(i);
+            prompt(
+                match built.is_some_and(|t| sim.rules().axis_locked.contains(&t)) {
+                    true => "Left click where to build",
+                    false => "Left click where to build, or drag to turn it",
+                },
+            )
+        }
+        (None, _) => None,
+    }
+}
+
+/// `text` with each `%s` filled in turn from `with`.
+pub(crate) fn fill(text: &str, with: &[&str]) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    for w in with {
+        let Some((before, after)) = rest.split_once("%s") else {
+            break;
+        };
+        out.push_str(before);
+        out.push_str(w);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Why an order was refused, for the tooltip, where the game's data has no
+/// words for it: what's asked about first, such as selling, and can't be done.
+fn refused_why(refused: sim::Refused) -> &'static str {
+    match refused {
+        sim::Refused::NotYours => "Not yours",
+        sim::Refused::Routing => "Routing",
+        sim::Refused::Exhausted => "Exhausted",
+        _ => "Can't now",
+    }
+}

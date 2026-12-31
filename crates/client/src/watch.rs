@@ -1,0 +1,201 @@
+//! Watching how units' moves go, for developing the game: a warning on any
+//! unit that has a route and gets nowhere along it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bevy::prelude::*;
+use sim::{Blocker, Halted};
+
+use crate::{Screen, Sim};
+
+/// Watches how units' moves go in each match.
+pub(crate) struct WatchPlugin;
+
+impl Plugin for WatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Watch>()
+            .add_systems(
+                FixedUpdate,
+                look.after(crate::ticking::Ticks)
+                    .run_if(in_state(Screen::Match)),
+            )
+            .add_systems(OnExit(Screen::Match), |mut watch: ResMut<Watch>| {
+                *watch = Watch::default();
+            });
+    }
+}
+
+/// Game seconds a unit with a route stands in one spot before it counts as
+/// stuck.
+const STUCK_AFTER: f32 = 10.0;
+
+/// At most how many of a route's points a line gives.
+const POINTS_TOLD: usize = 4;
+
+/// What's watched of the match being played.
+#[derive(Resource, Default)]
+pub(crate) struct Watch {
+    /// The step last looked at.
+    step: u64,
+    /// For each unit with a route, by id, where it stands and the game
+    /// time it was first seen there with nothing keeping it.
+    stood: BTreeMap<u32, ([f32; 2], f32)>,
+    /// The units warned of as stuck where they stand.
+    warned: BTreeSet<u32>,
+}
+
+impl Watch {
+    /// Looks at the match after a step, warning of each unit newly stuck.
+    pub(crate) fn look(&mut self, sim: &sim::World) {
+        if sim.steps == self.step {
+            return;
+        }
+        self.step = sim.steps;
+        let mut routed = BTreeSet::new();
+        for (u, unit) in sim.units.iter().enumerate() {
+            if !unit.alive() || unit.in_air() || !unit.moving() {
+                continue;
+            }
+            routed.insert(unit.id);
+            // What it stands for on purpose isn't time spent stuck.
+            let kept = matches!(sim.halted(u), Some(Halted::Using | Halted::Group));
+            let seen = self.stood.get(&unit.id).copied();
+            let since = match seen {
+                Some((at, since)) if at == unit.position && !kept => since,
+                _ => {
+                    self.stood.insert(unit.id, (unit.position, sim.time));
+                    self.warned.remove(&unit.id);
+                    continue;
+                }
+            };
+            if sim.time - since >= STUCK_AFTER && self.warned.insert(unit.id) {
+                warn!("stuck since {since:.1}: {}", told(sim, u));
+            }
+        }
+        self.stood.retain(|id, _| routed.contains(id));
+        self.warned.retain(|id| routed.contains(id));
+    }
+}
+
+/// Looks at the match after each of a frame's ticks, in a game run for
+/// developing it.
+pub(crate) fn look(sim: Res<Sim>, dev: Option<Res<crate::Dev>>, mut watch: ResMut<Watch>) {
+    if dev.is_some_and(|d| d.0) {
+        watch.look(&sim.0);
+    }
+}
+
+/// How the move of the unit at `u` stands, in a line: what it is and
+/// where, whether it's moving or why not, and its route.
+fn told(sim: &sim::World, u: usize) -> String {
+    let unit = &sim.units[u];
+    let motion = sim.motion(u);
+    let (template, id) = (unit.template.as_str(), unit.id);
+    let organization = sim.organizations[unit.organization].id;
+    let [x, y] = unit.position;
+    let blocker = |b: Blocker| match b {
+        Blocker::Ground(t) => format!("the ground at tile {} {}", t.x, t.y),
+        Blocker::Building(b) => {
+            let b = &sim.buildings[b];
+            format!("building {} {}", b.template.as_str(), b.id)
+        }
+        Blocker::Scenery(s) => {
+            let [x, y] = sim.scenery[s].position;
+            format!("scenery at {x:.1} {y:.1}")
+        }
+        Blocker::Unit(v) => {
+            let v = &sim.units[v];
+            format!("unit {} {}", v.template.as_str(), v.id)
+        }
+    };
+    let state = match (motion.halted, motion.blocked) {
+        _ if unit.in_air() => "in the air".into(),
+        (Some(Halted::Using), _) => "standing to use an ability".into(),
+        (Some(Halted::Group), _) => "waiting for the rest of its group".into(),
+        _ if motion.route.is_empty() => "no route".into(),
+        (Some(Halted::Behind(s)), _) => format!("waiting {s:.1}s behind a unit going its way"),
+        (Some(Halted::Place), _) => "waiting for its place in its formation".into(),
+        (None, Some(b)) => format!("blocked by {}", blocker(b)),
+        (None, None) if motion.speed <= 0.0 => "standing, at no speed".into(),
+        (None, None) => format!("moving at {:.2}", motion.speed),
+    };
+    let mut said =
+        format!("unit {template} {id} of organization {organization} at {x:.2} {y:.2}: {state}");
+    if !motion.route.is_empty() {
+        let points: Vec<String> = (motion.route.iter().take(POINTS_TOLD))
+            .map(|[x, y]| format!("{x:.1} {y:.1}"))
+            .collect();
+        said += &format!("; route {}", points.join(" > "));
+        if let Some(more) = motion.route.len().checked_sub(POINTS_TOLD + 1) {
+            said += &format!(" and {} more", more + 1);
+        }
+    }
+    if let Some([x, y]) = motion.goal {
+        said += &format!("; to stop at {x:.1} {y:.1}");
+    }
+    for (id, till) in motion.through {
+        said += &format!("; driving through unit {} till {till:.1}", id);
+    }
+    said
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`crate::orders::testing::fresh`], its first squad sent off across
+    /// the map and under way.
+    fn sent() -> sim::World {
+        let mut sim = crate::orders::testing::fresh();
+        let command = sim::Command::Move {
+            organization: 0,
+            to: [30.0, 10.0],
+            facing: None,
+        };
+        sim.apply(1, command).unwrap();
+        for _ in 0..4 {
+            sim.tick();
+        }
+        sim
+    }
+
+    #[test]
+    fn a_line_says_where_a_unit_is_and_how_its_move_stands() {
+        let sim = crate::orders::testing::fresh();
+        let id = sim.units[0].id;
+        let line = told(&sim, 0);
+        assert_eq!(
+            line,
+            format!("unit soldier {id} of organization 1 at 10.00 10.00: no route")
+        );
+        let sim = sent();
+        let line = told(&sim, 0);
+        assert!(line.contains(": moving at "), "{line}");
+        assert!(line.ends_with("30.0 10.0; to stop at 30.0 10.0"), "{line}");
+    }
+
+    #[test]
+    fn a_unit_with_a_route_that_stays_put_is_warned_of_until_it_moves() {
+        let mut sim = sent();
+        let mut watch = Watch::default();
+        watch.look(&sim);
+        assert!(watch.warned.is_empty());
+        // Held where it is with its route, as a unit that can't get on is.
+        let (u, at) = (0, sim.units[0].position);
+        let hold = |sim: &mut sim::World, watch: &mut Watch, seconds: f32| {
+            let until = sim.time + seconds;
+            while sim.time < until {
+                sim.tick();
+                sim.units[u].position = at;
+                watch.look(sim);
+            }
+        };
+        hold(&mut sim, &mut watch, STUCK_AFTER - 1.0);
+        assert!(watch.warned.is_empty());
+        hold(&mut sim, &mut watch, 2.0);
+        assert_eq!(watch.warned, BTreeSet::from([sim.units[u].id]));
+        sim.tick();
+        watch.look(&sim);
+        assert!(watch.warned.is_empty());
+    }
+}

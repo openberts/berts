@@ -7,8 +7,8 @@ usage() {
     echo "usage: $0 aa|k2|server|editor [map] [--data=dir] [app options...]" >&2
     echo "  aa          play AA" >&2
     echo "  k2          play K2" >&2
-    echo "  server      host or play a match with no window (tgserver)" >&2
-    echo "  editor      view maps (tgeditor)" >&2
+    echo "  server      host or play a match with no window" >&2
+    echo "  editor      view maps" >&2
     echo "  --data=dir  path to your legally owned copy of the game" >&2
     echo "              (default: \$K2_INSTALL for k2, else \$AA_INSTALL)" >&2
     echo "  --tracy     aa or k2 built for the Tracy profiler to record, the" >&2
@@ -20,8 +20,7 @@ install=AA_INSTALL
 case $1 in
 aa) app=aa ;;
 k2) app=k2; install=K2_INSTALL ;;
-server) app=tgserver ;;
-editor) app=tgeditor ;;
+server | editor) app=$1 ;;
 *) usage ;;
 esac
 data=${!install}

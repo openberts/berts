@@ -1,6 +1,6 @@
 # k2
 
-Plays Kohan II matches with [`tgclient`](../tgclient):
+Plays Kohan II matches with [`client`](../client):
 
 ```sh
 cargo run --release -p k2 -- "/path/to/Kohan II" ["(1v1)Battleground"]

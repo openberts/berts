@@ -138,11 +138,11 @@ for where they are. Buttons that hold something from the data are named by it:
 - The action grid's, by what fills them, in the data's own words: an order or menu by its
   command, such as `action.kill` or `action.recruit`, and an entry of a menu by its template or
   technology too, such as `action.recruit.usa-truck-supply`.
-  [`called`](../crates/tgclient/src/actions/press.rs) names them.
+  [`called`](../crates/client/src/actions/press.rs) names them.
 - The object display's units, and the organizations in an HQ's places, by their ids, such
   as `object.unit.13402`. What's queued, or on its
   way to a place, has no id yet, so goes by its template, such as
-  `object.queued.usa-truck-supply`; [`named`](../crates/tgclient/src/object_display/names.rs) says how
+  `object.queued.usa-truck-supply`; [`named`](../crates/client/src/object_display/names.rs) says how
   several of one are told apart.
 - Special operations, formations and missions by their ids, such as
   `special_op.assembly-line`, `formation.regiment-column` and `mission.allies01-el-alamein`.
@@ -153,7 +153,7 @@ to know.
 A button that does the same thing has the same name under our interface and the original, so
 orders work the same under either: a name both interfaces use is defined once, in the module
 they share for what the button's about, such as
-[`special_ops`](../crates/tgclient/src/special_ops.rs).
+[`special_ops`](../crates/client/src/special_ops.rs).
 
 ### A survey
 
@@ -291,12 +291,12 @@ to pick from. The run's folder has:
   older run that kept its `log/`.
 - `perf.jsonl`: how long each frame and tick took, which the game's `--perf` keeps.
 - `log/`: the playtester's calls and each survey's pictures, as the game's `--mcp-log` keeps
-  them, which [its playtest module](../crates/tgclient/src/drive/playtest.rs) describes.
+  them, which [its playtest module](../crates/client/src/drive/playtest.rs) describes.
 - `run.json`, how `start` started it, and `answer.json`, the playtester's answer, which
   `finish` reads.
 - Screenshots: the end's, and the debriefing a match that's over goes on to, which shows how
   its objectives came out.
-- `match.film`, the match as a film that `tgserver` can show.
+- `match.film`, the match as a film that the server can show.
 - `game.log`, and for a run that didn't pass, a save.
 
 How each campaign mission and scenario map has come out is kept in the repository, by

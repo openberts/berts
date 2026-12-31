@@ -39,7 +39,7 @@
 #   flag turns on, may differ.
 #
 # Link the code that does a divergence rather than restating its numbers.
-# crates/tgsim/tests/divergences.rs checks the file.
+# crates/sim/tests/divergences.rs checks the file.
 
 intro = '''Where this project deliberately looks or behaves differently from the original game. Anything not listed here that differs is a bug.'''
 
@@ -54,7 +54,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["object-display#retreat-button-picture"]
 text = '''The button under a regiment's card shows the icon of the order it gives, Run or Rout, where the original's shows the same picture for both.'''
-see = ["crates/tgclient/src/hud/modern/object_display.rs"]
+see = ["crates/client/src/hud/modern/object_display.rs"]
 
 [[group.divergence]]
 id = "experience"
@@ -64,7 +64,7 @@ plays-out = "same"
 rules = ["special-ops#experience-text"]
 text = '''Ours shows the side's experience without its ceiling, and blinks it once it's reached.'''
 why = '''The ceiling is the same for every shipped general, and what's earned past it is lost.'''
-see = ["crates/tgclient/src/hud/modern/special_ops.rs"]
+see = ["crates/client/src/hud/modern/special_ops.rs"]
 
 [[group.divergence]]
 id = "formation-keys"
@@ -73,7 +73,7 @@ kind = "addition"
 plays-out = "same"
 rules = []
 text = '''Alt with a digit puts the selection in that formation, as well as the original's own keys.'''
-see = ["crates/tgclient/src/commanding.rs#choose_formation"]
+see = ["crates/client/src/commanding.rs#choose_formation"]
 
 [[group.divergence]]
 id = "formation-picker"
@@ -82,7 +82,7 @@ kind = "control"
 plays-out = "same"
 rules = ["object-display#formation-buttons-placement", "object-display#lit-button", "object-display#mixed-formations-unlit"]
 text = '''Ours shows the selection's formation as one icon on the object display's title, which opens the formations to choose from. Where the selection is in different formations, it marks the ones they're in rather than lighting none.'''
-see = ["crates/tgclient/src/hud/modern/object_display.rs"]
+see = ["crates/client/src/hud/modern/object_display.rs"]
 
 [[group.divergence]]
 id = "group-strip"
@@ -91,7 +91,7 @@ kind = "control"
 plays-out = "same"
 rules = ["selection#strip-open-at-start", "selection#group-button-nothing-else"]
 text = '''Ours is always open, with no button to close it, and an empty group's slot shows the key that selects it.'''
-see = ["crates/tgclient/src/hud/modern/groups.rs"]
+see = ["crates/client/src/hud/modern/groups.rs"]
 
 [[group.divergence]]
 id = "idle-buttons"
@@ -100,7 +100,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["selection#idle-button-shown", "interface#idle-buttons-shown"]
 text = '''In both interfaces they show or hide as soon as there's something for them to step through, rather than up to a second late.'''
-see = ["crates/tgclient/src/idle.rs"]
+see = ["crates/client/src/idle.rs"]
 
 [[group.divergence]]
 id = "order-facing"
@@ -109,7 +109,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["commands#order-facing"]
 text = '''A move, guard, run or attack dragged out to face a way turns to it as in the original, but nothing is drawn along the drag while it's held.'''
-see = ["crates/tgclient/src/facing.rs"]
+see = ["crates/client/src/facing.rs"]
 
 [[group.divergence]]
 id = "politics-button"
@@ -118,7 +118,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["politics#politics-button-toggle"]
 text = '''In both interfaces the button is lit exactly while the politics panel is open. The original's flips with each press whatever closed the panel, so closing it with Backspace leaves the button lit.'''
-see = ["crates/tgclient/src/displays.rs"]
+see = ["crates/client/src/displays.rs"]
 
 [[group.divergence]]
 id = "politics-window"
@@ -128,7 +128,7 @@ plays-out = "same"
 rules = ["politics#no-pause", "interface#politics-options-pause", "interface#keys-while-window-open"]
 text = '''In both interfaces politics opens as the objectives do, which holds a single-player match still, keeps orders from the map, takes another window's place and is closed by Esc, rather than as a panel left open beside the others.'''
 why = '''To keep it off the screen while playing, and have it work the same way in either interface.'''
-see = ["crates/tgclient/src/displays.rs"]
+see = ["crates/client/src/displays.rs"]
 
 [[group.divergence]]
 id = "save-times"
@@ -137,7 +137,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["saved-games#save-preview"]
 text = '''A save's preview gives the time it was saved as year, month, day and 24-hour time in the system's time zone, rather than in the system's own date and time format.'''
-see = ["crates/tgclient/src/saves.rs#shown_time"]
+see = ["crates/client/src/saves.rs#shown_time"]
 
 [[group.divergence]]
 id = "save-of-no-campaign"
@@ -147,7 +147,7 @@ plays-out = "same"
 rules = ["saved-games#load-refusals"]
 text = '''A campaign's save loaded outside a campaign, or a skirmish's save loaded from a campaign, is refused in the Load dialog with the original's message, and the dialog stays open. The original closes the dialog and leaves the match first, then says so over the Custom game screen with that save chosen to launch.'''
 why = '''The Custom game screen has no saved game to launch.'''
-see = ["crates/tgclient/src/saves.rs#other_campaign"]
+see = ["crates/client/src/saves.rs#other_campaign"]
 
 [[group.divergence]]
 id = "teams-dropdown"
@@ -156,7 +156,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["multiplayer#teams-dropdown-setups"]
 text = '''A team setup worked out more than one way is listed once, where the original can list it twice (`7` on AA's random maps).'''
-see = ["crates/tghost/src/presets.rs"]
+see = ["crates/host/src/presets.rs"]
 
 [[group.divergence]]
 id = "button-words"
@@ -166,7 +166,7 @@ plays-out = "same"
 rules = ["message-boxes#art", "interface#text-from-top", "interface#pressed-client"]
 text = '''Under the original interface, the words on buttons and what's typed in a message box's number box are centred up and down, and a button's words stay put while it's held, where the original sets them at offsets its layouts give.'''
 why = '''The original's offsets leave the words out of place at many window sizes.'''
-see = ["crates/tgclient/src/hud/original/laid.rs#says", "crates/tgclient/src/hud/original/widgets.rs#edit_box"]
+see = ["crates/client/src/hud/original/laid.rs#says", "crates/client/src/hud/original/widgets.rs#edit_box"]
 
 [[group.divergence]]
 id = "original-interface"
@@ -181,7 +181,7 @@ Text in a Windows face the data names but doesn't hold, such as Arial, is drawn 
 The main menu leaves out the buttons for what this project doesn't have there (Editor, Film, Credits and Updates), greys out Internet, and shows this project's version in place of the original's. It also has a badge that links to this project's page, with the version beside it, which K2's has in the corner. AA's is drawn without its developer's and publisher's logos and copyright line, and has the badge where the publisher's logo was.
 The options leave out what this project doesn't have (the graphics detail settings, what's for Internet play and AA's World War II tab), and give what the original doesn't offer the look of what it does: Window, Anti-aliasing, Theme and Scale on the Video page, and in AA the placing of structures, which its layout hides.
 '''
-see = ["crates/tgclient/src/hud/original/mod.rs", "crates/tgclient/src/menu/original.rs", "crates/tgclient/src/options/original.rs", "crates/tgclient/src/campaigns/original.rs", "data/aa/Modern/menus.tgi", "crates/tgclient/src/leaving/original.rs", "crates/tgclient/src/score/original.rs", "data/common/Fonts/system.tgi"]
+see = ["crates/client/src/hud/original/mod.rs", "crates/client/src/menu/original.rs", "crates/client/src/options/original.rs", "crates/client/src/campaigns/original.rs", "data/aa/Modern/menus.tgi", "crates/client/src/leaving/original.rs", "crates/client/src/score/original.rs", "data/common/Fonts/system.tgi"]
 
 [[group.divergence]]
 id = "company-editor-captain"
@@ -190,7 +190,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["recruiting#editor-captain-not-drawn"]
 text = '''The first front-line unit chosen in K2's company editor shows the captain its template brings at once, where the original's captain panel goes on looking empty until something else redraws it.'''
-see = ["crates/tgclient/src/company_editor.rs"]
+see = ["crates/client/src/company_editor.rs"]
 
 [[group.divergence]]
 id = "company-editor-scrolling"
@@ -199,7 +199,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["recruiting#editor-scrolling"]
 text = '''The down arrow by a position's units in K2's company editor shows whenever more units follow, builders included, and the mouse wheel stops where the arrows do. The original's doesn't show for builders alone, and its wheel scrolls a list that already fits.'''
-see = ["crates/tgclient/src/company_editor.rs"]
+see = ["crates/client/src/company_editor.rs"]
 
 [[group.divergence]]
 id = "company-editor-saving"
@@ -208,7 +208,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["recruiting#save-wait-outlives-editor"]
 text = '''Closing K2's company editor ends its Save button's wait for a favourite's slot, where the original keeps waiting, and uses up the next click on the map or a favourite.'''
-see = ["crates/tgclient/src/company_editor.rs"]
+see = ["crates/client/src/company_editor.rs"]
 
 [[group.divergence]]
 id = "favourite-emptied-positions"
@@ -217,7 +217,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["recruiting#favourite-emptied-position"]
 text = '''A position emptied in a favourite K2 company is still empty the next time the game's started, where the original brings back the unit its template has there.'''
-see = ["crates/tgclient/src/favourites.rs"]
+see = ["crates/client/src/favourites.rs"]
 
 [[group.divergence]]
 id = "favourite-without-front-line"
@@ -226,7 +226,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["recruiting#save-without-front-line"]
 text = '''Saving a K2 company design with no front-line unit leaves the favourite's slot plainly empty, where the original's goes on showing the design's role icons and cost until the game's next started.'''
-see = ["crates/tgclient/src/favourites.rs"]
+see = ["crates/client/src/favourites.rs"]
 
 [[group]]
 title = "View"
@@ -238,7 +238,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["match-start#loading-pictures-layout"]
 text = '''The loading screen's pictures keep their shape, centred between the black bars above and below, where the original stretches them across a wider window. The space either side takes a very dark shade of the picture beside it.'''
-see = ["crates/tgclient/src/loading.rs"]
+see = ["crates/client/src/loading.rs"]
 
 [[group.divergence]]
 id = "videos"
@@ -247,7 +247,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["campaigns#video-shape", "triggers#play-cutscene"]
 text = '''A video keeps its shape, as large as fits and centred between black bars, where the original stretches it across a wider window.'''
-see = ["crates/tgclient/src/video.rs"]
+see = ["crates/client/src/video.rs"]
 
 [[group.divergence]]
 id = "widescreen"
@@ -256,7 +256,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["interface#aspect-ratio", "interface#other-window-sizes"]
 text = '''The original always renders a 4:3 view, stretched to fill wider screens. With our own interface, we keep the window's true aspect, with the same vertical view as the original, so a wider window sees more of the map to each side rather than stretching it. At the same zoom this reads as being zoomed out further.'''
-see = ["crates/tgrender/src/camera.rs"]
+see = ["crates/render/src/camera.rs"]
 
 [[group.divergence]]
 id = "shadows"
@@ -266,7 +266,7 @@ plays-out = "same"
 rules = ["models#draw-passes", "lighting#shadow-kinds", "lighting#shadow-texture-required", "lighting#shadow-detail-setting", "lighting#stencil-shadow", "lighting#stencil-shadow-no-shape", "lighting#texture-shadow", "lighting#texture-shadow-centred", "deliveries#plane-shadow", "deliveries#falling-shadow"]
 text = '''Every model casts a shadow of its own shape from the sun onto everything, by shadow mapping, which needn't match what the original shades or the shapes it gives. The original gives units, a paratrooper under his canopy among them, a round blob on the ground beneath them, and vehicles and aircraft the outline of a simpler shape kept in their model. Its scenery has either: palms the hard-edged outline, and other trees and bushes often a flat picture of a shadow laid on the ground. Ours have softer edges than its outlines. A shadow takes away the share of the sun's light the data's `DynamicShadowSunModulate` gives, as the original's do.'''
 why = '''Shadows cast by the models themselves follow what's drawn more closely than the original's stand-ins.'''
-see = ["crates/tgrender/src/light.rs"]
+see = ["crates/render/src/light.rs"]
 
 [[group.divergence]]
 id = "portrait-lighting"
@@ -276,7 +276,7 @@ plays-out = "same"
 rules = ["object-display#skinned-lighting", "object-display#portrait-light"]
 text = '''The original lights a portrait's skinned shapes by the map's sun and its other shapes by a white light of the portrait's own. Here a face's portrait is lit wholly by the sun, and a fitted model wholly by the white light, so an officer's breath and snow take the night's colours too.'''
 why = '''One view's light can't be kept to some of its shapes.'''
-see = ["crates/tgrender/src/portrait.rs"]
+see = ["crates/render/src/portrait.rs"]
 
 [[group.divergence]]
 id = "light-per-pixel"
@@ -285,7 +285,7 @@ kind = "presentation"
 plays-out = "same"
 rules = ["lighting#light-cap", "lighting#skinned-model-light", "lighting#highlight-brightness"]
 text = '''The light on a model, its cap and its highlight are worked out at each pixel, where the original works them out at each corner of a triangle and blends between them. Highlights and shading on large triangles come out smoother.'''
-see = ["crates/tgrender/src/lighting.wesl"]
+see = ["crates/render/src/lighting.wesl"]
 
 [[group.divergence]]
 id = "sort-point-undisplaced"
@@ -294,7 +294,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["models#sort-point-displaced", "models#particles-sorted"]
 text = '''See-through shapes and particle systems are drawn in the order of their own depths. In the original, whatever was drawn just before them turns and scales the points they're sorted by, so two that overlap can swap as something unrelated comes into view.'''
-see = ["crates/tgrender/src/sorting.rs#sort", "crates/tgrender/src/particles/draw.rs#far_to_near"]
+see = ["crates/render/src/sorting.rs#sort", "crates/render/src/particles/draw.rs#far_to_near"]
 
 [[group.divergence]]
 id = "dimming"
@@ -304,7 +304,7 @@ plays-out = "same"
 rules = ["lighting#dimmer-scaling", "lighting#paused-dimmer", "lighting#skinned-model-light"]
 text = '''The sun's dimmer, and the darkening while paused, dim skinned units as they do everything else, where the original leaves skinned units at full light.'''
 why = '''The sun is one light here, which can't be kept from some models.'''
-see = ["crates/tgclient/src/sunlight.rs"]
+see = ["crates/client/src/sunlight.rs"]
 
 [[group.divergence]]
 id = "fidgets"
@@ -313,7 +313,7 @@ kind = "omission"
 plays-out = "same-on-stock"
 rules = ["stances#character-fidget-switch"]
 text = '''Idle men always fidget. The original lets the `CharacterFidget` game variable turn them off, which the stock data never does.'''
-see = ["crates/tgsim/src/stances.rs"]
+see = ["crates/sim/src/stances.rs"]
 
 [[group.divergence]]
 id = "plane-attitude"
@@ -322,7 +322,7 @@ kind = "omission"
 plays-out = "same"
 rules = ["airfields#plane-attitude", "airfields#plane-bank"]
 text = '''Planes always turn their noses smoothly between steps and bank into their turns, as the original does with its `ViewInterpolation` setting on, the shipped default; there's no setting to turn that off.'''
-see = ["crates/tgclient/src/deliveries.rs"]
+see = ["crates/client/src/deliveries.rs"]
 
 [[group]]
 title = "Options"
@@ -340,7 +340,7 @@ Options the original doesn't offer, all in the Video tab:
 - **Theme:** our own in-match interface, or the original's.
 - **Scale:** draws the interface larger or smaller, for high-resolution screens.
 '''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "options-file"
@@ -350,7 +350,7 @@ plays-out = "same"
 rules = ["interface#zoom-kept", "interface#scroll-speed-kept", "effects#damage-numbers-switch", "triggers#subtitles-option"]
 text = '''The options chosen are kept in a TOML file of this project's own, in the platform's usual folder for a program's settings, rather than in the original's files in the player's documents folder. The file can also turn subtitles on or off, as the original's `ViewShowSubtitles` user setting does.'''
 why = '''The original, installed alongside, keeps its own options, which ours needn't match.'''
-see = ["crates/tgclient/src/saved.rs"]
+see = ["crates/client/src/saved.rs"]
 
 [[group.divergence]]
 id = "options-wait-for-ok"
@@ -359,7 +359,7 @@ kind = "control"
 plays-out = "same"
 rules = ["options#volume-position", "options#cancel-every-page", "options#hotkeys-at-once", "options#resolution-accept"]
 text = '''Nothing chosen in the options takes effect until Ok is pressed, and Cancel drops all of it. In the original, the volumes are heard as their sliders move, a set of hotkeys is used as soon as it's picked, and leaving the Video page changes the resolution. Its Cancel leaves the positioned sounds at whatever the FX slider was left on, and neither Cancel nor Defaults changes the hotkeys in use. A resolution here only sizes the window, so taking one doesn't ask whether to keep it.'''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "options-defaults-keep-the-window"
@@ -368,7 +368,7 @@ kind = "control"
 plays-out = "same"
 rules = ["options#defaults-resolution", "options#blank-resolution-stuck"]
 text = '''Defaults leaves the window, its resolution, the interface's scale and the interface as they are, so as not to change under the player what they're looking at, where the original sets the resolution to 1024x768, or to none where that isn't offered, which then holds up Ok.'''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "volume-percentages"
@@ -377,7 +377,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["options#volume-percentage"]
 text = '''A volume is shown as the nearest whole percentage, so the stock 80%, 95% and 70% show as that, where the original drops any fraction and shows them one lower.'''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "game-speed-slider"
@@ -386,7 +386,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["multiplayer#game-speed-slider-shows", "multiplayer#game-speed-slider-defaults"]
 text = '''The Game Speed slider sets the match's speed, as the speed keys do, whether it's moved by hand or by Defaults, where the original's only shows it and moving it changes nothing.'''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "camera-scroll-speed"
@@ -395,7 +395,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["interface#scroll-speed-kept", "interface#scroll-speed-option"]
 text = '''The Camera Scroll Speed slider's setting is kept with the other options. The original keeps only the starting speed it gives, so after a restart its slider is back at the data's top speed while scrolls still start at the speed last chosen.'''
-see = ["crates/tgclient/src/saved.rs"]
+see = ["crates/client/src/saved.rs"]
 
 [[group.divergence]]
 id = "lost-walls-fade"
@@ -404,7 +404,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["settlements#placeholder-decal-end"]
 text = '''The markings on the ground where a settlement's wall goes fade out for each player as they see the settlement gone. In the original, while another side still remembers the place they go at once for a player who sees it, and the fade plays only when the last side to remember it looks again.'''
-see = ["crates/tgclient/src/wall_places.rs"]
+see = ["crates/client/src/wall_places.rs"]
 
 [[group]]
 title = "Movement"
@@ -416,7 +416,7 @@ kind = "fix"
 plays-out = "differs"
 rules = ["movement#destination-made-standable"]
 text = '''A regiment's member whose place where the regiment stops is in a lake, or otherwise has no room for it, rests as near it as it can by its leader. In the original it's sent as near as it can get in a straight line from where it is, which can leave it on the far side of the lake.'''
-see = ["crates/tgsim/src/movement.rs#resting_places"]
+see = ["crates/sim/src/movement.rs#resting_places"]
 
 [[group.divergence]]
 id = "short-routes-by-water"
@@ -425,7 +425,7 @@ kind = "fix"
 plays-out = "differs"
 rules = ["movement#short-range-route"]
 text = '''A unit stopped by a lake or a mountain on its way to somewhere far off goes on round it. In the original it can find no way, and stop, when the lake is right in front of it and where it's going is far off or taken.'''
-see = ["crates/tgsim/src/short_route.rs#short_way"]
+see = ["crates/sim/src/short_route.rs#short_way"]
 
 [[group]]
 title = "Campaigns"
@@ -437,7 +437,7 @@ kind = "fix"
 plays-out = "differs"
 rules = ["triggers#ability-used-by-kingdom"]
 text = '''A trigger using an operation that can be summoned only once at a time, such as Reorganization, does nothing, where the original crashes.'''
-see = ["crates/tgsim/src/experience.rs#operate_by_trigger"]
+see = ["crates/sim/src/experience.rs#operate_by_trigger"]
 
 [[group.divergence]]
 id = "subtitles-without-sound"
@@ -446,7 +446,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["triggers#subtitle-length"]
 text = '''A spoken line's subtitle lasts as long as its sound file, measured from the file itself, so subtitles show with no sound device too, `--headless` included. The original measures through its sound output, so with no device every such line measures nothing and shows no subtitle.'''
-see = ["crates/tgclient/src/subtitles.rs"]
+see = ["crates/client/src/subtitles.rs"]
 
 [[group.divergence]]
 id = "last-mission"
@@ -455,7 +455,7 @@ kind = "control"
 plays-out = "same"
 rules = ["campaigns#is-final-mission"]
 text = '''Winning a campaign's last mission goes to its debriefing, where the original cuts to the credits.'''
-see = ["crates/tgclient/src/campaigns.rs"]
+see = ["crates/client/src/campaigns.rs"]
 
 [[group.divergence]]
 id = "selected-mission-in-view"
@@ -464,7 +464,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["interface#list-box-scroll-to-selected"]
 text = '''The original interface's lists open scrolled as far as it takes to show what's selected, such as the campaign screen's mission. The first time the original's holds more than fit it scrolls by one row at most, which can leave the selected one out of view.'''
-see = ["crates/tgclient/src/hud/original/list_box.rs#first_shown"]
+see = ["crates/client/src/hud/original/list_box.rs#first_shown"]
 
 [[group.divergence]]
 id = "save-film"
@@ -473,7 +473,7 @@ kind = "omission"
 plays-out = "same"
 rules = ["campaigns#debriefing-buttons", "multiplayer#save-film"]
 text = '''The original interface's debriefing and score screen leave Save Film off, as there's no way to keep the match's film from there; the original offers to save it.'''
-see = ["crates/tgclient/src/leaving/original.rs#BUTTONS", "crates/tgclient/src/score/original.rs"]
+see = ["crates/client/src/leaving/original.rs#BUTTONS", "crates/client/src/score/original.rs"]
 
 [[group.divergence]]
 id = "campaign-progress"
@@ -483,7 +483,7 @@ plays-out = "same"
 rules = ["campaigns#progress-file", "campaigns#campaign-buttons", "saved-games#load-dialog"]
 text = '''Kept in the original's progress files, but in a `CampaignSave` folder beside the options file rather than the game's user folder. The campaign last chosen, the dismissed suggestion to play the campaign before and the saves the Load dialog selects as it opens are kept with the options, where the original keeps them in its preferences and user settings files.'''
 why = '''As for the options: the original, installed alongside, keeps its own.'''
-see = ["crates/tgclient/src/campaigns.rs"]
+see = ["crates/client/src/campaigns.rs"]
 
 [[group]]
 title = "Data"
@@ -496,7 +496,7 @@ plays-out = "same-on-stock"
 rules = ["data#duplicate-ends-file", "data#error-anywhere-refuses-block", "random-maps#setup-sides-limit"]
 text = '''A block that doesn't read, or a random map setup with too many sides, is skipped on its own with a warning in the log, where the original stops with an error box. Only data the original refuses plays out differently.'''
 why = '''Here, a block that doesn't read is most often one this project's types don't read yet, not a fault in the data, so stopping would keep the stock games from starting.'''
-see = ["crates/tgdata/src/lib.rs#logged"]
+see = ["crates/data/src/lib.rs#logged"]
 
 [[group.divergence]]
 id = "old-maps-refused"
@@ -515,7 +515,7 @@ plays-out = "same"
 rules = ["data#stock-source-precedence"]
 text = '''A source in the Windows documents folder (`%USERDATA%/data/`) isn't read. Loose files go in the install's `data/` or `Userdata/` instead.'''
 why = '''Other systems have no folder to match it.'''
-see = ["crates/tgdata/src/lib.rs#sources"]
+see = ["crates/data/src/lib.rs#sources"]
 
 [[group.divergence]]
 id = "random-map-picks-past-the-end"
@@ -524,7 +524,7 @@ kind = "fix"
 plays-out = "differs"
 rules = ["random-maps#pick-past-the-end"]
 text = '''Where rounding leaves a weighted pick past the end of its list, which some of AA's scenery lists can do on rare draws, the original quits with a fatal error; here nothing is picked and generation carries on.'''
-see = ["crates/tgmap/src/generator/placement.rs#pick"]
+see = ["crates/map/src/generator/placement.rs#pick"]
 
 [[group.divergence]]
 id = "learning-scale-settings"
@@ -533,7 +533,7 @@ kind = "fix"
 plays-out = "same-on-stock"
 rules = ["computer-players#learning-age-weight"]
 text = '''A computer player weighs its notes by its current mood's `recruit_scale_over_duration` and `cv_scale_over_duration`. The original reads them once from the first mood that needs them and keeps those values for every computer player until the program closes. Every shipped mood has the same values, so stock data plays out the same either way.'''
-see = ["crates/tgsim/src/computer/learning.rs"]
+see = ["crates/sim/src/computer/learning.rs"]
 
 [[group]]
 title = "Saved games"
@@ -545,7 +545,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["scoring#enemy-tallies-after-load"]
 text = '''Loading a save keeps every tally a side's favourite enemy is chosen from. The original loses those of the sides after it in the map's order, so the first side has no favourite enemy until its next unit kill or loss.'''
-see = ["crates/tgsim/src/scoring/saved.rs#resume_scores"]
+see = ["crates/sim/src/scoring/saved.rs#resume_scores"]
 
 [[group.divergence]]
 id = "loaded-unfinished-buildings"
@@ -554,7 +554,7 @@ kind = "fix"
 plays-out = "differs"
 rules = ["scoring#owned-after-load"]
 text = '''The statistics of what a side owns leave out buildings that aren't finished, in a loaded match as in any other. The original counts those a save holds as it loads, and never takes off one that's lost before it's finished.'''
-see = ["crates/tgsim/src/scoring.rs#owned"]
+see = ["crates/sim/src/scoring.rs#owned"]
 
 [[group]]
 title = "Multiplayer"
@@ -567,7 +567,7 @@ kind = "platform"
 plays-out = "same"
 rules = []
 text = '''The messages are ours, not the original's.'''
-see = ["crates/tghost/src/protocol.rs"]
+see = ["crates/host/src/protocol.rs"]
 
 [[group.divergence]]
 id = "transport"
@@ -576,7 +576,7 @@ kind = "platform"
 plays-out = "same"
 rules = []
 text = '''Machines connect over QUIC, which is encrypted, rather than the original's networking.'''
-see = ["crates/tgnet/src/quic.rs"]
+see = ["crates/net/src/quic.rs"]
 
 [[group.divergence]]
 id = "films"
@@ -585,7 +585,7 @@ kind = "platform"
 plays-out = "same"
 rules = ["multiplayer#film-contents", "multiplayer#film-rotation", "multiplayer#film-refused"]
 text = '''A match can be recorded and played again, as in the original, which calls a recording a film. Ours are kept in a format of our own, and the original's aren't read.'''
-see = ["crates/tghost/src/film.rs"]
+see = ["crates/host/src/film.rs"]
 
 [[group.divergence]]
 id = "no-internet-games"
@@ -595,7 +595,7 @@ plays-out = "same"
 rules = []
 text = '''The original found and joined Internet games through an online service, and there are no plans to support them. The Multiplayer menu keeps its Internet button, greyed out, and the original interface's chat bar leaves out its buddy list button.'''
 why = '''The service no longer runs.'''
-see = ["crates/tgclient/src/menu.rs", "crates/tgclient/src/hud/original/chat.rs"]
+see = ["crates/client/src/menu.rs", "crates/client/src/hud/original/chat.rs"]
 
 [[group.divergence]]
 id = "server-with-no-window"
@@ -603,8 +603,8 @@ title = "A server with no window"
 kind = "addition"
 plays-out = "same"
 rules = []
-text = '''`tgserver` hosts a match without playing in it; the original's host is always one of the players.'''
-see = ["crates/tgserver/src/main.rs"]
+text = '''The standalone server hosts a match without playing in it; the original's host is always one of the players.'''
+see = ["crates/server/src/main.rs"]
 
 [[group.divergence]]
 id = "nickname"
@@ -613,7 +613,7 @@ kind = "control"
 plays-out = "same"
 rules = ["multiplayer#setting-nickname"]
 text = '''Can also be given with `--name`, and applies as it's typed.'''
-see = ["crates/tgclient/src/options.rs"]
+see = ["crates/client/src/options.rs"]
 
 [[group.divergence]]
 id = "pausing"
@@ -622,7 +622,7 @@ kind = "fix"
 plays-out = "same"
 rules = ["multiplayer#multiplayer-pause"]
 text = '''The host alone decides who may pause and unpause, timing the minutes after a vote by its own clock, where the original has each machine time them and so can split right at the mark.'''
-see = ["crates/tghost/src/pausing.rs"]
+see = ["crates/host/src/pausing.rs"]
 
 [[group]]
 title = "Tools"
@@ -645,7 +645,7 @@ plays-out = "same"
 rules = ["script-commands#sources", "script-commands#listed-commands", "script-commands#dev-only"]
 text = '''The game runs no script commands from the command line or from files with `exec`, and has none of the developer commands, the cheats' long names among them. The chat bar's cheat words are the only commands it takes, and hotkeys and buttons do what the commands they're bound to would.'''
 why = '''Neither retail game has a console to type them into, and scripts and agents drive the game through its MCP tools instead.'''
-see = ["crates/tgclient/src/cheats.rs"]
+see = ["crates/client/src/cheats.rs"]
 
 [[group.divergence]]
 id = "dev-switch"
@@ -655,4 +655,4 @@ plays-out = "same"
 rules = ["script-commands#dev-only", "script-commands#devmode-locked"]
 text = '''The hotkeys bound for developers run with `--dev`, which stands in for the original's `DevMode` setting that its retail builds keep off, as do the cheats its MCP tools take. They never run in a match another machine shares, whatever the player's name.'''
 why = '''For developing this project, without changing or seeing through a real match.'''
-see = ["crates/tgclient/src/lib.rs#Dev"]
+see = ["crates/client/src/lib.rs#Dev"]
