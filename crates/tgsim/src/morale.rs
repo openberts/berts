@@ -486,7 +486,7 @@ impl World {
         let rules = self.rules.morale_rules.rout;
         let here = self.centre(r);
         let reach = self.organizations[r].control(&self.rules.guard_rules);
-        let from = self.fleeing(r, here);
+        let from = self.fleeing(r, here, here);
         let mut ways: Vec<f32> = (0..rules.random_candidates)
             .map(|_| self.chance() * TAU)
             .collect();
@@ -522,11 +522,13 @@ impl World {
             .map(|(point, _)| point)
     }
 
-    /// What the organization at `r` runs from, as it stands at `here`.
-    pub(crate) fn fleeing(&self, r: usize, here: [f32; 2]) -> Fleeing {
+    /// What the organization at `r` runs from, as it stands at `here`,
+    /// with how far it is to a place measured from `measured_from`.
+    pub(crate) fn fleeing(&self, r: usize, here: [f32; 2], measured_from: [f32; 2]) -> Fleeing {
         let owner = self.organizations[r].owner;
         Fleeing {
             here,
+            measured_from,
             owner,
             engagers: self.engagers(r).collect(),
             enemies: (self.remaining_organizations())
@@ -557,7 +559,7 @@ impl World {
             });
             score += each.sum::<f32>() / from.engagers.len() as f32;
         }
-        let moved = distance(here, point).min(rules.factor_moved_dist_cap);
+        let moved = distance(from.measured_from, point).min(rules.factor_moved_dist_cap);
         score -= moved * rules.factor_moved_dist;
         let controlled = from.enemies.iter().any(|&e| {
             let reach = self.organizations[e].control(&self.rules.guard_rules);
@@ -817,6 +819,8 @@ impl World {
 pub(crate) struct Fleeing {
     /// Where it leaves from.
     here: [f32; 2],
+    /// Where the distance to a place is measured from.
+    measured_from: [f32; 2],
     owner: u32,
     /// The organizations engaging it.
     engagers: Vec<usize>,
@@ -1650,6 +1654,24 @@ mod tests {
         );
         w.units[1].die(0.0);
         assert!(w.guard_zones(w.organizations[0].owner).is_empty());
+    }
+
+    // computer-players#recover-place
+    #[test]
+    fn a_place_is_judged_by_the_way_from_the_regiment_wherever_its_distance_is_from() {
+        let mut w = standoff();
+        w.organizations[1].engaged = vec![Piece::Organization(0)];
+        let (here, there) = (w.centre(0), w.centre(1));
+        let away = displacement(there, here);
+        let behind = [here[0] + away[0] / 2.0, here[1] + away[1] / 2.0];
+        let past = [there[0] - away[0], there[1] - away[1]];
+        let mut rules = w.rules.morale_rules.recover.scoring;
+        let score =
+            |w: &World, rules, from| w.place_score(&rules, &w.fleeing(0, here, from), behind);
+        rules.factor_moved_dist = 0.0;
+        assert_eq!(score(&w, rules, past), score(&w, rules, here));
+        rules.factor_moved_dist = 1.0;
+        assert!(score(&w, rules, past) < score(&w, rules, here));
     }
 
     #[test]
