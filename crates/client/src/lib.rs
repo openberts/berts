@@ -505,7 +505,7 @@ pub fn run(program: &str) -> ExitCode {
     let log = match render::log::plugin(log.as_deref()) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("{}: {e}", program);
+            eprintln!("{program}: {e}");
             return ExitCode::from(2);
         }
     };
@@ -516,7 +516,7 @@ pub fn run(program: &str) -> ExitCode {
         let game = match drive::Game::new(program, client, mcp_log) {
             Ok(game) => game,
             Err(e) => {
-                eprintln!("{}: {e}", program);
+                eprintln!("{program}: {e}");
                 return ExitCode::from(2);
             }
         };
@@ -533,14 +533,14 @@ pub fn run(program: &str) -> ExitCode {
             }
         };
         if let Err(e) = served {
-            eprintln!("{}: {e}", program);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     }
     let perf = match perf.as_deref().map(perf::Recording::create).transpose() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("{}: {e}", program);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -586,7 +586,7 @@ pub fn run(program: &str) -> ExitCode {
     let (game, map, random, faces, brief) = match opened {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{}: {e}", program);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -596,8 +596,7 @@ pub fn run(program: &str) -> ExitCode {
             .collect();
         if !offered.contains(&asked.to_string()) {
             eprintln!(
-                "{}: no handicap {asked}, only {}",
-                program,
+                "{program}: no handicap {asked}, only {}",
                 offered.join(", ")
             );
             return ExitCode::from(2);
@@ -634,7 +633,7 @@ pub fn run(program: &str) -> ExitCode {
     let joined = match joining.transpose() {
         Ok(j) => j.map(|(link, welcome, at, reachable)| ((link, welcome, at), reachable)),
         Err(e) => {
-            eprintln!("{}: {e}", program);
+            eprintln!("{program}: {e}");
             return ExitCode::FAILURE;
         }
     };
