@@ -65,6 +65,7 @@ pub fn read_image(
 pub struct ImageCache {
     formats: bevy::image::CompressedImageFormats,
     known: HashMap<String, Option<Handle<Image>>>,
+    greyed: HashMap<String, Option<Handle<Image>>>,
 }
 
 impl ImageCache {
@@ -72,6 +73,7 @@ impl ImageCache {
         commands.insert_resource(ImageCache {
             formats: formats.0,
             known: HashMap::new(),
+            greyed: HashMap::new(),
         });
     }
 
@@ -79,6 +81,7 @@ impl ImageCache {
     /// on the menus.
     pub fn forget(mut cache: ResMut<ImageCache>) {
         cache.known.clear();
+        cache.greyed.clear();
     }
 
     /// The picture at `path` in the game's data, if it's there to decode.
@@ -94,6 +97,23 @@ impl ImageCache {
         let image = read_image(game, path, self.formats).map(|i| images.add(i));
         self.known.insert(path.to_string(), image.clone());
         image
+    }
+
+    /// The picture at `path`, greyed as the original greys a command.
+    pub fn greyed(
+        &mut self,
+        game: &GameData,
+        images: &mut Assets<Image>,
+        path: &str,
+    ) -> Option<Handle<Image>> {
+        if let Some(known) = self.greyed.get(path) {
+            return known.clone();
+        }
+        let image = read_image(game, path, self.formats);
+        let grey = image.as_ref().and_then(crate::hud::original::grey);
+        let grey = grey.map(|i| images.add(i));
+        self.greyed.insert(path.to_string(), grey.clone());
+        grey
     }
 }
 

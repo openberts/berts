@@ -10,7 +10,7 @@ use super::ledger::ours;
 use super::parts::shows_stockpile;
 use super::{
     Actor, Detail, Looks, MAX_SELECTED, MAX_SLOTS, Mode, Place, Recruiter, Showing, ShownAlone,
-    Tint, owning,
+    Tint, settlement, stands_alone,
 };
 use crate::fog::Fog;
 use crate::{Local, Selection, Sim, banners};
@@ -20,20 +20,21 @@ fn wanted(
     sim: &World,
     hqs: &[sim::Hq],
     selection: &Selection,
-    alone: Option<(usize, Target)>,
+    alone: Option<Target>,
 ) -> Option<Mode> {
     let building = Actor::Building;
     let actor = match *selection {
-        // A Division HQ's building, selected, shows on its own once asked.
-        Selection::Building(b) if alone.is_some_and(|(_, of)| of == Target::Building(b)) => {
+        // A building with more to it shows on its own once asked.
+        Selection::Building(b) if alone == Some(Target::Building(b)) => {
             return Some(Mode::SimpleActor(building(b)));
         }
+        Selection::Building(b) if settled(sim, b) => return Some(Mode::Settlement(building(b))),
         Selection::Building(b) => building(b),
         Selection::Nothing => return None,
         Selection::Flare(id) => return Some(Mode::SimpleActor(Actor::Flare(id))),
         Selection::Organizations(ref rs) => match (&rs[..], alone) {
-            (&[r], Some((of, Target::Unit(u)))) if of == r => {
-                return Some(Mode::SimpleActor(Actor::Unit(of, u)));
+            (&[r], Some(Target::Unit(u))) if sim.units[u].organization == r => {
+                return Some(Mode::SimpleActor(Actor::Unit(r, u)));
             }
             (&[r], _) => Actor::Organization(r),
             (rs, _) => {
@@ -50,6 +51,14 @@ fn wanted(
         true => Mode::Company(actor),
         false => Mode::SimpleActor(actor),
     })
+}
+
+/// Whether the building at `b` is the finished centre of a settlement with
+/// places for structures ([object-display#settlement-display]).
+///
+/// [object-display#settlement-display]: ../../../../docs/spec/object-display.toml
+fn settled(sim: &World, b: usize) -> bool {
+    !sim.buildings[b].constructing && sim.structure_places(b, |_| true).is_some()
 }
 
 /// The HQ `actor` is, if it's one: a Division HQ's building, or its truck.
@@ -317,8 +326,13 @@ fn detail(
         Some(&Actor::Unit(r, _)) => vec![sim.organizations[r].owner],
         _ => own.iter().map(|&r| sim.organizations[r].owner).collect(),
     };
+    let structures = match mode {
+        Mode::Settlement(Actor::Building(b)) => settlement::places(sim, fog, *b),
+        _ => Vec::new(),
+    };
     Detail {
         slots,
+        structures,
         banners,
         properties,
         members,
@@ -376,11 +390,10 @@ pub fn choose(
     // Any change to the selection turns the display back, even to the
     // same organization again, as does the unit's death, or its swap for
     // the building it unpacks into or the truck it packs back into.
-    if let Some((r, of)) = alone.0 {
-        let in_it = owning(&sim.0, of) == Some(r);
-        if selection.is_changed() || !in_it {
-            alone.0 = None;
-        }
+    if let Some(of) = alone.0
+        && (selection.is_changed() || !stands_alone(&sim.0, of))
+    {
+        alone.0 = None;
     }
     let mode = wanted(&sim.0, &hqs, &selection, alone.0);
     let mode = mode.map(|m| {
@@ -402,6 +415,7 @@ pub fn choose(
             (Some((a, was)), Some((b, now))) => {
                 a == b
                     && was.slots == now.slots
+                    && was.structures == now.structures
                     && was.banners == now.banners
                     && was.stockpile == now.stockpile
                     && was.members == now.members
@@ -421,9 +435,9 @@ pub fn choose(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::object_display::Fill;
     use crate::object_display::refresh::measure;
-    use crate::object_display::tests::unpacked_hq;
+    use crate::object_display::tests::{town, unpacked_hq};
+    use crate::object_display::{Fill, owning};
 
     #[test]
     fn a_unit_shows_on_its_own_only_while_its_organization_alone_is_selected() {
@@ -433,7 +447,7 @@ mod tests {
             let selection = Selection::of(selected.to_vec());
             wanted(&sim, &[], &selection, alone)
         };
-        let alone = Some((0, Target::Unit(u)));
+        let alone = Some(Target::Unit(u));
         assert_eq!(
             shown(&[0], alone),
             Some(Mode::SimpleActor(Actor::Unit(0, u)))
@@ -441,7 +455,7 @@ mod tests {
         // Another organization's unit doesn't take its place.
         let other = sim.organizations[1].units[0];
         assert_eq!(
-            shown(&[0], Some((1, Target::Unit(other)))),
+            shown(&[0], Some(Target::Unit(other))),
             Some(Mode::Company(Actor::Organization(0)))
         );
         assert!(matches!(shown(&[0, 1], alone), Some(Mode::Group(_))));
@@ -462,7 +476,7 @@ mod tests {
         let mut sim = unpacked_hq();
         sim.organizations[0].unpacked_into = Some(0);
         assert_eq!(owning(&sim, Target::Building(0)), Some(0));
-        let alone = Some((0, Target::Building(0)));
+        let alone = Some(Target::Building(0));
         assert!(matches!(
             wanted(&sim, &[], &Selection::Building(0), alone),
             Some(Mode::SimpleActor(Actor::Building(0)))
@@ -470,6 +484,24 @@ mod tests {
         // Packed back into its truck, it's the organization's no more.
         sim.organizations[0].unpacked_into = None;
         assert_eq!(owning(&sim, Target::Building(0)), None);
+    }
+
+    #[test]
+    fn a_settlements_centre_shows_its_places_until_its_shown_alone() {
+        // `object-display#settlement-display`, `object-display#settlement-portrait-click`
+        let mut sim = town();
+        let shown = |sim: &World, b, alone| wanted(sim, &[], &Selection::Building(b), alone);
+        let centre = || Actor::Building(0);
+        assert_eq!(shown(&sim, 0, None), Some(Mode::Settlement(centre())));
+        let alone = Target::Building(0);
+        assert!(stands_alone(&sim, alone));
+        let simple = Some(Mode::SimpleActor(centre()));
+        assert_eq!(shown(&sim, 0, Some(alone)), simple);
+        // A structure has no places, nor has a centre that's still a site.
+        let structure = Some(Mode::SimpleActor(Actor::Building(1)));
+        assert_eq!(shown(&sim, 1, None), structure);
+        sim.buildings[0].constructing = true;
+        assert_eq!(shown(&sim, 0, None), simple);
     }
 
     #[test]

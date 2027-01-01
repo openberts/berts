@@ -63,6 +63,33 @@ impl World {
         Some(plan.levels[plan.level_of(&centre.template)?].max_structures)
     }
 
+    /// What fills each of the places for structures of the settlement whose
+    /// centre is the building at `b`, by index into [`World::buildings`]:
+    /// those of its structures that are `known`, in its menu's order, then
+    /// none for each place left ([object-display#places-shown]). None if
+    /// it's no settlement's standing centre.
+    ///
+    /// [object-display#places-shown]: ../../../docs/spec/object-display.toml
+    pub fn structure_places(
+        &self,
+        b: usize,
+        known: impl Fn(usize) -> bool,
+    ) -> Option<Vec<Option<usize>>> {
+        let s = self.settlement_of(b)?;
+        let most = self.most_structures(s)?;
+        let plan = self.rules.zones.plans.get(&self.settlements[s].template)?;
+        let mut filled = self.places_taken(s);
+        filled.retain(|&i| known(i));
+        filled.sort_by_key(|&i| {
+            let template = &self.buildings[i].template;
+            let listed = (plan.structures.iter()).position(|s| s.forms.contains(template));
+            listed.unwrap_or(plan.structures.len())
+        });
+        let mut places: Vec<_> = filled.into_iter().map(Some).collect();
+        places.resize(places.len().max(most), None);
+        Some(places)
+    }
+
     /// The structures the settlement at `s` builds, in its menu's order,
     /// and whether it can have each now
     /// ([settlements#build-structure-entries]).
@@ -409,6 +436,29 @@ pub(crate) mod tests {
             .unwrap();
         assert!(w.builds_structures(HALL));
         assert_eq!(w.stockpile(1), 500.0);
+    }
+
+    #[test]
+    fn a_settlements_places_fill_in_its_menus_order() {
+        // `object-display#places-shown`
+        let mut w = building_town();
+        let places = |w: &World| w.structure_places(HALL, |_| true).unwrap();
+        assert_eq!(places(&w), [Some(1), None]);
+        // A site has its place at once, ahead of one listed after it.
+        w.buildings[1].template = "forge".into();
+        w.apply(1, build("mill", [40.0, 50.0])).unwrap();
+        assert!(w.buildings[2].constructing);
+        assert_eq!(places(&w), [Some(2), Some(1)]);
+        // One that isn't known of leaves its place empty.
+        let known = w.structure_places(HALL, |i| i != 2);
+        assert_eq!(known.unwrap(), [Some(1), None]);
+        // More than its level allows all show.
+        let plan = w.rules.zones.plans.get_mut(&"settlement".into()).unwrap();
+        for level in &mut plan.levels {
+            level.max_structures = 1;
+        }
+        assert_eq!(places(&w), [Some(2), Some(1)]);
+        assert_eq!(w.structure_places(1, |_| true), None);
     }
 
     #[test]

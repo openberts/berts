@@ -44,12 +44,13 @@ pub struct Refresh;
 /// Keeps the display's bars filled and their markers placed.
 pub fn fill_bars(
     sim: Res<Sim>,
+    fog: Option<Res<crate::fog::Fog>>,
     mut bars: Query<(&Fill, &mut Meter)>,
     mut markers: Query<(&Marker, &mut Node)>,
 ) {
     let sim = &sim.0;
     for (fill, mut meter) in &mut bars {
-        let share = share(sim, *fill);
+        let share = known_share(sim, fog.as_deref(), *fill);
         if meter.share != share {
             meter.share = share;
         }
@@ -322,6 +323,21 @@ fn waiting(sim: &World, of: Recruiter) -> Vec<String> {
     (of.queue(sim).iter())
         .map(|c| ui::slug(c.template().as_str()))
         .collect()
+}
+
+/// How full a bar filled as `fill` says is as the player knows it: a
+/// building's they only remember, by its health when last seen.
+pub(crate) fn known_share(sim: &World, fog: Option<&crate::fog::Fog>, fill: Fill) -> f32 {
+    let remembered = match fill {
+        Fill::Building(b) => fog
+            .filter(|f| !f.lifted)
+            .and_then(|f| f.remembered_health(b)),
+        _ => None,
+    };
+    match remembered {
+        Some((now, full)) if full > 0.0 => (now / full).clamp(0.0, 1.0),
+        _ => share(sim, fill),
+    }
 }
 
 /// How full a bar filled as `fill` says is, from 0 to 1.

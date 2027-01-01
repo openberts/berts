@@ -1257,6 +1257,50 @@ mod tests {
     }
 
     #[test]
+    fn a_players_own_building_replies_as_its_newly_selected() {
+        // `sounds#reply-entries`, `sounds#replies-player-only`
+        let reply = Cue {
+            audio: Id::from("select"),
+            at: "SELF".into(),
+            delay: 0.0,
+            looping: false,
+            every: 1,
+        };
+        let audio = ObjectAudio {
+            selected: vec![reply],
+            ..ObjectAudio::default()
+        };
+        let queued = |local, before, from| {
+            let mut sounds = Sounds::of(Arc::default(), &[]);
+            sounds.switches.replies = true;
+            sounds.objects.insert(Id::from("mill"), audio.clone());
+            let mut sim = crate::object_display::tests::town();
+            sim.buildings[1].unpacked_from = from;
+            let mut app = App::new();
+            app.insert_resource(sounds)
+                .insert_resource(Sim(sim))
+                .insert_resource(Local(Some(local)))
+                .insert_resource::<crate::Selection>(before)
+                .init_resource::<Time>()
+                .add_systems(Update, crate::commanding::selection_sounds);
+            app.update();
+            app.insert_resource(crate::Selection::Building(1));
+            app.update();
+            // Selected again, it's no news.
+            app.insert_resource(crate::Selection::Building(1));
+            app.update();
+            app.world().resource::<Sounds>().queued.len()
+        };
+        let nothing = || crate::Selection::Nothing;
+        assert_eq!(queued(1, nothing(), None), 1);
+        assert_eq!(queued(2, nothing(), None), 0);
+        // Its truck was what was selected, until it unpacked.
+        let truck = crate::Selection::Organizations(vec![0]);
+        assert_eq!(queued(1, truck, Some(0)), 0);
+        assert_eq!(queued(1, nothing(), Some(0)), 1);
+    }
+
+    #[test]
     fn a_greeting_says_its_animations_line_while_replies_are_on() {
         let line = |ids: &str, audio: &str| data::AnimationAudio {
             kind: data::AnimationKind::Selected,

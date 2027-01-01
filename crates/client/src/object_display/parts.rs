@@ -10,6 +10,7 @@ use sim::{Relation, Target, World};
 use super::cards::{captain, lone};
 use super::names::{building_name, organization_name};
 use super::portrait::PORTRAIT_LIGHT;
+use super::settlement::{Structure, empty_says};
 use super::{
     Actor, Detail, EMPTY_SLOT, Fill, Looks, Mode, NEUTRAL, Part, Place, Recruiter, Says, Status,
     centres, draws, says,
@@ -159,6 +160,31 @@ impl Shows<'_> {
     pub(crate) fn picture(&mut self, template: &str) -> Option<Handle<Image>> {
         let loading = (&mut *self.cache, &mut *self.images);
         picture(self.drawn, self.looks, self.game, loading, template)
+    }
+
+    /// Has `card` be the `i`th of a settlement's places, with `place` in
+    /// it: it says what's there, and draws the control for it.
+    pub(crate) fn hook_structure(
+        &self,
+        card: &mut EntityCommands,
+        i: usize,
+        place: Option<&Structure>,
+    ) {
+        match place {
+            Some(s) => {
+                let of = Says::Building(s.building);
+                card.insert(says(of));
+                centres(card, of);
+            }
+            None => drop(card.insert((Hint(empty_says(self.looks)), Pickable::default()))),
+        }
+        draws(card, Part::Structure(i));
+    }
+
+    /// The picture of `template`, greyed.
+    pub(crate) fn greyed_picture(&mut self, template: &str) -> Option<Handle<Image>> {
+        let path = self.drawn.0.icon(template)?;
+        self.cache.greyed(self.game, self.images, path)
     }
 
     /// The picture at `path` in the game's data, for one there's a path to.
@@ -319,6 +345,8 @@ pub(crate) trait Parts<'a> {
     fn flag(&mut self, r: usize);
     /// An HQ's places, with what `building`'s been asked for.
     fn places(&mut self, building: Option<usize>);
+    /// A settlement's places for structures.
+    fn structures(&mut self);
     /// A card for each of the organization at `r`'s units but the one
     /// the portrait stands for.
     fn units(&mut self, r: usize);
@@ -354,7 +382,14 @@ pub(crate) trait Parts<'a> {
                 self.title(name, owner, false);
                 self.cards(rs);
             }
-            Mode::Settlement => {}
+            Mode::Settlement(actor) => {
+                if let Actor::Building(b) = *actor {
+                    self.structure(b);
+                    self.attacks(Target::Building(b));
+                    self.structures();
+                    self.status(Status::Building(b));
+                }
+            }
         }
         if mode.chooses_formation() {
             self.formation_buttons();

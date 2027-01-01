@@ -15,8 +15,8 @@ mod theme;
 use bevy::prelude::*;
 
 pub use buttons::{
-    ButtonId, CLICKS, Card, Chosen, Click, LastClick, SpawnButton, button, called, card, clickable,
-    disabled, inert, padded, shaped_button, slug, switch, toggle,
+    ButtonId, CLICKS, Card, Chosen, Click, DOUBLE_CLICK, LastClick, SpawnButton, button, called,
+    card, clickable, disabled, inert, padded, shaped_button, slug, switch, toggle,
 };
 use buttons::{click, highlight};
 pub use controls::{

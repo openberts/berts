@@ -53,6 +53,13 @@ const SLOTS_AT: Vec2 = Vec2::new(144.0, 44.0);
 const SLOTS_AREA: Vec2 = Vec2::new(148.0, 101.0);
 const SLOT: Vec2 = Vec2::new(42.0, 50.0);
 
+/// The area a settlement's places for structures share, each one's size,
+/// and within it where its picture and health bar go.
+const STRUCTURES: [f32; 4] = [236.0, 44.0, 194.0, 106.0];
+const STRUCTURE: Vec2 = Vec2::new(46.0, 51.0);
+const STRUCTURE_PICTURE: [f32; 4] = [3.0, 3.0, 40.0, 41.0];
+const STRUCTURE_HEALTH: [f32; 4] = [3.0, 46.0, 40.0, 2.0];
+
 /// Within a place, where its organization's banner goes and how big it is,
 /// and its health bar's box.
 const SLOT_BANNER: [f32; 3] = [2.0, 2.0, 38.0];
@@ -882,6 +889,33 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 }
                 Holding::Empty(_) => {}
             }
+        }
+    }
+
+    /// A settlement's places: each with its structure's picture over its
+    /// health, or blank.
+    fn structures(&mut self) {
+        let [left, top, width, height] = STRUCTURES;
+        let inside = |[left, top, width, height]: [f32; 4]| at(left, top, width, height);
+        for (i, held) in self.shows.detail.structures.iter().enumerate() {
+            let step = place_at(i, Vec2::new(width, height), STRUCTURE);
+            let node = at(left + step.x, top + step.y, STRUCTURE.x, STRUCTURE.y);
+            let mut card = self.commands.spawn((framed(node), ChildOf(self.root)));
+            self.shows.hook_structure(&mut card, i, held.as_ref());
+            let Some(s) = held else {
+                continue;
+            };
+            let picture = self.shows.picture(s.template.as_str());
+            let shade = match s.going_up {
+                true => Shade::Dimmed,
+                false => Shade::Full,
+            };
+            card.with_children(|card| {
+                let node = inside(STRUCTURE_PICTURE);
+                card.spawn((node, picture_node(picture), shade, Pickable::IGNORE));
+                let fill = Fill::Building(s.building);
+                bar(card, inside(STRUCTURE_HEALTH), fill, None);
+            });
         }
     }
 

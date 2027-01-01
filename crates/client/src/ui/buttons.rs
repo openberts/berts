@@ -111,7 +111,7 @@ const TOGGLE: &str = "toggle_button";
 const SLIDER: &str = "slider_bar";
 
 /// How soon a second click on the same thing counts as a double-click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+pub const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 
 /// The last thing clicked of some that can be double-clicked, and when.
 pub struct LastClick<T>(Option<(T, Duration)>);
