@@ -894,6 +894,66 @@ mod tests {
     }
 
     #[test]
+    fn a_list_scrolled_up_stays_by_the_lines_being_read() {
+        // `interface#viewport-items-change`
+        use crate::displays::{Displays, Panel};
+        let mut log = testing::log();
+        log.kept = 3;
+        for n in 0..3 {
+            log.post("GENERIC_ERROR", format!("{n}"), None, 0.0);
+        }
+        let mut app = App::new();
+        app.insert_resource(log)
+            .insert_resource(Displays::showing(Panel::MessageLog))
+            .init_resource::<crate::hud::Hud>()
+            .add_systems(Update, list);
+        let world = app.world_mut();
+        let scrolling = Node {
+            overflow: Overflow::scroll_y(),
+            ..default()
+        };
+        let area = world.spawn(scrolling).id();
+        let column = (world.spawn((WholeLog::default(), Paged, Node::default())))
+            .insert(ChildOf(area))
+            .id();
+        app.update();
+        // As layout would leave three lines 20 tall with 5 between them, in
+        // a box 30 tall, scrolled `at`.
+        let post = |app: &mut App, at| {
+            let world = app.world_mut();
+            world.entity_mut(area).insert((
+                ScrollPosition(Vec2::new(0.0, at)),
+                ComputedNode {
+                    size: Vec2::new(100.0, 30.0),
+                    content_size: Vec2::new(100.0, 70.0),
+                    ..default()
+                },
+            ));
+            for (i, row) in (0u8..).zip(world.get::<Children>(column).unwrap().to_vec()) {
+                let middle = Vec2::new(50.0, 10.0 + 25.0 * f32::from(i) - at);
+                world.entity_mut(row).insert((
+                    ComputedNode {
+                        size: Vec2::new(100.0, 20.0),
+                        ..default()
+                    },
+                    UiGlobalTransform::from_translation(middle),
+                ));
+            }
+            let mut log = world.resource_mut::<MessageLog>();
+            log.post("GENERIC_ERROR", "more".to_string(), None, 1.0);
+            app.update();
+            app.world().get::<ScrollPosition>(area).unwrap().y
+        };
+        // The oldest line goes as another comes.
+        assert_eq!(post(&mut app, 30.0), 5.0);
+        assert_eq!(post(&mut app, 10.0), 0.0);
+        // At the end, it follows.
+        assert_eq!(post(&mut app, 40.0), f32::MAX);
+        app.world_mut().resource_mut::<MessageLog>().kept = 9;
+        assert_eq!(post(&mut app, 30.0), 30.0);
+    }
+
+    #[test]
     fn the_key_steps_back_through_placed_lines_and_round() {
         let mut log = MessageLog::new(look(&[("UIMessageLogCycleTimeout", "1.0")]));
         log.post("GENERIC_ERROR", "a".to_string(), place([1.0, 0.0]), 0.0);

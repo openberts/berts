@@ -1,5 +1,4 @@
-//! The Message Log window as the original draws it, from its layout's
-//! `SideMessageLogPanel`: its frame, title and list box, the whole log
+//! The Message Log window as the original draws it, from its layout: its frame, title and list box, the whole log
 //! scrolling within it, and its two close buttons. Its lines are those
 //! both interfaces list ([`WholeLog`]), lettered and placed as its
 //! layout's message line says, as the log on screen's are by its own.
@@ -17,7 +16,6 @@ use crate::displays::{Displays, Panel, PanelWindow};
 use crate::messages::{ICON, ICON_GAP, ICON_MARGIN, LINE_GAP, Paged, Shade, WholeLog};
 use crate::ui::Docks;
 
-const WIDGET: &str = "SideMessageLogPanel";
 /// A line of the log, and its parts: the icon's button and the words.
 const LINE: &str = "MessageWidget";
 const LINE_ICON: &str = "MessageWidgetButton";
@@ -71,26 +69,32 @@ pub(super) fn spawn(
     frames: Query<&Docks, With<Frame>>,
 ) {
     let widgets = loaded.game.game_widgets();
-    let named = |w: &'_ Widget| match w.name == WIDGET {
+    let name = PANEL.window(loaded.game.interface_flags().side_panel);
+    let named = |w: &'_ Widget| match w.name == name {
         true => Some(w.clone()),
-        false => w.find(WIDGET).cloned(),
+        false => w.find(name).cloned(),
     };
     let Some(widget) = widgets.iter().find_map(named) else {
         crate::messages::our_window(&mut commands, &log, &displays, DRAWN);
         return;
     };
+    let within = windows::panels_within(&loaded.game, &widgets);
     drawing.draw(|kit| {
         // Up already where it was open in the interface before.
         let display = crate::ui::display(displays.is_open(PANEL));
-        let mut window = windows::window(&mut commands, &widget, display, kit);
+        let mut window = windows::window_in(&mut commands, &widget, within, display, kit);
         window.insert(PanelWindow(PANEL));
         // Its icons' tooltips are said where the game screen's are.
         if let Ok(docks) = frames.single() {
             window.insert(Docks(docks.0));
         }
         let window = window.id();
-        let at = widget.bounds(Rect::SCREEN);
-        let column = laid::scrolling(&mut commands, window, &widget, at, kit.pictures);
+        let at = widget.bounds(within);
+        // The list may be framed and titled itself, rather than its panel.
+        if let Some(list) = laid::viewport(&widget, at).0 {
+            laid::view(&mut commands, window, list, at, kit);
+        }
+        let column = windows::scrolling(&mut commands, window, (&widget, at), kit);
         let line = laid::viewport(&widget, at).0.and_then(|v| v.find(LINE));
         let look = line.map_or_else(LogLetters::on_screen, |l| LogLetters::of(l, kit));
         let gap = lettering::Measured {

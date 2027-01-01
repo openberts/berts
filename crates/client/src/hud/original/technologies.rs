@@ -47,18 +47,19 @@ pub(super) fn spawn(
     let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
+    let within = windows::panels_within(&loaded.game, &widgets);
     drawing.draw(|kit| {
         // Up already where it was open in the interface before.
         let display = crate::ui::display(displays.is_open(PANEL));
-        let mut window = windows::window(&mut commands, widget, display, kit);
+        let mut window = windows::window_in(&mut commands, widget, within, display, kit);
         window.insert(PanelWindow(PANEL));
         // Its lines' tooltips are said where the game screen's are.
         if let Ok(docks) = frames.single() {
             window.insert(Docks(docks.0));
         }
         let window = window.id();
-        let at = widget.bounds(Rect::SCREEN);
-        let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
+        let at = widget.bounds(within);
+        let column = windows::scrolling(&mut commands, window, (widget, at), kit);
         commands.entity(column).insert(List);
         let items = laid::items(widget, at);
         for child in &widget.children {

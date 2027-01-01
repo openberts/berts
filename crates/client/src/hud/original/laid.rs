@@ -1140,7 +1140,8 @@ fn step(
         // Layout keeps what's drawn within the content but not the position
         // asked for, which would otherwise run on past the end.
         let end = (node.content_size().y * inverse - shown).max(0.0);
-        at.y = stepped(at.y, arrow.more, unit, shown, &items).clamp(0.0, end);
+        // Nor might it be within it yet: a log's is set past its end.
+        at.y = stepped(at.y.min(end), arrow.more, unit, shown, &items).clamp(0.0, end);
     }
 }
 

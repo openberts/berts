@@ -19,8 +19,6 @@ use crate::object_display::{Detail, Shows, ShowsFrom, Status, Structure};
 use crate::settlements::{AUTO_PLACE, Along, Listed, Part, Row, WIDGET, scrolled};
 use crate::ui::{Click, Docks, Hint, Marked};
 
-/// What the page is placed within.
-const SIDE_PANEL: &str = "SidePanel";
 /// The row each settlement's drawn as, and its parts.
 const ROW: &str = "Settlement";
 const ROW_NAME: &str = "Name";
@@ -69,14 +67,13 @@ pub(super) fn spawn(
         return;
     }
     let widgets = loaded.game.game_widgets();
-    let named = |name: &str| widgets.iter().find(|w| w.name == name);
-    let (Some(side), Some(widget)) = (named(SIDE_PANEL), named(WIDGET)) else {
+    let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
+    let within = windows::panels_within(&loaded.game, &widgets);
     drawing.draw(|kit| {
         // Up already where it was open in the interface before.
         let display = crate::ui::display(displays.is_open(PANEL));
-        let within = side.bounds(Rect::SCREEN);
         let mut window = windows::window_in(&mut commands, widget, within, display, kit);
         window.insert(PanelWindow(PANEL));
         // Its tooltips are said where the game screen's are.
@@ -85,9 +82,8 @@ pub(super) fn spawn(
         }
         let window = window.id();
         let at = widget.bounds(within);
-        let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
+        let column = windows::scrolling(&mut commands, window, (widget, at), kit);
         commands.entity(column).insert(List::default());
-        laid::step_by_wheel(&mut commands, column);
         let items = laid::items(widget, at);
         for child in &widget.children {
             if child.name == ROW {
