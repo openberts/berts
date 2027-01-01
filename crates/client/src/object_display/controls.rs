@@ -10,6 +10,7 @@ use super::names::{
     PORTRAIT_CALLED, card_button_called, organization_called, places_called, queue_called,
     template_name, unit_called,
 };
+use super::settlement::{self, BuildsIn, EMPTY_NAME, Enters, build_in, enter};
 use super::{
     Actor, CommandsAll, Detail, Looks, Mode, Pick, Place, Queued, Recruiter, ShowAlone, Showing,
     building_name, cancel, captain, card_groups, command_all, lone, newest_first,
@@ -34,6 +35,8 @@ pub(crate) enum Part {
     Banner,
     /// One of an HQ's places, by its place among them.
     Place(usize),
+    /// One of a settlement's places, by its place among them.
+    Structure(usize),
     /// One of the commissions waiting, by its place in the queue.
     Queued(usize),
     /// The card of the organization at this index.
@@ -48,6 +51,10 @@ enum Does {
     ShowAlone(Target),
     Pick(usize),
     Cancel(Recruiter, usize),
+    /// Selects the building at this index.
+    Enter(usize),
+    /// Builds in the settlement whose centre is the building at this index.
+    BuildIn(usize),
     CommandAll(usize),
     /// The order of the card of the organization at this index.
     Order(usize),
@@ -84,7 +91,7 @@ fn described(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Vec<De
         });
     };
     let actor = match mode {
-        Mode::SimpleActor(actor) | Mode::Company(actor) => actor,
+        Mode::SimpleActor(actor) | Mode::Company(actor) | Mode::Settlement(actor) => actor,
         Mode::Group(rs) => {
             for r in newest_first(rs) {
                 let id = organization_called(sim, r);
@@ -96,7 +103,6 @@ fn described(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Vec<De
             }
             return out;
         }
-        Mode::Settlement => return out,
     };
     let company = matches!(mode, Mode::Company(_));
     // An organization's portrait shows its captain on its own, and that of
@@ -109,7 +115,8 @@ fn described(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Vec<De
         }
         Actor::Building(b) => {
             let from = sim.buildings[b].unpacked_from.filter(|&r| !lone(sim, r));
-            let alone = from.filter(|_| company).map(|_| Target::Building(b));
+            let more = company && from.is_some() || matches!(mode, Mode::Settlement(_));
+            let alone = more.then_some(Target::Building(b));
             (building(b), alone)
         }
         Actor::Unit(_, u) => (template(sim.units[u].template.as_str()), None),
@@ -120,6 +127,22 @@ fn described(sim: &World, looks: &Looks, mode: &Mode, detail: &Detail) -> Vec<De
     };
     let does = alone.map_or(Does::Nothing, Does::ShowAlone);
     part(Part::Portrait, PORTRAIT_CALLED.into(), words, does);
+    if let (Mode::Settlement(_), &Actor::Building(b)) = (mode, actor) {
+        let names = settlement::called(sim, &detail.structures);
+        for (i, (place, id)) in detail.structures.iter().zip(names).enumerate() {
+            let (words, does) = match place {
+                Some(s) => {
+                    let (of, template) = (s.building, &s.template);
+                    let (names, strings) = (&looks.names, &looks.strings);
+                    let name = building_name(sim, names, strings, &looks.map, of, template);
+                    (name, Does::Enter(of))
+                }
+                None => (looks.said(EMPTY_NAME), Does::BuildIn(b)),
+            };
+            part(Part::Structure(i), id, words, does);
+        }
+        return out;
+    }
     let (flag, housing) = match *actor {
         Actor::Organization(r) if company => {
             if !lone(sim, r) && detail.slots.is_empty() {
@@ -213,6 +236,8 @@ pub(crate) fn describe(
             Does::ShowAlone(of) => _ = control.insert(ShowAlone(of)).observe(show_alone),
             Does::Pick(r) => _ = control.insert(Pick(r)).observe(pick),
             Does::Cancel(of, place) => _ = control.insert(Queued(of, place)).observe(cancel),
+            Does::Enter(b) => _ = control.insert(Enters(b)).observe(enter),
+            Does::BuildIn(b) => _ = control.insert(BuildsIn(b)).observe(build_in),
             Does::CommandAll(r) => _ = control.insert(CommandsAll(r)).observe(command_all),
             // Hidden until it's known to have an order to give.
             Does::Order(r) => {

@@ -17,8 +17,8 @@
 //!   banner between its efficiency and morale, its captain's health, and
 //!   a small bar for each of its [`small_bars`]; clicking one selects it
 //!   alone.
-//! - Settlement, for a settlement (see [`data::defs::CityComponent`]):
-//!   unused, since a city shows as a simple actor.
+//! - Settlement, for a settlement's centre: a simple actor with a place for
+//!   each structure the settlement can have, in place of what's commissioned.
 //!
 //! Beside the title of an organization or a building is an icon for each
 //! property it holds that has one, a building one unpacked into showing
@@ -38,6 +38,7 @@ mod names;
 mod parts;
 mod portrait;
 mod refresh;
+mod settlement;
 mod tips;
 
 use std::borrow::Cow;
@@ -64,8 +65,10 @@ pub(crate) use parts::{Holding, Parts, Shows, ShowsFrom};
 use portrait::PORTRAIT_DENSITY;
 pub(crate) use portrait::{MatchSun, PORTRAIT, PORTRAIT_BOX, PORTRAIT_IN};
 pub use portrait::{Portrait, portray, show_portrait};
-pub(crate) use refresh::{Glance, marked, share};
+pub(crate) use refresh::{Glance, known_share, marked};
 pub use refresh::{Refresh, arm, defend, fill_bars, state, tell};
+pub use settlement::{Entered, enter_again};
+pub(crate) use settlement::{Structure, place_at};
 
 /// How many organizations can be selected at once, as many as the group
 /// display has cards for.
@@ -116,6 +119,8 @@ pub fn redraw(mut showing: ResMut<Showing>) {
 pub(crate) struct Detail {
     /// For an HQ, what's in each of its places.
     pub(crate) slots: Vec<Place>,
+    /// For a settlement, what's in each of its places.
+    pub(crate) structures: Vec<Option<Structure>>,
     /// For each organization whose banner shows, the badge it wears and
     /// whether it's out of supply.
     pub(crate) banners: Vec<(usize, Option<banners::Worn>, bool)>,
@@ -188,9 +193,8 @@ pub(crate) enum Mode {
     SimpleActor(Actor),
     /// An organization's, or an HQ's, packed or not.
     Company(Actor),
-    /// A settlement's, which no AA thing is.
-    #[allow(dead_code)]
-    Settlement,
+    /// A settlement's, by its centre.
+    Settlement(Actor),
     /// That of several organizations, in the order they were selected.
     /// Its name is the first's, which has been selected longest, and its
     /// cards go newest first: see [`newest_first`].
@@ -201,8 +205,10 @@ impl Mode {
     /// The one thing it shows, if it shows one.
     pub(crate) fn actor(&self) -> Option<&Actor> {
         match self {
-            Mode::SimpleActor(actor) | Mode::Company(actor) => Some(actor),
-            Mode::Settlement | Mode::Group(_) => None,
+            Mode::SimpleActor(actor) | Mode::Company(actor) | Mode::Settlement(actor) => {
+                Some(actor)
+            }
+            Mode::Group(_) => None,
         }
     }
 
@@ -225,15 +231,16 @@ pub(crate) enum Actor {
     Flare(u32),
 }
 
-/// What of the selected organization the display shows on its own, if
-/// anything: the organization's index, then the unit, or a Division HQ's
-/// building. It holds while that organization, or that building, alone
-/// stays selected.
+/// What of what's selected the display shows on its own, if anything: one
+/// of the organization's units, or the building of a Division HQ or at a
+/// settlement's centre. It holds while that organization, or that building,
+/// alone stays selected.
 #[derive(Resource, Default)]
-pub struct ShownAlone(pub(crate) Option<(usize, Target)>);
+pub struct ShownAlone(pub(crate) Option<Target>);
 
-/// A control that turns the display to a unit, or a Division HQ's
-/// building, on its own, with what's selected left as it is.
+/// A control that turns the display to a unit, or to the building of a
+/// Division HQ or at a settlement's centre, on its own, with what's selected
+/// left as it is.
 #[derive(Component, Clone, Copy)]
 pub struct ShowAlone(pub(crate) Target);
 
@@ -250,13 +257,21 @@ pub(crate) fn show_alone(
     let Ok(&ShowAlone(of)) = parts.get(activate.entity) else {
         return;
     };
-    let Some(r) = owning(&sim.0, of) else {
+    if !stands_alone(&sim.0, of) {
         return;
-    };
-    let building = matches!(of, Target::Building(b) if selection.building() == Some(b));
-    if selection.organizations() == [r] || building {
-        alone.0 = Some((r, of));
     }
+    let building = matches!(of, Target::Building(b) if selection.building() == Some(b));
+    let organization = owning(&sim.0, of).is_some_and(|r| selection.organizations() == [r]);
+    if organization || building {
+        alone.0 = Some(of);
+    }
+}
+
+/// Whether `of` can be shown on its own, as part of something else that's
+/// selected.
+fn stands_alone(sim: &World, of: Target) -> bool {
+    let centre = |b| sim.settlement_of(b).is_some() && !sim.buildings[b].gone();
+    owning(sim, of).is_some() || matches!(of, Target::Building(b) if centre(b))
 }
 
 /// A control that gives Command All for the organization at its index: the
@@ -332,15 +347,16 @@ fn centre(
     if click.button != PointerButton::Secondary {
         return;
     }
-    let Some([x, y]) = parts
-        .get(click.entity)
-        .ok()
-        .and_then(|c| centred(&sim.0, c.0))
-    else {
-        return;
-    };
+    let at = (parts.get(click.entity).ok()).and_then(|c| centred(&sim.0, c.0));
+    if let Some(at) = at {
+        look_at(&loaded, &mut cameras, at);
+    }
+}
+
+/// Centres the camera on the ground at `[x, y]`.
+fn look_at(loaded: &Loaded, cameras: &mut Query<&mut render::camera::RtsCamera>, [x, y]: [f32; 2]) {
     let height = loaded.map.ground.height_at([x, y]);
-    for mut camera in &mut cameras {
+    for mut camera in cameras {
         camera.send_to(render::space::world(x, y, height));
     }
 }
@@ -779,6 +795,7 @@ pub fn setup(
     });
     commands.insert_resource(Showing::default());
     commands.insert_resource(ShownAlone::default());
+    commands.insert_resource(Entered::default());
 }
 
 /// The archive path of the picture marking where an efficiency bar is
@@ -841,8 +858,12 @@ pub(crate) fn cancel(
     places: Query<&Queued>,
     local: Res<Local>,
     sim: Res<Sim>,
+    entered: Option<Res<Entered>>,
     mut orders: ResMut<Orders>,
 ) {
+    if entered.is_some_and(|e| e.again) {
+        return;
+    }
     if let (Ok(&Queued(of, place)), Some(player)) = (places.get(activate.entity), local.0) {
         // By id, as what's at that place may change before it's carried out.
         if let Some(c) = of.queue(&sim.0).get(place) {
@@ -852,7 +873,7 @@ pub(crate) fn cancel(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -970,6 +991,37 @@ mod tests {
             uncommanded: false,
         };
         sim.add_buildings(&[hq]);
+        sim
+    }
+
+    /// A match whose player 1 has a settlement with places for two
+    /// structures: its centre, building 0, and a mill, building 1.
+    pub(crate) fn town() -> World {
+        let mut rules = sim::Rules::default();
+        let level = data::SettlementLevel {
+            centre: "hq".into(),
+            max_structures: 2,
+            pieces: [None, None, None],
+        };
+        let plan = data::SettlementPlan {
+            levels: vec![level],
+            ..default()
+        };
+        rules.zones.plans.insert("town".into(), plan);
+        let mut sim = hq_by(rules);
+        sim.buildings[0].state = sim::State::Standing;
+        let mut mill = sim.buildings[0].clone();
+        (mill.id, mill.template) = (11, "mill".into());
+        sim.buildings.push(mill);
+        sim.settlements.push(map::Settlement {
+            id: 10,
+            template: "town".into(),
+            owner: 1,
+            centre: 9,
+            structures: vec![11],
+            walls: Vec::new(),
+            layout: None,
+        });
         sim
     }
 

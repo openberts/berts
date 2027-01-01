@@ -699,7 +699,7 @@ text = '''A Division HQ is a regiment (`regiment_<nation>_hq_*`, holding its tru
 [[topic.rule]]
 id = "lone-thing-display"
 tags = ["code", "data"]
-text = '''Anything else selected alone gets the lone thing's panel (below), which has no banner box: the Corps HQ (a building in no regiment, packed or not), other buildings in no regiment, cities, and lone units. So the Corps HQ never shows one.'''
+text = '''Anything else selected alone gets the lone thing's panel (below), which has no banner box: the Corps HQ (a building in no regiment, packed or not), other buildings in no regiment, cities, and lone units. So the Corps HQ never shows one. The one exception is a Kohan II settlement's centre ([settlement-display](#settlement-display)).'''
 
 [[topic]]
 title = "Object display: a lone thing's panel"
@@ -877,11 +877,12 @@ text = '''From the layout: the box is at 244, 46 in the panel, 239 by 104, drawn
 [[topic]]
 title = "A city"
 under = "Object display: a lone thing's panel"
+only = ["aa"]
 
 [[topic.rule]]
 id = "city-panel"
 tags = ["code"]
-text = '''A selected city gets this same panel: there is no separate city display. The layout file's `SettlementDisplay` block (and its `display_defense_values = false`) is not used.'''
+text = '''A selected city gets this same panel: there is no separate city display. AA's layout file has a `SettlementDisplay` block, which only Kohan II uses ([A Kohan II settlement's places](#a-kohan-ii-settlements-places)).'''
 
 [[topic.rule]]
 id = "city-differences"
@@ -948,6 +949,88 @@ text = '''When the regiment is destroyed its last unit's death has already turne
 id = "unit-view-timing"
 tags = ["code"]
 text = '''Each of these happens at the display's next update, within a frame.'''
+
+[[topic]]
+title = "A Kohan II settlement's places"
+only = ["k2"]
+checked = ["k2"]
+intro = '''A settlement's room for structures ([max-structures](settlements.toml#max-structures)) shows as a set of places, one for each structure it may have, in two parts of the screen: the object display, and the side panel's Settlement Management page. What a place shows and does is the same in both unless a rule says otherwise. All sizes are layout units.'''
+
+[[topic.rule]]
+id = "settlement-display"
+tags = ["code", "data"]
+text = '''A settlement's centre selected alone shows the settlement display (`SettlementDisplay` in `UI/Game/object_display.tgi`): a lone thing's panel with the places added, and no defense values, description box or commission queue (the places stand there). The weapon values are at 124, 39, the property icons at 189, 5 and the economy line at 10, 161. Every other building selected alone has no places and shows the ordinary panel: outposts, forts, mines, lairs, a settlement's structures, and a new settlement's centre until it's finished. Nor do the group display's cards show any.'''
+
+[[topic.rule]]
+id = "places-shown"
+tags = ["code"]
+text = '''
+There's a place for each structure the settlement's level allows, and none, not even a greyed one, for those a higher level would add. Filled places come first, then the empty ones.
+- Filled places run in the order of the settlement's `[AvailableStructures]` list, whatever order the structures were built in, an upgraded structure counting as the one it was upgraded from. So a new structure can push others along.
+- A structure takes its place as soon as its site appears, and leaves it when it's gone from the map.
+- It's all kept up to date as it changes: when the centre's upgrade finishes, the new level's extra places appear at once.
+- Only structures the viewing player sees or remembers fill a place. One they don't know of leaves an empty place.
+- Should a settlement have more structures than its level allows, they all show, up to the seven places there are.
+'''
+
+[[topic.rule.example]]
+given = { settlement = "a human town (3 structures allowed)", built_in_order = "barracks, then quarry" }
+then = { places = "quarry, barracks, empty" }
+
+[[topic.rule]]
+id = "places-layout"
+tags = ["code", "data"]
+text = '''
+In the object display the places stand in two rows, filled left to right: the first four on top, up to three more below. Each is 47 by 53. The area they stand in (`SettlementStructures` in `UI/Game/template_game.tgi`) is at 232, 39 in the display and 208 by 114, so its top left is at 527, 621 of the 1024 by 768 screen.
+- Across, places are spread so that four fill the area, each starting a third of (208 - 47) after the one before, rounded down to a whole screen pixel: at 1024 by 768, 0, 53, 106 and 159 from the area's left.
+- The top row is at the area's top, and the bottom row ends at its bottom, 61 down.
+'''
+
+[[topic.rule]]
+id = "place-look"
+tags = ["code", "data"]
+text = '''
+A place has no text, only a frame, a picture and a health bar:
+- Frame: `/UI/%s/Game/SharedTextures/BorderUnfocusedIcon.png` over the whole place, or `BorderFocusedIcon.png` under the pointer.
+- Picture: the structure's own `icon` (`/UI/Game/StructureButtons/...`), 41 by 42, at 3, 3 in the place. It's greyed, as a greyed button's is, while the structure is under construction or being upgraded.
+- Health bar: 42 by 3, at 2, 48. It's the structure's health as the player knows it, in the usual colours ([small health bars](#the-cards-small-health-bars)), so it rises as a site is built. It's all that shows damage.
+- An empty place has the same frame with plain black for its picture, and no health bar.
+'''
+
+[[topic.rule]]
+id = "place-tooltip"
+tags = ["code", "data"]
+text = '''Hovering a filled place, its health bar included, gives the structure's [thing tooltip](#the-thing-tooltip). An empty one gives the title "Empty Structure Slot" and "Click to build a new structure.", in anyone's settlement.'''
+
+[[topic.rule]]
+id = "filled-place-click"
+tags = ["code"]
+text = '''A left click on a filled place selects that structure alone, with its selection reply, so the display turns to the structure's own panel. A right click, or a double click, centres the camera on it. Both work in anyone's settlement.'''
+
+[[topic.rule]]
+id = "empty-place-click"
+tags = ["code", "data"]
+text = '''A left click on an empty place of the player's own settlement selects the centre, if it isn't the selection already, and opens the [Build Structure menu](settlements.toml#building-structures). While the settlement can't be given Build Structure (under siege, say) the line "%s cannot build structure at this time" is posted instead, with the centre's name. On an ally's or anyone else's settlement the click does nothing, and a right click on an empty place never does.'''
+
+[[topic.rule]]
+id = "settlement-portrait-click"
+tags = ["code"]
+text = '''With the settlement display up, a left click on the centre's portrait turns the display to the centre's ordinary lone thing's panel, without the places, while the selection stays as it is. A click on an empty place does so too, as it opens the menu, and so does one on the centre's own place on the [management page](#management-page-places). The settlement display is back when the centre is next selected.'''
+
+[[topic.rule]]
+id = "others-settlement-places"
+tags = ["code"]
+text = '''Anyone's settlement shows its places, allies', neutrals' and enemies' alike, empty ones included, while the player sees its centre. While the centre is only remembered the places are gone, with the values and property icons, and they're back when it's seen again.'''
+
+[[topic.rule]]
+id = "management-page-places"
+tags = ["code", "data"]
+text = '''
+The Settlement Management page of the [side panel](interface.toml#kohan-iis-side-panel) (`UI/Game/city_management_display.tgi`) lists the player's own settlements, one row of 77 each in a scrolling list, brought up to date every second. A row has the settlement's name (`tiny` font, red while it's under siege), its economy line at 148 across, and 20 down a bar 50 tall with all its places on one line:
+- The centre has the first place, with its own picture, tinted red while it's under siege. It behaves as a filled place: a left click selects the centre.
+- Places are 38 by 38 and 5 down from the bar's top. The centre's is 5 in from its left, and the first structure's starts 20 after the centre's ends, at 63. From there they're spaced so that a seventh would end 5 short of the bar's right, however many there are: each starts a sixth of (the bar's width - 106) after the one before, rounded down to a whole screen pixel.
+- The frame is `ComponentButtonUnfocused.png` or `ComponentButtonFocused.png`, the picture 34 by 33, and there are no health bars.
+'''
 
 [[topic]]
 title = "Object display tooltips and clicks"
@@ -1320,7 +1403,7 @@ under = "Object display tooltips and clicks"
 [[topic.rule]]
 id = "lone-portrait-click"
 tags = ["code", "data"]
-text = '''A left click on a lone thing's or building's portrait selects that thing (for a unit shown out of its regiment, its regiment) when it isn't already the whole selection: the selection is emptied and the thing taken, with its selection reply. When it already is the whole selection, as it always is for a thing the panel shows, the click does nothing. So clicking the portrait of a unit shown out of its regiment leaves the display on the unit. The layout gives the button no pressed look.'''
+text = '''A left click on a lone thing's or building's portrait selects that thing (for a unit shown out of its regiment, its regiment) when it isn't already the whole selection: the selection is emptied and the thing taken, with its selection reply. When it already is the whole selection, as it always is for a thing the panel shows, the click does nothing. So clicking the portrait of a unit shown out of its regiment leaves the display on the unit. A Kohan II settlement's centre is the exception ([settlement-portrait-click](#settlement-portrait-click)). The layout gives the button no pressed look.'''
 
 [[topic.rule]]
 id = "regiment-portrait-click"
@@ -1856,3 +1939,8 @@ asked = 2026-11-14
 q = '''In a selection taken in one go (a box drag, a double-click), which thing ends up oldest, and so named by the group display, and how the cards are ordered among them.'''
 by = "analysis"
 asked = 2026-11-20
+
+[[open]]
+q = '''A Kohan II settlement's places are read from the code and the data and haven't been watched in the game: compare their positions, the greyed picture of a site, and the display after a click on an empty place.'''
+by = "analysis"
+asked = 2027-01-01

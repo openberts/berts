@@ -15,8 +15,8 @@ use crate::{
     ui,
 };
 
-/// Plays the callout of an organization of the player's newly added to the
-/// selection: others' are selected in silence.
+/// Plays the callout of an organization or building of the player's newly
+/// added to the selection: others' are selected in silence.
 pub(crate) fn selection_sounds(
     selection: Res<Selection>,
     sim: Res<Sim>,
@@ -24,13 +24,13 @@ pub(crate) fn selection_sounds(
     time: Res<Time>,
     loaded: Option<Res<Loaded>>,
     mut sounds: ResMut<sound::Sounds>,
-    mut before: bevy::prelude::Local<Vec<usize>>,
+    mut before: bevy::prelude::Local<(Vec<usize>, Option<usize>)>,
 ) {
     if !selection.is_changed() {
         return;
     }
     let selected = selection.organizations();
-    let fresh = selected.iter().find(|r| !before.contains(r));
+    let fresh = selected.iter().find(|r| !before.0.contains(r));
     if let Some(&r) = fresh.filter(|&&r| Some(sim.0.organizations[r].owner) == local.0) {
         let organization = &sim.0.organizations[r];
         let ground = loaded.as_ref().map(|l| &l.map.ground);
@@ -43,8 +43,17 @@ pub(crate) fn selection_sounds(
             organization.owner,
         );
     }
-    before.clear();
-    before.extend_from_slice(selected);
+    let building = selection.building();
+    if let Some(b) = building.filter(|&b| before.1 != Some(b)) {
+        let building = &sim.0.buildings[b];
+        // One that a selected truck unpacked into is selected by no one.
+        let unpacked = (building.unpacked_from).is_some_and(|r| before.0 == [r]);
+        if Some(building.owner) == local.0 && !unpacked {
+            let (template, at) = (building.template.as_str(), building.position);
+            sounds.reply(&time, template, |a| &a.selected, at, building.owner);
+        }
+    }
+    *before = (selected.to_vec(), building);
 }
 
 /// Lets go of what the player can no longer see of others' things, of

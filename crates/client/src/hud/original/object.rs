@@ -1,6 +1,6 @@
 //! The original's object display: what's selected, drawn from the layout
-//! of the display for its kind (`SimpleActorDisplay`, `CompanyDisplay` or
-//! `GroupDisplay`, within `ObjectDisplay`) as
+//! of the display for its kind (such as `CompanyDisplay`, within
+//! `ObjectDisplay`) as
 //! [`Showing`](crate::object_display::Showing) says. Its parts carry the
 //! same markers as ours, such as [`Fill`] and [`Says`], so the systems
 //! that keep ours up to date keep these too; only the drawing is its own.
@@ -28,6 +28,7 @@ use crate::{Local, Sim};
 const SIMPLE: &str = "SimpleActorDisplay";
 const COMPANY: &str = "CompanyDisplay";
 const GROUP: &str = "GroupDisplay";
+const SETTLEMENT: &str = "SettlementDisplay";
 
 /// The formation buttons' panel, the button it repeats, and the part of
 /// that the formation's picture is drawn in.
@@ -63,7 +64,7 @@ impl Layout {
             images: HashMap::new(),
             strips: HashMap::new(),
         };
-        for name in [SIMPLE, COMPANY, GROUP] {
+        for name in [SIMPLE, COMPANY, GROUP, SETTLEMENT] {
             let Some(widget) = display.child(name) else {
                 continue;
             };
@@ -493,7 +494,7 @@ pub fn lay_out(
         Mode::SimpleActor(_) => SIMPLE,
         Mode::Company(_) => COMPANY,
         Mode::Group(_) => GROUP,
-        Mode::Settlement => return,
+        Mode::Settlement(_) => SETTLEMENT,
     };
     let Some(display) = layout.displays.get(name) else {
         return;
@@ -948,6 +949,51 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                     fill(self, "HealthTransport", Some(Fill::Flight));
                 }
                 shown::Holding::Empty(_) => {}
+            }
+        }
+    }
+
+    /// A settlement's places: each a button framed as its layout has it
+    /// over the structure's picture and its health, or over plain black.
+    fn structures(&mut self) {
+        let Some(panel) = self.display.child("SettlementStructures") else {
+            return;
+        };
+        let Some(place) = panel.child("SettlementStructure") else {
+            return;
+        };
+        let Some(button) = place.child("StructureButton") else {
+            return;
+        };
+        let at = panel.bounds(self.area);
+        let size = place.bounds(at);
+        let area = Vec2::new(at.width(), at.height());
+        let size = Vec2::new(size.width(), size.height());
+        let places = self.shows.detail.structures.clone();
+        for (i, held) in places.into_iter().enumerate() {
+            let step = shown::place_at(i, area, size);
+            let within = place.bounds(at.moved(step.x, step.y));
+            let on = button.bounds(within);
+            let faces = self.faces(button, on);
+            let inset = (button.child("StructureButtonDecal")).map_or(on, |d| d.bounds(on));
+            let picture = held.as_ref().and_then(|s| match s.going_up {
+                true => self.shows.greyed_picture(s.template.as_str()),
+                false => self.shows.picture(s.template.as_str()),
+            });
+            let mut card = (self.s).spawn((super::Pressable::default(), self.painter.place(on)));
+            self.shows.hook_structure(&mut card, i, held.as_ref());
+            card.with_children(|card| {
+                spawn_faces(card, faces);
+                let black = BackgroundColor(Color::BLACK);
+                let mut inside = card.spawn((placed_in(inset, on), black, Pickable::IGNORE));
+                if let Some(picture) = picture {
+                    inside.insert(ImageNode::new(picture).with_mode(NodeImageMode::Stretch));
+                }
+            });
+            if let (Some(s), Some(health)) = (held, place.child("Health")) {
+                let skip = ["TargetPercentage"];
+                let parts = self.painter.paint(self.s, health, within, &skip);
+                self.fill(&parts, "StatusBar", Fill::Building(s.building));
             }
         }
     }
@@ -1478,11 +1524,12 @@ impl Cards {
 /// Keeps each [`Shaded`] bar filled as its [`Fill`] says.
 pub fn fill_bars(
     sim: Res<Sim>,
+    fog: Option<Res<crate::fog::Fog>>,
     bars: Query<(&Fill, &Shaded, &Children)>,
     mut fills: Query<(&mut Node, &mut BackgroundColor), With<Filled>>,
 ) {
     for (fill, shaded, children) in &bars {
-        let share = shown::share(&sim.0, *fill);
+        let share = shown::known_share(&sim.0, fog.as_deref(), *fill);
         for &child in children {
             let Ok((mut node, mut colour)) = fills.get_mut(child) else {
                 continue;

@@ -1077,6 +1077,7 @@ fn plays(app: &mut App) {
                 (actions::let_go_card_buttons, actions::show_card_buttons)
                     .after(object_display::Refresh),
                 (
+                    object_display::enter_again,
                     object_display::choose,
                     object_display::describe,
                     actions::offer_card_orders.before(hud::controls::Keep),
