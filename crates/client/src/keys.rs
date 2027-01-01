@@ -408,7 +408,8 @@ pub fn send(
     if keys.get_just_pressed().next().is_none() {
         return;
     }
-    let window = displays.window();
+    let window = displays.over_match().and(displays.window());
+    let beside = displays.window().filter(|_| window.is_none());
     // The keys that recruit a favourite are the bar's own while it's up,
     // though the match has other uses for them.
     let bar = window.is_none() && grid.is_some_and(|g| g.favourites.is_some());
@@ -426,7 +427,7 @@ pub fn send(
             if favoured {
                 return favourite(action, scope);
             }
-            scope.heard(window, |w| displays.passes(w))
+            scope.heard(window, |w| displays.passes(w)) || beside.is_some_and(|w| scope.given_in(w))
         })
         .map(|(action, _)| Intent::from(action))
         .collect();

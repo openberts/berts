@@ -1,10 +1,12 @@
 //! The Settlement Management page, one of the [display
 //! panels](crate::displays): the player's own settlements, each with its
 //! name, what it counts for in the economy, and its places for structures
-//! on one line ([object-display#management-page-places]). What it lists is
-//! [`Listed`] and its controls are [`Part`]s, shared by both interfaces,
-//! which each draw them.
+//! on one line ([object-display#management-page-places]), in the order the
+//! player came by them ([object-display#management-page-list]). What it
+//! lists is [`Listed`] and its controls are [`Part`]s, shared by both
+//! interfaces, which each draw them.
 //!
+//! [object-display#management-page-list]: ../../../docs/spec/object-display.toml
 //! [object-display#management-page-places]: ../../../docs/spec/object-display.toml
 
 use bevy::prelude::*;
@@ -47,6 +49,44 @@ pub(crate) fn offered(game: &data::GameData) -> bool {
 #[derive(Resource, Default)]
 pub(crate) struct Listed(pub Vec<Row>);
 
+/// The ids of the centres of the player's settlements, in the order they
+/// came by them, and who that player is. Those they start with are in the
+/// map's order.
+#[derive(Resource, Default)]
+struct Gained {
+    player: Option<u32>,
+    centres: Vec<u32>,
+}
+
+impl Gained {
+    /// Brings it up to date with what `player` has in `sim`.
+    fn follow(&mut self, sim: &World, player: Option<u32>) {
+        if self.player != player {
+            *self = Gained {
+                player,
+                centres: Vec::new(),
+            };
+        }
+        let has = |b: usize| {
+            let centre = &sim.buildings[b];
+            Some(centre.owner) == player
+                && centre.standing()
+                && !centre.constructing
+                && sim.settlement_of(b).is_some()
+        };
+        let now: Vec<u32> = (0..sim.buildings.len())
+            .filter(|&b| has(b))
+            .map(|b| sim.buildings[b].id)
+            .collect();
+        self.centres.retain(|id| now.contains(id));
+        for id in now {
+            if !self.centres.contains(&id) {
+                self.centres.push(id);
+            }
+        }
+    }
+}
+
 /// One settlement's row.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Row {
@@ -80,13 +120,22 @@ pub struct SettlementsPlugin;
 impl Plugin for SettlementsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Listed>()
-            .add_systems(OnEnter(Screen::Match), |mut listed: ResMut<Listed>| {
-                listed.0.clear();
-            })
+            .init_resource::<Gained>()
+            .add_systems(
+                OnEnter(Screen::Match),
+                |mut listed: ResMut<Listed>, mut gained: ResMut<Gained>| {
+                    listed.0.clear();
+                    *gained = Gained::default();
+                },
+            )
             .add_systems(
                 Update,
                 (
-                    (refresh, describe)
+                    (
+                        gain.run_if(resource_exists_and_changed::<Sim>),
+                        refresh,
+                        describe,
+                    )
                         .chain()
                         .in_set(Refresh)
                         .after(displays::Keys)
@@ -101,14 +150,17 @@ impl Plugin for SettlementsPlugin {
     }
 }
 
-/// Each of `player`'s settlements whose centre is still there.
-fn rows(sim: &World, looks: &Looks, fog: Option<&Fog>, player: u32) -> Vec<Row> {
-    (0..sim.buildings.len())
-        .filter(|&b| {
-            let building = &sim.buildings[b];
-            building.owner == player && !building.gone()
-        })
-        .filter_map(|b| {
+/// Notes the settlements the player gains and loses, whether or not the
+/// page is open to list them.
+fn gain(sim: Res<Sim>, local: Res<Local>, mut gained: ResMut<Gained>) {
+    gained.follow(&sim.0, local.0);
+}
+
+/// The row of each settlement whose centre's id is among `centres`.
+fn rows(sim: &World, looks: &Looks, fog: Option<&Fog>, centres: &[u32]) -> Vec<Row> {
+    (centres.iter())
+        .filter_map(|&id| {
+            let b = sim.buildings.iter().position(|b| b.id == id)?;
             sim.structure_places(b, |_| true)?;
             let building = &sim.buildings[b];
             Some(Row {
@@ -135,13 +187,13 @@ fn refresh(
     looks: Res<Looks>,
     real: Res<Time<Real>>,
     sim: Res<Sim>,
-    local: Res<Local>,
+    gained: Res<Gained>,
     fog: Option<Res<Fog>>,
 ) {
     if !displays.due(Panel::Settlements, &mut refreshed, real.elapsed_secs_f64()) {
         return;
     }
-    let rows = (local.0).map_or_else(Vec::new, |p| rows(&sim.0, &looks, fog.as_deref(), p));
+    let rows = rows(&sim.0, &looks, fog.as_deref(), &gained.centres);
     if listed.0 != rows {
         listed.0 = rows;
     }
@@ -213,6 +265,22 @@ fn toggle_auto_placing(mut intents: MessageReader<Intent>, mut placing: ResMut<A
     }
 }
 
+/// How far a list `shown` tall, scrolled `at` with `was` rows each `tall`,
+/// is scrolled with `now` of them, rows coming and going at its end
+/// whichever settlements were gained and lost
+/// ([interface#viewport-items-change]).
+///
+/// [interface#viewport-items-change]: ../../../docs/spec/interface.toml
+pub(crate) fn scrolled(at: f32, was: usize, now: usize, tall: f32, shown: f32) -> f32 {
+    let most = |rows: usize| (rows as f32 * tall - shown).max(0.0);
+    let lost = was.saturating_sub(now) as f32;
+    let at = (at - lost * tall).max(0.0);
+    match now > was && at >= most(was) {
+        true => most(now),
+        false => at.min(most(now)),
+    }
+}
+
 /// How places go along a settlement's line, from its layout.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Along {
@@ -253,6 +321,18 @@ mod tests {
     use sim::Target;
 
     #[test]
+    fn the_page_waits_for_a_match() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            SettlementsPlugin,
+        ))
+        .insert_state(Screen::MainMenu);
+        app.update();
+    }
+
+    #[test]
     fn places_go_along_the_line_as_if_there_were_seven() {
         // `object-display#management-page-places`
         let along = Along {
@@ -274,7 +354,12 @@ mod tests {
         // `object-display#management-page-places`
         let mut sim = town();
         let looks = Looks::default();
-        let listed = rows(&sim, &looks, None, 1);
+        let row = |sim: &World, player| {
+            let mut gained = Gained::default();
+            gained.follow(sim, Some(player));
+            rows(sim, &looks, None, &gained.centres)
+        };
+        let listed = row(&sim, 1);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].centre.building, 0);
         let filled: Vec<_> = (listed[0].places.iter())
@@ -283,8 +368,55 @@ mod tests {
         assert_eq!(filled, [Some(1), None]);
         assert!(!listed[0].besieged);
         sim.buildings[0].besieged = Some(0.0);
-        assert!(rows(&sim, &looks, None, 1)[0].besieged);
-        assert!(rows(&sim, &looks, None, 2).is_empty());
+        assert!(row(&sim, 1)[0].besieged);
+        assert!(row(&sim, 2).is_empty());
+        // One being upgraded keeps its row, but a site or a wreck has none.
+        sim.buildings[0].constructing = true;
+        assert!(row(&sim, 1).is_empty());
+        sim.buildings[0].constructing = false;
+        sim.buildings[0].state = sim::State::Disabled;
+        assert!(row(&sim, 1).is_empty());
+    }
+
+    #[test]
+    fn settlements_run_in_the_order_they_were_gained() {
+        // `object-display#management-page-list`
+        let mut sim = town();
+        for (id, settlement) in [(20, 21), (22, 23)] {
+            let mut centre = sim.buildings[0].clone();
+            centre.id = id;
+            sim.buildings.push(centre);
+            let mut made = sim.settlements[0].clone();
+            (made.id, made.centre, made.structures) = (settlement, id, Vec::new());
+            sim.settlements.push(made);
+        }
+        let mut gained = Gained::default();
+        gained.follow(&sim, Some(1));
+        assert_eq!(gained.centres, [9, 20, 22]);
+        // Lost, and then won back.
+        sim.buildings[0].owner = 2;
+        gained.follow(&sim, Some(1));
+        assert_eq!(gained.centres, [20, 22]);
+        sim.buildings[0].owner = 1;
+        gained.follow(&sim, Some(1));
+        assert_eq!(gained.centres, [20, 22, 9]);
+    }
+
+    #[test]
+    fn the_list_follows_its_end_as_it_grows_and_gives_up_what_goes() {
+        // `interface#viewport-items-change`, `object-display#management-page-list`
+        let at = |from, was, now| scrolled(from, was, now, 77.0, 455.0);
+        assert_eq!(at(0.0, 5, 6), 7.0);
+        // Filled in one go.
+        assert_eq!(at(0.0, 0, 5), 0.0);
+        assert_eq!(at(0.0, 0, 8), 161.0);
+        // Scrolled back from the end, it stays.
+        assert_eq!(at(50.0, 8, 9), 50.0);
+        assert_eq!(at(161.0, 8, 9), 238.0);
+        assert_eq!(at(161.0, 8, 7), 84.0);
+        assert_eq!(at(50.0, 8, 7), 0.0);
+        assert_eq!(at(7.0, 6, 5), 0.0);
+        assert_eq!(at(50.0, 8, 8), 50.0);
     }
 
     /// The town's page open to player 1, with nothing selected.
@@ -297,6 +429,7 @@ mod tests {
             .insert_resource(Page::Orders)
             .init_resource::<Looks>()
             .init_resource::<Listed>()
+            .init_resource::<Gained>()
             .init_resource::<Selection>()
             .init_resource::<ShownAlone>()
             .init_resource::<Entered>()
@@ -307,7 +440,7 @@ mod tests {
             .add_systems(
                 Update,
                 (
-                    (refresh, describe).chain(),
+                    (gain, refresh, describe).chain(),
                     toggle_auto_placing,
                     object_display::choose,
                 ),

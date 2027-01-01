@@ -521,7 +521,7 @@ pub fn back_out(
         Page::Delivering(_) => recruiter.is_none() || switched,
     };
     // Escape closes a display panel that's up, not the page under it.
-    let escaped = keys.just_pressed(KeyCode::Escape) && crate::displays::closed(Some(displays));
+    let escaped = keys.just_pressed(KeyCode::Escape) && crate::displays::off_match(Some(displays));
     // A team page that gave way to a selection comes back when that's
     // cleared.
     match *page {

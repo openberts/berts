@@ -295,7 +295,7 @@ fn covered(world: &mut World) -> Option<Option<String>> {
     if (world.run_system_once(crate::confirm::asking)).unwrap_or(false) {
         return Some(Some("a message box".to_string()));
     }
-    let up = (world.get_resource::<crate::displays::Displays>()).and_then(|d| d.open());
+    let up = (world.get_resource::<crate::displays::Displays>()).and_then(|d| d.over_match());
     if let Some(panel) = up {
         return Some(Some(panel.called().to_string()));
     }

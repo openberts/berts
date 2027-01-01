@@ -248,7 +248,7 @@ impl Plugin for PausePlugin {
                     toggle
                         .run_if(crate::escape_free)
                         .run_if(not(confirm::asking))
-                        .run_if(crate::displays::closed)
+                        .run_if(crate::displays::off_match)
                         // It goes over the menu, which would open unseen.
                         .run_if(crate::connection::closed),
                 )

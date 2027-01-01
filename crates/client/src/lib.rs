@@ -1264,7 +1264,7 @@ fn takes_input(
     fixed: Res<Time<Fixed>>,
 ) -> bool {
     keys_heard(menu, questions)
-        && displays::closed(Some(displays))
+        && displays::off_match(Some(displays))
         && loading.is_empty()
         && curtains::input_free(sim, fixed)
 }

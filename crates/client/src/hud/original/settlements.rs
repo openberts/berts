@@ -5,6 +5,7 @@
 //! [`Listed`]; the object display spec says how each row's laid out.
 
 use bevy::prelude::*;
+use bevy::ui::ScrollPosition;
 use data::widgets::{Rect, ViewElement, Widget};
 
 use super::laid::{self, Kit, Laid};
@@ -15,7 +16,7 @@ use crate::Loaded;
 use crate::displays::{Displays, Panel, PanelWindow};
 use crate::hud::controls::{self, HudControl};
 use crate::object_display::{Detail, Shows, ShowsFrom, Status, Structure};
-use crate::settlements::{AUTO_PLACE, Along, Listed, Part, Row, WIDGET};
+use crate::settlements::{AUTO_PLACE, Along, Listed, Part, Row, WIDGET, scrolled};
 use crate::ui::{Click, Docks, Hint, Marked};
 
 /// What the page is placed within.
@@ -27,14 +28,16 @@ const ROW_ECONOMY: &str = "Economy";
 const ROW_PLACES: &str = "SettlementStructures";
 const PANEL: Panel = Panel::Settlements;
 
-/// The page's column of rows.
-#[derive(Component)]
-pub struct List;
+/// The page's column of rows, and how many it has.
+#[derive(Component, Default)]
+pub struct List(usize);
 
 /// What each row's drawn with, read from the layout, each part's place
 /// being within what holds it.
 #[derive(Resource)]
 pub struct Look {
+    /// How much of the list shows at once.
+    shown: f32,
     row: Rect,
     name: Option<(Rect, String, Color)>,
     /// The colour of the name of one under siege.
@@ -83,7 +86,8 @@ pub(super) fn spawn(
         let window = window.id();
         let at = widget.bounds(within);
         let column = laid::scrolling(&mut commands, window, widget, at, kit.pictures);
-        commands.entity(column).insert(List);
+        commands.entity(column).insert(List::default());
+        laid::step_by_wheel(&mut commands, column);
         let items = laid::items(widget, at);
         for child in &widget.children {
             if child.name == ROW {
@@ -120,6 +124,7 @@ impl Look {
         let (name, economy) = (label(ROW_NAME), label(ROW_ECONOMY));
         let besieged = row.fields.colour("under_siege_text_color");
         let mut look = Look {
+            shown: items.height(),
             row: own,
             name,
             besieged: besieged.map_or(red, Color::srgb_from_array),
@@ -173,18 +178,27 @@ impl Look {
 
 /// Draws the page's rows afresh whenever they change, or the screen's
 /// scale does, which its places are spaced by.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mut commands: Commands,
     listed: Res<Listed>,
     look: Res<Look>,
     letters: Res<Letters>,
     scale: Res<LayoutScale>,
-    lists: Query<(Entity, Ref<List>)>,
+    mut lists: Query<(Entity, &mut List, &ChildOf)>,
+    mut scrolls: Query<&mut ScrollPosition>,
     mut from: ShowsFrom,
 ) {
-    for (column, list) in &lists {
+    for (column, mut list, area) in &mut lists {
         if !listed.is_changed() && !scale.is_changed() && !list.is_added() {
             continue;
+        }
+        let was = std::mem::replace(&mut list.0, listed.0.len());
+        if let Ok(mut at) = scrolls.get_mut(area.parent())
+            && was != list.0
+        {
+            let (tall, shown) = (look.row.height() * scale.0, look.shown * scale.0);
+            at.y = scrolled(at.y, was, list.0, tall, shown);
         }
         let detail = Detail::default();
         let mut shows = from.shows(&detail);
