@@ -42,10 +42,10 @@ impl Font {
         }
     }
 
-    /// The face it's set in: the logo's lettering, its stencil where it's
-    /// big enough to keep its letters whole, a face drawn to stay readable
-    /// at the small sizes of the interface over the map and of hints, and
-    /// the same family's plain cut elsewhere.
+    /// The face it's set in: one for show, such as a stencil, where it's big
+    /// enough to keep its letters whole, a face drawn to stay readable at
+    /// the small sizes of the interface over the map and of hints, and a
+    /// plain one elsewhere.
     fn source(self) -> FontSource {
         match self {
             Font::Heading | Font::Large | Font::Title => FontSource::Handle(STENCIL),

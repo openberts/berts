@@ -1,6 +1,5 @@
 ;; K2's faces, in place of the shared file of the same path, which this one
-;; hides: its own for the logo's lettering and headings, and the shared ones
-;; for the rest.
+;; hides: its own for headings, and the shared ones for the rest.
 
 [Font]
 {
@@ -8,7 +7,7 @@
 	[CharacterSet]
 	{
 		ids = base
-		font = /Fonts/TrueType/CinzelDecorative-700.ttf
+		font = /Fonts/TrueType/Metamorphous-400.ttf
 	}
 }
 
