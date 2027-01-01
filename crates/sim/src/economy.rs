@@ -601,7 +601,11 @@ impl World {
     }
 
     /// Credits each side's stockpile with a tick's worth of what it nets,
-    /// telling it when it runs short and when it no longer is.
+    /// telling it when it runs short and when it no longer is
+    /// ([economy#upkeep-shortage], [economy#shortage-messages]).
+    ///
+    /// [economy#upkeep-shortage]: ../../../docs/spec/economy.toml
+    /// [economy#shortage-messages]: ../../../docs/spec/economy.toml
     pub(crate) fn earn(&mut self) {
         let ledgers = self.ledgers();
         let max = self.rules.economy.stockpile_max;
@@ -620,7 +624,8 @@ impl World {
             let net = balance.net.get(money(&self.rules.economy));
             let after = treasury.stockpile + net * step / 60.0;
             treasury.stockpile = after.clamp(0.0, max);
-            if after < 0.0 {
+            let independent = self.sides.player(player).is_some_and(|p| p.independent);
+            if after < 0.0 && !independent {
                 let percent = match balance.costs > 0.0 {
                     true => (balance.costs - balance.income) / balance.costs * 100.0,
                     false => 0.0,
@@ -897,6 +902,23 @@ mod tests {
         // Never more than the most a stockpile holds.
         w.set_stockpile(1, 200000.0);
         assert_eq!(w.stockpile(1), 99999.0);
+    }
+
+    #[test]
+    fn an_independent_side_is_never_short() {
+        // `economy#upkeep-shortage`
+        let mut w = economy();
+        for _ in 0..4 {
+            company(&mut w, 1);
+        }
+        w.set_stockpile(1, 0.0);
+        run(&mut w, 1.0);
+        assert!(w.short(1).is_some());
+        let mut side = crate::testing::player(1, None, &[], &[]);
+        side.independent = true;
+        w.sides.players = vec![side];
+        run(&mut w, 1.0);
+        assert_eq!((w.short(1), w.stockpile(1)), (None, 0.0));
     }
 
     #[test]

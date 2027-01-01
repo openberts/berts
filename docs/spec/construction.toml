@@ -333,7 +333,7 @@ text = '''Building a site goes on until it's finished, the site is gone, or the 
 [[topic.rule]]
 id = "repair-ends"
 tags = ["code"]
-text = '''Repairing a finished building ends when it's at full health, when it's gone, or as soon as the regiment's side is in an upkeep shortage ([economy](economy.toml)): finished buildings aren't repaired while the side's production falls short of its costs. Building sites carry on in a shortage. Being under siege doesn't stop it. If the building passes to a side whose buildings the engineers can't mend ([work-targets](#work-targets)), the healing stops but the order stands, as in [repair-neutral](#repair-neutral).'''
+text = '''Repairing a finished building ends when it's at full health, when it's gone, or as soon as the regiment's side is in an [upkeep shortage](economy.toml#upkeep-shortage). Building sites carry on in a shortage. Being under siege doesn't stop it. If the building passes to a side whose buildings the engineers can't mend ([work-targets](#work-targets)), the healing stops but the order stands, as in [repair-neutral](#repair-neutral).'''
 
 [[topic.rule]]
 id = "repairing-regiment"

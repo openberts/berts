@@ -238,14 +238,24 @@ Workers (`WORKER`) come out for these jobs, most urgent kind first:
 1. razing the building itself, when it's being razed;
 2. razing structures that aren't the settlement's but stand inside its walls' line, built or not (looked for every 10 seconds);
 3. building or upgrading a structure (the building, or one of the settlement's structures, while it's under construction or being upgraded and below full health);
-4. repairing the building itself when it's damaged;
+4. repairing the building itself when it's damaged, if it's a settlement's centre or one of its structures;
 5. repairing one of the settlement's damaged structures;
 6. repairing a damaged wall piece;
 7. building a missing wall piece;
 8. upgrading a wall piece to the settlement's level.
 
+So a building that belongs to no settlement (an outpost, fort, mine or lair) is never repaired by its own workers, whoever owns it: a player, a computer player or a neutral side. They come out only to raze it or upgrade it (a lair's have [one job more](#lair-workers)). Left alone it stays as damaged as it is, unless it [heals by itself](buildings.toml#siege-effects) as the Haroun's do; otherwise it takes engineers ([construction](construction.toml)).
+
 While the building itself is being razed, none of its settlement's structures or walls is worked on. Wall jobs are looked for only while no job of kinds 1 to 5 is waiting or being worked on.
 '''
+
+[[topic.rule.example]]
+given = { building = "`human_outpost`, finished, at 49% health", enemies = "none near", upkeep_shortage = "no" }
+then = { workers_come_out = "no", health_after_a_minute = "49%" }
+
+[[topic.rule.example]]
+given = { building = "a human village's centre, at 49% health", enemies = "none near", upkeep_shortage = "no" }
+then = { workers_come_out = "yes, to repair it" }
 
 [[topic.rule]]
 id = "jobs-shared"
@@ -264,7 +274,7 @@ text = '''Each worker company out is given its job afresh every second. If a mor
 [[topic.rule]]
 id = "jobs-while-short"
 tags = ["code"]
-text = '''While the side is short, that is while its income doesn't cover what it's paying out ([economy](economy.toml)), nothing is repaired (4 to 6) and no missing wall piece is started. Companies out on a repair drop it within a second and take what's left, or go home. Building and upgrading structures, wall pieces already started and wall upgrades carry on.'''
+text = '''While the side is in an [upkeep shortage](economy.toml#upkeep-shortage), nothing is repaired (4 to 6) and no missing wall piece is started. Companies out on a repair drop it within a second and take what's left, or go home. Building and upgrading structures, wall pieces already started and wall upgrades carry on.'''
 
 [[topic.rule]]
 id = "wall-job-limit"
@@ -377,7 +387,7 @@ under = "Denizens"
 [[topic.rule]]
 id = "denizens-heal"
 tags = ["code", "data"]
-text = '''Denizens inside heal two at a time, one worker and one fighter ([worker-denizens](#worker-denizens)). Of each kind it's the first wounded one, however badly, and only when none is wounded the first that died ([dying-outside](#dying-outside)), going through the inventory backwards: the last `[Inventory]` block's units come first. Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side short of upkeep heals its denizens more slowly ([economy](economy.toml)).'''
+text = '''Denizens inside heal two at a time, one worker and one fighter ([worker-denizens](#worker-denizens)). Of each kind it's the first wounded one, however badly, and only when none is wounded the first that died ([dying-outside](#dying-outside)), going through the inventory backwards: the last `[Inventory]` block's units come first. Each gains `resupply_rate` times its maximum health per second (0.1 for most Kohan II units, so about 10 seconds from nothing), times one minus the side's shortage fraction, and a quarter of that (`DenizenResupplyRateUnderSiege`) while the building is under siege. So a besieged settlement replaces its militia four times more slowly, and a side in an [upkeep shortage](economy.toml#upkeep-shortage) heals its denizens more slowly.'''
 
 [[topic.rule]]
 id = "worker-denizens"
@@ -563,7 +573,7 @@ The order wall pieces are seen to: each settlement picks a place on its ring and
 [[topic.rule]]
 id = "walls-without-workers"
 tags = ["code", "data"]
-text = '''A settlement whose own definition holds a property with a periodic heal needs no workers for its walls: in stock data the Haroun's, with `haroun_autoheal`, whose centres have none. Once a second it starts every missing piece, all round at once, and upgrades every piece below its level, and the pieces heal themselves up. Being short of a resource doesn't stop it; being under siege does, and so does its centre being razed or dying.'''
+text = '''A settlement whose own definition holds a property with a periodic heal needs no workers for its walls: in stock data the Haroun's, with `haroun_autoheal`, whose centres have none. Once a second it starts every missing piece, all round at once, and upgrades every piece below its level, and the pieces heal themselves up. An upkeep shortage doesn't stop it; being under siege does, and so does its centre being razed or dying.'''
 
 [[topic.rule]]
 id = "wall-damage-shared"
@@ -871,7 +881,7 @@ tags = ["code", "data"]
 text = '''
 A site doesn't grow by itself and needs no regiment: the settlement's own workers come out of the centre and raise it ([worker-jobs](#worker-jobs)), by the same work as any builder's ([construction](construction.toml#building-and-repairing-work)). Each use adds the worker's `[Effect HealEffect]` `amount`: 10 for a human `worker` or a Drauga `laborer`, 15 for a Gauri `forge`. So a `human_market` (500 health) takes 50 uses, shared among the workers out.
 - Under siege the workers stay in and the site stands still ([workers-under-siege](#workers-under-siege)).
-- Being short of a resource doesn't stop it ([jobs-while-short](#jobs-while-short)).
+- An upkeep shortage doesn't stop it ([jobs-while-short](#jobs-while-short)).
 - While the centre is being razed no structure is worked on.
 '''
 

@@ -367,7 +367,10 @@ impl World {
     }
 
     /// What there is to do on the building at `i` for the workers of the one
-    /// at `b`.
+    /// at `b`. One in no settlement isn't theirs to repair
+    /// ([settlements#worker-jobs]).
+    ///
+    /// [settlements#worker-jobs]: ../../../docs/spec/settlements.toml
     fn work_on(&self, b: usize, i: usize) -> Option<Work> {
         let building = &self.buildings[i];
         if building.gone() || !self.damaged(Target::Building(i)) {
@@ -376,6 +379,7 @@ impl World {
         let wall = self.rules.zones.wall_pieces.contains(&building.template);
         let work = match (building.going_up(), wall) {
             (true, false) => Work::Raise,
+            (false, false) if i == b && !self.in_settlement(b) => return None,
             (false, false) if i == b => Work::MendHome,
             (false, false) => Work::Mend,
             (false, true) => Work::MendWall,
@@ -1137,6 +1141,20 @@ pub(crate) mod tests {
         (w.buildings[MILL].constructing, w.buildings[MILL].health) = (true, 1.0);
         w.find_jobs(HALL);
         assert_eq!(w.first_job(HALL), Some(MILL));
+    }
+
+    #[test]
+    fn a_building_in_no_settlement_is_never_mended_by_its_own_workers() {
+        // `settlements#worker-jobs`
+        let mut w = town();
+        w.settlements.clear();
+        w.buildings[HALL].health = 49.0;
+        run(&mut w, 60.0);
+        assert!(out(&w).is_empty());
+        assert_eq!(w.buildings[HALL].health, 49.0);
+        // Going up is still theirs to see to.
+        w.buildings[HALL].constructing = true;
+        assert_eq!(w.work_on(HALL, HALL), Some(super::Work::Raise));
     }
 
     #[test]

@@ -356,8 +356,34 @@ text = '''It never goes below 0 or above `EconomyStockpileResourceMax` (99999).'
 
 [[topic.rule]]
 id = "upkeep-shortage"
+tags = ["code"]
+text = '''
+A side is in an upkeep shortage while its money costs exceed its money income and the stockpile has run out: while the next credit ([stockpile](#the-stockpile)) would take it below 0.
+- Costs exceeding income isn't a shortage while there's money left to pay them, and an empty stockpile isn't one while income covers them. So a side with no income and no costs is never short.
+- It's judged again every tick, so it ends as soon as income covers the costs or enough money arrives.
+- Only money decides it. A shortfall of another resource counts through [its charge](#shortfall-charge).
+- An independent side (a neutral one, such as Kohan II's `independent_4`) is never in one, whatever its income and costs.
+
+Every effect of being short, wherever a spec names one, goes by this one test.
+'''
+
+[[topic.rule.example]]
+given = { stockpile = 200, income = 50, costs = 80 }
+then = { shortage = false }
+note = "It starts 400 seconds later, when the 200 has gone."
+
+[[topic.rule.example]]
+given = { stockpile = 0, income = 50, costs = 80 }
+then = { shortage = true }
+
+[[topic.rule.example]]
+given = { stockpile = 0, income = 0, costs = 0 }
+then = { shortage = false }
+
+[[topic.rule]]
+id = "shortage-messages"
 tags = ["code", "data"]
-text = '''When the stockpile would go below 0, the side is in an upkeep shortage: the message "Your production is N% short of your costs" appears, where N is how far income falls short of costs, both in money terms, as a percentage cut down to a whole number (12.9% shows as 12). It's shown when the shortage starts and again whenever the shortfall moves more than 5 points from the figure last shown, and when the shortage ends "You have repaired your upkeep" follows.'''
+text = '''In a shortage the message "Your production is N% short of your costs" appears, where N is how far income falls short of costs, both in money terms, as a percentage cut down to a whole number (12.9% shows as 12). It's shown when the shortage starts and again whenever the shortfall moves more than 5 points from the figure last shown, and when the shortage ends "You have repaired your upkeep" follows.'''
 
 [[topic.rule]]
 id = "shortage-effects"
