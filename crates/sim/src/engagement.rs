@@ -625,24 +625,28 @@ impl World {
                 true => (at[0] - goal[0]).abs().max((at[1] - goal[1]).abs()) < NEW_AIM,
                 false => distance(at, goal) <= PURSUIT_DRIFT * to_go,
             };
-            // A building's by where his route was planned to, which may
-            // end short of it. A route that ends short of a thing that
-            // can move is planned again, till there's no way.
-            let headed = match fixed {
-                true => unit.course.goal.filter(|_| moving),
-                false => unit.course.path.first().copied(),
-            };
-            let on_course = headed.is_some_and(near);
+            // By the aim his route was planned to, which it may end short of.
+            let on_course = unit.course.goal.filter(|_| moving).is_some_and(near);
             if on_course {
                 continue;
             }
+            let lone = self.lone(r);
+            let alone = lone || matches!(unit.errand, Some(Errand::Attack(_)));
             // His walk over short of reach, he stands till he's next given
             // the work, and sets off afresh from there. On a building his
             // regiment works on, he keeps to that by what he set off for
             // ([movement#out-of-range-after-move]).
             //
             // [movement#out-of-range-after-move]: ../../../docs/spec/movement.toml
-            if unit.course.path.is_empty() && unit.approaching == Some(t) {
+            if !moving && unit.approaching == Some(t) {
+                // Alone, or ordered alone after it, its move failing ends
+                // its attack ([triggers#member-attack-no-way]).
+                //
+                // [triggers#member-attack-no-way]: ../../../docs/spec/triggers.toml
+                if alone && unit.course.failed && unit.working_on != Some(t) {
+                    self.give_up_alone(u);
+                    continue;
+                }
                 let unit = &mut self.units[u];
                 unit.closing = None;
                 if unit.working_on != Some(t) {
@@ -655,15 +659,8 @@ impl World {
             // obstacle to it.
             let route = self.plan_onto(u, goal, t, true).unwrap_or_default();
             let way = route.points.clone();
-            // Alone, or ordered alone after it, it gives up once there's
-            // no way there.
-            let lone = self.lone(r);
-            let alone = lone || matches!(self.units[u].errand, Some(Errand::Attack(_)));
             if alone && self.no_way(u, &way, goal, gap, range) {
-                match lone {
-                    true => self.call_off_lone_attack(u),
-                    false => self.end_errand(u),
-                }
+                self.give_up_alone(u);
                 continue;
             }
             // With no way there, a member stops where it is to pick again
@@ -722,6 +719,7 @@ impl World {
             self.remember_out_of_reach(u, t);
         }
         self.units[u].halt();
+        self.units[u].course.failed = true;
     }
 
     /// Has each unit, about once a second, forget the things out of reach
@@ -786,6 +784,16 @@ impl World {
             Piece::Organization(self.units[u].organization) != enemy || !self.units[u].alive()
         });
         gone || !self.piece_stands(enemy) || !self.hostile(r, enemy)
+    }
+
+    /// Has the unit at `u`, alone or ordered alone after something, give
+    /// up going after it.
+    fn give_up_alone(&mut self, u: usize) {
+        self.units[u].short = None;
+        match self.lone(self.units[u].organization) {
+            true => self.call_off_lone_attack(u),
+            false => self.end_errand(u),
+        }
     }
 
     /// Has the unit at `u`, standing alone and attacking, give up its
@@ -2319,6 +2327,75 @@ mod tests {
         assert!(from[0] < 15.0 && from[1] < 28.0, "{from:?}");
         assert_eq!(aimed(from), [17.0, 30.0]);
         assert_eq!(aimed([16.0, from[1]]), [16.0, 28.0]);
+    }
+
+    /// [`skirmish`] with the one the first is after closed in by blocked
+    /// tiles, so that every route to it ends short.
+    fn closed_in_target() -> crate::World {
+        let mut w = skirmish();
+        let at = map::Tile::at(w.units[1].position);
+        for (dx, dy) in (-3..=3).flat_map(|dx| (-3..=3).map(move |dy| (dx, dy))) {
+            if (dx, dy) != (0, 0) {
+                w.pathing.set_blocked(at.offset(dx, dy));
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn a_unit_keeps_its_route_to_a_target_it_cant_get_right_up_to() {
+        // `movement#move-to-thing-aim`
+        let mut w = closed_in_target();
+        w.units[0].target = Some(Target::Unit(1));
+        w.units[0].closing = Some(1.0);
+        w.close_in();
+        let (goal, end) = (w.units[1].position, w.units[0].course.path[0]);
+        assert_eq!(w.units[0].course.goal, Some(goal));
+        assert!(distance(end, goal) > 5.0, "{end:?}");
+        // A mark on its route, which a new plan would lose.
+        let here = w.units[0].position;
+        w.units[0].course.path.push([here[0], here[1] + 0.5]);
+        let kept = w.units[0].course.path.clone();
+        w.units[0].look = 0.0;
+        w.close_in();
+        assert_eq!(w.units[0].course.path, kept);
+        // Its target gone far enough, it plans afresh.
+        w.units[1].position[0] += 15.0;
+        w.close_in();
+        assert_eq!(w.units[0].course.goal, Some(w.units[1].position));
+        assert_ne!(w.units[0].course.path, kept);
+    }
+
+    #[test]
+    fn a_lone_unit_gives_up_its_attack_only_once_its_move_fails() {
+        // `combat#lone-unit-targets`
+        let sent = || {
+            let mut w = skirmish();
+            w.organizations[0].template = w.units[0].template.clone();
+            assert!(w.lone(0));
+            w.units[0].target = Some(Target::Unit(1));
+            w.units[0].closing = Some(4.0);
+            w.close_in();
+            assert!(w.units[0].moving());
+            w
+        };
+        let mut w = sent();
+        w.fail_move(0);
+        w.close_in();
+        assert_eq!(w.units[0].target, None);
+        // Its walk over with its target still remembered from before, it
+        // keeps it.
+        let mut w = sent();
+        w.remember_out_of_reach(0, Target::Unit(1));
+        w.units[0].halt();
+        w.close_in();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        // At work on it rather than attacking, it keeps to that.
+        let mut w = sent();
+        w.units[0].working_on = Some(Target::Unit(1));
+        w.fail_move(0);
+        w.close_in();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
     }
 
     #[test]
