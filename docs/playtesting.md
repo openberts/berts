@@ -314,8 +314,6 @@ yet, for a person to approve.
   deals quickly with what can't wait.
 - **Play without a session**, from a loop of our own on the API, for batches of runs or CI,
   where finer control of the context and cost pays for it.
-- **K2**, once its own screens (designing companies, building) have names. Most of this comes
-  for free, since names come from the data.
 
 Once a model can play a map through, the same runs can do more, such as watching how fast the
 game runs with `--perf`, or playing a run's requests again to see whether a change alters how it

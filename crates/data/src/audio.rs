@@ -311,19 +311,19 @@ impl GameData {
         let stand_in = self
             .avar(|v| v.default_audio_streaming_resource.clone())
             .and_then(|p| self.path(&p.replace('\\', "/")));
-        (self.read_all::<defs::Audio>(
-            |n| n.starts_with("audio/") || n.starts_with("templates/"),
-            "Audio",
-        ))
-        .into_iter()
-        .filter_map(|a| {
-            let streamed = (a.category.as_deref()).is_some_and(|c| {
-                c.eq_ignore_ascii_case("MUSIC") || c.eq_ignore_ascii_case("SPEECH")
-            });
-            let stand_in = stand_in.as_deref().filter(|_| streamed);
-            Some((a.ids.clone()?, audio(&a, |p| self.path(p), stand_in)?))
-        })
-        .collect()
+        let files = self.parse_tgis(|n| n.starts_with("audio/") || n.starts_with("templates/"));
+        let files = crate::scoped(&files);
+        (files.iter())
+            .flat_map(|f| f.read::<defs::Audio>("Audio").map(|a| (f.file, a)))
+            .filter_map(|(file, a)| {
+                let streamed = (a.category.as_deref()).is_some_and(|c| {
+                    c.eq_ignore_ascii_case("MUSIC") || c.eq_ignore_ascii_case("SPEECH")
+                });
+                let stand_in = stand_in.as_deref().filter(|_| streamed);
+                let find = |named: &str| audio_file(file, named, |p| self.path(p));
+                Some((a.ids.clone()?, audio(&a, find, stand_in)?))
+            })
+            .collect()
     }
 
     /// An archive path as the archives spell it.
@@ -393,8 +393,8 @@ fn cue(f: &defs::Fxc) -> Option<Cue> {
     })
 }
 
-/// An audio definition with its files found by `find`, which gives an
-/// archive path as the archives spell it.
+/// An audio definition with its files found by `find`, which gives the
+/// archive path of a file as the definition names it.
 /// Each file the archives don't have plays `stand_in`, where there's one.
 fn audio(
     a: &defs::Audio,
@@ -411,7 +411,7 @@ fn audio(
     let mut paths = |list: &Option<String>| -> Vec<String> {
         let mut found = Vec::new();
         for file in audio_files(list.as_deref()) {
-            match find(&audio_path(file)) {
+            match find(file) {
                 Some(p) => found.push(p),
                 None => {
                     missing.push(file.to_string());
@@ -496,10 +496,17 @@ fn audio(
     })
 }
 
-/// The archive path of a file an [`Audio`] names: from the root where it
-/// starts with a `/`, else from `Audio/`.
-fn audio_path(file: &str) -> String {
-    crate::beside("Audio/", file)
+/// The archive path of `named`, a file an [`Audio`] defined in
+/// `definition` plays, as `find` has the archives spell it: from the root
+/// where it starts with a `/`, else from the definition's own folder. One
+/// that isn't there is looked for from `Audio/`, as what a definition takes
+/// from a template is named from there.
+fn audio_file(
+    definition: &str,
+    named: &str,
+    find: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    find(&crate::beside(definition, named)).or_else(|| find(&crate::beside("Audio/", named)))
 }
 
 /// The files of an audio file list, which `NULL` leaves empty.
@@ -706,6 +713,7 @@ mod tests {
                 .find(|a| a.eq_ignore_ascii_case(p))
                 .map(|a| a.to_string())
         };
+        let find = |named: &str| audio_file("Audio/sounds.tgi", named, find);
         let stood_in = audio(&sounds[0], find, Some("x.wav")).unwrap();
         assert_eq!(stood_in.files.len(), archive.len() + 1);
         assert!(stood_in.files.iter().any(|f| f == "x.wav"));
@@ -743,6 +751,31 @@ mod tests {
             .map(|s| (s.text.as_str(), s.duration, s.portrait.clone()));
         let portrait = Some(Id::from("general_patton"));
         assert_eq!(subtitle, Some(("#quiet_text", 0.0, portrait)));
+    }
+
+    #[test]
+    fn audio_files_are_named_from_their_definitions_folder() {
+        let speech = "[Template Audio]\n{\n\tstring IDS\n\tstring category = SPEECH\n\
+                      \tstring files = Sounds/placeholder.wav\n}\n\
+                      [Audio Template=Audio]\n{\n\tIDS = said\n\tfiles = Tutorial1\\said.mp3\n}\n\
+                      [Audio Template=Audio]\n{\n\tIDS = rooted\n\tfiles = /Audio/Sounds/rooted.wav\n}\n\
+                      [Audio Template=Audio]\n{\n\tIDS = unsaid\n}\n";
+        let files = [
+            ("Data.rwd", ""),
+            ("startup/autoexec.txt", "adddepot data/\n"),
+            ("data/index.lst", "Audio/Speech/speech.tgi\n"),
+            ("data/Audio/Speech/speech.tgi", speech),
+            ("data/Audio/Speech/Tutorial1/said.mp3", ""),
+            ("data/Audio/Sounds/rooted.wav", ""),
+            ("data/Audio/Sounds/placeholder.wav", ""),
+        ];
+        let dir = crate::tests::folder("audio-folders", &files);
+        let audio = GameData::open(&dir).unwrap().audio();
+        let _ = std::fs::remove_dir_all(dir);
+        let plays = |id: &str| audio[&Id::from(id)].files.clone();
+        assert_eq!(plays("said"), ["Audio/Speech/Tutorial1/said.mp3"]);
+        assert_eq!(plays("rooted"), ["Audio/Sounds/rooted.wav"]);
+        assert_eq!(plays("unsaid"), ["Audio/Sounds/placeholder.wav"]);
     }
 
     #[test]

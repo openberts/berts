@@ -75,7 +75,7 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Tutorial 1: Settlements and Economy | ⬜ | ⬜ |  |  |  |
+| Tutorial 1: Settlements and Economy | ⬜ | 🟩 | 2027-01-01 ([f33959e](https://github.com/openberts/berts/commit/f33959e)) |  |  |
 | Tutorial 2: Companies and Combat | ⬜ | ⬜ |  |  |  |
 
 ### Campaign
