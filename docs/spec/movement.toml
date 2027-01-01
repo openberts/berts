@@ -1044,9 +1044,9 @@ tags = ["code", "game", "data"]
 text = '''
 A unit in no regiment moved onto a thing it can't attack makes such a move, aimed as above. A regiment's reach test ([regiment-onto-thing](#regiment-onto-thing)) plays no part: the unit's `control_range` doesn't come into it. What the move is onto is what the click picked out ([selection](selection.toml#what-click-selects)), so a click on a building that is a regiment's (an unpacked HQ) is a move onto the regiment, not the building.
 - Onto a thing that never moves (a building in no regiment, such as a town block), only arrival ends it: within 0.1 of its aim, or by outline ([arrival-by-outline](#arrival-by-outline)). The move is then over and the unit stands idle. Against a building's side it comes to that as [blocked-by-own-destination](#blocked-by-own-destination) has it, and from off a corner as [own-destination-corner](#own-destination-corner) has it.
-- Onto a thing that can move (a unit or a regiment, a building's regiment included though its building never moves), it has come close enough when the gap between its soft bounding circle and the thing's is under 5: centre to centre under 5 plus both bounding radii. With the thing standing still it stops there; with the thing driving, and route of its own left, it goes along with it instead, the way the thing faces and at the thing's speed. Either way the order stays: it shows as moving, looks again every second, and when the thing has moved off far enough ([move-to-thing-aim](#move-to-thing-aim)) it follows, for as long as the thing exists. It ends on a new order or when the thing is gone, never by arriving.
+- Onto a thing that can move (a unit or a regiment, a building's regiment included though its building never moves), it has come close enough when the gap between its soft bounding circle and the thing's is under 5: centre to centre under 5 plus both bounding radii. With the thing driving, and route of its own left, it goes along with it ([going-along-with-thing](#going-along-with-thing)); otherwise it stops dead there, keeping whatever route it has left. Either way the order stays: it shows as moving, looks again every second, and follows once a look finds the gap 5 or more ([going-along-ends](#going-along-ends)), for as long as the thing exists. It ends on a new order or when the thing is gone, never by arriving.
 
-Close enough is tested at every look, before anything is done about the route. A blocked step brings a look at once ([blocked-step](#blocked-step)), so the test also comes before the blocked step is dealt with: a unit stopped by anything while close enough stays where it was stopped, and doesn't go round.
+Close enough is tested at every look, after the aim is worked out again, which may drop the route ([move-to-thing-aim](#move-to-thing-aim)), and before anything else is done about the route. A blocked step brings a look at once ([blocked-step](#blocked-step)), so the test also comes before the blocked step is dealt with: a unit stopped by anything while close enough doesn't go round. It stays where it was stopped, unless the thing is driving and it has route left, when it keeps trying to go along ([going-along-blocked](#going-along-blocked)).
 
 A regiment stands where its building does and its circle has radius 1 (`soft_radius` of the `Organization` template, a `CIRCLE` by [objects](objects.toml#null-soft-shape)). So a Corps HQ truck (soft `RECT` 1.5 by 3.0, bounding radius 1.677) moved onto a Division HQ is close enough under 7.677 from the HQ's centre. On a move onto a regiment, the thing left out of planning and of the room and line tests ([destination-made-standable](#destination-made-standable), [blocked-by-own-destination](#blocked-by-own-destination)) is the regiment's leader, which for an HQ is its building. So:
 - The destination is the regiment's position, the HQ's centre, and stays there: with the building left out it is a spot the truck could stand on, so it isn't pulled back.
@@ -1065,6 +1065,74 @@ Both were watched ([own-destination-watched](#own-destination-watched)).
 given = { thing_moves = true, centre_distance = 7.4, unit_soft_bounding_radius = 0.5, thing_soft_bounding_radius = 2.0 }
 then = { close_enough = true }
 note = "Gap 4.9, under 5."
+
+[[topic.rule]]
+id = "going-along-with-thing"
+tags = ["code"]
+text = '''
+A unit in no regiment that a look finds close enough to the thing it was moved onto ([lone-unit-onto-thing](#lone-unit-onto-thing)) goes along with it if it has route left and the thing is driving. It is then driving a leg like any other ([step-order](#step-order), [leg-end](#leg-end)), set from the thing as it is at that look:
+- The heading is the way the thing faces. The unit turns to it at its own turn rate, driving as it turns. Only if the leg it was on was one it was to face at once ([last-leg-snap](#last-leg-snap), [sidestep-legs](#sidestep-legs)) does it face this one at once too.
+- The aim point is where the thing will be 1 second on: its position plus its speed along its facing. As on any leg the unit only draws level with that point, so it drives beside or behind the thing on a parallel line, keeping whatever distance to the side it has. It doesn't close in on the thing.
+- The travel speed is the thing's, even above the unit's own top speed. The unit gets there as it does to any travel speed: up by its `acceleration`, down at once. The terrain under the unit limits it as usual ([terrain-speed-limit](#terrain-speed-limit)).
+
+Between looks the unit keeps to that leg, whatever the thing does: if the thing turns, stops or changes speed, the unit takes no notice until its next look. That comes 1 second later, or sooner if it draws level with the aim point or a step is blocked. If it is still to go along, the leg is set afresh.
+
+What the thing's driving, facing and speed are:
+- A unit in no regiment is driving while it's under way on a leg, turning or blocked included. Its speed is the one it has reached at that moment, with its acceleration and terrain limit in it; a blocked step doesn't lower it. One that has yet to pick up any speed doesn't count as driving.
+- A regiment is driving while it is on a move that nothing (a fight, say) has interrupted and its leader is under way, or while its own position is still sliding to its leader's ([regiment-position](#regiment-position)). Other members driving don't count. Its position and facing are the regiment's own, so the heading is that of the leg its leader is on ([regiment-sets-off](#regiment-sets-off)), not the way the leader faces. Its speed is the top speed of its slowest member ([regiment-speed](#regiment-speed)), whatever slower speed its order, the terrain or a turn holds it to.
+'''
+quirk = '''Nothing holds the unit to its own top speed here, so a slow unit briefly keeps up with a fast thing. Otherwise only a regiment's member goes faster than its top speed, to catch up, and that has a limit ([member-pace](#member-pace)). Evidently an oversight.'''
+
+[[topic.rule.example]]
+given = { thing_position = [100.0, 100.0], thing_facing = [1.0, 0.0], thing_speed = 2.0, unit_position = [94.0, 97.0], unit_speed = 2.0 }
+then = { heading = [1.0, 0.0], aim_point = [102.0, 100.0], travel_speed = 2.0, distance_to_level = 8.0 }
+note = "It won't be level within the second, so its next look is 1 s later. It stays 3 to the side."
+
+[[topic.rule.example]]
+given = { thing_position = [100.0, 100.0], thing_facing = [1.0, 0.0], thing_speed = 2.0, unit_position = [101.0, 104.0], unit_facing = [1.0, 0.0], unit_speed = 2.0 }
+then = { heading = [1.0, 0.0], aim_point = [102.0, 100.0], distance_to_level = 1.0, seconds_to_next_look = 0.5 }
+note = "Ahead of the thing, it is level with the aim point after half a second, which costs it a route point (going-along-ends)."
+
+[[topic.rule]]
+id = "going-along-ends"
+tags = ["code"]
+text = '''
+While a unit goes along with a thing ([going-along-with-thing](#going-along-with-thing)) it keeps its own route and destination. It doesn't drive that route or drop points for passing them, but it can lose the route in two ways:
+- The aim moves. Every look first works out the aim again, and drops the route if the aim is too far from the one the route was planned to ([move-to-thing-aim](#move-to-thing-aim)). Going along doesn't plan, so this is measured from the same old aim at every look, and the thing's driving adds to it. At a gap just under 5 it takes about 1.9.
+- It draws level with the aim point of its leg. That counts as passing its next route point, wherever that point is: the point is dropped, with any after it that the unit is already level with or past, and the unit looks again in the same step. A unit well ahead of the thing is level at every step, so it soon uses its route up.
+
+What a look then finds decides what it does:
+- Still close enough, the thing driving, route left: it goes along for another second.
+- Still close enough, but the thing no longer driving or no route left: it stops dead and looks again every second. With no route left it stands there even while the thing drives on. With route left it goes along if a later look finds the thing driving and the aim not yet too far off.
+- The gap 5 or more: it follows. With route left it takes that up again from where it stands. With none it plans from where it stands to its destination, which is the thing's position now only if the aim has just been found too far off; otherwise it is the one it had. A unit still driving when it takes up or plans its route keeps to the thing's speed until it next stops; one that had stopped drives at its own.
+- The thing gone: the move is over and it stops.
+
+So going along seldom lasts more than a look or two, and the unit does follow a driving thing in stops and starts: along for a second or so, a stop when its route is dropped, a stand until the gap is 5, then a new route. Behind a thing fast enough to move the aim that far between two looks, it stops without going along at all. It goes along for long only with a thing that is very slow or keeps near the place the route was planned to.
+'''
+
+[[topic.rule.example]]
+given = { gap = 4.5, aim_moved_since_planned = 1.0, thing_driving = true, route_left = true }
+then = { route_dropped = false, goes_along = true }
+note = "The aim, the thing's position, may move up to 0.3827 x 4.5 = 1.72."
+
+[[topic.rule.example]]
+given = { gap = 4.5, aim_moved_since_planned = 2.0, thing_driving = true, route_left = true }
+then = { route_dropped = true, goes_along = false, stops = true }
+note = "The same thing at 1 a second, a look later."
+
+[[topic.rule.example]]
+given = { gap = 4.9, thing_driving = true, route_left = false }
+then = { goes_along = false, stops = true }
+note = "Standing by a thing that sets off, it waits for a look that finds the gap 5 or more."
+
+[[topic.rule]]
+id = "going-along-blocked"
+tags = ["code"]
+text = '''
+A unit going along with a thing ([going-along-with-thing](#going-along-with-thing)) has its steps tested like any other ([step-tested](#step-tested)), the thing it goes along with (a regiment's units and building), closed ground and the map's edge included. Nothing is looked at ahead of it, and it never goes round or turns aside. A blocked step isn't taken, though the turn stands, and brings a look at once. While that look still finds it is to go along, its leg is set afresh and it tries again on the next step, and so on at every step until one comes clear or going along ends ([going-along-ends](#going-along-ends)). Only when a look finds the gap 5 or more, with its route kept, does it deal with what blocked it as on any move ([blocked-step](#blocked-step)).
+
+The exception is a unit whose move hasn't planned a route yet, on a straight leg to a destination close by ([A destination close by](#a-destination-close-by)): the blocked step drops that leg, so it has no route left and stops.
+'''
 
 [[topic.rule]]
 id = "arrival-by-outline"
