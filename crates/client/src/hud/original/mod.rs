@@ -438,6 +438,10 @@ struct Press {
     stays: bool,
 }
 
+/// The kind of a widget that stays on while what it's for is, which one
+/// game can have where another has a button that's only pushed.
+const TOGGLE: &str = "TOGGLE_BUTTON";
+
 /// What a [`Press`] is for.
 #[derive(Clone, Copy)]
 enum Does {
@@ -1070,6 +1074,7 @@ impl Drawer<'_> {
         self.pressables.push(BuiltPressable {
             press,
             click: laid::pressed(widget, press.click),
+            stays: press.stays || widget.kind.as_deref() == Some(TOGGLE),
             name: name.unwrap_or_default(),
             help: help.unwrap_or_default(),
             at: reach(&chain),
@@ -1246,6 +1251,8 @@ struct BuiltPressable {
     press: &'static Press,
     /// What it plays as it's pressed, if its layout doesn't silence it.
     click: Option<crate::ui::Click>,
+    /// Whether it stays on while what it's for is.
+    stays: bool,
     name: String,
     help: String,
     at: Rect,
@@ -1285,7 +1292,7 @@ impl BuiltPressable {
                 button.insert((Asks::new(asks), crate::ui::called(called), part));
             }
         }
-        if press.stays {
+        if self.stays {
             button.insert(Stays);
         }
         button.with_children(|button| {

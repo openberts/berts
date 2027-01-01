@@ -54,27 +54,28 @@ pub(super) fn spawn(
     let Some(widget) = widgets.iter().find(|w| w.name == WIDGET) else {
         return;
     };
+    let within = windows::panels_within(&loaded.game, &widgets);
     let lines = drawing.draw(|kit| {
         // Up already where it was open in the interface before.
         let display = crate::ui::display(displays.is_open(PANEL));
-        let window = (windows::window(&mut commands, widget, display, kit))
+        let window = (windows::window_in(&mut commands, widget, within, display, kit))
             .insert(PanelWindow(PANEL))
             .id();
-        let at = widget.bounds(Rect::SCREEN);
+        let at = widget.bounds(within);
         let offset = widget.fields.number("vertical_offset").unwrap_or(0.0);
         let mut lines = None;
         for child in &widget.children {
             let child_at = child.bounds(at);
             if let Some(&(_, primary)) = LISTS.iter().find(|(name, _)| child.name == *name) {
                 laid::view(&mut commands, window, child, at, kit);
-                let column = laid::scrolling(&mut commands, window, child, child_at, kit.pictures);
+                let column = windows::scrolling(&mut commands, window, (child, child_at), kit);
                 let first = offset - (laid::items(child, child_at).top - child_at.top);
                 commands.entity(column).insert(List {
                     primary,
                     first: first.max(0.0),
                 });
             } else if child.name == LINE {
-                lines = Some(line_look(widget, child, kit));
+                lines = Some(line_look(widget, (child, at), kit));
             } else {
                 windows::close(&mut commands, window, (child, at), PANEL, kit);
             }
@@ -86,10 +87,9 @@ pub(super) fn spawn(
     }
 }
 
-/// How the window's `line` draws each objective.
-fn line_look(window: &Widget, line: &Widget, kit: &mut Kit) -> Lines {
-    let at = line.bounds(window.bounds(Rect::SCREEN));
-    let row = at.own();
+/// How the `line` of a window `at` draws each objective.
+fn line_look(window: &Widget, (line, at): (&Widget, Rect), kit: &mut Kit) -> Lines {
+    let row = line.bounds(at).own();
     let icon = line.child(LINE_ICON).map_or(row, |i| i.bounds(row));
     let text = line.child(LINE_TEXT).and_then(|text| {
         let part = text.label_part()?;

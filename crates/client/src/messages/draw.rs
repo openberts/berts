@@ -212,8 +212,8 @@ pub fn show(
     }
 }
 
-/// A list of the whole log, oldest first and unfaded, kept scrolled to
-/// the newest, by the serials of the oldest and newest it shows once it
+/// A list of the whole log, oldest first and unfaded, opening at the
+/// newest, by the serials of the oldest and newest it shows once it
 /// shows any. It scrolls itself, or is the column of a box that does.
 #[derive(Component, Default)]
 pub struct WholeLog(Option<Option<(u64, u64)>>);
@@ -223,16 +223,40 @@ pub struct WholeLog(Option<Option<(u64, u64)>>);
 #[derive(Component)]
 pub struct Paged;
 
+/// What keeping a [`WholeLog`] up with the log reads and changes.
+#[derive(SystemParam)]
+pub struct Keeping<'w, 's> {
+    commands: Commands<'w, 's>,
+    log: Res<'w, MessageLog>,
+    hud: Res<'w, Hud>,
+    boxes: Query<
+        'w,
+        's,
+        (
+            &'static Node,
+            &'static ComputedNode,
+            &'static mut ScrollPosition,
+        ),
+    >,
+    parents: Query<'w, 's, &'static ChildOf>,
+    children: Query<'w, 's, &'static Children>,
+    rows: Query<
+        'w,
+        's,
+        (
+            &'static Row,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+        ),
+    >,
+}
+
 /// Keeps each [`WholeLog`] in the Message Log window up with the log while
 /// the window's open.
 pub fn list(
-    mut commands: Commands,
     displays: Res<Displays>,
-    log: Res<MessageLog>,
-    hud: Res<Hud>,
     mut lists: Query<(Entity, &mut WholeLog), With<Paged>>,
-    mut scrolls: Query<(&Node, &mut ScrollPosition)>,
-    parents: Query<&ChildOf>,
+    mut keeping: Keeping,
 ) {
     if !displays.is_open(Panel::MessageLog) {
         // Listed afresh on opening, so it opens scrolled to the newest.
@@ -242,72 +266,73 @@ pub fn list(
         return;
     }
     for (list, mut shown) in &mut lists {
-        keep_up(
-            &mut commands,
-            list,
-            &mut shown,
-            &log,
-            &hud,
-            &mut scrolls,
-            &parents,
-        );
+        keeping.keep_up(list, &mut shown);
     }
 }
 
 /// Keeps each [`WholeLog`] outside the Message Log window up with the log.
-pub fn relist(
-    mut commands: Commands,
-    log: Res<MessageLog>,
-    hud: Res<Hud>,
-    mut lists: Query<(Entity, &mut WholeLog), Without<Paged>>,
-    mut scrolls: Query<(&Node, &mut ScrollPosition)>,
-    parents: Query<&ChildOf>,
-) {
+pub fn relist(mut lists: Query<(Entity, &mut WholeLog), Without<Paged>>, mut keeping: Keeping) {
     for (list, mut shown) in &mut lists {
-        keep_up(
-            &mut commands,
-            list,
-            &mut shown,
-            &log,
-            &hud,
-            &mut scrolls,
-            &parents,
-        );
+        keeping.keep_up(list, &mut shown);
     }
 }
 
-/// Lists every line of the log in `list` afresh, scrolled to the newest,
-/// if the lines or the interface have changed since it was last.
-fn keep_up(
-    commands: &mut Commands,
-    list: Entity,
-    shown: &mut WholeLog,
-    log: &MessageLog,
-    hud: &Res<Hud>,
-    scrolls: &mut Query<(&Node, &mut ScrollPosition)>,
-    parents: &Query<&ChildOf>,
-) {
-    let span = span(log);
-    if shown.0 == Some(span) && !hud.is_changed() {
-        return;
+impl Keeping<'_, '_> {
+    /// Lists every line of the log in `list` afresh, if the lines or the
+    /// interface have changed since it was last. It's scrolled to the
+    /// newest, unless it had been scrolled up to read older ones, which
+    /// stay where they are ([interface#viewport-items-change]).
+    ///
+    /// [interface#viewport-items-change]: ../../../../docs/spec/interface.toml
+    fn keep_up(&mut self, list: Entity, shown: &mut WholeLog) {
+        let span = span(&self.log);
+        if shown.0 == Some(span) && !self.hud.is_changed() {
+            return;
+        }
+        let gone = self.dropped(list);
+        self.commands.entity(list).despawn_children();
+        for line in &self.log.lines {
+            spawn_row(&mut self.commands, list, &self.log.look, line, *self.hud);
+        }
+        let scrolling = std::iter::once(list)
+            .chain(self.parents.iter_ancestors(list))
+            .find(|&e| {
+                (self.boxes.get(e)).is_ok_and(|(n, ..)| n.overflow.y == OverflowAxis::Scroll)
+            });
+        if let Some(scrolling) = scrolling
+            && let Ok((_, node, mut at)) = self.boxes.get_mut(scrolling)
+        {
+            let end = (node.content_size().y - node.size().y) * node.inverse_scale_factor();
+            at.y = match shown.0.is_some() && at.y < end - 1.0 {
+                true => (at.y - gone).max(0.0),
+                // Layout holds it to the bottom of the list.
+                false => f32::MAX,
+            };
+        }
+        shown.0 = Some(span);
     }
-    commands.entity(list).despawn_children();
-    for line in &log.lines {
-        spawn_row(commands, list, &log.look, line, **hud);
+
+    /// How tall the lines at the top of `list` that the log no longer has
+    /// are, with the gaps after them.
+    fn dropped(&self, list: Entity) -> f32 {
+        let oldest = self.log.lines.front().map(|l| l.serial);
+        let rows = self.children.get(list).into_iter().flatten();
+        let mut tops = rows.filter_map(|&row| {
+            let (row, node, at) = self.rows.get(row).ok()?;
+            let top = at.translation.y - node.size().y / 2.0;
+            Some((row.0, top * node.inverse_scale_factor()))
+        });
+        let Some((first, top)) = tops.next() else {
+            return 0.0;
+        };
+        match oldest {
+            Some(oldest) if first >= oldest => 0.0,
+            Some(oldest) => tops
+                .find(|(serial, _)| *serial >= oldest)
+                .map_or(f32::MAX, |(_, kept)| kept - top),
+            None => f32::MAX,
+        }
     }
-    // Layout holds it to the bottom of the list.
-    let scrolls_down = |e| {
-        scrolls
-            .get(e)
-            .is_ok_and(|(n, _)| n.overflow.y == OverflowAxis::Scroll)
-    };
-    let box_of = std::iter::once(list).chain(parents.iter_ancestors(list));
-    if let Some(scrolling) = box_of.into_iter().find(|&e| scrolls_down(e))
-        && let Ok((_, mut scroll)) = scrolls.get_mut(scrolling)
-    {
-        scroll.y = f32::MAX;
-    }
-    shown.0 = Some(span);
 }
 
 /// The serials of the log's oldest and newest lines, if it has any.
