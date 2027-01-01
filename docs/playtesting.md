@@ -246,8 +246,9 @@ survey, pausing → model → command → wait → survey, pausing → …
   session has compacted away. Cutting what it costs can come later.
 - **Limits**: the playtester gives up after so many surveys or so much game time, as its
   instructions say, so a model that's lost can't spend without end.
-- **Interface**: a run plays under ours unless the original is asked for, and a win under either
-  counts.
+- **Interface**: a run plays under the original interface unless ours is asked for, and a win
+  under either counts. Under the original, the picture is the size its layouts are drawn for, so
+  a run's screenshots can be compared with the original game's pixel for pixel.
 
 A custom game's map is played to see that it works and can be won, not whether the model can beat
 the computer. So a run can put the computer players against it under one of the lobby's
@@ -262,8 +263,8 @@ to sort. They don't fail the run.
 
 ### Running one
 
-In a session here, `/playtest tutorial01`, or `/playtest tutorial01 original haiku` for the
-original interface with Haiku playing. Add `window` to play in a window, for measuring the
+In a session here, `/playtest tutorial01`, or `/playtest tutorial01 modern haiku` for our
+own interface with Haiku playing. Add `window` to play in a window, for measuring the
 frame rate: without one the game paces its own frames, so the rate it reports isn't how fast it
 can draw. A session in a worktree plays that worktree's code. With no one watching:
 
@@ -279,7 +280,7 @@ worktree, such as
 since the playtester attaches to a set port. The map's folder also has its
 `history.md`, a row per run of how it went, kept out of the repository since every run adds to
 it. Screenshots from any run that would do for the README gather in `playtests/shots/`,
-named for where they're from, such as `aa-tutorial01-modern-20261222-200820-023.png`, for a person
+named for where they're from, such as `aa-tutorial01-original-20261222-200820-023.png`, for a person
 to pick from. The run's folder has:
 
 - `report.html`, a page to open in a browser, and the same as `report.json`: whether it passed,

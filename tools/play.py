@@ -25,6 +25,9 @@ PROTOCOL = "2025-06-18"
 DEBRIEF_WAIT = 30
 # How many lines of the game's log are shown when it doesn't start.
 LOG_SHOWN = 20
+# The size the original's interface is laid out for, which it then fills with
+# no bars and unscaled, so its screenshots can be laid over the original's own.
+ORIGINAL_SIZE = (1024, 768)
 
 
 class Failed(Exception):
@@ -144,7 +147,15 @@ def build():
     return ROOT / "target/release/berts"
 
 
-def start(map, game, port, dir, seed=1, hud="modern", window=False, args=()):
+def options_for(hud):
+    """The options file a game is started with, for the interface it's played under."""
+    lines = [f"hud = {json.dumps(hud)}"]
+    if hud == "original":
+        lines.append(f"resolution = {json.dumps(ORIGINAL_SIZE)}")
+    return "\n".join(lines) + "\n"
+
+
+def start(map, game, port, dir, seed=1, hud="original", window=False, args=()):
     """Builds a game and starts it on a map, paused, serving its MCP on a
     port in a session of its own, so it goes on once this script ends.
     Its options file and log go in dir. It has no window unless asked for
@@ -154,7 +165,7 @@ def start(map, game, port, dir, seed=1, hud="modern", window=False, args=()):
         raise Failed(f"no game folder: set {game.upper()}_INSTALL")
     program = build()
     options, log = dir / "options.toml", dir / "game.log"
-    options.write_text(f"hud = {json.dumps(hud)}\n")
+    options.write_text(options_for(hud))
     with open(log, "w") as logged:
         # It runs from the checkout's root.
         running = subprocess.Popen(
