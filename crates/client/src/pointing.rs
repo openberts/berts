@@ -10,6 +10,7 @@ use render::space::map_point;
 use sim::World;
 
 use crate::deliveries::Flights;
+use crate::marks::SelectionBox;
 use crate::selection::Thing;
 use crate::{Focus, Loaded, Sim, banners, fog, minimap, ui};
 
@@ -366,11 +367,18 @@ impl InFocus<'_> {
     }
 }
 
-/// Lets go of what the cursor was over while a scripted scene or the
-/// letterbox takes the player's input: [`focus`] doesn't run then, and the
-/// player can't point at anything, so nothing stays bracketed or ringed.
-pub(crate) fn unfocus(mut focus: ResMut<Focus>) {
+/// Lets go of what the cursor was over, and of any box being dragged,
+/// while a scripted scene, the letterbox or a question takes the player's
+/// input: [`focus`] doesn't run then, and the player can't point at
+/// anything, so nothing stays bracketed or ringed.
+pub(crate) fn unfocus(
+    mut focus: ResMut<Focus>,
+    mut boxes: Query<&mut Visibility, With<SelectionBox>>,
+) {
     focus.set_if_neq(Focus::Nothing);
+    for mut shown in &mut boxes {
+        shown.set_if_neq(Visibility::Hidden);
+    }
 }
 
 /// Where a ray from the camera first meets the ground or the water over
@@ -448,5 +456,16 @@ mod tests {
         assert_eq!(plane_under(&nearer, down(0.0)), Some(5));
         let behind = [(6, Vec3::new(0.0, 60.0, 0.0), 2.0)];
         assert_eq!(plane_under(&behind, down(0.0)), None);
+    }
+
+    #[test]
+    fn unfocusing_leaves_nothing_pointed_at_or_boxed() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::ecs::world::World::new();
+        world.insert_resource(Focus::Building(3));
+        let dragged = (world.spawn((SelectionBox, Visibility::Inherited))).id();
+        world.run_system_once(unfocus).unwrap();
+        assert_eq!(*world.resource::<Focus>(), Focus::Nothing);
+        assert_eq!(world.get::<Visibility>(dragged), Some(&Visibility::Hidden));
     }
 }

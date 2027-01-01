@@ -949,7 +949,7 @@ fn ask_defaults(
         commands.run_system_cached(defaults);
     };
     let question = options.reset.clone();
-    confirm::confirm(&mut commands, &words, *screen.get(), question, reset).modal(&mut commands);
+    confirm::confirm(&mut commands, &words, *screen.get(), question, reset).window(&mut commands);
 }
 
 /// Chooses the game's own for the settings on every tab, and drops what was

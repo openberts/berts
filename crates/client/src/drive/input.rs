@@ -59,8 +59,8 @@ pub enum Refused {
     #[serde(rename = "game_refused")]
     ByGame { why: String },
     /// A panel would take the click meant for the map: the display panel
-    /// that's up, by the button that opens it, which keeps the map from
-    /// clicks, or else one under the cursor.
+    /// that's up, by the button that opens it, or a message box, which keep
+    /// the map from clicks, or else one under the cursor.
     Covered { panel: Option<String> },
     /// The player knows of no such thing.
     Unknown { thing: u32 },
@@ -508,7 +508,6 @@ mod tests {
         world.run_system_cached(hold_on_minimap).unwrap();
         assert!(!cursor(&world, minimap).cursor_over, "let go of");
     }
-    use crate::ui::Covers;
     use crate::ui::{called, layer, scrim};
     use crate::{Screen, confirm};
 
@@ -662,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    fn a_question_over_the_menu_can_be_answered_though_it_covers_nothing() {
+    fn a_question_over_the_menu_is_all_that_can_be_used() {
         let mut world = world();
         let menu = (scrim(layer::DIALOG), InheritedVisibility::VISIBLE);
         let menu = world.spawn(menu).id();
@@ -670,14 +669,14 @@ mod tests {
         world.entity_mut(quit).insert(ChildOf(menu));
         let asked = confirm::ask(&mut world.commands(), Screen::Match, "Exit?");
         world.flush();
-        assert!(world.get::<Covers>(asked.root()).is_none());
         let ok = spawn(&mut world, "confirm.ok", Vec2::new(5.0, 30.0));
         world.entity_mut(ok).insert(ChildOf(asked.dialog()));
-        // The interface under the menu stays out of reach.
+        // The menu is out of reach, and the interface under it.
         let hud = world.spawn(GlobalZIndex(layer::HUD)).id();
         let under = spawn(&mut world, "hud", Vec2::new(5.0, 70.0));
         world.entity_mut(under).insert(ChildOf(hud));
-        assert_eq!(ids(&mut world), ["pause.quit", "confirm.ok"]);
+        assert_eq!(ids(&mut world), ["confirm.ok"]);
+        assert!(click(&mut world, "pause.quit").is_err(), "it's covered");
         click(&mut world, "confirm.ok").unwrap();
         assert_eq!(world.resource::<Clicked>().0, ["confirm.ok"]);
         assert!(click(&mut world, "launch").is_err(), "it's covered");
