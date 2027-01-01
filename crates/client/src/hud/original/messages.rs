@@ -1,7 +1,8 @@
-//! The Message Log window as the original draws it, from its layout: its frame, title and list box, the whole log
-//! scrolling within it, and its two close buttons. Its lines are those
-//! both interfaces list ([`WholeLog`]), lettered and placed as its
-//! layout's message line says, as the log on screen's are by its own.
+//! The Message Log window as the original draws it, from its layout: its
+//! frame, title and list box, the whole log scrolling within it, and its
+//! close buttons. Its lines are those both interfaces list ([`WholeLog`]),
+//! lettered and placed as its layout's message line says, as the log on
+//! screen's are by its own.
 //! Where the layouts have no such window, ours is drawn instead.
 
 use bevy::prelude::*;
