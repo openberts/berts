@@ -21,8 +21,8 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Tutorial 1 | 🟩 | 🟩 | 2026-12-22 |  |  |
-| Tutorial 2 | 🟩 | 🟩 | 2026-12-23 |  |  |
+| Tutorial 1 | 🟩 | 🟩 | 2027-01-01 ([6da5ed1](https://github.com/openberts/berts/commit/6da5ed1)) |  | <a href="screenshots/missions/tutorial01.jpg"><img src="screenshots/missions/tutorial01.jpg" width="96" alt="Tutorial 1: A Russian supply plane reaching a stranded infantry regiment, marked with orange smoke" title="Tutorial 1: A Russian supply plane reaching a stranded infantry regiment, marked with orange smoke"></a> |
+| Tutorial 2 | 🟩 | 🟩 | 2027-01-01 ([6da5ed1](https://github.com/openberts/berts/commit/6da5ed1)) |  | <a href="screenshots/missions/tutorial02.jpg"><img src="screenshots/missions/tutorial02.jpg" width="96" alt="Tutorial 2: An American air strike destroying the bunker that holds a city" title="Tutorial 2: An American air strike destroying the bunker that holds a city"></a> |
 
 ### Allies campaign
 

@@ -26,8 +26,12 @@ differ, and note what you found, which replaces them.
   cost, upkeep and what it's for.
 - An order on a thing the fog hides is refused as `out_of_sight`, and any order during a scripted
   scene as `scene`: give it again once the scene ends.
+- A ship always reads Out of Supply, since supply zones never reach water. It matters only while
+  your side can't pay its upkeep, when ships lose health fast.
 - A mission can hand you things it placed: until it does, they show as neutral, but can still be
   selected.
+- Opening the message log, objectives or technology panel pauses the match. Closing it plays
+  on only if the match wasn't already paused, as by a survey.
 - Missions also give timed prompts, such as to retreat before a regiment routs. Keep
   waits short while one may come.
 

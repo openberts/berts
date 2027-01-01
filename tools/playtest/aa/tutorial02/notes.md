@@ -7,5 +7,6 @@
 - Objective 5: `build` `usa_bunker` with the engineers at the objective's marker. Objective 6: `repair` the supply depot 4361 with them.
 - Objective 7: `bombard` the coastal bunker 8140 with the battleship 4397. Destroying one is enough.
 - Objective 8: `recruit` `regiment-usa-infantry-amphib` from the battleship, `at` the beach, such as [152, 228].
-- Objective 9: `recruit` `usa-truck-corps-amphibious` from the battleship, `at` [150, 226], then `unpack` the truck `at` [142, 242]. That's by the objective's marker; `at` the marker's id snaps to a spot without room. The match is won about 10 s later.
-- The second coastal bunker, 8141, fires on the landed infantry: `bombard` it as you order the Corps HQ truck.
+- Objective 9: `recruit` `usa-truck-corps-amphibious` from the battleship, `at` [150, 226], then `unpack` the truck `at` [142, 242]. That's by the objective's marker; `at` the marker's id snaps to a spot without room. It completes about 15 s after the order, and the match is won about 9 s later.
+- The second coastal bunker, 8141, fires on the landed infantry. It's out of sight until they're ashore, about 40 s after the order to land: `bombard` it then, before ordering the Corps HQ truck.
+- For pictures, point the `camera` in the same command as the order, since the tutorial moves it: the air strike at [119, 125], which hits about 28 s after the order; the paratroopers at [129, 152], about 40 s after; the landing at [157, 231], 40 to 45 s after.

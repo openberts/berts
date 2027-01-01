@@ -80,7 +80,16 @@ impl Plugin for DrivePlugin {
                 // The first screen isn't laid out yet.
                 driver.settling = SETTLE_FRAMES;
             })
-            .add_systems(Update, (run, overhead::shoot))
+            .add_systems(
+                Update,
+                (
+                    // As a player's presses come before the frame's systems:
+                    // one between hearing a button and acting on it is heard
+                    // a frame late, on the grid it changed.
+                    run.before(crate::keys::send),
+                    overhead::shoot,
+                ),
+            )
             .add_systems(
                 Update,
                 hear_refusal

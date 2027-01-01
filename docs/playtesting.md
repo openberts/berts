@@ -266,7 +266,9 @@ to sort. They don't fail the run.
 In a session here, `/playtest tutorial01`, or `/playtest tutorial01 modern haiku` for our
 own interface with Haiku playing. Add `window` to play in a window, for measuring the
 frame rate: without one the game paces its own frames, so the rate it reports isn't how fast it
-can draw. A session in a worktree plays that worktree's code. With no one watching:
+can draw. Keep the window in front and the screen unlocked: a covered one draws nothing, so its
+screenshots are black and its frame rate means nothing. A session in a worktree plays that
+worktree's code. With no one watching:
 
 ```sh
 claude -p "/playtest tutorial01" --model opus \
