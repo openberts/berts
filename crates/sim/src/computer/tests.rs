@@ -5986,6 +5986,64 @@ fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again
     assert!(orders.contains(&repair), "{orders:?}");
 }
 
+// computer-players#construct-goal-cost, computer-players#unpaid-goal
+#[test]
+fn its_construct_goal_costs_the_full_price_while_its_site_goes_up() {
+    let mut ego = builds_only();
+    ego.goal_engine.resource_management.saving_time_limit = 3600.0;
+    let mut p = planner(vec![ego]);
+    let mut w = abandoned_site(&mut p);
+    earns(&mut w);
+    let bunker = w.rules.economies.entry(Id::from("bunker")).or_default();
+    bunker.cost.set("money", 250.0);
+    let (goal, _) = construct_goal(&mut p, &w, &[]);
+    assert_eq!(goal.cost, 250.0);
+    let research = Goal {
+        key: Key::Research(Id::from("radar")),
+        priority: 1.0,
+        cost: 50.0,
+        work: Work::Orders(vec![Command::Stop { organization: 1 }]),
+    };
+    let repair = Command::Repair {
+        organization: 0,
+        piece: site_of(&w),
+    };
+    let mut given = |money| {
+        w.set_stockpile(1, money);
+        let orders = chooses(&mut p, &w, vec![goal.clone(), research.clone()]);
+        assert_eq!(p.serving_of(0), Some(&goal.key));
+        (orders.contains(&repair), orders.len())
+    };
+    // It's saved for, so nothing below it is paid for either.
+    assert_eq!(given(249.0), (false, 0));
+    // What it takes is gone from what's left for those below it.
+    assert_eq!(given(299.0), (true, 1));
+    assert_eq!(given(300.0), (true, 2));
+}
+
+// computer-players#idle-for-money, computer-players#settlement-reserved-resources
+#[test]
+fn its_construct_goal_is_idle_while_the_price_of_its_site_is_out_of_reach() {
+    let constructs = |p: &mut Planner, w: &World| {
+        let mut memory = Vec::new();
+        let picture = super::picture::Picture::new(w, 1, &mut memory);
+        let goals = super::economy::goals(p, &picture);
+        goals.iter().any(|g| matches!(g.key, Key::Construct(_)))
+    };
+    // Only the site of a centre can count on what's held back for settling.
+    for (centre, enough) in [("bunker", 100.0), ("house", 300.0)] {
+        let mut p = planner(vec![reserving(builds_only())]);
+        let mut w = abandoned_site(&mut p);
+        w.rules.zones.centres = [(centre.into(), "town".into())].into();
+        mark(&mut w, 900, [60.0, 60.0]);
+        w.time = 50.0;
+        w.set_stockpile(1, enough - 1.0);
+        assert!(!constructs(&mut p, &w), "{centre}");
+        w.set_stockpile(1, enough);
+        assert!(constructs(&mut p, &w), "{centre}");
+    }
+}
+
 #[test]
 fn a_build_flare_raises_building_but_not_work_on_its_site() {
     let mut ego = likes_bunkers();

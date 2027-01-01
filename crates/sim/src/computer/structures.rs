@@ -289,7 +289,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let flared = mend_on(planner.flares.heeded(), Piece::Building(centre));
         for (template, offered) in world.structures_offered(s) {
             let cost = world.site_cost(&template);
-            if !offered || !purse.reaches(cost) {
+            if !offered || !purse.reaches(cost, false) {
                 continue;
             }
             let Some(at) = place(planner, picture, s, &template) else {
