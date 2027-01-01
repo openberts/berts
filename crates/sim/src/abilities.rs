@@ -2070,6 +2070,23 @@ mod tests {
     }
 
     #[test]
+    fn lone_units_whose_routes_to_what_hit_them_end_short_give_up_there() {
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        w.units[0].fighter = Some(soldier(vec![rifle(4.0, 10.0)]));
+        w.units[0].shape = Some(data::Shape::Circle { radius: 0.5 });
+        let mut w = crate::testing::walled_across(w, 16.0);
+        let from = w.units[0].position;
+        hit_by(&mut w, 0, 1);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        run(&mut w, 8.0);
+        assert!(w.units[0].position[1] > from[1] + 1.0);
+        assert_eq!((w.units[0].target, w.units[0].closing), (None, None));
+        assert!(!w.units[0].moving());
+        assert_eq!(w.units[1].health, 100.0);
+    }
+
+    #[test]
     fn lone_units_walking_under_an_attack_order_dont_fight_back() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
         let attack = crate::Command::Attack {

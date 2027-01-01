@@ -421,6 +421,16 @@ pub(crate) fn with_buildings(mut w: World, buildings: &[map::Building]) -> World
     w
 }
 
+/// `w` with player 1's houses side by side right across it, centred on
+/// `y`.
+pub(crate) fn walled_across(w: World, y: f32) -> World {
+    let across = w.pathing.side as u32 * 2 / 6;
+    let houses: Vec<_> = (0..=across)
+        .map(|i| building(100 + i, 1, [3.0 + 6.0 * i as f32, y]))
+        .collect();
+    with_buildings(w, &houses)
+}
+
 pub(crate) fn lost(building: usize, player: u32, by: u32) -> Notice {
     Notice::Lost {
         player,

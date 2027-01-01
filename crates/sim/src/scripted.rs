@@ -861,16 +861,17 @@ mod tests {
 
     #[test]
     fn a_member_ordered_alone_gives_up_on_a_target_it_has_no_way_to() {
+        // `triggers#member-attack-no-way`
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        // A wall right across the map between them.
+        // Closed ground right across the map between them.
         for x in 0..w.pathing.side as i32 {
-            w.pathing.set_blocked(map::Tile::new(x, 10));
+            w.pathing.close(map::Tile::new(x, 10));
         }
         assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
-        run(&mut w, 5.0);
-        assert!(!matches!(w.units[1].errand, Some(Errand::Attack(_))));
-        assert!(w.units[1].target.is_none() || !w.units[1].moving());
-        assert!(w.units[3].alive());
+        // It gets as near as it can, and heads back from there.
+        run(&mut w, 7.0);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        assert!(w.units[1].target.is_none() && w.units[3].alive());
     }
 
     #[test]

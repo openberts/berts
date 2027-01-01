@@ -2862,13 +2862,14 @@ impl World {
         }
         let unit = &mut self.units[u];
         match again {
-            // Given up, it stops where it is, as it faces.
-            None => {
+            None if there => {
                 unit.halt();
-                if let Some(facing) = facing.filter(|_| there) {
+                if let Some(facing) = facing {
                     unit.facing = facing;
                 }
             }
+            // Given up, it's stopped where it is, as it faces.
+            None => {}
             Some(route) => {
                 // Trying another way is the same move.
                 let shelling = unit.shelling;

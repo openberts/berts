@@ -1389,6 +1389,8 @@ struct Course {
     /// The way along the leg it was driving as it was given this course;
     /// none if it stood.
     kept_heading: Option<[f32; 2]>,
+    /// Whether it's stopped because its move failed.
+    failed: bool,
 }
 
 impl Default for Course {
@@ -1411,6 +1413,7 @@ impl Default for Course {
             turn_ins: 0,
             missed: false,
             kept_heading: None,
+            failed: false,
         }
     }
 }
@@ -2685,6 +2688,7 @@ digest!(Course {
     turn_ins,
     missed,
     kept_heading,
+    failed,
 });
 
 digest!(Defender {
