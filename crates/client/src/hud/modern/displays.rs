@@ -163,7 +163,7 @@ pub fn spawn_buttons(mut commands: Commands, loaded: Res<Loaded>, bindings: Res<
             Sends(crate::heard::runs(&asks).to_string()),
         ));
         // Its page sounds as it opens and closes instead.
-        if matches!(control, HudControl::Panel(panel) if panel.plays_on()) {
+        if matches!(control, HudControl::Panel(panel) if panel.sounds(&loaded.game)) {
             button.remove::<Click>();
         }
         draws(&mut button, control);

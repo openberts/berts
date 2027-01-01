@@ -92,6 +92,21 @@ impl Panel {
     pub(crate) const fn plays_on(self) -> bool {
         matches!(self, Panel::Settlements)
     }
+
+    /// The sound its window's layout has it make, as `key` says: none if
+    /// it gives none, or names silence.
+    fn sound(self, game: &GameData, key: &str) -> Option<String> {
+        let widgets = game.game_widgets();
+        let widget = widgets.iter().find(|w| w.name == self.window())?;
+        let audio = widget.fields.value(key)?;
+        (!audio.eq_ignore_ascii_case("NULL")).then(|| audio.to_string())
+    }
+
+    /// Whether it makes a sound as it opens, so that a button opening it
+    /// needn't.
+    pub(crate) fn sounds(self, game: &GameData) -> bool {
+        self.sound(game, OPENING).is_some()
+    }
 }
 
 /// Which panel's up, and whether opening it paused the match.
@@ -328,6 +343,10 @@ pub struct Toggling<'w, 's> {
     real: Res<'w, Time<Real>>,
 }
 
+/// What a layout gives the sounds of a panel opening and closing as.
+const OPENING: &str = "set_sound";
+const CLOSING: &str = "unset_sound";
+
 /// How long after one panel's sound another's goes unheard, in real
 /// seconds ([sounds#panel-sound-spacing]).
 ///
@@ -349,9 +368,9 @@ impl Toggling<'_, '_> {
     pub fn open(&mut self, panel: Panel) {
         let was = self.displays.open;
         if let Some(was) = was {
-            self.sound(was, "unset_sound");
+            self.sound(was, CLOSING);
         }
-        self.sound(panel, "set_sound");
+        self.sound(panel, OPENING);
         let displays = &mut *self.displays;
         if panel.plays_on() {
             self.let_go();
@@ -373,7 +392,7 @@ impl Toggling<'_, '_> {
         let Some(was) = self.displays.open.take() else {
             return;
         };
-        self.sound(was, "unset_sound");
+        self.sound(was, CLOSING);
         self.let_go();
         self.show();
     }
@@ -391,15 +410,13 @@ impl Toggling<'_, '_> {
         let (Some(loaded), Some(sounds)) = (&self.loaded, &mut self.sounds) else {
             return;
         };
-        let widgets = loaded.game.game_widgets();
-        let widget = widgets.iter().find(|w| w.name == panel.window());
-        let Some(audio) = widget.and_then(|w| w.fields.value(key)) else {
+        let Some(audio) = panel.sound(&loaded.game, key) else {
             return;
         };
         let now = self.real.elapsed_secs_f64();
         if (self.displays.sounded).is_none_or(|then| now - then >= SPACING) {
             self.displays.sounded = Some(now);
-            sounds.interface(&self.time, audio);
+            sounds.interface(&self.time, &audio);
         }
     }
 
