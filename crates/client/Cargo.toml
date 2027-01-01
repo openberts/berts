@@ -18,7 +18,6 @@ path = "src/main.rs"
 tracy = ["bevy/trace_tracy", "sim/trace"]
 
 [dependencies]
-bink = { path = "../bink" }
 data = { path = "../data" }
 map = { path = "../map" }
 render = { path = "../render" }
@@ -27,6 +26,7 @@ net = { path = "../net" }
 sim = { path = "../sim" }
 tgck = { path = "../tgck" }
 bevy = { version = "0.20", default-features = false, features = ["3d", "ui", "tga", "dds", "bevy_audio", "wav", "mp3", "custom_cursor"] }
+debink = "0.1"
 raw-window-handle = "0.6"
 # For where the window really is, which bevy only learns as the platform
 # says it moved.
