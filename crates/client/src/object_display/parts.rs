@@ -162,12 +162,12 @@ impl Shows<'_> {
         picture(self.drawn, self.looks, self.game, loading, template)
     }
 
-    /// Has `card` be the `i`th of a settlement's places, with `place` in
-    /// it: it says what's there, and draws the control for it.
-    pub(crate) fn hook_structure(
+    /// Has `card` be one of a settlement's places, with `place` in it: it
+    /// says what's there, and draws `part`, the control for it.
+    pub(crate) fn hook_structure<T: Component + PartialEq + std::fmt::Debug>(
         &self,
         card: &mut EntityCommands,
-        i: usize,
+        part: T,
         place: Option<&Structure>,
     ) {
         match place {
@@ -178,7 +178,7 @@ impl Shows<'_> {
             }
             None => drop(card.insert((Hint(empty_says(self.looks)), Pickable::default()))),
         }
-        draws(card, Part::Structure(i));
+        draws(card, part);
     }
 
     /// The picture of `template`, greyed.

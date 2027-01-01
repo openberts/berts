@@ -901,7 +901,8 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             let step = place_at(i, Vec2::new(width, height), STRUCTURE);
             let node = at(left + step.x, top + step.y, STRUCTURE.x, STRUCTURE.y);
             let mut card = self.commands.spawn((framed(node), ChildOf(self.root)));
-            self.shows.hook_structure(&mut card, i, held.as_ref());
+            self.shows
+                .hook_structure(&mut card, Part::Structure(i), held.as_ref());
             let Some(s) = held else {
                 continue;
             };

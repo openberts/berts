@@ -25,6 +25,7 @@ pub enum Quadrant {
     TopLeft,
     BottomLeft,
     BottomRight,
+    TopRight,
 }
 
 impl Quadrant {
@@ -50,6 +51,7 @@ impl Quadrant {
             Quadrant::TopLeft => 135.0,
             Quadrant::BottomLeft => 225.0,
             Quadrant::BottomRight => 315.0,
+            Quadrant::TopRight => 45.0,
         };
         degrees.to_radians()
     }
@@ -100,7 +102,7 @@ pub struct Glyph;
 
 /// Each button on the rim: what it's for, where it is, its icon and what
 /// it sounds.
-const BUTTONS: [(HudControl, Rim, &str, Click); 6] = [
+const BUTTONS: [(HudControl, Rim, &str, Click); 7] = [
     (
         HudControl::Panel(Panel::Objectives),
         Quadrant::BottomLeft.first(),
@@ -126,6 +128,12 @@ const BUTTONS: [(HudControl, Rim, &str, Click); 6] = [
         Click::PUSH,
     ),
     (
+        HudControl::Panel(Panel::Settlements),
+        Quadrant::TopRight.second(),
+        "settlements",
+        Click::TOGGLE,
+    ),
+    (
         HudControl::Pause,
         Quadrant::BottomRight.first(),
         "pause",
@@ -143,6 +151,9 @@ const BUTTONS: [(HudControl, Rim, &str, Click); 6] = [
 pub fn spawn_buttons(mut commands: Commands, loaded: Res<Loaded>, bindings: Res<Bindings>) {
     let strings = loaded.game.strings();
     for (control, rim, glyph, click) in BUTTONS {
+        if !control.offered(&loaded.game) {
+            continue;
+        }
         let (name, help) = control.said(&strings);
         let asks = control.asks();
         let mut button = commands.spawn((
@@ -151,6 +162,10 @@ pub fn spawn_buttons(mut commands: Commands, loaded: Res<Loaded>, bindings: Res<
             Hint(help),
             Sends(crate::heard::runs(&asks).to_string()),
         ));
+        // Its page sounds as it opens and closes instead.
+        if matches!(control, HudControl::Panel(panel) if panel.sounds(&loaded.game)) {
+            button.remove::<Click>();
+        }
         draws(&mut button, control);
     }
 }

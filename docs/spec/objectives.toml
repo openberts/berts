@@ -175,21 +175,25 @@ text = '''The list shows the side the player is viewing: their own side, or, whe
 [[topic.rule]]
 id = "open-close"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''Opening and closing work as for the Technology Panel: pressing the button (or F1) again closes it; so do the close button, the "Close" button, F1 or Esc while it has the keyboard, and Backspace, which closes it together with the other display panels.'''
 
 [[topic.rule]]
 id = "pause"
 tags = ["code"]
+only = ["aa"]
 text = '''Opening it in a single-player game pauses the game unless it's already paused, and closing it unpauses only if opening it paused it. In a multiplayer game, hosted or joined, nothing pauses. The details (pausing while it's up, other windows, keys) are in [interface](interface.toml#windows-over-the-match).'''
 
 [[topic.rule]]
 id = "sounds"
 tags = ["code"]
+only = ["aa"]
 text = '''Only the button press sounds (`push_button`); opening and closing the window make no sound of their own.'''
 
 [[topic.rule]]
 id = "open-with-other-windows"
 tags = ["code"]
+only = ["aa"]
 text = '''It can be open together with the Technology Panel and the Message Log page; opening one doesn't close the others ([object display](object-display.toml#technology-display)).'''
 
 [[topic.rule]]

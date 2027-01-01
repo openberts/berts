@@ -104,6 +104,12 @@ pub(crate) fn organization_name(
     )
 }
 
+/// The [name](building_name) of the building at `b`, as it is now.
+pub(crate) fn building_called(sim: &World, looks: &super::Looks, b: usize) -> String {
+    let template = &sim.buildings[b].template;
+    building_name(sim, &looks.names, &looks.strings, &looks.map, b, template)
+}
+
 /// A building's name, as [`organization_name`]: numbered as the organization
 /// it stands in is. A city's buildings go by the name the map gives the
 /// city.

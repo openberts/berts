@@ -3,7 +3,10 @@
 //! tiled frames, strips, pictures, labels, scrolling boxes and buttons,
 //! each node placed and sized by [`Laid`] and kept to the [`LayoutScale`].
 
-use bevy::picking::events::{PointerClick, PointerDrag, PointerDragStart, PointerPress};
+use bevy::input::mouse::MouseScrollUnit;
+use bevy::picking::events::{
+    PointerClick, PointerDrag, PointerDragStart, PointerPress, PointerScroll,
+};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -1054,9 +1057,71 @@ fn scroll_by(
     if click.button != PointerButton::Primary {
         return;
     }
-    let Ok(arrow) = arrows.get(click.entity) else {
+    if let Ok(arrow) = arrows.get(click.entity) {
+        step(arrow, scale.0, &mut areas, &holders, &nodes);
+    }
+}
+
+/// A box the mouse wheel steps as its arrows do, through the items of
+/// `content`, rather than scrolling it smoothly.
+#[derive(Component)]
+struct Notched {
+    content: Entity,
+    /// How much of a notch a trackpad has turned short of a whole one.
+    turned: f32,
+}
+
+/// Has the wheel step the box `content` is in.
+pub(super) fn step_by_wheel(commands: &mut Commands, content: Entity) {
+    commands.queue(move |world: &mut World| {
+        let Some(area) = world.get::<ChildOf>(content).map(ChildOf::parent) else {
+            return;
+        };
+        (world.entity_mut(area).remove::<ScrollArea>())
+            .insert(Notched {
+                content,
+                turned: 0.0,
+            })
+            .observe(wheel);
+    });
+}
+
+fn wheel(
+    mut scroll: On<PointerScroll>,
+    mut boxes: Query<&mut Notched>,
+    scale: Res<LayoutScale>,
+    mut areas: Query<(&mut ScrollPosition, &ComputedNode)>,
+    holders: Query<&Children>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
+) {
+    let area = scroll.entity;
+    let Ok(mut notched) = boxes.get_mut(area) else {
         return;
     };
+    scroll.propagate(false);
+    notched.turned += match scroll.unit {
+        MouseScrollUnit::Line => scroll.y,
+        MouseScrollUnit::Pixel => scroll.y / crate::company_editor::NOTCH,
+    };
+    if notched.turned.abs() < 1.0 {
+        return;
+    }
+    let arrow = Arrow {
+        area,
+        content: notched.content,
+        more: std::mem::take(&mut notched.turned) < 0.0,
+    };
+    step(&arrow, scale.0, &mut areas, &holders, &nodes);
+}
+
+/// Steps the box of `arrow` once, a layout pixel being `unit`.
+fn step(
+    arrow: &Arrow,
+    unit: f32,
+    areas: &mut Query<(&mut ScrollPosition, &ComputedNode)>,
+    holders: &Query<&Children>,
+    nodes: &Query<(&ComputedNode, &UiGlobalTransform)>,
+) {
     // Where each item starts and ends down the screen, as it's laid out.
     let span = |entity: Entity| {
         let (node, at) = nodes.get(entity).ok()?;
@@ -1075,7 +1140,7 @@ fn scroll_by(
         // Layout keeps what's drawn within the content but not the position
         // asked for, which would otherwise run on past the end.
         let end = (node.content_size().y * inverse - shown).max(0.0);
-        at.y = stepped(at.y, arrow.more, scale.0, shown, &items).clamp(0.0, end);
+        at.y = stepped(at.y, arrow.more, unit, shown, &items).clamp(0.0, end);
     }
 }
 
@@ -1842,6 +1907,33 @@ mod tests {
         // Held to the end.
         assert_eq!(click(&mut world, more, PointerButton::Primary), 60.0);
         assert_eq!(click(&mut world, less, PointerButton::Primary), 40.0);
+
+        // `interface#side-panel-plays-on`
+        step_by_wheel(&mut world.commands(), content);
+        world.flush();
+        let turn = |world: &mut World, unit, y| {
+            let target = NormalizedRenderTarget::None {
+                width: 0,
+                height: 0,
+            };
+            let position = Vec2::ZERO;
+            world.trigger(PointerScroll {
+                entity: area,
+                pointer: Pointer::new(PointerId::Mouse, Location { target, position }),
+                unit,
+                x: 0.0,
+                y,
+                hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+                phase: bevy::input::touch::TouchPhase::Moved,
+            });
+            world.flush();
+            world.get::<ScrollPosition>(area).unwrap().y
+        };
+        assert_eq!(turn(&mut world, MouseScrollUnit::Line, 1.0), 0.0);
+        assert_eq!(turn(&mut world, MouseScrollUnit::Line, -1.0), 40.0);
+        // A trackpad's comes in many small parts.
+        assert_eq!(turn(&mut world, MouseScrollUnit::Pixel, -25.0), 40.0);
+        assert_eq!(turn(&mut world, MouseScrollUnit::Pixel, -25.0), 60.0);
     }
 
     #[test]

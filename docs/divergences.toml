@@ -131,6 +131,15 @@ why = '''To keep it off the screen while playing, and have it work the same way 
 see = ["crates/client/src/displays.rs"]
 
 [[group.divergence]]
+id = "settlements-list-top"
+title = "Settlements' list scrolls smoothly"
+kind = "fix"
+plays-out = "same"
+rules = ["object-display#management-page-list", "interface#viewport-items-change", "interface#side-panel-plays-on"]
+text = '''In this project's own interface K2's list of settlements opens at its top and stays where it's scrolled to. The mouse wheel scrolls it smoothly. The original's first opens at its end when there are more than it shows, and each turn of the wheel moves it a row.'''
+see = ["crates/client/src/hud/modern/settlements.rs"]
+
+[[group.divergence]]
 id = "save-times"
 title = "Save times"
 kind = "presentation"

@@ -525,10 +525,10 @@ text = '''`Subtitles`, `ControlPanelTop` (children of `Game` in `game_interface.
 
 [[topic.rule]]
 id = "side-panel-widget"
-tags = []
+tags = ["data"]
 only = ["k2"]
 checked = ["k2"]
-text = '''Kohan II's `SidePanel` (`side_panel.tgi`).'''
+text = '''Kohan II's `SidePanel` (`side_panel.tgi`). What AA shows in windows are [pages of it](#kohan-iis-side-panel).'''
 
 [[topic.rule]]
 id = "aa-toggle-windows"
@@ -562,13 +562,6 @@ text = '''`FavoritesDisplay` (`favorites_display.tgi`), Kohan II's favourites ba
 id = "sai-debug"
 tags = []
 text = '''`SAIDebug` (`SAIDebug.tgi`) is made but never put on screen in normal play.'''
-
-[[topic.rule]]
-id = "side-panel-pages"
-tags = []
-only = ["k2"]
-checked = ["k2"]
-text = '''Kohan II's `CityManagement`, objectives and politics are pages of its side panel, below, not windows.'''
 
 [[topic]]
 title = "The control panel"
@@ -706,7 +699,7 @@ text = '''A single-player game that stops because the game window lost focus (`S
 [[topic]]
 title = "Windows over the match"
 under = "What the screen is made of"
-intro = '''What happens to the match while one of the in-match windows is up: the objectives, technology and message log windows, the politics panel, the game menu, and the options opened from it.'''
+intro = '''What happens to the match while one of the in-match windows is up: the objectives, technology and message log windows, the politics panel, the game menu, and the options opened from it. Kohan II has the game menu and the options, but pages of its side panel in place of the rest, and those [pause nothing](#side-panel-plays-on).'''
 
 [[topic.rule]]
 id = "which-matches-pause"
@@ -842,6 +835,25 @@ id = "side-panel-empty-at-start"
 tags = ["code"]
 text = '''It shows no page when a match starts.'''
 
+[[topic.rule]]
+id = "side-panel-open-close"
+tags = ["code", "data"]
+text = '''
+The page shown is the one whose tab is lit. Pressing a tab lights it and shows its page in place of any other. F1 to F5 press the tabs: settlements, technology, politics, message history and objectives.
+- Pressing the lit tab again, the panel's close button or Backspace (`CloseSideOrDisplayPanel`) closes the page, and so does the match ending.
+- Nothing else closes or changes it. It stays through selecting things, giving orders, and choosing a structure and [placing it on the map](settlements.toml#structure-aiming), whether or not the choice began on the page.
+'''
+
+[[topic.rule]]
+id = "side-panel-plays-on"
+tags = ["code"]
+text = '''
+No page pauses the match, in single player or multiplayer, and the rest of the screen works as with no page open:
+- The map still in view takes clicks, drags, orders and aiming, and every key does what it usually does.
+- Scrolling at the screen's edges goes on too, the right edge included, where the pointer is over the page.
+- The panel keeps what's done over it from the map: clicks on its bare parts do nothing, and the wheel there never zooms. Over a list with its scroll bar showing, each turn of the wheel scrolls one step, as [the bar's arrows](#scroll-arrows) do.
+'''
+
 [[topic]]
 title = "Tooltips"
 under = "What the screen is made of"
@@ -924,6 +936,24 @@ What a scroll bar moves is the box's scroll position, held between 0 and its mos
 - A viewport's (`VIEWPORT`, as the [debriefing's boxes](campaigns.toml#debriefing-scrolling)) is how far the top of its stacked items is above the viewport's own top, in layout units. Its most is the items' height together less the viewport's height; its page is the viewport's height.
 - A list box's (`LISTBOX`, as the [file dialogs' list](file-dialogs.toml)) is the number of the first row shown, always a whole number. Its most is the number of rows less those [that fit](#list-box-rows); its page is the rows that fit.
 '''
+
+[[topic.rule]]
+id = "viewport-items-change"
+tags = ["code"]
+checked = ["aa", "k2"]
+text = '''
+When the items in a viewport change:
+- One added at the end leaves the position alone, unless the viewport was scrolled to its most: then it follows to the new most. While everything fits, 0 is the most, so the item that first overflows the viewport scrolls it to its end.
+- One removed takes its height off the position, wherever it was in the list, though not below 0.
+- Once everything fits, the position is 0.
+
+Hiding a viewport and showing it again keeps its position, except the message log's, which comes back at [its newest line](messages.toml#message-log-page).
+'''
+quirk = '''Following the end suits a log, which is filled as it's read. A list filled in one go, as [Kohan II's settlements](object-display.toml#management-page-list) are, opens at its end instead of its top.'''
+
+[[topic.rule.example]]
+given = { item_heights = [77, 77, 77, 77, 77], viewport_height = 455, position = 0, added = 77 }
+then = { position = 7 }
 
 [[topic.rule]]
 id = "scroll-grip-size"

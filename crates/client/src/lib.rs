@@ -110,6 +110,7 @@ mod score;
 mod scripted_camera;
 mod scrolling;
 mod selection;
+mod settlements;
 mod sound;
 mod special_ops;
 mod speech;
@@ -940,7 +941,7 @@ fn plays(app: &mut App) {
             score::ScorePlugin,
             returning::ReturningPlugin,
             times::TimesPlugin,
-            politics::PoliticsPlugin,
+            (politics::PoliticsPlugin, settlements::SettlementsPlugin),
             campaigns::CampaignsPlugin,
             world_war::WorldWarPlugin,
             heard::HeardPlugin,
@@ -1263,7 +1264,7 @@ fn takes_input(
     fixed: Res<Time<Fixed>>,
 ) -> bool {
     keys_heard(menu, questions)
-        && displays::closed(Some(displays))
+        && displays::off_match(Some(displays))
         && loading.is_empty()
         && curtains::input_free(sim, fixed)
 }

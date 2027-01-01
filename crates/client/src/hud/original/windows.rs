@@ -40,6 +40,18 @@ pub(super) fn window<'c>(
     display: Display,
     kit: &mut Kit,
 ) -> EntityCommands<'c> {
+    window_in(commands, widget, Rect::SCREEN, display, kit)
+}
+
+/// [`window`], for a `widget` placed `within` another rather than against
+/// the whole screen.
+pub(super) fn window_in<'c>(
+    commands: &'c mut Commands,
+    widget: &Widget,
+    within: Rect,
+    display: Display,
+    kit: &mut Kit,
+) -> EntityCommands<'c> {
     let window = commands
         .spawn((
             Stage,
@@ -54,12 +66,12 @@ pub(super) fn window<'c>(
         ))
         .id();
     commands.spawn((
-        Laid::over(widget.bounds(Rect::SCREEN), Vec2::ZERO),
+        Laid::over(widget.bounds(within), Vec2::ZERO),
         Node::default(),
         crate::ui::Blocks,
         ChildOf(window),
     ));
-    laid::view(commands, window, widget, Rect::SCREEN, kit);
+    laid::view(commands, window, widget, within, kit);
     commands.entity(window)
 }
 

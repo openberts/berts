@@ -65,6 +65,9 @@ pub(crate) enum HudControl {
     /// Closes the panel, there while it's up.
     Close(Panel),
     Idle(Idle),
+    /// Has the game pick where structures go, there while the
+    /// [settlements' page](crate::settlements) is up.
+    AutoPlace,
     /// Selects the control group, by its place from 0.
     Group(usize),
     /// The special operation, by its place in the faction's list.
@@ -84,6 +87,7 @@ impl HudControl {
             HudControl::Panel(panel) => panel.keys().0.into(),
             HudControl::Close(panel) => panel.keys().1.into(),
             HudControl::Idle(idle) => idle.asks().into(),
+            HudControl::AutoPlace => crate::settlements::AUTO_PLACE.into(),
             HudControl::Group(n) => control_groups::select_group(n),
             HudControl::Operation(n) => special_ops::action(n),
         }
@@ -102,8 +106,19 @@ impl HudControl {
             HudControl::Panel(panel) => panel.called().into(),
             HudControl::Close(_) => "panel.close".into(),
             HudControl::Idle(idle) => idle.called().into(),
+            HudControl::AutoPlace => "settlements.auto-place".into(),
             HudControl::Group(n) => format!("group.{}", n + 1),
             HudControl::Operation(_) => String::new(),
+        }
+    }
+
+    /// Whether `game` has what it's for.
+    pub(crate) fn offered(self, game: &data::GameData) -> bool {
+        match self {
+            HudControl::AutoPlace
+            | HudControl::Panel(Panel::Settlements)
+            | HudControl::Close(Panel::Settlements) => crate::settlements::offered(game),
+            _ => true,
         }
     }
 
@@ -147,6 +162,11 @@ impl HudControl {
                 "Display Politics",
                 "Shows all sides and their relation to your side.",
             ],
+            HudControl::Panel(Panel::Settlements) => [
+                "Settlement Management",
+                "View and manage all your settlements.",
+            ],
+            HudControl::AutoPlace => ["Structure Auto Place", ""],
             HudControl::Close(_) => ["Close", ""],
             _ => ["", ""],
         };
@@ -154,9 +174,12 @@ impl HudControl {
             return (name.into(), help.into());
         };
         let said = crate::ui::said(strings);
+        // A game with a side panel has its tabs' own.
+        let tab = format!("control_panel_SidePanelTabs_{widget}_tooltip");
+        let (name, help) = (said(&format!("{tab}_name"), name), said(&tab, help));
         (
-            said(&format!("control_panel_{widget}_ToolTip"), name),
-            said(&format!("control_panel_{widget}_tooltip_2"), help),
+            said(&format!("control_panel_{widget}_ToolTip"), &name),
+            said(&format!("control_panel_{widget}_tooltip_2"), &help),
         )
     }
 
@@ -164,7 +187,11 @@ impl HudControl {
     fn switches(self) -> bool {
         matches!(
             self,
-            HudControl::Pause | HudControl::SupplyBorder | HudControl::Chat | HudControl::Panel(_)
+            HudControl::Pause
+                | HudControl::SupplyBorder
+                | HudControl::Chat
+                | HudControl::Panel(_)
+                | HudControl::AutoPlace
         )
     }
 }
@@ -178,6 +205,8 @@ enum HudPanel {
     Favourites,
     /// While the bar's open.
     Chat,
+    /// While the settlements' page is up.
+    Settlements,
 }
 
 /// Describes each panel's controls, as the match begins.
@@ -188,7 +217,12 @@ fn describe(
     designs: Option<Res<favourites::Looks>>,
     chat: Res<chat::Words>,
 ) {
-    let strings = loaded.map_or_else(Default::default, |l| l.game.strings());
+    let strings = (loaded.as_ref()).map_or_else(Default::default, |l| l.game.strings());
+    // With no game to ask, none of what only some have.
+    let offered = |control: &HudControl| match &loaded {
+        Some(loaded) => control.offered(&loaded.game),
+        None => !matches!(control, HudControl::Panel(Panel::Settlements)),
+    };
     let mut panel = |up: HudPanel, controls: Vec<(HudControl, String, String)>| {
         let root = (
             up,
@@ -217,7 +251,7 @@ fn describe(
         HudControl::Slower,
         HudControl::Faster,
     ];
-    let panels = PANELS.map(HudControl::Panel);
+    let panels = PANELS.map(HudControl::Panel).into_iter().filter(offered);
     let always = HudPanel::Always;
     panel(
         always,
@@ -225,13 +259,14 @@ fn describe(
     );
     panel(always, Idle::ALL.map(HudControl::Idle).map(plain).into());
     // Which offer their own.
-    let [menu, object, bar, editor, lines, line] = [
+    let [menu, object, bar, editor, lines, line, page] = [
         always,
         HudPanel::Object,
         HudPanel::Favourites,
         always,
         always,
         HudPanel::Chat,
+        HudPanel::Settlements,
     ]
     .map(|up| panel(up, Vec::new()));
     panel(
@@ -248,6 +283,11 @@ fn describe(
     };
     panel(always, operations.map(operation).collect());
     let closes = panel(always, PANELS.map(HudControl::Close).map(plain).into());
+    let placing = panel(HudPanel::Settlements, vec![plain(HudControl::AutoPlace)]);
+    for page in [page, placing] {
+        commands.entity(page).insert(GlobalZIndex(layer::DIALOG));
+    }
+    (commands.entity(page)).insert(crate::settlements::PageControls);
     commands.entity(menu).insert(actions::ActionMenu);
     commands.entity(object).insert(ObjectControls);
     crate::formations::describe(&mut commands, object);
@@ -280,6 +320,7 @@ fn keep(
     chat: Res<chat::Chat>,
     displays: Res<Displays>,
     idle: Res<crate::idle::Shown>,
+    placing: Option<Res<crate::placing::AutoPlacing>>,
     (sim, local): (Option<Res<Sim>>, Res<Local>),
 ) {
     for (entity, &which, mut visibility, chosen, disabled) in &mut controls {
@@ -288,6 +329,7 @@ fn keep(
             HudControl::SupplyBorder => border.0,
             HudControl::Chat => chat.is_open(),
             HudControl::Panel(panel) => displays.is_open(panel),
+            HudControl::AutoPlace => placing.as_ref().is_some_and(|p| p.0),
             _ => false,
         };
         if let Some(mut chosen) = chosen {
@@ -322,6 +364,7 @@ fn hide(
     fixed: Res<Time<Fixed>>,
     shown: Option<Res<actions::Shown>>,
     chat: Res<chat::Chat>,
+    displays: Res<Displays>,
     mut panels: Query<(&mut Visibility, &HudPanel)>,
 ) {
     let up = crate::curtains::interface_up(sim, fixed);
@@ -332,6 +375,7 @@ fn hide(
             HudPanel::Object => !favourites,
             HudPanel::Favourites => favourites,
             HudPanel::Chat => chat.is_open(),
+            HudPanel::Settlements => displays.is_open(Panel::Settlements),
         };
         visibility.set_if_neq(crate::ui::visible(up && there));
     }

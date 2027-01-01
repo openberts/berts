@@ -17,6 +17,7 @@ pub mod minimap;
 pub mod object_display;
 pub mod politics;
 pub mod resource_bar;
+pub mod settlements;
 pub mod special_ops;
 pub mod times;
 
@@ -31,7 +32,12 @@ impl Plugin for ModernHudPlugin {
         app.add_systems(
             OnEnter(DRAWN),
             (
-                (minimap::spawn, displays::spawn_buttons, politics::spawn),
+                (
+                    minimap::spawn,
+                    displays::spawn_buttons,
+                    politics::spawn,
+                    settlements::spawn,
+                ),
                 minimap::draw_backdrop,
             )
                 .chain(),
@@ -92,6 +98,7 @@ impl Plugin for ModernHudPlugin {
                     resource_bar::show,
                     times::show,
                     politics::show,
+                    settlements::show.before(object_display::economy),
                     groups::show,
                 )
                     .in_set(super::Draw),

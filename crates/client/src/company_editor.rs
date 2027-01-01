@@ -41,7 +41,7 @@ const CLEAR: &str = "EditorClear";
 const SCROLL: &str = "EditorScroll";
 
 /// How many pixels a trackpad scrolls for a notch of a wheel.
-const NOTCH: f32 = 40.0;
+pub(crate) const NOTCH: f32 = 40.0;
 
 /// How many pixels across the model of what's in the first panel is drawn.
 const PORTRAIT: u32 = 256;

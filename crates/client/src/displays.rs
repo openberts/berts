@@ -1,11 +1,13 @@
 //! The display panels: windows over the match, each opened by a button
-//! of either interface's or by its key, one at a time. The match
-//! holds still while one's up, unless it was already. A panel opens only
-//! while the interface has spawned its window.
+//! of either interface's or by its key, one at a time. All but those the
+//! match [plays on](Panel::plays_on) beside hold it still while they're up,
+//! unless it was already, and keep the map and its keys from the player. A
+//! panel opens only while the interface has spawned its window.
 
 use std::collections::HashMap;
 
 use bevy::image::{CompressedImageFormats, TRANSPARENT_IMAGE_HANDLE};
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::ScrollArea;
@@ -14,6 +16,7 @@ use render::textures;
 
 use crate::hud::controls::{self, HudControl};
 use crate::intent::{Asked, Intent};
+use crate::sound::Sounds;
 use crate::ui::Blocks;
 use crate::ui::{self, Font, Ink, Surface, label};
 use crate::{Orders, PerMatch, Screen};
@@ -22,11 +25,12 @@ use sim::Action;
 /// What the key that closes whichever panel is up is bound to.
 pub(crate) const CLOSE_ALL: &str = "CloseSideOrDisplayPanel";
 
-pub(crate) const PANELS: [Panel; 4] = [
+pub(crate) const PANELS: [Panel; 5] = [
     Panel::Objectives,
     Panel::Technologies,
     Panel::MessageLog,
     Panel::Politics,
+    Panel::Settlements,
 ];
 
 /// The layout the windows' places and sizes are given on.
@@ -38,6 +42,9 @@ pub enum Panel {
     Technologies,
     MessageLog,
     Politics,
+    /// Only where the game has the page: see
+    /// [`offered`](crate::settlements::offered).
+    Settlements,
 }
 
 impl Panel {
@@ -50,6 +57,7 @@ impl Panel {
             Panel::MessageLog => ("ButtonMessageLog", "MessageLogToggle"),
             // Its button's all the hotkey files have to close it.
             Panel::Politics => (crate::politics::BUTTON, crate::politics::BUTTON),
+            Panel::Settlements => (crate::settlements::BUTTON, crate::settlements::BUTTON),
         }
     }
 
@@ -61,6 +69,7 @@ impl Panel {
             Panel::Technologies => "panel.technologies",
             Panel::MessageLog => "panel.messages",
             Panel::Politics => crate::politics::CALLED,
+            Panel::Settlements => crate::settlements::CALLED,
         }
     }
 
@@ -72,7 +81,31 @@ impl Panel {
             Panel::Technologies => "TechnologyDisplay",
             Panel::MessageLog => "SideMessageLogPanel",
             Panel::Politics => crate::politics::WIDGET,
+            Panel::Settlements => crate::settlements::WIDGET,
         }
+    }
+
+    /// Whether the match goes on beside it, the map and its keys still the
+    /// player's ([interface#side-panel-plays-on]).
+    ///
+    /// [interface#side-panel-plays-on]: ../../../docs/spec/interface.toml
+    pub(crate) const fn plays_on(self) -> bool {
+        matches!(self, Panel::Settlements)
+    }
+
+    /// The sound its window's layout has it make, as `key` says: none if
+    /// it gives none, or names silence.
+    fn sound(self, game: &GameData, key: &str) -> Option<String> {
+        let widgets = game.game_widgets();
+        let widget = widgets.iter().find(|w| w.name == self.window())?;
+        let audio = widget.fields.value(key)?;
+        (!audio.eq_ignore_ascii_case("NULL")).then(|| audio.to_string())
+    }
+
+    /// Whether it makes a sound as it opens, so that a button opening it
+    /// needn't.
+    pub(crate) fn sounds(self, game: &GameData) -> bool {
+        self.sound(game, OPENING).is_some()
     }
 }
 
@@ -81,6 +114,8 @@ impl Panel {
 pub struct Displays {
     open: Option<Panel>,
     paused_it: bool,
+    /// The real time a panel last made a sound.
+    sounded: Option<f64>,
 }
 
 impl Displays {
@@ -89,13 +124,13 @@ impl Displays {
     pub(crate) fn showing(panel: Panel) -> Displays {
         Displays {
             open: Some(panel),
-            paused_it: false,
+            ..default()
         }
     }
 
-    /// The panel that's up, if one is.
-    pub fn open(&self) -> Option<Panel> {
-        self.open
+    /// The panel that's up, if it takes the match over while it is.
+    pub fn over_match(&self) -> Option<Panel> {
+        self.open.filter(|p| !p.plays_on())
     }
 
     pub fn is_open(&self, panel: Panel) -> bool {
@@ -136,9 +171,10 @@ impl Displays {
     }
 }
 
-/// Whether no panel's up, as none is before a match sets them up.
-pub fn closed(displays: Option<Res<Displays>>) -> bool {
-    displays.is_none_or(|d| d.open.is_none())
+/// Whether no panel's up that takes the match over, as none is before a
+/// match sets them up.
+pub fn off_match(displays: Option<Res<Displays>>) -> bool {
+    displays.is_none_or(|d| d.over_match().is_none())
 }
 
 /// A panel's window.
@@ -175,7 +211,34 @@ impl Plugin for DisplaysPlugin {
                     .after(crate::keys::send)
                     .run_if(in_state(Screen::Match))
                     .run_if(loaded),
+            )
+            .add_systems(
+                Update,
+                keep_wheel
+                    .before(render::camera::Controls)
+                    .run_if(in_state(Screen::Match)),
             );
+    }
+}
+
+/// Keeps the mouse wheel from the map while the pointer's over the panel
+/// that's up.
+fn keep_wheel(
+    mut scrolled: ResMut<AccumulatedMouseScroll>,
+    displays: Res<Displays>,
+    blocking: Query<(Entity, &RelativeCursorPosition), With<Blocks>>,
+    parents: Query<&ChildOf>,
+    windows: Query<&PanelWindow>,
+) {
+    if displays.open.is_none() || scrolled.delta == Vec2::ZERO {
+        return;
+    }
+    let up = |entity| (windows.get(entity)).is_ok_and(|w| displays.is_open(w.0));
+    let over = blocking.iter().any(|(entity, pointer)| {
+        pointer.cursor_over && (up(entity) || parents.iter_ancestors(entity).any(up))
+    });
+    if over {
+        *scrolled = AccumulatedMouseScroll::default();
     }
 }
 
@@ -274,7 +337,21 @@ pub struct Toggling<'w, 's> {
     displays: ResMut<'w, Displays>,
     orders: ResMut<'w, Orders>,
     windows: Query<'w, 's, (&'static PanelWindow, &'static mut Node)>,
+    loaded: Option<Res<'w, crate::Loaded>>,
+    sounds: Option<ResMut<'w, Sounds>>,
+    time: Res<'w, Time>,
+    real: Res<'w, Time<Real>>,
 }
+
+/// What a layout gives the sounds of a panel opening and closing as.
+const OPENING: &str = "set_sound";
+const CLOSING: &str = "unset_sound";
+
+/// How long after one panel's sound another's goes unheard, in real
+/// seconds ([sounds#panel-sound-spacing]).
+///
+/// [sounds#panel-sound-spacing]: ../../../docs/spec/sounds.toml
+const SPACING: f64 = 0.25;
 
 impl Toggling<'_, '_> {
     /// Opens `panel`, or closes it if it's up.
@@ -286,10 +363,18 @@ impl Toggling<'_, '_> {
     }
 
     /// Opens `panel` in place of whichever is up, holding the match still
-    /// if it wasn't already.
+    /// if it wasn't already, or letting it go on beside one it plays on
+    /// beside.
     pub fn open(&mut self, panel: Panel) {
+        let was = self.displays.open;
+        if let Some(was) = was {
+            self.sound(was, CLOSING);
+        }
+        self.sound(panel, OPENING);
         let displays = &mut *self.displays;
-        if displays.open.is_none() {
+        if panel.plays_on() {
+            self.let_go();
+        } else if displays.over_match().is_none() {
             // A multiplayer match, even one hosted here, is other people's too,
             // and plays on.
             displays.paused_it = !self.orders.pausing() && !self.orders.multiplayer();
@@ -297,21 +382,42 @@ impl Toggling<'_, '_> {
                 self.orders.act(Action::Pause(true));
             }
         }
-        displays.open = Some(panel);
+        self.displays.open = Some(panel);
         self.show();
     }
 
     /// Closes whichever panel's up, letting the match go on if opening it
     /// held it.
     pub fn close(&mut self) {
-        let displays = &mut *self.displays;
-        if displays.open.take().is_none() {
+        let Some(was) = self.displays.open.take() else {
             return;
-        }
-        if std::mem::take(&mut displays.paused_it) {
+        };
+        self.sound(was, CLOSING);
+        self.let_go();
+        self.show();
+    }
+
+    /// Lets the match go on, if it was a panel that held it.
+    fn let_go(&mut self) {
+        if std::mem::take(&mut self.displays.paused_it) {
             self.orders.act(Action::Pause(false));
         }
-        self.show();
+    }
+
+    /// Plays the sound `panel`'s layout gives as `key`, if it gives one,
+    /// unless a panel's has only just played.
+    fn sound(&mut self, panel: Panel, key: &str) {
+        let (Some(loaded), Some(sounds)) = (&self.loaded, &mut self.sounds) else {
+            return;
+        };
+        let Some(audio) = panel.sound(&loaded.game, key) else {
+            return;
+        };
+        let now = self.real.elapsed_secs_f64();
+        if (self.displays.sounded).is_none_or(|then| now - then >= SPACING) {
+            self.displays.sounded = Some(now);
+            sounds.interface(&self.time, &audio);
+        }
     }
 
     fn show(&mut self) {
@@ -618,6 +724,64 @@ mod tests {
         assert!(open(&app).is_none() && !paused(&app));
         let menu = app.world_mut().run_system_cached(pause::closed);
         assert!(menu.unwrap());
+    }
+
+    #[test]
+    fn the_wheel_over_a_panel_never_reaches_the_map() {
+        // `interface#side-panel-plays-on`
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let window = world.spawn(PanelWindow(Panel::Settlements)).id();
+        let inside = world.spawn((Blocks, ChildOf(window))).id();
+        let mut left = |open, cursor_over| {
+            world.insert_resource(Displays { open, ..default() });
+            world.insert_resource(AccumulatedMouseScroll {
+                delta: Vec2::Y,
+                ..default()
+            });
+            let pointer = RelativeCursorPosition {
+                cursor_over,
+                ..default()
+            };
+            world.entity_mut(inside).insert(pointer);
+            world.run_system_once(keep_wheel).unwrap();
+            world.resource::<AccumulatedMouseScroll>().delta.y
+        };
+        assert_eq!(left(Some(Panel::Settlements), true), 0.0);
+        assert_eq!(left(Some(Panel::Settlements), false), 1.0);
+        assert_eq!(left(None, true), 1.0);
+    }
+
+    #[test]
+    fn the_match_plays_on_beside_the_settlements_page() {
+        // `interface#side-panel-plays-on`, `interface#side-panel-open-close`
+        let mut app = app();
+        let hotkeys = [
+            hotkey("f1", "ButtonCityManagement", None),
+            hotkey("f2", "ButtonTechnology", None),
+            hotkey("esc", pause::MENU, None),
+            hotkey("backspace", "CityManagement|1", Some(CLOSE_ALL)),
+            hotkey("m", "game|action|verify", Some(MOVE)),
+        ];
+        app.insert_resource(Bindings::new(&hotkeys, &data::Strings::default()));
+        let window = (PanelWindow(Panel::Settlements), Node::default());
+        app.world_mut().spawn(window);
+        press(&mut app, KeyCode::F1);
+        assert!(open(&app) == Some(Panel::Settlements) && !paused(&app));
+        press(&mut app, KeyCode::KeyM);
+        assert!(sent(&app, MOVE));
+        // One that holds the match takes its place, and gives it back.
+        press(&mut app, KeyCode::F2);
+        assert!(open(&app) == Some(Panel::Technologies) && paused(&app));
+        press(&mut app, KeyCode::F1);
+        assert!(open(&app) == Some(Panel::Settlements) && !paused(&app));
+        // Esc is the game menu's, as with no page up.
+        press(&mut app, KeyCode::Escape);
+        assert!(open(&app) == Some(Panel::Settlements));
+        assert!(!app.world_mut().run_system_cached(pause::closed).unwrap());
+        press(&mut app, KeyCode::Escape);
+        press(&mut app, KeyCode::Backspace);
+        assert!(open(&app).is_none() && !paused(&app));
     }
 
     #[test]
