@@ -1,6 +1,6 @@
 ---
 name: playtest
-description: Playtests a map of AA or K2 as a person would. This skill starts the game, a playtester agent plays it through the game's own MCP, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [modern|original] [haiku|sonnet|opus|fable] [window]" or a request to playtest a map.
+description: Playtests a map of AA or K2 as a person would. This skill starts the game, a playtester agent plays it through the game's own MCP, then this skill judges the run from what it leaves: whether the objectives were really completed, which findings are the game's fault, how the game ran and how well the playtester played. Triggers on "/playtest MAP [original|modern] [haiku|sonnet|opus|fable] [window]" or a request to playtest a map.
 ---
 
 # Playtest
@@ -15,11 +15,11 @@ not from what the playtester says it did.
 
 Pick the playtester's model: the one named, else `sonnet`.
 
-1. Start the game, giving the interface named, ours (`modern`) unless another was, and the
+1. Start the game, giving the interface named, the `original` unless another was, and the
    playtester's and your own full model ids:
 
    ```sh
-   python3 tools/playtest/playtest.py start MAP --hud modern --model claude-sonnet-5-6 --judge claude-opus-5-5
+   python3 tools/playtest/playtest.py start MAP --hud original --model claude-sonnet-5-6 --judge claude-opus-5-5
    ```
 
    Add `--window` if a window was asked for, or the run is to measure how fast the game draws.
@@ -118,12 +118,12 @@ python3 tools/playtest/progress.py record RUN won|played|blocked [--by ISSUE...]
 Don't record a run that was only a check, or that failed for the tools' or the machine's sake.
 
 If the map is in its game's `progress.toml`, in `tools/playtest/`, with no `shot`, pick the best of its
-screenshots in the `shots` folder, from this run or an earlier one. Once the rest is said, show it
+screenshots in the `shots` folder from a run under the original interface, this one or an earlier one. Once the rest is said, show it
 with a caption and ask whether to use it on the progress page, or say that none is good enough. On
 a yes, save it as the existing ones are and add the caption, as `progress.py --help` says:
 
 ```sh
-magick SHOT.png -resize 1000x -quality 85 "docs/screenshots/missions/MAP.jpg"
+magick SHOT.png -quality 85 "docs/screenshots/missions/MAP.jpg"
 python3 tools/playtest/progress.py write
 ```
 

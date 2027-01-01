@@ -2,7 +2,7 @@
 """Starts and finishes a playtest run, around a playtester that plays the
 match through the game's own MCP tools in between.
 
-    tools/playtest/playtest.py start MAP [--game aa|k2] [--hud modern|original]
+    tools/playtest/playtest.py start MAP [--game aa|k2] [--hud original|modern]
                                          [--seed N] [--window]
                                          [--enemies HANDICAP]
                                          [--model ID] [--judge ID]
@@ -65,7 +65,7 @@ COUNTED, QUOTED = 6, 80
 MOMENT = 3
 
 
-def start(map, game="aa", hud="modern", seed=1, model=None, judge=None,
+def start(map, game="aa", hud="original", seed=1, model=None, judge=None,
           window=False, enemies=None):
     """Starts a run, answering with its folder and the notes for playing it."""
     try:
@@ -475,8 +475,8 @@ def main():
     starting = asked.add_parser("start", help="start a map for a playtester to play")
     starting.add_argument("map")
     starting.add_argument("--game", default="aa", choices=["aa", "k2"])
-    starting.add_argument("--hud", default="modern", choices=["modern", "original"],
-                          help="the interface: this project's own, or the original's")
+    starting.add_argument("--hud", default="original", choices=["original", "modern"],
+                          help="the interface: the original's, or this project's own")
     starting.add_argument("--seed", type=int, default=1)
     starting.add_argument("--window", action="store_true",
                           help="play in a window, for a frame rate worth measuring")

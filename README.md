@@ -63,6 +63,22 @@ An open source reimplementation of the engine behind [Axis & Allies (2004)](http
 | Campaign          | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [0 of 25 playtested](docs/progress.md#campaign) |
 | Scenario maps     | ⬜⬜⬜⬜⬜ [0 of 5 playtested](docs/progress.md#scenario-maps-1) |
 
+## Modern interface
+
+Each game can be played under its original interface, drawn from its own files as closely as we can
+match it, or under a modern one of ours, which keeps the same controls but uses the whole of a wide
+screen and leaves more of the map in view. Its look comes from each game's `modernui` [mod](mods/README.md).
+Switch between them with **Theme** in the Video options.
+
+The same moments under each, the original on the left:
+
+<p>
+<a href="docs/screenshots/interfaces/original-battle.jpg"><img src="docs/screenshots/interfaces/original-battle.jpg" width="42%" alt="British regiments attacking German bunkers at El Alamein, under the original interface"></a>
+<a href="docs/screenshots/interfaces/modern-battle.jpg"><img src="docs/screenshots/interfaces/modern-battle.jpg" width="56%" alt="The same attack under the modern interface, showing more of the map to each side"></a>
+<a href="docs/screenshots/interfaces/original-menu.jpg"><img src="docs/screenshots/interfaces/original-menu.jpg" width="42%" alt="AA's main menu, under the original interface"></a>
+<a href="docs/screenshots/interfaces/modern-menu.jpg"><img src="docs/screenshots/interfaces/modern-menu.jpg" width="56%" alt="AA's main menu, under the modern interface"></a>
+</p>
+
 ## Running
 
 [Releases](https://github.com/openberts/berts/releases) have builds to download for

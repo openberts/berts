@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import threading
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -59,6 +60,15 @@ class Updates(unittest.TestCase):
 
     def test_says_when_nothing_was_called(self):
         self.assertEqual(playtest.update([survey(1, 5)], had=1), "no calls since the last update")
+
+
+class Started(unittest.TestCase):
+    """The options a run's game is started with."""
+
+    def test_the_originals_interface_gets_a_picture_it_fills(self):
+        width, height = tomllib.loads(play.options_for("original"))["resolution"]
+        self.assertEqual(width * 3, height * 4)
+        self.assertEqual(tomllib.loads(play.options_for("modern")), {"hud": "modern"})
 
 
 class Finished(unittest.TestCase):
