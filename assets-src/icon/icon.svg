@@ -3,17 +3,19 @@
   <path d="M512 0H230A230 230 0 0 0 0 230V794A230 230 0 0 0 230 1024H512Z" fill="#46305a"/>
   <path d="M512 0H794A230 230 0 0 1 1024 230V794A230 230 0 0 1 794 1024H512Z" fill="#444f2f"/>
   <g transform="translate(-14 -30) scale(10.4)">
-    <path d="M50 16C28 16 20 34 20 52V74L50 88Z" fill="#cbd1d6"/>
-    <path d="M26 48H50V56H26Z" fill="#23282c"/>
-    <circle cx="32" cy="66" r="2.5" fill="#23282c"/>
-    <circle cx="41" cy="66" r="2.5" fill="#23282c"/>
-    <circle cx="36" cy="74" r="2.5" fill="#23282c"/>
+    <path d="M50 50H24V74L50 88Z" fill="#cbd1d6"/>
+    <path d="M50 16C28 16 20 30 20 43L12 51H50Z" fill="#cbd1d6"/>
+    <path d="M50 45H18L12 51H50Z" fill="#98a2aa"/>
+    <path d="M29 55H50V63H29Z" fill="#23282c"/>
+    <circle cx="33.5" cy="70" r="2.5" fill="#23282c"/>
+    <circle cx="42.5" cy="70" r="2.5" fill="#23282c"/>
+    <circle cx="38" cy="77" r="2.5" fill="#23282c"/>
   </g>
   <g transform="translate(-2 -30) scale(10.4)">
-    <path d="M50 56H74V70Q70 84 50 88Z" fill="#d9a577"/>
-    <path d="M50 16C72 16 80 34 80 50L88 58H50Z" fill="#9db56a"/>
-    <path d="M50 52H82L88 58H50Z" fill="#74884a"/>
-    <circle cx="62" cy="66" r="3" fill="#23282c"/>
-    <path d="M74 58V70Q70 82 56 86" fill="none" stroke="#3a2a1c" stroke-width="3"/>
+    <path d="M50 50H74V70Q70 84 50 88Z" fill="#d9a577"/>
+    <path d="M50 16C72 16 80 30 80 43L88 51H50Z" fill="#9db56a"/>
+    <path d="M50 45H82L88 51H50Z" fill="#74884a"/>
+    <circle cx="62" cy="59" r="3" fill="#23282c"/>
+    <path d="M74 51V70Q70 82 56 86" fill="none" stroke="#3a2a1c" stroke-width="3"/>
   </g>
 </svg>
