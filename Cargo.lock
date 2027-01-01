@@ -2133,13 +2133,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bink"
-version = "0.1.0"
-dependencies = [
- "rustdct",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2347,8 +2340,8 @@ dependencies = [
  "axum",
  "base64",
  "bevy",
- "bink",
  "data",
+ "debink",
  "directories",
  "host",
  "jiff",
@@ -2691,6 +2684,15 @@ dependencies = [
  "byteorder",
  "enum-primitive-derive",
  "num-traits",
+]
+
+[[package]]
+name = "debink"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "876b9f14e537b591ae35b55d10878a32fbe4d34241d585e5f7c6eed8cd89ddfb"
+dependencies = [
+ "rustdct",
 ]
 
 [[package]]

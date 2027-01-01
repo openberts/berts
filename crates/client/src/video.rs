@@ -8,6 +8,7 @@
 //! Videos can also play round and round into a picture, for a menu to
 //! show.
 
+use std::io::Cursor;
 use std::time::Duration;
 
 use bevy::asset::RenderAssetUsages;
@@ -20,6 +21,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorOptions, PrimaryWindow};
 use data::AudioCategory;
+use debink::codec::{Demuxer, Packets};
 use sim::{Command, Scripted};
 
 use crate::sound::{Held, Volumes};
@@ -41,6 +43,9 @@ impl Plugin for VideoPlugin {
 #[derive(Component)]
 struct VideoSound;
 
+/// A video read from the game's archives.
+type Video = debink::Video<Cursor<Vec<u8>>>;
+
 /// What happens once a video ends.
 type Then = Box<dyn FnOnce(&mut World) + Send + Sync>;
 
@@ -48,12 +53,7 @@ type Then = Box<dyn FnOnce(&mut World) + Send + Sync>;
 #[derive(Component)]
 pub(crate) struct Playing {
     path: String,
-    video: bink::Bink,
-    decoder: bink::VideoDecoder,
-    /// How many frames have been drawn.
-    drawn: usize,
-    /// How long each frame shows.
-    frame: Duration,
+    video: Video,
     /// The real time it started.
     started: Option<Duration>,
     image: Handle<Image>,
@@ -93,23 +93,14 @@ fn start(
     let Some(data) = world.resource::<Data>().0.read(&name) else {
         return Err(("can't be read".into(), then));
     };
-    let video = match bink::Bink::parse(data) {
+    let mut video = match open(data) {
         Ok(video) => video,
         Err(e) => return Err((e.to_string(), then)),
     };
-    let decoder = video.video_decoder();
-    let sound = (!video.audio.is_empty())
-        .then(|| sound(&video, path))
-        .and_then(|s| match s {
-            Ok(wav) => Some(wav),
-            Err(e) => {
-                warn!("{path}: its sound: {e}");
-                None
-            }
-        });
-    let frame = frame_time(&video);
-    let image = world.resource_mut::<Assets<Image>>().add(blank(&video));
-    let aspect = video.width as f32 / video.height as f32;
+    let sound = sound(&mut video, path);
+    let header = video.header();
+    let image = world.resource_mut::<Assets<Image>>().add(blank(header));
+    let aspect = header.width as f32 / header.height as f32;
 
     let mut playing =
         world.query_filtered::<(Entity, &AudioSink), (Without<Held>, Without<VideoSound>)>();
@@ -163,9 +154,6 @@ fn start(
         Playing {
             path: path.to_string(),
             video,
-            decoder,
-            drawn: 0,
-            frame,
             started: None,
             image: image.clone(),
             sound,
@@ -211,10 +199,7 @@ pub(crate) struct Looping {
 
 /// One video's play through.
 struct Pass {
-    video: bink::Bink,
-    decoder: bink::VideoDecoder,
-    drawn: usize,
-    frame: Duration,
+    video: Video,
     /// How long it's played.
     played: Duration,
     sound: Option<Entity>,
@@ -255,9 +240,7 @@ fn show_loops(
             continue;
         }
         // Once its last frame has had its time.
-        let ended = (l.pass.as_ref()).is_some_and(|p| {
-            p.played.as_secs_f64() >= p.frame.as_secs_f64() * p.video.frame_count() as f64
-        });
+        let ended = (l.pass.as_ref()).is_some_and(|p| p.played >= p.video.header().duration());
         if ended {
             if let Some(sound) = l.pass.take().and_then(|p| p.sound) {
                 commands.entity(sound).try_despawn();
@@ -279,10 +262,7 @@ fn show_loops(
                 continue;
             };
             let path = &l.paths[l.at];
-            if let Some(wav) = (!pass.video.audio.is_empty())
-                .then(|| sound(&pass.video, path))
-                .and_then(|s| s.inspect_err(|e| warn!("{path}: its sound: {e}")).ok())
-            {
+            if let Some(wav) = sound(&mut pass.video, path) {
                 let loudness = volumes.of(AudioCategory::Music);
                 let source = sounds.add(AudioSource { bytes: wav.into() });
                 let sound = commands.spawn((
@@ -298,23 +278,7 @@ fn show_loops(
             continue;
         };
         pass.played += time.delta();
-        let due = (pass.played.as_secs_f64() / pass.frame.as_secs_f64()) as usize + 1;
-        let mut decoded = false;
-        while pass.drawn < due.min(pass.video.frame_count()) {
-            let result = (pass.video.frame(pass.drawn))
-                .and_then(|packets| pass.decoder.decode(packets.video));
-            match result {
-                Ok(_) => decoded = true,
-                Err(e) => warn!("{path}: frame {}: {e}", pass.drawn),
-            }
-            pass.drawn += 1;
-        }
-        if decoded
-            && let Some(frame) = pass.decoder.last_frame()
-            && let Some(mut image) = images.get_mut(&l.image)
-        {
-            frame.write_rgba(image.data.get_or_insert_default());
-        }
+        draw(&mut pass.video, pass.played, path, &l.image, &mut images);
     }
 }
 
@@ -343,7 +307,7 @@ fn begin(
     image: &Handle<Image>,
     images: &mut Assets<Image>,
 ) -> Option<Pass> {
-    let video = match game.read(&archive_name(path)).map(bink::Bink::parse) {
+    let video = match game.read(&archive_name(path)).map(open) {
         Some(Ok(video)) => video,
         Some(Err(e)) => {
             warn!("{path}: {e}");
@@ -354,20 +318,18 @@ fn begin(
             return None;
         }
     };
-    if video.frame_count() == 0 {
+    let header = video.header();
+    if header.frame_count == 0 {
         return None;
     }
     let fits =
-        (images.get(image)).is_some_and(|i| i.size() == UVec2::new(video.width, video.height));
+        (images.get(image)).is_some_and(|i| i.size() == UVec2::new(header.width, header.height));
     if !fits {
-        _ = images.insert(image, blank(&video));
+        _ = images.insert(image, blank(header));
     }
     debug!("{path}: looping");
     Some(Pass {
-        decoder: video.video_decoder(),
-        frame: frame_time(&video),
         video,
-        drawn: 0,
         played: Duration::ZERO,
         sound: None,
     })
@@ -380,16 +342,58 @@ fn archive_name(path: &str) -> String {
         .replace('\\', "/")
 }
 
-fn frame_time(video: &bink::Bink) -> Duration {
-    Duration::from_secs_f64(video.fps_den as f64 / video.fps_num as f64)
+/// Reads a video to show. Its sound is played apart, from [`sound`].
+///
+/// One that's been cut short is an error: it would stand still from there
+/// until its time was up, and over a match nothing could stop it.
+fn open(data: Vec<u8>) -> debink::Result<Video> {
+    let mut demuxer = Demuxer::new(Cursor::new(&data))?;
+    if let Some(last) = demuxer.header().frame_count.checked_sub(1) {
+        demuxer.read(last, &mut Packets::default())?;
+    }
+    let mut video = Video::new(Cursor::new(data))?;
+    video.set_audio_tracks(&[])?;
+    Ok(video)
 }
 
-/// A black picture the size of `video`'s frames, for them to be drawn
+/// Draws the frame showing at `time` into `image`, unless it's there already.
+fn draw(
+    video: &mut Video,
+    time: Duration,
+    path: &str,
+    image: &Handle<Image>,
+    images: &mut Assets<Image>,
+) {
+    loop {
+        match video.advance_to(time) {
+            Ok(Some(frame)) => {
+                if let Some(mut image) = images.get_mut(image) {
+                    let picture = frame.picture();
+                    let size = picture.width() as usize * picture.height() as usize * 4;
+                    let data = image.data.get_or_insert_default();
+                    data.resize(size, 0);
+                    picture.write_rgba(data);
+                }
+                return;
+            }
+            Ok(None) => return,
+            Err(e) => {
+                warn!("{path}: {e}");
+                // Anything else is damage to one frame, with others after it.
+                if matches!(e, debink::Error::Io(_)) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// A black picture the size of a video's frames, for them to be drawn
 /// into.
-fn blank(video: &bink::Bink) -> Image {
+fn blank(header: &debink::Header) -> Image {
     let size = Extent3d {
-        width: video.width,
-        height: video.height,
+        width: header.width,
+        height: header.height,
         depth_or_array_layers: 1,
     };
     Image::new_fill(
@@ -401,23 +405,19 @@ fn blank(video: &bink::Bink) -> Image {
     )
 }
 
-/// The first audio track decoded whole, as a WAV file of 16-bit samples.
-fn sound(video: &bink::Bink, path: &str) -> bink::Result<Vec<u8>> {
-    let mut decoder = video.audio_decoder(0)?;
-    let mut samples = Vec::new();
-    for i in 0..video.frame_count() {
-        if let Some(packet) = video.frame(i)?.audio[0] {
-            // Skipped, as a gap, rather than losing the rest.
-            if let Err(e) = decoder.decode(packet, &mut samples) {
-                warn!("{path}: frame {i}'s sound: {e}");
-            }
+/// The first audio track, if there's one, decoded whole as a WAV file of
+/// 16-bit samples.
+fn sound(video: &mut Video, path: &str) -> Option<Vec<u8>> {
+    if video.header().audio.is_empty() {
+        return None;
+    }
+    match video.decode_audio(0) {
+        Ok(audio) => Some(wav(&audio.samples, audio.channels, audio.sample_rate)),
+        Err(e) => {
+            warn!("{path}: its sound: {e}");
+            None
         }
     }
-    Ok(wav(
-        &samples,
-        decoder.channels() as u16,
-        decoder.sample_rate(),
-    ))
 }
 
 fn wav(samples: &[f32], channels: u16, rate: u32) -> Vec<u8> {
@@ -497,26 +497,11 @@ fn show(
     for (e, mut p) in &mut playing {
         let p = &mut *p;
         let started = *p.started.get_or_insert(now);
-        let due = ((now - started).as_secs_f64() / p.frame.as_secs_f64()) as usize + 1;
-        let frames = p.video.frame_count();
-        let mut decoded = false;
-        while !p.stopped && p.drawn < due.min(frames) {
-            let result =
-                (p.video.frame(p.drawn)).and_then(|packets| p.decoder.decode(packets.video));
-            match result {
-                Ok(_) => decoded = true,
-                Err(e) => warn!("{}: frame {}: {e}", p.path, p.drawn),
-            }
-            p.drawn += 1;
+        let played = now - started;
+        if !p.stopped {
+            draw(&mut p.video, played, &p.path, &p.image, &mut images);
         }
-        // Only the newest of the frames due is shown.
-        if decoded
-            && let Some(frame) = p.decoder.last_frame()
-            && let Some(mut image) = images.get_mut(&p.image)
-        {
-            frame.write_rgba(image.data.get_or_insert_default());
-        }
-        if p.stopped || due > frames {
+        if p.stopped || played >= p.video.header().duration() {
             info!(
                 "{}: {}",
                 p.path,
@@ -602,6 +587,35 @@ fn tell_ended(world: &mut World, video: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two frames of plain grey, 16 by 16, in the format's last revision.
+    fn bik() -> Vec<u8> {
+        let header_len = 48 + 3 * 4;
+        // Four bytes to skip, then a word for each plane: a bit that says it's
+        // all one value, and the value.
+        let frame: Vec<u8> = [0, 257, 257, 257u32]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let size = header_len + 2 * frame.len() as u32;
+        let (first, second) = (header_len, header_len + frame.len() as u32);
+        let mut out = b"BIKk".to_vec();
+        let header = [size - 8, 2, 16, 0, 16, 16, 10, 1, 0, 0, 0];
+        for v in header.into_iter().chain([first | 1, second, size]) {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(frame.repeat(2));
+        out
+    }
+
+    #[test]
+    fn a_video_cut_short_isnt_played() {
+        let whole = bik();
+        let mut video = open(whole.clone()).unwrap();
+        let frame = video.advance_to(Duration::from_millis(100)).unwrap();
+        assert_eq!(frame.unwrap().index(), 1);
+        assert!(open(whole[..whole.len() - 1].to_vec()).is_err());
+    }
 
     #[test]
     fn sound_is_written_as_a_wav_file() {
