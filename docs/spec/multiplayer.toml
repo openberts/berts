@@ -1783,7 +1783,7 @@ tags = ["code", "data", "guess"]
 text = '''
 What differs:
 - The `Multiplayer` world rule is false, which is what the rest of the game tests.
-- Pause is a plain toggle with no votes or messages, and opening the game menu or the objectives, technology or message log window pauses; in a multiplayer game, hosted or joined, they pause nothing (see [interface](interface.toml#windows-over-the-match)). The game probably also stops while its window isn't in front.
+- Pause is a plain toggle with no votes or messages, and opening the game menu, or AA's objectives, technology or message log window, pauses; in a multiplayer game, hosted or joined, they pause nothing (see [interface](interface.toml#windows-over-the-match)). The game probably also stops while its window isn't in front.
 - Cheats work only when `AllowCheats` is on and the match isn't multiplayer. They are orders, so a film shows them.
 - Speed, saving and ending the match are the host's, and the one player is the host, so all three are simply available.
 - There's no one to wait for, lose or vote with.

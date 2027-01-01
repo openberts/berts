@@ -14,11 +14,13 @@ text = '''A button has two sounds: `set_sound`, played when it's pressed, and `u
 [[topic.rule]]
 id = "no-sound-overrides"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''Nothing in the shipped UI overrides a button's sound, so every push button in the menus and the match plays `push_button`, and every toggle button plays `toggle_button`. The main menu's buttons (Single Player, Options, Quit and the rest) are push buttons and play `push_button`; so do the in-match push buttons such as the control panel's menu, objectives, technology and message log buttons.'''
 
 [[topic.rule]]
 id = "unused-ui-sounds"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''`menu_button`, `radio_button` and `popup` are never played: no widget names them and the game asks for none of them itself.'''
 
 [[topic.rule]]
@@ -84,12 +86,24 @@ text = '''The menus in a menu bar (`MenuWidget`: File and Options on the main me
 [[topic.rule]]
 id = "panel-show-hide"
 tags = ["code", "data"]
-text = '''Panels (`PanelWidget`, which every screen and dialog is) also carry `set_sound` and `unset_sound`: the first plays when the panel is shown and the second when it's hidden. Both default to `NULL` and no screen or dialog sets them, so screens and dialogs open and close silently.'''
+text = '''Panels (`PanelWidget`, which every screen and dialog is) also carry `set_sound` and `unset_sound`: the first plays when the panel is shown and the second when it's hidden. Both default to `NULL` and no screen or dialog of AA's sets them, so they open and close silently. Kohan II's [side panel](#side-panel-sounds) does.'''
 
 [[topic.rule]]
 id = "panel-sound-spacing"
 tags = ["code"]
 text = '''A panel's show or hide sound plays only if no other panel's has played in the last 250 ms, so a screen whose panels all open at once makes one sound, not many. Button presses aren't held back by this.'''
+
+[[topic.rule]]
+id = "side-panel-sounds"
+tags = ["code", "data"]
+only = ["k2"]
+checked = ["k2"]
+text = '''
+Every page of Kohan II's [side panel](interface.toml#side-panel-open-close) plays `popup` as it opens and `popdown` as it closes, whether by a tab, a key or its close button. The tabs themselves are silent (`set_sound = NULL`).
+- Going from one page to another plays only `popdown`: the old page closes first, and the new one's `popup` falls within the [250 ms](#panel-sound-spacing).
+- The close button is a push button: `push_button` as it's pressed, then `popdown` as it's let go and the page closes.
+- The settlements page's Structure Auto Place button plays `toggle_button` when clicked, on or off. Following a change of the setting made elsewhere, it's silent.
+'''
 
 [[topic.rule]]
 id = "staging-slot-panels"

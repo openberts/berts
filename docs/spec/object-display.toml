@@ -380,26 +380,31 @@ text = '''It's a window of its own over the game screen, at the place and size i
 [[topic.rule]]
 id = "technology-open-close"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''Pressing the button with the window open closes it, so F2 opens and closes it. It also closes with its close button at the top right, the "Close" button at the bottom, Esc or F2 while it has the keyboard, and Backspace, which closes the objectives and technology windows (and the game's other display panels) together.'''
 
 [[topic.rule]]
 id = "technology-pause"
 tags = ["code"]
+only = ["aa"]
 text = '''Opening it in a single-player game pauses the game, unless it's already paused; closing it unpauses, but only if opening it was what paused it. In a multiplayer game, hosted or joined, it pauses nothing and the game keeps running (see [interface](interface.toml#windows-over-the-match)).'''
 
 [[topic.rule]]
 id = "windows-independent"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''Opening it closes nothing else: the Technology Panel, the Objectives window and the Message Log page each open and close on their own, so any of them can be open together. They overlap in much the same place, the one opened last on top.'''
 
 [[topic.rule]]
 id = "pause-owner"
 tags = ["code"]
+only = ["aa"]
 text = '''Since each window only lifts the pause it set itself, opening one in a single-player game and then another leaves the pause to the first: closing the first unpauses the game while the second is still open.'''
 
 [[topic.rule]]
 id = "technology-sounds"
 tags = ["code"]
+only = ["aa"]
 text = '''Neither opening nor closing it makes a panel sound; only the button press sounds (`push_button`).'''
 
 [[topic.rule]]
@@ -1023,13 +1028,26 @@ tags = ["code"]
 text = '''Anyone's settlement shows its places, allies', neutrals' and enemies' alike, empty ones included, while the player sees its centre. While the centre is only remembered the places are gone, with the values and property icons, and they're back when it's seen again.'''
 
 [[topic.rule]]
+id = "management-page-list"
+tags = ["code", "data"]
+text = '''
+The Settlement Management page of the [side panel](interface.toml#kohan-iis-side-panel) (`UI/Game/city_management_display.tgi`) lists the player's own settlements, one row of 77 each in a scrolling list 455 tall. It's brought up to date as it opens and every second after.
+- They run in the order the player came by them, whether by founding, capture or gift: a new one goes at the end. A lost one's row goes and the rest close up, and if it's won back it goes at the end. Upgrading moves nothing.
+- A new settlement has no row while its centre is a site, only once the centre is [finished](construction.toml#settlement-founded). One whose centre is being upgraded keeps its row, with the centre's picture greyed ([place-look](#place-look)).
+- A settlement whose centre has died has no row, though its [wreck](settlements.toml#settlement-removed) still stands.
+- The list keeps its place as it's brought up to date, and when the page is closed and opened again, but for what [a change in the number of rows](interface.toml#viewport-items-change) does. Rows go and come at the list's end, whichever settlement was lost. So with six settlements or more, the page first opens scrolled to the end.
+'''
+
+[[topic.rule]]
 id = "management-page-places"
 tags = ["code", "data"]
 text = '''
-The Settlement Management page of the [side panel](interface.toml#kohan-iis-side-panel) (`UI/Game/city_management_display.tgi`) lists the player's own settlements, one row of 77 each in a scrolling list, brought up to date every second. A row has the settlement's name (`tiny` font, red while it's under siege), its economy line at 148 across, and 20 down a bar 50 tall with all its places on one line:
+A row of the [Settlement Management page](#management-page-list) has the settlement's name (`tiny` font, red while it's under siege), its economy line at 148 across, and 20 down a bar 50 tall with all its places on one line:
 - The centre has the first place, with its own picture, tinted red while it's under siege. It behaves as a filled place: a left click selects the centre.
 - Places are 38 by 38 and 5 down from the bar's top. The centre's is 5 in from its left, and the first structure's starts 20 after the centre's ends, at 63. From there they're spaced so that a seventh would end 5 short of the bar's right, however many there are: each starts a sixth of (the bar's width - 106) after the one before, rounded down to a whole screen pixel.
 - The frame is `ComponentButtonUnfocused.png` or `ComponentButtonFocused.png`, the picture 34 by 33, and there are no health bars.
+
+Only the places take clicks: one anywhere else on the row does nothing.
 '''
 
 [[topic]]
@@ -1834,6 +1852,11 @@ under = "Formation buttons"
 id = "formation-targeted-look"
 tags = ["code"]
 text = '''`FormationIconTargeted.tga` (the `TARGETED` child) draws only while the button is flashing for a trigger's `flash_ui_button` effect, on and off as a command button flashes ([commands](commands.toml)). The game never flashes them otherwise. The effect names a formation button by its command, `FormationChange <n> %i` ([commands](commands.toml#flash-targets)).'''
+
+[[open]]
+q = '''In what order does the [Settlement Management page](#management-page-list) list the settlements a side has from the start of a match, and does loading a save keep the order the page had?'''
+by = "analysis"
+asked = 2027-01-01
 
 [[open]]
 q = '''What keeps a health bar square to the screen? The model is a flat quad and nothing marks it to turn, yet bars read as level strips of one width whichever way their things face. Does it turn with the camera's heading only, or tilt to face the camera too (which sets its height on screen)?'''

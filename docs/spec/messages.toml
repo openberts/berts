@@ -538,11 +538,13 @@ text = '''The control panel's message log button ("Display Message Log", "Displa
 [[topic.rule]]
 id = "message-log-window"
 tags = ["code", "data"]
+only = ["aa"]
 text = '''That page is a window like the Technology Panel ([object display](object-display.toml#technology-display)): 542 by 514 at 279, 53 on the 1024 by 768 layout (`SideMessageLogPanel` in `UI/Game/game_interface.tgi`). F3 presses the button (`hotkeys_custom.txt`); pressing it again closes the page, as do its close button, its "Close" button, F3 or Esc while it has the keyboard, and Backspace.'''
 
 [[topic.rule]]
 id = "message-log-pause"
 tags = ["code"]
+only = ["aa"]
 text = '''Opening it in a single-player game pauses the game unless it's already paused, and closing it unpauses only if opening it paused it; in a multiplayer game, hosted or joined, nothing pauses (see [interface](interface.toml#windows-over-the-match)). Opening and closing it make no sound beyond the button's.'''
 
 [[topic.rule]]

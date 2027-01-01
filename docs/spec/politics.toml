@@ -146,11 +146,7 @@ checked = ["k2"]
 [[topic.rule]]
 id = "k2-opening"
 tags = ["code", "data"]
-text = '''
-It's a page of the side panel ([interface](interface.toml#side-panel-placement)), closed at the start of a match. Its tab, "Politics" (`ButtonPolitics` in `SidePanelTabs`), or F3, which presses the tab, opens it.
-- The panel shows one page at a time, the one whose tab is lit: opening another page puts out this one's tab and replaces it.
-- Pressing the lit tab again puts it out and closes the page, and so does Backspace (`CloseSideOrDisplayPanel`).
-'''
+text = '''It's a page of the side panel, which [opens and closes](interface.toml#side-panel-open-close) as they all do. Its tab is "Politics" (`ButtonPolitics` in `SidePanelTabs`), or F3.'''
 
 [[topic.rule]]
 id = "k2-same-rows"
