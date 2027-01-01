@@ -690,7 +690,7 @@ impl World {
     fn decide_lone(&self, u: usize, rng: &mut u32) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
-        if unit.moving() && unit.closing.is_none() {
+        if unit.moving() && !unit.course.beside && unit.closing.is_none() {
             return None;
         }
         let ranges = self.ranges(u);
@@ -1834,6 +1834,22 @@ mod tests {
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         assert_eq!(w.units[1].health, 90.0);
         assert!(w.organizations[0].engaged.is_empty());
+    }
+
+    #[test]
+    fn a_lone_unit_standing_by_what_it_was_moved_onto_fights_back() {
+        // Its route kept, it's still not walking.
+        for beside in [false, true] {
+            let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+            let at = w.units[0].position;
+            w.units[0].take(vec![[at[0], at[1] + 30.0]], false);
+            if beside {
+                w.units[0].stop_beside();
+            }
+            hit_by(&mut w, 0, 1);
+            let picked = w.decide_lone(0, &mut 1).map(|(t, _)| t);
+            assert_eq!(picked, beside.then_some(Target::Unit(1)));
+        }
     }
 
     #[test]

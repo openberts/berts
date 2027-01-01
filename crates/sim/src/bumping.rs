@@ -600,13 +600,6 @@ impl World {
     /// Has the unit at `u`, whose step `b` was in the way of, do what it
     /// does about it.
     pub(crate) fn blocked(&mut self, around: &Surroundings, u: usize, b: Blocker) {
-        // Close enough to what it was moved onto, it stays where it was
-        // stopped ([movement#lone-unit-onto-thing]).
-        //
-        // [movement#lone-unit-onto-thing]: ../../../docs/spec/movement.toml
-        if self.stays_close_enough(u) {
-            return;
-        }
         // A leg straight to somewhere close by it drops, to plan from where
         // it stands ([movement#blocked-step]).
         //
@@ -1794,6 +1787,7 @@ mod tests {
             heading,
             aim: to,
             snapped: false,
+            along: false,
         });
         run_until(&mut w, 30.0, |w| !w.buildings.is_empty());
         assert!(crate::distance(w.buildings[0].position, to) < 0.1);

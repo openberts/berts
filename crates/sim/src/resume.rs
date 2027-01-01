@@ -176,6 +176,7 @@ impl World {
             unit.walk_out_checks = u8::try_from(deploy.blocked).unwrap_or(u8::MAX);
         }
         self.resume_own_routes(underway);
+        self.stand_beside_again(|id| underway.get(&id).is_some_and(|s| s.speed.is_none()));
         // Each carries on at the speed it had, not from a standstill
         // ([saved-state#mover-speed]).
         //

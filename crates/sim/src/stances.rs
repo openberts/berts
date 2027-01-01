@@ -249,7 +249,8 @@ impl World {
             }
             let unit = &self.units[u];
             let fighting = unit.fired_in_fight && in_fight;
-            if !unit.alive() || unit.moving() || self.time < unit.playing || fighting {
+            let moving = unit.moving() && !unit.course.beside;
+            if !unit.alive() || moving || self.time < unit.playing || fighting {
                 self.units[u].idle_until = None;
                 continue;
             }

@@ -192,6 +192,10 @@ fn arrival_reach(exact: bool) -> f32 {
     if exact { EXACT_REACH } else { ARRIVAL_REACH }
 }
 
+/// Seconds until a unit close enough to what it was moved onto looks
+/// again.
+const LOOK_BESIDE: f32 = 1.0;
+
 /// How far `at` is from being level with `aim`, going along `heading`.
 fn left_to(at: [f32; 2], aim: [f32; 2], heading: [f32; 2]) -> f32 {
     dot(displacement(at, aim), heading)
@@ -477,6 +481,47 @@ impl Unit {
         self.set_off = false;
     }
 
+    /// Has it stand for now, its course kept.
+    fn stand_still(&mut self) {
+        (self.speed, self.course.matched) = (0.0, None);
+    }
+
+    /// Stops it dead close enough to what it was moved onto, keeping what
+    /// route it has, to look again in a second
+    /// ([movement#going-along-ends]).
+    ///
+    /// [movement#going-along-ends]: ../../../docs/spec/movement.toml
+    pub(crate) fn stop_beside(&mut self) {
+        self.head_straight();
+        self.stand_still();
+        (self.course.beside, self.course.wait) = (true, LOOK_BESIDE);
+        (self.course.missed, self.set_off) = (false, false);
+    }
+
+    /// Has it go along with a thing at `at`, facing `facing` and driving at
+    /// `speed`, until its next look ([movement#going-along-with-thing]).
+    ///
+    /// [movement#going-along-with-thing]: ../../../docs/spec/movement.toml
+    pub(crate) fn go_along(&mut self, (at, facing, speed): ([f32; 2], [f32; 2], f32)) {
+        let course = &mut self.course;
+        course.leg = Some(Leg {
+            heading: facing,
+            aim: ahead(at, facing, speed * LOOK_BESIDE),
+            snapped: course.detours > 0 || course.leg.is_some_and(|l| l.snapped),
+            along: true,
+        });
+        (course.matched, course.wait, course.missed) = (Some(speed), 0.0, false);
+        self.look = LOOK_BESIDE;
+    }
+
+    /// Has it drive its route again from where it is, no longer beside or
+    /// along with anything.
+    pub(crate) fn take_up_again(&mut self) {
+        self.head_straight();
+        (self.course.beside, self.course.wait) = (false, 0.0);
+        self.look = 0.0;
+    }
+
     /// Stands it at `at` facing `facing` as if just made: still, with
     /// nowhere to go, nothing fired on and its weapons ready.
     pub(crate) fn stand_at(&mut self, at: [f32; 2], facing: [f32; 2]) {
@@ -549,7 +594,7 @@ impl Unit {
     /// Takes up the leg to its next waypoint, passing over the waypoints
     /// it's already level with or past, or within `reach` of. The leg ends
     /// short of a corner by the room it takes to turn it.
-    fn take_leg(&mut self, reach: f32) {
+    pub(crate) fn take_leg(&mut self, reach: f32) {
         while self.course.leg.is_none() {
             let Some(&next) = self.course.path.last() else {
                 return;
@@ -584,6 +629,7 @@ impl Unit {
                 heading,
                 aim,
                 snapped: self.course.path.len() == 1 && self.too_tight(next),
+                along: false,
             });
         }
     }
@@ -604,17 +650,23 @@ impl Unit {
         step: f32,
         blocker: impl Fn(&Unit, [f32; 2], [f32; 2]) -> Option<Blocker>,
     ) -> Result<Option<Look>, Blocker> {
-        self.take_leg(reach);
-        let Some(leg) = self.course.leg.filter(|_| !self.course.path.is_empty()) else {
-            self.speed = 0.0;
+        if !self.course.beside {
+            self.take_leg(reach);
+        }
+        let leg = self.course.leg.filter(|_| !self.course.path.is_empty());
+        if leg.is_none() && !self.course.beside {
+            self.stand_still();
             return Ok(None);
-        };
+        }
         // Stopped for a while, it looks again when the while is up.
-        if self.course.wait > 0.0 {
-            self.speed = 0.0;
+        if self.course.wait > 0.0 || self.course.beside {
+            self.stand_still();
             self.course.wait = (self.course.wait - step).max(0.0);
             return Ok((self.course.wait == 0.0).then_some(Look::Due));
         }
+        let Some(leg) = leg else {
+            return Ok(None);
+        };
         // Waiting for its place, it still looks again when its time comes.
         if self.course.pace <= 0.0 {
             self.speed = 0.0;
@@ -682,12 +734,16 @@ impl Unit {
                 self.pass();
             }
             self.course.leg = None;
+            // Level with the thing it goes along with, it only looks again.
+            if leg.along {
+                return Ok(Some(Look::Level));
+            }
             self.course.detour = false;
             if round {
                 self.take_leg(reach);
             }
             if self.course.path.is_empty() {
-                self.speed = 0.0;
+                self.stand_still();
             }
             // It tests its new leg a step ahead there and then.
             if let Some(leg) = self.course.leg {
@@ -711,6 +767,8 @@ pub(crate) enum Look {
     Due,
     /// It's passed a point of its route.
     Passed,
+    /// It's level with where the thing it goes along with was to be.
+    Level,
     /// Its step was blocked.
     Blocked(Blocker),
 }
@@ -2719,7 +2777,8 @@ impl World {
             // as does one using an ability till the use is over.
             let using = unit.in_use(now);
             if using || waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
-                (unit.speed, unit.set_off) = (0.0, false);
+                unit.stand_still();
+                unit.set_off = false;
                 continue;
             }
             // Going back it's stretched as when it keeps its place
@@ -2735,7 +2794,8 @@ impl World {
             let top = match (unit.astray, unit.errand) {
                 (Some(astray), _) => astray.pace * own,
                 (None, Some(_)) => own,
-                (None, None) => tops[r],
+                // Even faster than it could go itself.
+                (None, None) => unit.course.matched.unwrap_or(tops[r]),
             };
             let reach = self.rules.leg_reach;
             if unit.look == 0.0 {
@@ -2784,6 +2844,13 @@ impl World {
                     }
                 }
             }
+            // Out of route, it sees whether it's close enough to what it
+            // was moved onto before it plans again.
+            let course = &self.units[u].course;
+            let out = course.path.is_empty() && course.goal.is_some() && !course.beside;
+            if look.is_none() && out {
+                self.look_beside(&around, u, Look::Passed);
+            }
             // It judges its stage done only when it looks, or checks where
             // it is on running out of route.
             if look.is_some() || self.units[u].course.path.is_empty() {
@@ -2815,6 +2882,11 @@ impl World {
             return;
         };
         let (exact, ways) = (unit.exact, unit.ways);
+        // Close enough to what it was moved onto, it stands where it is.
+        if unit.course.beside {
+            return;
+        }
+        let matched = unit.course.matched;
         // Going to a thing, another way there is still to that thing.
         let (onto, approaching) = (unit.course.onto, unit.approaching);
         let mut there = self.got_to(u, goal, arrival_reach(exact));
@@ -2876,6 +2948,7 @@ impl World {
                 unit.take_route(route, goal, exact);
                 (unit.ways, unit.shelling) = (ways + 1, shelling);
                 (unit.course.onto, unit.approaching) = (onto, approaching);
+                unit.course.matched = matched;
                 if close {
                     self.short_route(around, u);
                 }
@@ -2954,6 +3027,9 @@ impl World {
     ///
     /// [movement#stage-before-blocked-step]: ../../../docs/spec/movement.toml
     pub(crate) fn look_at_move(&mut self, around: &Surroundings, u: usize, why: Look) {
+        if self.look_beside(around, u, why) {
+            return;
+        }
         // It's stood its while off its straight leg, and plans again.
         if self.units[u].course.missed {
             self.units[u].drop_path();
@@ -2968,7 +3044,7 @@ impl World {
                 self.blocked(around, u, b);
                 self.units[u].snap_onto_last();
             }
-            Look::Due => self.think(around, u),
+            Look::Due | Look::Level => self.think(around, u),
             Look::Passed => {
                 if self.keeps_heading(u) {
                     self.think(around, u);
@@ -5422,6 +5498,7 @@ mod tests {
             heading: [0.0, 1.0],
             aim: [11.0, 60.0],
             snapped: false,
+            along: false,
         });
         w.take_places(0);
         assert!(w.units[1].course.turn_ins > 0);
