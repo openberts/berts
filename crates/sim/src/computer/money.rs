@@ -5,7 +5,7 @@ use data::sai::Ego;
 
 use super::picture::Picture;
 use super::planner::{Goal, Work, settlements_held};
-use crate::{Command, World};
+use crate::{Command, Piece, World};
 
 /// What its side has to spend at one planning think.
 #[derive(Debug, Clone, Copy)]
@@ -47,23 +47,36 @@ impl Purse {
         }
     }
 
-    /// Whether something at `cost` that can't use the reserve is within
-    /// reach, income and all, as a think opens
+    /// Whether something at `cost`, which can use the reserve if it
+    /// `settles`, is within reach, income and all, as a think opens
     /// ([computer-players#idle-for-money]).
     ///
     /// [computer-players#idle-for-money]: ../../../../docs/spec/computer-players.toml
-    pub fn reaches(&self, cost: f32) -> bool {
-        cost <= 0.0 || cost + self.reserved <= self.stockpile + self.income
+    pub fn reaches(&self, cost: f32, settles: bool) -> bool {
+        let held = if settles { 0.0 } else { self.reserved };
+        cost <= 0.0 || cost + held <= self.stockpile + self.income
     }
 }
 
-/// Whether `goal` builds a settlement's centre, or recruits settlers.
+/// Whether `goal` builds a settlement's centre, its site placed or not, or
+/// recruits settlers.
 fn settling(world: &World, goal: &Goal) -> bool {
     let recruits = match &goal.work {
         Work::Sent {
             order: Command::Build { template, .. },
             ..
         } => return world.rules.zones.centres.contains_key(template),
+        Work::Sent {
+            order:
+                Command::Repair {
+                    piece: Piece::Building(b),
+                    ..
+                },
+            ..
+        } => {
+            let template = &world.buildings[*b].template;
+            return world.rules.zones.centres.contains_key(template);
+        }
         Work::Order(recruit) | Work::Replace { recruit, .. } => match recruit {
             Command::Recruit { template, .. }
             | Command::Commission { template, .. }

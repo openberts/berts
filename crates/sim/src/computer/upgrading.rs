@@ -29,7 +29,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let orderable = world.may_upgrade(player, b, template).is_ok()
                 && !world.barred(player, template)
                 && world.meets_requirements(player, template);
-            if !orderable || !purse.reaches(cost) {
+            if !orderable || !purse.reaches(cost, false) {
                 continue;
             }
             let priority =

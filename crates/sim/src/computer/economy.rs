@@ -1002,6 +1002,19 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
         // spot, keeps the choice and is worked on rather than built again.
         let kept = (planner.economy.sites.get(&region))
             .and_then(|(template, at)| Some((template.clone(), site_at(picture, template, *at)?)));
+        // While what it last settled on is out of reach it's idle, and a
+        // centre can count on the reserve only once its site's going up
+        // ([computer-players#idle-for-money],
+        // [computer-players#settlement-reserved-resources]).
+        //
+        // [computer-players#idle-for-money]: ../../../../docs/spec/computer-players.toml
+        // [computer-players#settlement-reserved-resources]: ../../../../docs/spec/computer-players.toml
+        if let Some((template, _)) = planner.economy.sites.get(&region) {
+            let settles = kept.is_some() && world.rules.zones.centres.contains_key(template);
+            if !purse.reaches(world.site_cost(template), settles) {
+                continue;
+            }
+        }
         if let Some((template, b)) = kept {
             let piece = Piece::Building(b);
             let priority = weigh(&template, world.buildings[b].position);
@@ -1016,7 +1029,11 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
             out.push(Goal {
                 key: Key::Construct(region),
                 priority,
-                cost: 0.0,
+                // Though it's been paid for
+                // ([computer-players#construct-goal-cost]).
+                //
+                // [computer-players#construct-goal-cost]: ../../../../docs/spec/computer-players.toml
+                cost: world.site_cost(&template),
                 work: Work::Sent {
                     workers,
                     region,
@@ -1030,17 +1047,6 @@ fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
                     strength,
                 },
             });
-            continue;
-        }
-        // While what it last settled on is out of reach it looks for nothing
-        // else, and a centre can't count on the reserve
-        // ([computer-players#idle-for-money],
-        // [computer-players#settlement-reserved-resources]).
-        //
-        // [computer-players#idle-for-money]: ../../../../docs/spec/computer-players.toml
-        // [computer-players#settlement-reserved-resources]: ../../../../docs/spec/computer-players.toml
-        let last = planner.economy.sites.get(&region);
-        if last.is_some_and(|(template, _)| !purse.reaches(world.site_cost(template))) {
             continue;
         }
         // Each building weighed at the spot it finds for it here: the
