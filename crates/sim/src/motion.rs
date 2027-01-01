@@ -33,6 +33,8 @@ pub enum Halted {
     /// It's waiting behind a slower unit going its way, for this many
     /// seconds more.
     Behind(f32),
+    /// It's close enough to what it was moved onto.
+    Beside,
     /// It's ahead of its place in its regiment's formation, waiting for
     /// the place to come.
     Place,
@@ -68,6 +70,8 @@ impl World {
             Some(Halted::Group)
         } else if course.path.is_empty() {
             None
+        } else if course.beside {
+            Some(Halted::Beside)
         } else if course.wait > 0.0 {
             Some(Halted::Behind(course.wait))
         } else if course.pace <= 0.0 {

@@ -1036,6 +1036,11 @@ struct Leg {
     aim: [f32; 2],
     /// Whether the unit's given up turning onto it, and faces along it.
     snapped: bool,
+    /// Whether it's beside the thing the unit goes along with, rather than
+    /// to its next waypoint ([movement#going-along-with-thing]).
+    ///
+    /// [movement#going-along-with-thing]: ../../../docs/spec/movement.toml
+    along: bool,
 }
 
 /// A use of an ability a unit has started, its shot yet to go off, which
@@ -1379,6 +1384,14 @@ struct Course {
     rejoin: Option<[f32; 2]>,
     /// How much longer it stands before it drives on.
     wait: f32,
+    /// Whether it stands close enough to what it was moved onto, until a
+    /// look finds otherwise, with route left or without.
+    beside: bool,
+    /// The speed of the thing it went along with, which it keeps to until
+    /// it next stops ([movement#going-along-ends]).
+    ///
+    /// [movement#going-along-ends]: ../../../docs/spec/movement.toml
+    matched: Option<f32>,
     /// How many of its next waypoints are its own for getting back to its
     /// route's line, the last of them on it: [`rejoin`](Self::rejoin) is
     /// where the line starts.
@@ -1410,6 +1423,8 @@ impl Default for Course {
             detours: 0,
             rejoin: None,
             wait: 0.0,
+            beside: false,
+            matched: None,
             turn_ins: 0,
             missed: false,
             kept_heading: None,
@@ -2647,7 +2662,8 @@ digest!(Attack {
 digest!(Leg {
     heading,
     aim,
-    snapped
+    snapped,
+    along
 });
 
 digest!(Unit {
@@ -2685,6 +2701,8 @@ digest!(Course {
     detours,
     rejoin,
     wait,
+    beside,
+    matched,
     turn_ins,
     missed,
     kept_heading,

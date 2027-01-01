@@ -113,6 +113,7 @@ fn told(sim: &sim::World, u: usize) -> String {
         (Some(Halted::Using), _) => "standing to use an ability".into(),
         (Some(Halted::Group), _) => "waiting for the rest of its group".into(),
         _ if motion.route.is_empty() => "no route".into(),
+        (Some(Halted::Beside), _) => "close enough to what it was moved onto".into(),
         (Some(Halted::Behind(s)), _) => format!("waiting {s:.1}s behind a unit going its way"),
         (Some(Halted::Place), _) => "waiting for its place in its formation".into(),
         (None, Some(b)) => format!("blocked by {}", blocker(b)),
