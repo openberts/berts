@@ -486,6 +486,9 @@ pub fn back_out(
         seen.picked.clone_from(&selection);
     }
     let cleared = *selection == Selection::Nothing;
+    // A settlement's empty place selects it as it opens the menu, which is
+    // then that one's.
+    let opened = page.is_changed();
     // A menu is the recruiter's, or the builder's, it was opened on: a
     // building, or a ship that deploys to a location.
     let chosen = selection.building();
@@ -508,7 +511,8 @@ pub fn back_out(
         _ if theirs => true,
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
         Page::Aiming(_) => selection.organizations().is_empty(),
-        Page::PlacingStructure(_) | Page::Menu(Menu::Structures) => chosen.is_none() || switched,
+        Page::Menu(Menu::Structures) => chosen.is_none() || (switched && !opened),
+        Page::PlacingStructure(_) => chosen.is_none() || switched,
         Page::Menu(_) => recruiter.is_none() || switched,
         Page::Rally => chosen.is_none(),
         // An air attack or recon is aimed for a building or the carriers
@@ -764,6 +768,22 @@ mod tests {
             assert_eq!(page(&app), open);
         }
         pick(&mut app, None);
+        assert_eq!(page(&app), Page::Orders);
+    }
+
+    #[test]
+    fn a_menu_of_structures_opened_as_its_settlement_is_selected_stays_until_another_is() {
+        // `object-display#empty-place-click`, from the settlements' page
+        let menu = Page::Menu(Menu::Structures);
+        let mut app = app(Page::Orders);
+        app.insert_resource(Sim(crate::object_display::tests::town()));
+        app.update();
+        *app.world_mut().resource_mut::<Page>() = menu;
+        pick(&mut app, Some(0));
+        assert_eq!(page(&app), menu);
+        app.update();
+        assert_eq!(page(&app), menu);
+        pick(&mut app, Some(1));
         assert_eq!(page(&app), Page::Orders);
     }
 

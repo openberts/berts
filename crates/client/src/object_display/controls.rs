@@ -236,7 +236,7 @@ pub(crate) fn describe(
             Does::ShowAlone(of) => _ = control.insert(ShowAlone(of)).observe(show_alone),
             Does::Pick(r) => _ = control.insert(Pick(r)).observe(pick),
             Does::Cancel(of, place) => _ = control.insert(Queued(of, place)).observe(cancel),
-            Does::Enter(b) => _ = control.insert(Enters(b)).observe(enter),
+            Does::Enter(b) => _ = control.insert(Enters(b, false)).observe(enter),
             Does::BuildIn(b) => _ = control.insert(BuildsIn(b)).observe(build_in),
             Does::CommandAll(r) => _ = control.insert(CommandsAll(r)).observe(command_all),
             // Hidden until it's known to have an order to give.
@@ -249,9 +249,12 @@ pub(crate) fn describe(
     }
 }
 
-/// Has `button`, being spawned, draw the display's `part`, and use it when
-/// pressed with the left mouse button.
-pub(crate) fn draws(button: &mut EntityCommands, part: Part) {
+/// Has `button`, being spawned, draw `part`, of the display or of the
+/// settlements' page, and use it when pressed with the left mouse button.
+pub(crate) fn draws<T: Component + PartialEq + std::fmt::Debug>(
+    button: &mut EntityCommands,
+    part: T,
+) {
     let pressed = (bevy::ui_widgets::Button, LeftOnly, Pickable::default());
     crate::drawn::draws_the(button.insert(pressed), part);
 }

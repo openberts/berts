@@ -256,6 +256,17 @@ pub struct Economy {
     shown: Vec<(Id, String)>,
 }
 
+impl Economy {
+    /// The line for `status`'s thing, in `font`, to be filled in.
+    pub(super) fn of(status: Status, font: String) -> Self {
+        Economy {
+            of: status,
+            font,
+            shown: Vec::new(),
+        }
+    }
+}
+
 /// Where each part drawn of a widget was put, by its path from the
 /// widget, e.g. `StatusBar` or `Portrait/Model`; the widget's own node is
 /// at the empty path.
@@ -680,11 +691,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                 align_items: AlignItems::FlexStart,
                 ..self.painter.place(at)
             };
-            let line = Economy {
-                of: status,
-                font,
-                shown: Vec::new(),
-            };
+            let line = Economy::of(status, font);
             // Hovered whole, to say the same in the tooltip.
             let hint = (Hint(String::new()), ui::called("object.economy"));
             self.s.spawn((row, line, hint, Pickable::default()));
@@ -981,7 +988,8 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                 false => self.shows.picture(s.template.as_str()),
             });
             let mut card = (self.s).spawn((super::Pressable::default(), self.painter.place(on)));
-            self.shows.hook_structure(&mut card, i, held.as_ref());
+            self.shows
+                .hook_structure(&mut card, Part::Structure(i), held.as_ref());
             card.with_children(|card| {
                 spawn_faces(card, faces);
                 let black = BackgroundColor(Color::BLACK);

@@ -22,11 +22,12 @@ use sim::Action;
 /// What the key that closes whichever panel is up is bound to.
 pub(crate) const CLOSE_ALL: &str = "CloseSideOrDisplayPanel";
 
-pub(crate) const PANELS: [Panel; 4] = [
+pub(crate) const PANELS: [Panel; 5] = [
     Panel::Objectives,
     Panel::Technologies,
     Panel::MessageLog,
     Panel::Politics,
+    Panel::Settlements,
 ];
 
 /// The layout the windows' places and sizes are given on.
@@ -38,6 +39,9 @@ pub enum Panel {
     Technologies,
     MessageLog,
     Politics,
+    /// Only where the game has the page: see
+    /// [`offered`](crate::settlements::offered).
+    Settlements,
 }
 
 impl Panel {
@@ -50,6 +54,7 @@ impl Panel {
             Panel::MessageLog => ("ButtonMessageLog", "MessageLogToggle"),
             // Its button's all the hotkey files have to close it.
             Panel::Politics => (crate::politics::BUTTON, crate::politics::BUTTON),
+            Panel::Settlements => (crate::settlements::BUTTON, crate::settlements::BUTTON),
         }
     }
 
@@ -61,6 +66,7 @@ impl Panel {
             Panel::Technologies => "panel.technologies",
             Panel::MessageLog => "panel.messages",
             Panel::Politics => crate::politics::CALLED,
+            Panel::Settlements => crate::settlements::CALLED,
         }
     }
 
@@ -72,6 +78,7 @@ impl Panel {
             Panel::Technologies => "TechnologyDisplay",
             Panel::MessageLog => "SideMessageLogPanel",
             Panel::Politics => crate::politics::WIDGET,
+            Panel::Settlements => crate::settlements::WIDGET,
         }
     }
 }

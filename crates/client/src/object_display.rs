@@ -60,7 +60,7 @@ pub use choosing::choose;
 use choosing::formation_property;
 pub(crate) use controls::{ObjectControls, Part, describe, draws};
 pub(crate) use ledger::economy_line;
-pub(crate) use names::{building_name, numbered, organization_name};
+pub(crate) use names::{building_called, building_name, numbered, organization_name};
 pub(crate) use parts::{Holding, Parts, Shows, ShowsFrom};
 use portrait::PORTRAIT_DENSITY;
 pub(crate) use portrait::{MatchSun, PORTRAIT, PORTRAIT_BOX, PORTRAIT_IN};
@@ -68,7 +68,7 @@ pub use portrait::{Portrait, portray, show_portrait};
 pub(crate) use refresh::{Glance, known_share, marked};
 pub use refresh::{Refresh, arm, defend, fill_bars, state, tell};
 pub use settlement::{Entered, enter_again};
-pub(crate) use settlement::{Structure, place_at};
+pub(crate) use settlement::{PageDoes, Structure, does, empty_called, place_at, places};
 
 /// How many organizations can be selected at once, as many as the group
 /// display has cards for.

@@ -389,9 +389,11 @@ pub fn choose(
     let hqs = sim.0.hqs();
     // Any change to the selection turns the display back, even to the
     // same organization again, as does the unit's death, or its swap for
-    // the building it unpacks into or the truck it packs back into.
+    // the building it unpacks into or the truck it packs back into. What
+    // selected it may have asked for it on its own at once, though.
+    let reselected = selection.is_changed() && !alone.is_changed();
     if let Some(of) = alone.0
-        && (selection.is_changed() || !stands_alone(&sim.0, of))
+        && (reselected || !stands_alone(&sim.0, of))
     {
         alone.0 = None;
     }

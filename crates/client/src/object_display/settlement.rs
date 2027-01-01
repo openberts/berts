@@ -52,7 +52,7 @@ pub(crate) struct Structure {
 /// ([object-display#others-settlement-places]).
 ///
 /// [object-display#others-settlement-places]: ../../../../docs/spec/object-display.toml
-pub(super) fn places(sim: &World, fog: Option<&Fog>, b: usize) -> Vec<Option<Structure>> {
+pub(crate) fn places(sim: &World, fog: Option<&Fog>, b: usize) -> Vec<Option<Structure>> {
     if !seen_now(sim, fog, Target::Building(b)) {
         return Vec::new();
     }
@@ -69,6 +69,11 @@ pub(super) fn places(sim: &World, fog: Option<&Fog>, b: usize) -> Vec<Option<Str
     (places.into_iter().take(MOST))
         .map(|place| place.map(structure))
         .collect()
+}
+
+/// What an empty place is called.
+pub(crate) fn empty_called(looks: &Looks) -> String {
+    looks.said(EMPTY_NAME)
 }
 
 /// What an empty place says under the pointer.
@@ -99,16 +104,37 @@ pub(crate) fn place_at(i: usize, area: Vec2, place: Vec2) -> Vec2 {
 }
 
 /// A place with the building at this index in it, which using it selects
-/// ([object-display#filled-place-click]).
+/// ([object-display#filled-place-click]), and whether the display is to
+/// show that on its own, as a settlement's centre's place has it.
 ///
 /// [object-display#filled-place-click]: ../../../../docs/spec/object-display.toml
 #[derive(Component, Clone, Copy)]
-pub(super) struct Enters(pub(super) usize);
+pub(super) struct Enters(pub(super) usize, pub(super) bool);
 
 /// An empty place of the settlement whose centre is the building at this
 /// index, which using it builds in.
 #[derive(Component, Clone, Copy)]
 pub(super) struct BuildsIn(pub(super) usize);
+
+/// What using a place on the [settlements' page](crate::settlements) does,
+/// to the building at the index given.
+pub(crate) enum PageDoes {
+    /// Selects a settlement's centre, shown on its own.
+    EnterCentre(usize),
+    /// Selects a structure.
+    Enter(usize),
+    /// Builds in the settlement with this centre.
+    BuildIn(usize),
+}
+
+/// Has `control`, being spawned, do what a place on the page `does`.
+pub(crate) fn does(control: &mut EntityCommands, does: PageDoes) {
+    match does {
+        PageDoes::EnterCentre(b) => control.insert(Enters(b, true)).observe(enter),
+        PageDoes::Enter(b) => control.insert(Enters(b, false)).observe(enter),
+        PageDoes::BuildIn(b) => control.insert(BuildsIn(b)).observe(build_in),
+    };
+}
 
 /// The structure last selected by its place, for a second click there to
 /// look at: the first takes the place itself away.
@@ -140,8 +166,9 @@ pub(super) fn enter(
     fog: Option<Res<Fog>>,
     mut entered: ResMut<Entered>,
     mut selection: ResMut<Selection>,
+    mut alone: ResMut<ShownAlone>,
 ) {
-    let Ok(&Enters(b)) = places.get(activate.entity) else {
+    let Ok(&Enters(b, by_itself)) = places.get(activate.entity) else {
         return;
     };
     // One only remembered can't be kept selected, so what is stays.
@@ -151,6 +178,9 @@ pub(super) fn enter(
     let pointer = window.and_then(|w| w.cursor_position());
     entered.last = Some((b, time.elapsed(), pointer));
     *selection = Selection::Building(b);
+    if by_itself {
+        alone.0 = Some(Target::Building(b));
+    }
 }
 
 /// Centres the camera on a structure whose place has been double-clicked.
@@ -196,6 +226,7 @@ pub(super) fn build_in(
     sim: Res<Sim>,
     local: Res<Local>,
     looks: Res<Looks>,
+    mut selection: ResMut<Selection>,
     mut alone: ResMut<ShownAlone>,
     mut page: ResMut<Page>,
     mut failed: MessageWriter<Failed>,
@@ -208,6 +239,9 @@ pub(super) fn build_in(
         return;
     }
     if sim.builds_structures(b) {
+        if selection.building() != Some(b) {
+            *selection = Selection::Building(b);
+        }
         *page = Page::Menu(Menu::Structures);
         alone.0 = Some(Target::Building(b));
         return;

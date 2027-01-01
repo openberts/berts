@@ -42,6 +42,7 @@ mod object;
 mod objectives;
 mod politics;
 mod resign;
+mod settlements;
 mod shortage;
 mod technologies;
 mod times;
@@ -77,6 +78,7 @@ impl Plugin for OriginalHudPlugin {
                 place_log.after(spawn),
                 objectives::spawn.after(spawn),
                 technologies::spawn.after(spawn),
+                settlements::spawn.after(spawn),
                 messages::spawn.after(spawn),
                 chat::spawn.after(spawn),
                 confirm::read,
@@ -99,6 +101,7 @@ impl Plugin for OriginalHudPlugin {
                 leave,
                 objectives::leave,
                 technologies::leave,
+                settlements::leave,
                 confirm::leave,
                 game_menu::leave,
                 resign::leave,
@@ -162,6 +165,9 @@ impl Plugin for OriginalHudPlugin {
                     crate::idle::show,
                     times::show,
                     politics::show,
+                    settlements::draw
+                        .before(object::economy)
+                        .run_if(resource_exists::<settlements::Look>),
                     (show_grid, tips::show).chain(),
                     bars::slide,
                     objectives::draw
@@ -509,7 +515,7 @@ static IDLE: [Press; 2] = [
     Press::push(HudControl::Idle(Idle::ALL[1])),
 ];
 
-static PRESSABLE: [Press; 10] = [
+static PRESSABLE: [Press; 11] = [
     Press::push(HudControl::Menu),
     Press::toggle(Does::Uses(HudControl::Pause)),
     Press::toggle(Does::Uses(HudControl::SupplyBorder)),
@@ -520,6 +526,7 @@ static PRESSABLE: [Press; 10] = [
     Press::push(HudControl::Panel(Panel::Technologies)),
     Press::push(HudControl::Panel(Panel::MessageLog)),
     Press::toggle(Does::Uses(HudControl::Panel(Panel::Politics))),
+    Press::toggle(Does::Uses(HudControl::Panel(Panel::Settlements))),
 ];
 
 /// The widgets the interface repeats once for each entry a panel lists,
