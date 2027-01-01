@@ -37,8 +37,8 @@ pub struct Profile {
     /// Whether it sends air attacks, which the game decides for every
     /// profile.
     pub sends_air_attacks: bool,
-    /// Whether it stops once its side has lost, which the game decides
-    /// for every profile.
+    /// Whether it stops once its side has lost or has nothing left, which
+    /// the game decides for every profile.
     pub stops_when_lost: bool,
     /// The share of a region its side has to see for it to count as just
     /// explored.

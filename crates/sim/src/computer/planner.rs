@@ -1073,8 +1073,10 @@ impl ComputerPlayer for Planner {
                 early(world, player, most as usize, until)
             });
         // Switched off, it forgets nothing, and carries on once it's back.
-        let lost = world.outcome(player) == crate::Outcome::Lost;
-        let off = !world.computer_may_play(player) || (lost && self.profile.stops_when_lost);
+        // computer-players#defeated-keeps-thinking
+        let done = self.profile.stops_when_lost
+            && (world.outcome(player) == crate::Outcome::Lost || world.has_nothing_left(player));
+        let off = !world.computer_may_play(player) || done;
         if self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }
