@@ -1140,7 +1140,8 @@ fn step(
         // Layout keeps what's drawn within the content but not the position
         // asked for, which would otherwise run on past the end.
         let end = (node.content_size().y * inverse - shown).max(0.0);
-        at.y = stepped(at.y, arrow.more, unit, shown, &items).clamp(0.0, end);
+        // A log's is set past its end to begin with.
+        at.y = stepped(at.y.min(end), arrow.more, unit, shown, &items).clamp(0.0, end);
     }
 }
 
@@ -1282,8 +1283,9 @@ fn page(
 /// grip taking up `grip` of its length: a `page` back from a press before
 /// the grip, a page on from one after.
 fn paged(at: f32, page: f32, end: f32, along: f32, grip: f32) -> f32 {
+    let at = at.clamp(0.0, end);
     let share = if end > 0.0 { at / end } else { 0.0 };
-    let start = share.clamp(0.0, 1.0) * (1.0 - grip);
+    let start = share * (1.0 - grip);
     let by = match along {
         along if along < start => -page,
         along if along > start + grip => page,
@@ -1296,8 +1298,9 @@ fn paged(at: f32, page: f32, end: f32, along: f32, grip: f32) -> f32 {
 /// box scrolled `from` as it was taken, has been dragged `by` along a
 /// `travel`.
 fn dragged(from: f32, by: f32, travel: f32, end: f32) -> f32 {
+    let from = from.clamp(0.0, end);
     if travel <= 0.0 {
-        return from.clamp(0.0, end);
+        return from;
     }
     (from + by / travel * end).clamp(0.0, end)
 }
@@ -1817,6 +1820,9 @@ mod tests {
         assert_eq!(dragged(200.0, 500.0, 100.0, 300.0), 300.0);
         assert_eq!(dragged(200.0, -500.0, 100.0, 300.0), 0.0);
         assert_eq!(dragged(200.0, 10.0, 0.0, 300.0), 200.0);
+        // A log's is set past its end.
+        assert_eq!(dragged(f32::MAX, -25.0, 100.0, 300.0), 225.0);
+        assert_eq!(paged(f32::MAX, 100.0, 300.0, 0.0, 0.2), 200.0);
     }
 
     #[test]

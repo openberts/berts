@@ -8,7 +8,7 @@ use bevy::ui::RelativeCursorPosition;
 use data::widgets::{Rect, SCREEN, Widget};
 
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
-use super::{Drawer, Step, reach};
+use super::{Drawer, Step, reach, windows};
 use crate::displays::{self, PanelWindow};
 use crate::politics::{Rows, WIDGET};
 use crate::ui::{Blocks, Hint, Marked};
@@ -48,6 +48,9 @@ pub(super) fn build(
     let widget = (widgets.iter()).find(|w| w.name == WIDGET)?;
     let number = |key: &str| widget.fields.number::<f32>(key).unwrap_or(0.0);
     let mut chain = Vec::new();
+    if let Some(view) = windows::side_panel(drawer.flags, widgets).and_then(|s| s.view.as_ref()) {
+        chain.push(Step::Into(view.bounds));
+    }
     if let Some(view) = &widget.view {
         chain.push(Step::Into(view.bounds));
     }

@@ -412,7 +412,7 @@ pub struct MessageLog {
     /// kept, and how soon the key has to be pressed again to step on.
     shown: usize,
     up: f32,
-    kept: usize,
+    pub(super) kept: usize,
     cycle_timeout: f32,
 }
 

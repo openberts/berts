@@ -122,21 +122,21 @@ see = ["crates/client/src/displays.rs"]
 
 [[group.divergence]]
 id = "politics-window"
-title = "Politics window"
+title = "AA's politics window"
 kind = "control"
 plays-out = "same"
 rules = ["politics#no-pause", "interface#politics-options-pause", "interface#keys-while-window-open"]
-text = '''In both interfaces politics opens as the objectives do, which holds a single-player match still, keeps orders from the map, takes another window's place and is closed by Esc, rather than as a panel left open beside the others.'''
+text = '''In both interfaces AA's politics opens as its objectives do, which holds a single-player match still, keeps orders from the map, takes another window's place and is closed by Esc, rather than as a panel left open beside the others.'''
 why = '''To keep it off the screen while playing, and have it work the same way in either interface.'''
 see = ["crates/client/src/displays.rs"]
 
 [[group.divergence]]
 id = "settlements-list-top"
-title = "Settlements' list scrolls smoothly"
+title = "K2's side panel lists scroll smoothly"
 kind = "fix"
 plays-out = "same"
 rules = ["object-display#management-page-list", "interface#viewport-items-change", "interface#side-panel-plays-on"]
-text = '''In this project's own interface K2's list of settlements opens at its top and stays where it's scrolled to. The mouse wheel scrolls it smoothly. The original's first opens at its end when there are more than it shows, and each turn of the wheel moves it a row.'''
+text = '''In this project's own interface the mouse wheel scrolls the lists on K2's side panel pages smoothly, where each turn of it moves the original's a row. The list of settlements opens at its top and stays where it's scrolled to, where the original's first opens at its end when there are more than it shows.'''
 see = ["crates/client/src/hud/modern/settlements.rs"]
 
 [[group.divergence]]
