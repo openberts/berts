@@ -8,6 +8,7 @@ name = "Tutorials"
 [[campaign.mission]]
 map = "kow_tm1"
 name = "Tutorial 1: Settlements and Economy"
+agent = { result = "won", played = "2027-01-01", commit = "f33959e" }
 
 [[campaign.mission]]
 map = "kow_tm2"

@@ -59,7 +59,7 @@ An open source reimplementation of the engine behind [Axis & Allies (2004)](http
 
 |  | Status |
 |-------------------|--------|
-| Tutorials         | ⬜⬜ [0 of 2 playtested](docs/progress.md#tutorials-1) |
+| Tutorials         | 🟩⬜ [1 of 2 playtested](docs/progress.md#tutorials-1) |
 | Campaign          | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ [0 of 25 playtested](docs/progress.md#campaign) |
 | Scenario maps     | ⬜⬜⬜⬜⬜ [0 of 5 playtested](docs/progress.md#scenario-maps-1) |
 
