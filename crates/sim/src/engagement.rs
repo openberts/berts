@@ -2662,6 +2662,32 @@ mod tests {
     }
 
     #[test]
+    fn an_attack_on_a_building_close_behind_others_goes_round_them() {
+        let w = battle(&[1], vec![soldier(vec![rifle(12.0, 25.0)])], at_war());
+        // A solid block 18 square, with the target up against its far side.
+        let mut buildings: Vec<_> = (0..9u32)
+            .map(|i| {
+                let (x, y) = ((i % 3) as f32, (i / 3) as f32);
+                building(100 + i, 1, [34.0 + 6.0 * x, 34.0 + 6.0 * y])
+            })
+            .collect();
+        buildings.push(building(200, 2, [40.0, 52.0]));
+        let mut w = with_buildings(w, &buildings);
+        w.units[0].position = [40.0, 10.0];
+        put_organization(&mut w, 0, [40.0, 10.0]);
+        let target = Piece::Building(9);
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: target,
+            unit: None,
+        };
+        w.apply(1, attack).unwrap();
+        run_until(&mut w, 20.0, |w| {
+            w.organizations[0].engaged.contains(&target)
+        });
+    }
+
+    #[test]
     fn organizations_only_pursue_enemies_and_only_when_armed() {
         let mut w = skirmish();
         w.organizations[1].owner = 1;

@@ -2284,11 +2284,16 @@ impl World {
         self.plan_without(u, to, exact, fresh, onto)
     }
 
-    /// The building the organization of the unit at `u` was moved onto,
-    /// which its leader plans with [left out](Self::left_out).
+    /// The building the organization of the unit at `u` was moved onto or
+    /// is going to attack, which its leader plans with
+    /// [left out](Self::left_out).
     fn led_onto(&self, u: usize) -> Option<usize> {
-        let t = self.moved_onto(self.units[u].organization)?;
-        self.left_out(t)
+        let r = self.units[u].organization;
+        let attacked = match self.organizations[r].order {
+            crate::Order::Pursue(crate::Piece::Building(b)) => Some(crate::Target::Building(b)),
+            _ => None,
+        };
+        self.left_out(self.moved_onto(r).or(attacked)?)
     }
 
     /// Where the unit at `u` sent to `to` heads now: where it
