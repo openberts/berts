@@ -75,8 +75,6 @@ The same moments under each, the original on the left:
 <p>
 <a href="docs/screenshots/interfaces/original-battle.jpg"><img src="docs/screenshots/interfaces/original-battle.jpg" width="42%" alt="British regiments attacking German bunkers at El Alamein, under the original interface"></a>
 <a href="docs/screenshots/interfaces/modern-battle.jpg"><img src="docs/screenshots/interfaces/modern-battle.jpg" width="56%" alt="The same attack under the modern interface, showing more of the map to each side"></a>
-<a href="docs/screenshots/interfaces/original-menu.jpg"><img src="docs/screenshots/interfaces/original-menu.jpg" width="42%" alt="AA's main menu, under the original interface"></a>
-<a href="docs/screenshots/interfaces/modern-menu.jpg"><img src="docs/screenshots/interfaces/modern-menu.jpg" width="56%" alt="AA's main menu, under the modern interface"></a>
 </p>
 
 ## Running
