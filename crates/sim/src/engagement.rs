@@ -873,7 +873,14 @@ impl World {
     /// Keeps the organization at `r` on its way after `enemy`, set off
     /// `afresh` or as that moves, giving up where it stops short of it.
     fn press_on(&mut self, r: usize, enemy: Piece, afresh: bool) {
-        if !self.chase(r, enemy, afresh) && !self.underway(r) {
+        // One whose leader stopped short is still on its move, till that
+        // gives up ([combat#attack-persistence]).
+        //
+        // [combat#attack-persistence]: ../../../docs/spec/combat.toml
+        if !(self.chase(r, enemy, afresh)
+            || self.organizations[r].route_end.is_some()
+            || self.underway(r))
+        {
             self.found_no_way(r, enemy);
             self.give_up(r);
         }
@@ -2659,6 +2666,75 @@ mod tests {
         assert!(w.organizations[0].queue.is_empty());
         let at = w.units[0].position;
         assert!(distance(at, [20.0, 6.0]) < 1.0, "{at:?}");
+    }
+
+    /// Player 1's squad told to attack an enemy building standing up
+    /// against the far side of a solid block 18 square, and that building.
+    fn attack_behind_a_block() -> (crate::World, Piece) {
+        let w = battle(&[1], vec![soldier(vec![rifle(12.0, 25.0)])], at_war());
+        let mut buildings: Vec<_> = (0..9u32)
+            .map(|i| {
+                let (x, y) = ((i % 3) as f32, (i / 3) as f32);
+                building(100 + i, 1, [34.0 + 6.0 * x, 34.0 + 6.0 * y])
+            })
+            .collect();
+        buildings.push(building(200, 2, [40.0, 52.0]));
+        let mut w = with_buildings(w, &buildings);
+        w.units[0].position = [40.0, 10.0];
+        put_organization(&mut w, 0, [40.0, 10.0]);
+        let target = Piece::Building(9);
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: target,
+            unit: None,
+        };
+        w.apply(1, attack).unwrap();
+        (w, target)
+    }
+
+    #[test]
+    fn an_attack_on_a_building_close_behind_others_goes_round_them() {
+        // `movement#move-target-left-out`
+        let (mut w, target) = attack_behind_a_block();
+        run_until(&mut w, 20.0, |w| {
+            w.organizations[0].engaged.contains(&target)
+        });
+    }
+
+    #[test]
+    fn an_attack_on_an_hq_close_behind_others_stops_short_of_them() {
+        // `movement#move-target-in-the-way`
+        let (mut w, _) = attack_behind_a_block();
+        let within = organization(99, "hq", 2, member(98, [40.0, 52.0], 2.0));
+        w.buildings[9].organization = Some(Box::new(within));
+        run(&mut w, 20.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(w.units[0].position[1] < 31.0);
+    }
+
+    #[test]
+    fn an_attacks_approach_counts_only_being_sent_on_again_as_a_try() {
+        // `movement#regiment-arrival`
+        let (mut w, target) = attack_behind_a_block();
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].tries, 0);
+        for tries in [1, 2] {
+            w.units[0].halt();
+            run(&mut w, 2.0);
+            assert_eq!(w.organizations[0].tries, tries);
+        }
+        // Its route used up instead, it plans again, and that's no try
+        // however long it's been.
+        w.organizations[0].route.clear();
+        w.units[0].halt();
+        run(&mut w, 2.0);
+        assert!(w.units[0].moving());
+        assert_eq!(w.organizations[0].tries, 2);
+        assert_eq!(w.organizations[0].order, Order::Pursue(target));
+        // The third is given up, 5 seconds having passed.
+        w.units[0].halt();
+        run(&mut w, 2.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
     }
 
     #[test]

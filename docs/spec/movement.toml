@@ -1048,7 +1048,7 @@ A unit in no regiment moved onto a thing it can't attack makes such a move, aime
 
 Close enough is tested at every look, after the aim is worked out again, which may drop the route ([move-to-thing-aim](#move-to-thing-aim)), and before anything else is done about the route. A blocked step brings a look at once ([blocked-step](#blocked-step)), so the test also comes before the blocked step is dealt with: a unit stopped by anything while close enough doesn't go round. It stays where it was stopped, unless the thing is driving and it has route left, when it keeps trying to go along ([going-along-blocked](#going-along-blocked)).
 
-A regiment stands where its building does and its circle has radius 1 (`soft_radius` of the `Organization` template, a `CIRCLE` by [objects](objects.toml#null-soft-shape)). So a Corps HQ truck (soft `RECT` 1.5 by 3.0, bounding radius 1.677) moved onto a Division HQ is close enough under 7.677 from the HQ's centre. On a move onto a regiment, the thing left out of planning and of the room and line tests ([destination-made-standable](#destination-made-standable), [blocked-by-own-destination](#blocked-by-own-destination)) is the regiment's leader, which for an HQ is its building. So:
+A regiment stands where its building does and its circle has radius 1 (`soft_radius` of the `Organization` template, a `CIRCLE` by [objects](objects.toml#null-soft-shape)). So a Corps HQ truck (soft `RECT` 1.5 by 3.0, bounding radius 1.677) moved onto a Division HQ is close enough under 7.677 from the HQ's centre. On a move onto a regiment, the thing left out of planning and of the room and line tests ([move-target-in-the-way](#move-target-in-the-way), [blocked-by-own-destination](#blocked-by-own-destination)) is the regiment's leader, which for an HQ is its building. So:
 - The destination is the regiment's position, the HQ's centre, and stays there: with the building left out it is a spot the truck could stand on, so it isn't pulled back.
 - The route is planned as though the building weren't there: over the tiles it blocks, and across open ground a single straight leg from the truck to the centre.
 - The building still blocks the truck's steps. Stopped by it while not yet close enough, the truck goes round with the building no bar to either way ([blocked-by-own-destination](#blocked-by-own-destination), its first paragraph; the numbered steps there are for an aim on the outline and don't apply, the aim here being the centre throughout).
@@ -1144,7 +1144,7 @@ id = "stopping-in-range"
 tags = ["code", "data"]
 text = '''
 A man going to a thing to use an ability on it (the approach of his attack, the walk to a building he builds or repairs) stops as soon as he's within that ability's reach, wherever he is on his route:
-- His route is planned to where any move to a thing is aimed ([move-to-thing-aim](#move-to-thing-aim)): the destination is made standable and a close one gets a straight leg, as above, and the arrival tests above still apply when his route runs out. The thing itself is no obstacle to that route ([destination-made-standable](#destination-made-standable)), so for a round thing his route runs onto its footprint and ends at its centre, and for a square building it ends on the near side of its outline.
+- His route is planned to where any move to a thing is aimed ([move-to-thing-aim](#move-to-thing-aim)): the destination is made standable and a close one gets a straight leg, as above, and the arrival tests above still apply when his route runs out. The thing itself is no obstacle to that route ([move-target-left-out](#move-target-left-out)), so for a round thing his route runs onto its footprint and ends at its centre, and for a square building it ends on the near side of its outline.
 - At every step of his drive, his soft shape's gap to the thing's soft shape ([objects](objects.toml#gap-between-two-shapes)) is tested against the ability's `range` less 0.0001 (or the distance he covers in that step, if that's more). Once it's within, the move ends there, mid-route or not, and he decides again what to do ([combat](combat.toml#rating-outcomes)), which is now to use the ability.
 - The test comes before the step's move, so the step that would take him within reach isn't taken: he stops short of it.
 - The thing is left out only of his planning. His steps test it like anything else ([step-tested](#step-tested)), so he never drives into its blocking shape: a route running onto its footprint has him blocked at its edge, as by any building.
@@ -1194,7 +1194,7 @@ A regiment sent somewhere plans a route and hands it to its leader, who drives i
 [[topic.rule]]
 id = "regiment-arrival"
 tags = ["code", "game"]
-text = '''The regiment has arrived the moment its leader passes the last point of the route, if its own position is then within 0.5 of where it was sent: it doesn't wait for its next look, so its members make for their places, or it takes up its next order, straight away. Otherwise it's judged at its looks, once its leader has stopped or used the route up: within 0.5 it has arrived, and if it hasn't, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), and each time it re-aims because the thing it's after has moved ([move-to-thing-aim](#move-to-thing-aim)), but the time doesn't.'''
+text = '''The regiment has arrived the moment its leader passes the last point of the route, if its own position is then within 0.5 of where it was sent: it doesn't wait for its next look, so its members make for their places, or it takes up its next order, straight away. Otherwise it's judged at its looks, once its leader has stopped or used the route up: within 0.5 it has arrived, and if it hasn't, it sends the leader again. Each plan or re-send counts as a try, except that on a move to a thing, an attack's approach included ([move-target-left-out](#move-target-left-out) lists them), only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), and each time it re-aims because the thing it's after has moved ([move-to-thing-aim](#move-to-thing-aim)), but the time doesn't.'''
 
 [[topic.rule]]
 id = "order-first-look"
@@ -1246,7 +1246,7 @@ A regiment's position is its leader's on the march ([regiment-position](#regimen
 id = "regiment-onto-thing"
 tags = ["code", "game", "data"]
 text = '''
-A regiment moved onto a thing it can't attack ([combat](combat.toml#efficiency-target), Resting) is sent to the thing's own position, not to a spot short of it, and plans with that thing left out ([destination-made-standable](#destination-made-standable)). So for a building its route runs onto the footprint and ends at the building's centre. What ends or holds the move is being within reach of the thing:
+A regiment moved onto a thing it can't attack ([combat](combat.toml#efficiency-target), Resting) is sent to the thing's own position, not to a spot short of it, and plans with that thing left out ([move-target-left-out](#move-target-left-out); an HQ's building isn't, [move-target-in-the-way](#move-target-in-the-way)). So for a building in no regiment its route runs onto the footprint and ends at the building's centre. What ends or holds the move is being within reach of the thing:
 - Within reach means two things together: the regiment's own position ([regiment-position](#regiment-position)) is no more than `CAITargetInRangeZOCMultiplier` (0.6 in AA, 1 in Kohan II) times its `control_range` from the thing's position, and the thing is inside its control zone, the test an attack uses ([combat](combat.toml#attack-thing)). The distance is centre to centre: neither the thing's outline nor the leader's or any member's position comes into it, and the boundary counts. So an AA regiment with `control_range` 18 stops within 10.8, a Kohan II company (14) within 14.
 - It's tested at every look the regiment takes at the move, before anything else, the first look after the order included. So a regiment already that near never sets off.
 - Only while its group is timing its arrival ([group-thing-orders](#group-thing-orders)) does a regiment skip the test; at its other looks it makes it like any other.
@@ -1382,7 +1382,30 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count, nor do [things planning leaves out](#things-planning-leaves-out)), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. On a move to a thing (a unit's own, or a regiment's, [regiment-onto-thing](#regiment-onto-thing)), that thing is left out, here and in planning the route (when a unit's own move is onto a regiment, the regiment's leader is: for an HQ, its building): the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([already-overlapping-ignored](#already-overlapping-ignored)).'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)), with the unit's blocking shape there overlapping no tile closed to it and no building or scenery by its real shape (units don't count, nor do [things planning leaves out](#things-planning-leaves-out)), and on the same stretch of land as the unit (for a ship, of water), joined to where it stands without crossing ground of another kind. A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. Only spots on that line are tried, buildings in the way or not. On a move to a thing, an attack's approach included, that thing doesn't count either ([move-target-left-out](#move-target-left-out)).'''
+
+[[topic.rule]]
+id = "move-target-left-out"
+tags = ["code"]
+text = '''
+A move to a thing is planned with that thing left out, both in making its destination standable ([destination-made-standable](#destination-made-standable)) and in finding the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. So a building in no regiment (a bunker, say) is never in the way of a regiment sent to attack it, as an HQ's is ([move-target-in-the-way](#move-target-in-the-way)): the destination isn't pulled back on its account, and the route goes round whatever else stands between. Driving still keeps out of the thing ([already-overlapping-ignored](#already-overlapping-ignored)).
+
+A unit's own moves to a thing are under [exact-arrival-moves](#exact-arrival-moves). A regiment is on a move to a thing:
+- when moved onto a thing it can't attack ([regiment-onto-thing](#regiment-onto-thing));
+- whenever it goes after a thing to attack it: the approach of an attack order ([combat](combat.toml#attack-thing)), of a move onto an enemy that becomes one, of a guard going for an intruder, and a chase;
+- on the approach of a bombard order, a guard's included, when the target can move (a regiment or unit);
+- on its way to a building it repairs or builds, once the building is there ([construction](construction.toml#closing-in)).
+'''
+
+[[topic.rule]]
+id = "move-target-in-the-way"
+tags = ["code"]
+text = '''
+On any move but those [move-target-left-out](#move-target-left-out) lists, a regiment goes to a place, and nothing is left out for what stands there. That includes the approach of a bombard order on a thing that never moves: it goes to the spot where the building stood when the order was given, so the building is in the way of its own bombarding, and the destination is pulled back along the line to the first spot short of it, which can be on the near side of something bigger between ([destination-pulled-back](#destination-pulled-back)). A guard's way to its post beside a thing is to a place too, and so is the far part of a Kohan II siege, which heads for the settlement's centre ([combat](combat.toml#siege-approach)).
+
+What a regiment's plan leaves out is exactly what it was sent to. One sent to a regiment leaves out that regiment, which blocks nothing, and not its members. So an HQ's building is in the way of a regiment attacking the HQ or moved onto it, and the destination is pulled back from it. A unit's own move onto a regiment leaves out the regiment's leader instead: for an HQ, its building.
+'''
+quirk = '''A regiment sent to an HQ was evidently meant to leave out its building, as a unit sent there does, and one bombarding a building to leave out the building, as one attacking it does.'''
 
 [[topic.rule]]
 id = "destination-at-walls"
@@ -1773,7 +1796,7 @@ by = "analysis"
 asked = 2026-12-15
 
 [[open]]
-q = '''How long does a regiment moved onto a building it can't come within reach of shuffle before giving up ([building-out-of-reach](#building-out-of-reach))? Plans to a thing aren't tries, so a leader that keeps finding a pulled-back spot keeps the move going; it hasn't been watched in the game.'''
+q = '''How long does a regiment moved onto, or attacking, a building it can't come within reach of shuffle before giving up ([building-out-of-reach](#building-out-of-reach))? Plans to a thing aren't tries, so a leader that keeps finding a pulled-back spot keeps the move going; it hasn't been watched in the game.'''
 by = "analysis"
 asked = 2026-12-15
 

@@ -436,10 +436,14 @@ impl World {
             return true;
         }
         let (here, there) = (self.organizations[r].banner.at, self.middle(piece));
-        // Where it's headed is pulled back off a building's ground, so only
-        // a regiment it's mending, which moves, is followed afresh.
+        // Only a regiment it's mending, which moves, is followed afresh.
         let building = matches!(piece, Piece::Building(_));
-        if self.underway(r) && (building || !drifted(self.sent_to(r), there, here)) {
+        // One whose leader stopped short is still on its move, and the work
+        // ends with that if it's given up ([construction#closing-in-reach]).
+        //
+        // [construction#closing-in-reach]: ../../../docs/spec/construction.toml
+        let trying = self.organizations[r].route_end.is_some() || self.underway(r);
+        if trying && (building || !drifted(self.sent_to(r), there, here)) {
             return true;
         }
         // With no way there, or sent off and going nowhere, it can't get
@@ -1551,6 +1555,32 @@ pub(crate) mod tests {
         assert_eq!(w.buildings[0].health, 100.0);
         assert!(heals.len() > 1, "{heals:?}");
         assert!((heals.iter().sum::<f32>() - 20.0).abs() < 1e-3, "{heals:?}");
+    }
+
+    #[test]
+    fn repairs_to_a_building_too_big_to_get_near_enough_to_are_given_up() {
+        // `movement#building-out-of-reach`
+        let mut hall = building(9, 1, [40.0, 40.0]);
+        let ground = hall.obstacle.as_mut().unwrap();
+        ground.shape = data::Shape::Rect {
+            width: 24.0,
+            height: 24.0,
+        };
+        ground.soft = ground.shape;
+        let mut w = with_buildings(engineers(), &[hall]);
+        w.buildings[0].fighter.flags.push(Id::from("constructable"));
+        w.buildings[0].health = 50.0;
+        w.units[0].shape = Some(data::Shape::Circle { radius: 0.35 });
+        w.units[0].position = [40.0, 15.0];
+        put_organization(&mut w, 0, [40.0, 15.0]);
+        w.apply(1, repair()).unwrap();
+        run(&mut w, 5.0);
+        assert!(w.organizations[0].task.mending.is_some());
+        run_until(&mut w, 40.0, |w| w.organizations[0].task.mending.is_none());
+        assert_eq!(w.buildings[0].health, 50.0);
+        assert!(w.units[0].position[1] > 25.0);
+        run(&mut w, 2.0);
+        assert!(w.resting(0));
     }
 
     #[test]
