@@ -1131,6 +1131,10 @@ impl World {
             self.found_no_way(organization, e);
         }
         let r = &mut self.organizations[organization];
+        // Nor does it go on with work it was still closing in on.
+        if !chased && !r.task.at_work {
+            r.task.mending = None;
+        }
         if let Some(facing) = facing {
             r.facing = facing;
         }
@@ -2323,6 +2327,10 @@ impl World {
                 Shelled::Place(_) => None,
             };
         }
+        // A chase goes for its enemy even on the way to a siege.
+        if let Some(e) = task.chased {
+            return Some(Piece::Organization(e));
+        }
         if self.siege_approach(r).is_some() {
             return None;
         }
@@ -2330,8 +2338,7 @@ impl World {
             Order::Pursue(piece) => Some(piece),
             _ => None,
         };
-        (task.chased.map(Piece::Organization))
-            .or(task.follow)
+        (task.follow)
             .or(attacked)
             .or(task.mending.filter(|_| !task.at_work))
     }

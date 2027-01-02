@@ -877,8 +877,10 @@ impl World {
         // gives up ([combat#attack-persistence]).
         //
         // [combat#attack-persistence]: ../../../docs/spec/combat.toml
-        let trying = |w: &Self| w.organizations[r].route_end.is_some() || w.underway(r);
-        if !self.chase(r, enemy, afresh) && !trying(self) {
+        if !(self.chase(r, enemy, afresh)
+            || self.organizations[r].route_end.is_some()
+            || self.underway(r))
+        {
             self.found_no_way(r, enemy);
             self.give_up(r);
         }
