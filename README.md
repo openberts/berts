@@ -31,8 +31,8 @@ An open source reimplementation of the engine behind [Axis & Allies (2004)](http
 
 <p>
 <a href="docs/screenshots/main-menu.jpg"><img src="docs/screenshots/main-menu.jpg" width="32%" alt="The main menu, under the original interface"></a>
-<a href="docs/screenshots/missions/allies01_el_alamein.jpg"><img src="docs/screenshots/missions/allies01_el_alamein.jpg" width="32%" alt="British mechanized infantry fighting beside the captured oil refinery on the El Alamein map"></a>
-<a href="docs/screenshots/missions/allies02_guadalcanal.jpg"><img src="docs/screenshots/missions/allies02_guadalcanal.jpg" width="32%" alt="American infantry storming the Japanese base on the Guadalcanal map"></a>
+<a href="docs/screenshots/missions/allies01_el_alamein.jpg"><img src="docs/screenshots/missions/allies01_el_alamein.jpg" width="32%" alt="An artillery bunker blowing up on the beach as the British army advances on the El Alamein map"></a>
+<a href="docs/screenshots/missions/allies02_guadalcanal.jpg"><img src="docs/screenshots/missions/allies02_guadalcanal.jpg" width="32%" alt="American infantry blasting the bunker that guards the Japanese base on the Guadalcanal map"></a>
 <a href="docs/screenshots/missions/axis01_crete.jpg"><img src="docs/screenshots/missions/axis01_crete.jpg" width="32%" alt="German airborne infantry storming the port of Suda on the Crete map"></a>
 <a href="docs/screenshots/missions/(2v2)Berlin.jpg"><img src="docs/screenshots/missions/(2v2)Berlin.jpg" width="32%" alt="An atomic bomb landing on a Russian base on the Fall of Berlin map"></a>
 <a href="docs/screenshots/paratroopers.jpg"><img src="docs/screenshots/paratroopers.jpg" width="32%" alt="Paratroopers dropping beside a captured city in the second tutorial, under the original interface"></a>

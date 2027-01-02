@@ -10,4 +10,8 @@
 - From the airfield, go east past the mountain's south end, by the bunkers at (139,87) and (139,69) and the artillery bunker at (153,74), to the Japanese base in the south.
 - Keep supply up behind the advance: move the second Infantry Division HQ to (89,113) and then (153,93), with Supply Depot Trucks at (116,98), (184,76) and (208,84).
 - The finish: from about (200,75), kill the bunker at (224,67), then the Infantry HQ at (247,55), move to about (258,60) and kill the Corps HQ at (266,53), which can't be aimed at until it's in sight. The bunkers at (245,95) and (275,104) can be left.
-- Money piles up once the regiment limit is reached: a third Infantry Division HQ raises it. Carpet Bombing isn't needed.
+- Money piles up once the regiment limit is reached: a third Infantry Division HQ raises it. Carpet Bombing isn't needed, but aimed at the Infantry HQ it took that to 20% and the Corps HQ to 60%.
+- Keep the first regiments together: commandos around (59,240) pick off any left alone near (59,255).
+- Spots that took an unpack: the artillery brigade at (74,268); ammo depots at (42,262) and (38,248); supply depots at (60,208), (46,186), (80,140), (106,108), (184,78) and (200,88).
+- Fourteen regiments, nine with rifle grenades, were plenty. A third Infantry Division HQ at (59,233), once the second has moved east, guards the base and refills regiments.
+- Pictures: the bunker at (224,67) under attack, and the burning Corps HQ.
