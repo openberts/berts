@@ -9,9 +9,14 @@
 - Fill the Mechanized Division HQ with four Artillery Halftrack Regiments, and research Improved Fire Control at the Artillery Brigade. A second one at (208, 335), beside Suda, makes four more nearer the front.
 - Suda is at (184, 342), with infantry coming at it from the east as it falls. The road on to Retimo Airfield, at (355, 407), has an anti-aircraft gun and a few bunkers.
 - The base round Canea is raided by halftracks from the south at about 890 seconds, and was hit hard again at about 1,600, unseen. The two weak starting regiments and one of infantry don't hold it: spend spare money there on a full Infantry Division HQ, anti-aircraft guns and engineers.
-- Two heavy regiments left at Retimo Airfield saw no attack. A little mechanized infantry comes up the map's east edge at about 940 seconds, and meets whatever is going south.
+- Leave two heavy regiments at Retimo Airfield, which saw no attack with them there. Left empty it was retaken at about 1,270 seconds, which reopens its objective. A little mechanized infantry comes up the map's east edge at about 940 seconds, and meets whatever is going south: it destroyed a Corps HQ truck sent down there alone.
 - With Retimo taken, a second Corps HQ truck lands at about (332, 415). Send it straight down the east edge behind the army and unpack it at (386, 208), just north of Sfakia. The valley west of there, round (300, 214) to (352, 262), is refused and leads nowhere.
 - Sfakia is reached down the east edge, by about (380, 230). Moves to the valley round (342, 185) end at a ridge, and going on from there means going all the way back round.
 - Don't let the halftracks reach Sfakia before the heavy infantry, which is slower: alone they lost half their men in a minute. Unpack the Corps HQ first, go in together, and pull back to it whoever is worn down: they were whole again within a minute or so.
 - Eight Artillery Halftrack Regiments and four Airborne Heavy Infantry Regiments took Sfakia from the east alone. V Weapons, for 1,800 experience, on the depots round (356, 142) opens the way.
 - Sfakia is the hardest. Its Corps HQ is at (362, 133), with a Mechanized Division HQ at (360, 119), brigades at (376, 148) and (388, 146) and artillery bunkers among them. Destroy those, then the last guns by the city centre at (358, 99), and it falls.
+- Sfakia falls as soon as its city centre at (358, 99) does, whatever else there still stands, and that ends the match if the airfields are held. If one has been lost, keep back from the centre until it's retaken.
+- Six heavy infantry and six Artillery Halftrack Regiments going down the east edge together took Sfakia too. A Supply Drop heals the heavies when they're out of supply over there.
+- Two Artillery Halftrack Regiments at about (109, 245), in defensive formation, held Canea against its raids.
+- Spots that took an unpack near Canea: (125, 228) and (100, 190). Refused: (112, 226), (125, 185) and (140, 200).
+- Pictures: the paratroopers coming down, which few maps have, once the planes have gone over.

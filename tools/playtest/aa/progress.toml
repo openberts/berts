@@ -83,15 +83,15 @@ name = "Axis campaign"
 map = "axis01_crete"
 name = "Crete"
 human = "2026-12-26"
-shot = "German airborne heavy infantry storming the port of Suda"
-agent = { result = "won", played = "2026-12-26", commit = "7c51922" }
+shot = "German airborne heavy infantry parachuting onto the shore"
+agent = { result = "won", played = "2027-01-01", commit = "e1a063a" }
 
 [[campaign.mission]]
 map = "axis02_el_alamein"
 name = "El Alamein"
 human = "2026-12-31"
 shot = "German tanks breaking the last British blockade on the railroad"
-agent = { result = "won", played = "2026-12-31", commit = "1b89544" }
+agent = { result = "won", played = "2027-01-01", commit = "e1a063a" }
 
 [[campaign.mission]]
 map = "axis03_suez_canal"
