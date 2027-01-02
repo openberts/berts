@@ -45,8 +45,8 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| Crete | 🟩 | 🟩 | 2026-12-26 ([7c51922](https://github.com/openberts/berts/commit/7c51922)) |  | <a href="screenshots/missions/axis01_crete.jpg"><img src="screenshots/missions/axis01_crete.jpg" width="96" alt="Crete: German airborne heavy infantry storming the port of Suda" title="Crete: German airborne heavy infantry storming the port of Suda"></a> |
-| El Alamein | 🟩 | 🟩 | 2026-12-31 ([1b89544](https://github.com/openberts/berts/commit/1b89544)) |  | <a href="screenshots/missions/axis02_el_alamein.jpg"><img src="screenshots/missions/axis02_el_alamein.jpg" width="96" alt="El Alamein: German tanks breaking the last British blockade on the railroad" title="El Alamein: German tanks breaking the last British blockade on the railroad"></a> |
+| Crete | 🟩 | 🟩 | 2027-01-01 ([e1a063a](https://github.com/openberts/berts/commit/e1a063a)) |  | <a href="screenshots/missions/axis01_crete.jpg"><img src="screenshots/missions/axis01_crete.jpg" width="96" alt="Crete: German airborne heavy infantry parachuting onto the shore" title="Crete: German airborne heavy infantry parachuting onto the shore"></a> |
+| El Alamein | 🟩 | 🟩 | 2027-01-01 ([e1a063a](https://github.com/openberts/berts/commit/e1a063a)) |  | <a href="screenshots/missions/axis02_el_alamein.jpg"><img src="screenshots/missions/axis02_el_alamein.jpg" width="96" alt="El Alamein: German tanks breaking the last British blockade on the railroad" title="El Alamein: German tanks breaking the last British blockade on the railroad"></a> |
 | Suez Canal | ⬜ | ⬜ |  |  |  |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
 | Australia | ⬜ | ⬜ |  |  |  |

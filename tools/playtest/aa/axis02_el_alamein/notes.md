@@ -7,7 +7,7 @@
 - One Mechanized and one Armor Division HQ are enough. The Armor HQ holds four regiments, the heavy tank's among them, so three medium tank regiments fill it. With two mortar and two infantry regiments they did all the fighting.
 - Money piled up to 1000 by the end with the HQs full. A second Armor HQ would use it.
 - The Infantry HQ is full, so detach a regiment to make room for an engineer. The one detached has no HQ to go to and sits out the match: pick plain infantry, not mortars.
-- British bombers reach the base at about 11:30 and took the Corps HQ to three quarters of its health. One engineer regiment to repair it and two anti-aircraft batteries, at (52,190) and (52,215), were enough. Bombers follow the army later, so bring an anti-aircraft halftrack.
+- British bombers reach the base at about 11:30 and took the Corps HQ to three quarters of its health. One engineer regiment to repair it and two anti-aircraft batteries, at (52,190) and (52,215), were enough once; another time, at about 22 minutes, an ammo depot, an oil depot and the Engineer Brigade were lost with both there. Rebuild the depots, or stocks run down. Bombers follow the army later, so bring an anti-aircraft halftrack.
 - Don't send the army straight east from the base, or give it a move whose path goes that way: bunkers and minefields at (98-131,205-229) hurt it and aren't a blockade. Go by (65,265), then follow the railroad along the coast.
 - Blockade 1: bunkers at (123,293) and (136,281), and an anti-tank infantry regiment at (135,289). The heavy tank, one medium, two mortar and two infantry regiments took it with no loss by 8:00.
 - Blockade 2: artillery bunkers at (182,323) and (195,310), and an anti-tank infantry regiment at (190,317). The heavy tank, three mediums, mortars and infantry took it by 12:35 with Blitzkrieg on the tanks at (162,300), from an Armor HQ at (141,287).
@@ -15,7 +15,12 @@
 - Destroy that British HQ on the way to blockade 3: it falls quickly to the tanks and mortars.
 - Light tanks and mechanized infantry slip past the army towards your base from about 14:00. The tanks caught them near (170,275).
 - Blockade 3: flame tanks at (229,369), anti-aircraft bunkers at (219,371) and (238,369), artillery bunkers at (219,378) and (235,378). Blitzkrieg at (228,362), tanks on the flame tanks first, then the bunkers, with mortars bombarding. Keep infantry back until the flame tanks are dead. The supply depot at (245,361) doesn't count.
-- To the refinery: from the city (266,343) go by (262,278), (265,230) and (285,175), which passes between the minefields. Two mortar or infantry regiments go with the tanks. A lone infantry regiment scouting ahead to it was destroyed.
+- To the refinery: from the city (266,343) go by (256,258), (245,228), (238,192) and (276,172), then form up near (292,148). The ground round (262,245) and (266,230) is closed, and regiments sent there stop short or don't set off. Two mortar or infantry regiments go with the tanks. A lone infantry regiment scouting ahead to it was destroyed.
 - The refinery is held by infantry only, but three of the regiments are anti-tank, and they took two medium tank regiments to half strength. Bombard them with mortars and send the tanks at one at a time. Infantry beside the refinery captures it while guards still live, which wins the mission.
 - Supply depots won't unpack at (265,262), (273,262) or (282,195). The refinery was taken out of supply, with the tanks at full health beforehand.
 - Save experience for Blitzkrieg (1000) at blockades 2 and 3. Panzer Hohle (500), a decoy tank regiment, drew fire at the refinery.
+- Blockade 1 counts only once its anti-tank regiment is dead too, and that flees east, towards blockade 2.
+- A chain that kept the army supplied, and lost it no tank regiment: supply depots at (100,262), (134,283), (166,292), (198,292) and (214,312), with the Armor HQ at (235,303). The one at (166,292) has to be there before the Armor HQ leaves (141,287). Four more at (256,258), (234,232), (238,192) and (276,172) reach the refinery.
+- Blitzkrieg at (308,145) for the refinery: infantry charge the nearest anti-tank regiment while the tanks fire from outside the tank traps, then two infantry regiments beside the refinery capture it in about 20 seconds.
+- The objective says oil depots, but only the refinery counts.
+- Pictures: blockade 3, with the tanks along the railroad.
