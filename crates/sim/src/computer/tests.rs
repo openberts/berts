@@ -1370,10 +1370,15 @@ fn it_attacks_an_enemy_it_knows_of() {
     );
 }
 
-#[test]
-fn it_goes_to_the_regions_centre_for_a_building_it_only_remembers() {
+/// A lone unit of player 1's that liked an enemy's house in sight, and has
+/// since been moved out of sight of it, with its planner and the one region's
+/// centre. The house can be packed up if it `packs`.
+fn house_out_of_sight(packs: bool) -> (World, Planner, [f32; 2]) {
     let house = testing::building(50, 2, [10.0, 30.0]);
     let mut w = testing::with_buildings(testing::skirmish(), &[house]);
+    if packs {
+        w.rules.packing.insert(Id::from("house"), testing::packs());
+    }
     w.units[1].died = Some(0.0);
     rated_halves(&mut w);
     let sight = data::Sight {
@@ -1392,25 +1397,88 @@ fn it_goes_to_the_regions_centre_for_a_building_it_only_remembers() {
         w.tick();
     };
     place(&mut w, [15.0, 25.0]);
-    let enemy = crate::Piece::Building(0);
-    assert!(p.thought(&w, 1).contains(&Command::MoveOnto {
-        organization: 0,
-        piece: enemy,
-    }));
-    // Out of sight, it's looked for at its region's centre, by a plain move.
+    assert!(p.thought(&w, 1).contains(&ONTO_HOUSE));
     let far = w.pathing.size() - 5.0;
     place(&mut w, [far, far]);
     w.time += 60.0;
-    let orders = p.thought(&w, 1);
+    assert!(!w.sees_building(1, 0));
     let centre = w.regions.regions[0].centre;
-    assert!(
-        orders.contains(&Command::Move {
-            organization: 0,
-            to: centre,
-            facing: None,
-        }),
-        "{orders:?}"
-    );
+    (w, p, centre)
+}
+
+const ONTO_HOUSE: Command = Command::MoveOnto {
+    organization: 0,
+    piece: Piece::Building(0),
+};
+
+/// Whether `orders` send the first organization anywhere.
+fn goes(orders: &[Command]) -> bool {
+    (orders.iter()).any(|o| matches!(o, Command::Move { .. } | Command::MoveOnto { .. }))
+}
+
+// computer-players#region-attack-remembered
+#[test]
+fn it_goes_onto_a_building_it_only_remembers_as_it_really_is() {
+    let (w, p, _) = house_out_of_sight(false);
+    let orders = |w: &World| {
+        let mut p = planner(p.moods().to_vec());
+        p.thought(w, 1)
+    };
+    assert!(orders(&w).contains(&ONTO_HOUSE));
+    // What it's become since is what counts.
+    let mut other = w.clone();
+    other.buildings[0].template = Id::from("shed");
+    other.buildings[0].fighter.destructible = false;
+    assert!(!goes(&orders(&other)), "can't be destroyed");
+    let mut gone = w.clone();
+    gone.buildings[0].state = crate::State::Destroyed(w.time);
+    assert!(!goes(&orders(&gone)), "destroyed");
+}
+
+// computer-players#region-attack-remembered
+#[test]
+fn it_goes_to_the_regions_centre_for_a_building_that_may_have_packed_up() {
+    let (mut w, mut p, centre) = house_out_of_sight(true);
+    let to_centre = Command::Move {
+        organization: 0,
+        to: centre,
+        facing: None,
+    };
+    assert!(p.thought(&w, 1).contains(&to_centre));
+    let fresh = |w: &World| planner(p.moods().to_vec()).thought(w, 1);
+    // It goes by the picture, whatever's become of the building.
+    for state in [
+        crate::State::Destroyed(w.time),
+        crate::State::Packed(w.time, 1),
+    ] {
+        w.buildings[0].state = state;
+        assert!(fresh(&w).contains(&to_centre), "{state:?}");
+    }
+    w.buildings[0].owner = 1;
+    w.buildings[0].template = Id::from("shed");
+    w.buildings[0].state = crate::State::Destroyed(w.time);
+    w.buildings[0].pictured.get_mut(&1).unwrap().owner = 1;
+    assert!(!goes(&fresh(&w)), "remembered as its own");
+}
+
+// computer-players#region-attack-remembered
+// computer-players#own-flares
+#[test]
+fn a_building_it_has_only_a_picture_of_is_worth_what_was_pictured() {
+    let (mut w, p, _) = house_out_of_sight(true);
+    let worth = |w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let aims = super::fighting::aims(p.ego(), &picture);
+        aims.iter().map(|a| a.worth).collect::<Vec<_>>()
+    };
+    let standing = worth(&w);
+    assert!(matches!(standing[..], [w] if w >= 500.0), "{standing:?}");
+    w.buildings[0].template = Id::from("shed");
+    w.buildings[0].state = crate::State::Destroyed(w.time);
+    assert_eq!(worth(&w), standing);
+    // Seen again, it's forgotten.
+    w.buildings[0].pictured.clear();
+    assert_eq!(worth(&w), []);
 }
 
 #[test]
@@ -4809,6 +4877,23 @@ fn a_way_blocked_by_what_it_would_leave_alone_is_hardly_flared() {
     let region = picture.region(w.centre(1)).unwrap();
     let priority = p.way_blocked(&picture, region).priority;
     assert!(priority > 0.0 && priority < 0.001, "{priority}");
+}
+
+#[test]
+fn a_way_blocked_by_what_no_attack_is_aimed_at_is_flared_by_its_worth() {
+    let house = testing::building(50, 2, [10.0, 30.0]);
+    let mut w = testing::with_buildings(testing::skirmish(), &[house]);
+    w.units[1].died = Some(0.0);
+    rated_halves(&mut w);
+    let p = planner(vec![likes_houses()]);
+    let flared = |w: &World| {
+        let picture = super::picture::Picture::new(w, 1, &mut Vec::new());
+        let region = picture.region(w.buildings[0].position).unwrap();
+        p.way_blocked(&picture, region).priority
+    };
+    let target = flared(&w);
+    w.buildings[0].fighter.destructible = false;
+    assert_eq!(flared(&w), target);
 }
 
 #[test]

@@ -475,18 +475,9 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
     match piece {
         Piece::Building(b) => {
             let building = &world.buildings[b];
-            let mut own = vec![piece];
-            let settlement = world.home_settlement(b).and_then(|s| world.centre_of(s));
-            own.extend(settlement.map(Piece::Building));
             vec![One {
-                template: &building.template,
-                unpacks: None,
-                at: Some(building.position),
-                mobile: false,
-                reach: reach(world, &building.template, building.fighter.notice),
                 standing: building.standing(),
-                settlement: false,
-                own,
+                ..standing(world, b, &building.template)
             }]
         }
         Piece::Organization(r) => {
@@ -517,6 +508,25 @@ pub(super) fn things<'w>(picture: &Picture<'w>, piece: Piece) -> Vec<One<'w>> {
             }
             out
         }
+    }
+}
+
+/// The building at `b` weighed as one of `template` standing there, as it is
+/// or as a side remembers it.
+pub(super) fn standing<'w>(world: &World, b: usize, template: &'w Id) -> One<'w> {
+    let building = &world.buildings[b];
+    let mut own = vec![Piece::Building(b)];
+    let settlement = world.home_settlement(b).and_then(|s| world.centre_of(s));
+    own.extend(settlement.map(Piece::Building));
+    One {
+        template,
+        unpacks: None,
+        at: Some(building.position),
+        mobile: false,
+        reach: reach(world, template, building.fighter.notice),
+        standing: true,
+        settlement: false,
+        own,
     }
 }
 

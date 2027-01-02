@@ -426,6 +426,18 @@ impl<'w> Picture<'w> {
         self.known = now;
     }
 
+    /// The picture its side has of the building at `b`, if that's all it has
+    /// to go by: one it doesn't see, of a kind that can be packed up, packed
+    /// or destroyed since or not ([computer-players#region-attack-remembered]).
+    ///
+    /// [computer-players#region-attack-remembered]: ../../../../docs/spec/computer-players.toml
+    pub fn only_pictured(&self, b: usize) -> Option<&'w crate::Picture> {
+        let world = self.world;
+        (world.buildings[b].pictured.get(&self.player))
+            .filter(|p| world.rules.packing.contains_key(&p.template))
+            .filter(|_| !world.sees_building(self.player, b))
+    }
+
     /// Travel from region `from` to each region, by way of regions of its
     /// kind alone ([computer-players#travel-distance]).
     ///
