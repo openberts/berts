@@ -286,8 +286,40 @@ text = '''The regiment itself appears with the first release: its banner is at T
 
 [[topic.rule]]
 id = "falling-thing-made"
-tags = ["code"]
-text = '''Each thing is made at the plane's position, its own `height` below the plane, facing the plane's line, in the `falling` state. It's there and drawn from that moment, under its open parachute: there's no free fall, and nothing of it is hidden or held back. The gap seen between the plane and the newest parachute is the plane's own travel since that release (up to 2.1) and the man starting his `height` below it.'''
+tags = ["code", "game"]
+text = '''Each thing is made at the plane's position, its own `height` below the plane (2 for every paratrooper), facing the plane's line, in the `falling` state. It's there and drawn from that moment, and falls at its full rate from the first ([fall-path](#fall-path)), but its parachute starts packed and [opens as it falls](#parachute-opens).'''
+
+[[topic.rule]]
+id = "parachute-opens"
+tags = ["code", "game", "data"]
+text = '''
+The falling model (`<resource_prefix>Falling.nif`) carries its own animation of the parachute opening and the load swinging under it, and it plays once from the release, at its own speed, holding its last pose ([models](models.toml#thing-model-clock)). The `falling` aspect's `disable_animations` doesn't stop it: that only keeps the unit's separate clips (`.kf`) from playing. All the paratroopers' models, the saboteur's (the secret agent's too) and the crates' have the same animation. In seconds from the release, with sizes in world units:
+- 0 to 0.4: the parachute is a bundle about 0.3 across, and a paratrooper lies tipped well back, both 2 to 3 behind the point he's falling from;
+- 0.5 to 0.8: it streams out upwards and forwards and fills, about 0.4 wide at 0.6 and 1.5 at 0.8;
+- by 1: it's open, 2.7 across, its top 4.8 above his origin, still tilted;
+- to 6.7: man and canopy swing forward and back, less each time. He swings forward past upright by 1.5, back by 2, and only hangs straight at the end, later than the usual landing at about 4.9.
+'''
+
+[[topic.rule.example]]
+given = { model = "GERParatrooperFalling.nif", seconds = 0.3 }
+then = { parachute_width = 0.3, parachute_top = 2.2 }
+note = "heights are above the man's origin"
+
+[[topic.rule.example]]
+given = { model = "GERParatrooperFalling.nif", seconds = 1.0 }
+then = { parachute_width = 2.7, parachute_top = 4.8 }
+
+[[topic.rule]]
+id = "parachute-against-plane"
+tags = ["code", "game", "data"]
+text = '''
+Neither is always drawn over the other: wherever a parachute and the plane overlap on screen, the part nearer the camera shows, pixel by pixel ([models](models.toml#depth-and-draw-order)). Nothing else keeps them apart: no wait, offset or fade. What is seen from the usual camera under the German transport, with the airborne heavy infantry:
+- the man first shows under the tail end of the body, his parachute a bundle;
+- the parachute then fills round the tail, and the two cut through each other. For a few tenths of a second the canopy can hide most of the tail, a tip of the tailplane showing through it, or the tail can stand in front of the canopy;
+- by about a second after his release it's below and behind, the tail covering at most its top edge.
+
+An open canopy is never seen across the wings or the middle of the body: by the time it has opened, the plane has gone on about 3 and the man has dropped about 3.
+'''
 
 [[topic.rule]]
 id = "landing-point-lead"
@@ -393,10 +425,7 @@ text = '''The number of men is the number of filled places in the regiment's lay
 [[topic.rule]]
 id = "falling-looks"
 tags = ["data"]
-text = '''
-What it looks and sounds like, from the data:
-- Falling things use their `falling` stance and aspect: the model `<resource_prefix>Falling.nif` (the figure under an open parachute), with animations switched off.
-'''
+text = '''Falling things use their `falling` stance and aspect: the model `<resource_prefix>Falling.nif`, the load and its parachute in one ([parachute-opens](#parachute-opens)). The German machine gunner and mortar man name `GERParatrooperFalling.nif`, having none of their own.'''
 
 [[topic.rule]]
 id = "falling-shadow"
@@ -709,6 +738,11 @@ Shipped AA campaign maps that bring cargo by boat with this effect:
 
 Guadalcanal's one (`regiment_usa_infantry_amphibious`) and six more of Normandy's (`regiment_gbr_infantry_amphibious`) name ids that no template has, so those effects fail and nothing comes ([triggers](triggers.toml#named-parameters)). Market Garden, Crete and Sea Lion also use the effect for paratroopers by plane. Maps under `TrailerMaps` and `DeveloperMaps` use it too, but they aren't campaign missions.
 '''
+
+[[open]]
+q = '''When a man is released out of the camera's view and the view then moves to him, has his parachute opened already, or does it open as he comes into view, as other changes of look do ([stances](stances.toml#look-change-restarts))?'''
+by = "analysis"
+asked = 2027-01-01
 
 [[open]]
 q = '''Does the 15 second build really come before the plane? The code queues a Deploy to Location order like any recruit, but the screenshots can't show the wait. To check in the game: time from the click to "recruited".'''
