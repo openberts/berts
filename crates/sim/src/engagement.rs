@@ -953,9 +953,24 @@ impl World {
         found
     }
 
-    /// Has the organization at `r` leave the fight it's in for an order,
-    /// to be drawn back in only as [`Organization::left_behind`] has it.
-    pub(crate) fn leave_fight(&mut self, r: usize) {
+    /// Has the organization at `r`, about to take an order, leave any fight
+    /// it's in, unless the formation it was put in is aggressive: then it
+    /// fights on, and carries the order out after
+    /// ([combat#move-out-of-fight]).
+    ///
+    /// [combat#move-out-of-fight]: ../../../docs/spec/combat.toml
+    pub(crate) fn leave_fight_for_order(&mut self, r: usize) {
+        let organization = &self.organizations[r];
+        // The formation's own say: anything in a fight is aggressive.
+        let formation = organization.formations.get(organization.formation);
+        if !formation.is_some_and(|f| f.aggressive) {
+            self.leave_fight(r);
+        }
+    }
+
+    /// Has the organization at `r` leave the fight it's in, to be drawn
+    /// back in only as [`Organization::left_behind`] has it.
+    fn leave_fight(&mut self, r: usize) {
         let engaged = std::mem::take(&mut self.organizations[r].engaged);
         let zone = self.control_zone(r);
         for enemy in engaged {
@@ -1222,7 +1237,7 @@ mod tests {
 
     /// [`skirmish`], its regiment aggressive and engaged with the enemy,
     /// unarmed so it never fires to draw it in, standing 10 off.
-    fn left_fight() -> crate::World {
+    fn in_fight() -> crate::World {
         let mut w = skirmish();
         w.organizations[0].formations[0].aggressive = true;
         w.units[1].fighter = Some(soldier(Vec::new()));
@@ -1237,11 +1252,28 @@ mod tests {
         w
     }
 
+    /// Gives player 1's regiment at 0 `command` while it's in a formation
+    /// that isn't aggressive, so that it leaves its fight, then has it
+    /// aggressive again.
+    fn order_out(w: &mut crate::World, command: Command) {
+        w.organizations[0].formations[0].aggressive = false;
+        w.apply(1, command).unwrap();
+        w.organizations[0].formations[0].aggressive = true;
+    }
+
+    fn moving(to: [f32; 2]) -> Command {
+        Command::Move {
+            organization: 0,
+            to,
+            facing: None,
+        }
+    }
+
     #[test]
     fn an_enemy_standing_where_it_was_doesnt_draw_back_an_aggressive_move() {
-        let mut w = left_fight();
+        let mut w = in_fight();
         // Moved along with it in its control zone all the way.
-        move_to(&mut w, 1, 0, [20.0, 10.0]);
+        order_out(&mut w, moving([20.0, 10.0]));
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 8.0);
         assert!(w.organizations[0].engaged.is_empty());
@@ -1250,8 +1282,8 @@ mod tests {
 
     #[test]
     fn an_enemy_stepping_inside_the_zone_draws_back_an_aggressive_move() {
-        let mut w = left_fight();
-        move_to(&mut w, 1, 0, [20.0, 10.0]);
+        let mut w = in_fight();
+        order_out(&mut w, moving([20.0, 10.0]));
         run(&mut w, 0.5);
         assert!(w.organizations[0].engaged.is_empty());
         // Onto the next tile over, inside the zone still.
@@ -1267,11 +1299,11 @@ mod tests {
 
     #[test]
     fn a_zone_coming_to_cover_an_enemy_draws_back_an_aggressive_move() {
-        let mut w = left_fight();
+        let mut w = in_fight();
         w.units[1].position = [10.0, 26.0];
         put_organization(&mut w, 1, [10.0, 26.0]);
         // Off out of reach of it, then back.
-        move_to(&mut w, 1, 0, [10.0, 0.5]);
+        order_out(&mut w, moving([10.0, 0.5]));
         run(&mut w, 6.0);
         assert!(w.organizations[0].engaged.is_empty());
         move_to(&mut w, 1, 0, [10.0, 12.0]);
@@ -1281,7 +1313,7 @@ mod tests {
 
     #[test]
     fn a_column_moved_out_of_a_fight_is_drawn_back_by_hits_only_once_it_stops() {
-        let mut w = left_fight();
+        let mut w = in_fight();
         w.organizations[0].formations[0].aggressive = false;
         move_to(&mut w, 1, 0, [20.0, 10.0]);
         run(&mut w, 0.5);
@@ -1332,10 +1364,10 @@ mod tests {
     }
 
     #[test]
-    fn an_attack_given_mid_fight_leaves_it_and_is_drawn_back_as_aggressive() {
-        let mut w = left_fight();
+    fn an_attack_given_a_column_mid_fight_leaves_it_and_is_drawn_back_as_aggressive() {
+        let mut w = in_fight();
         // Not aggressive in itself: the attack makes it so.
-        w.organizations[0].formations[1].aggressive = false;
+        w.organizations[0].formations[0].aggressive = false;
         let attack = Command::Attack {
             organization: 0,
             to: [20.0, 10.0],
@@ -1355,19 +1387,128 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_given_mid_fight_leaves_it_till_the_enemy_moves() {
-        let mut w = left_fight();
-        w.apply(1, Command::Stop { organization: 0 }).unwrap();
-        assert!(w.organizations[0].engaged.is_empty());
-        run(&mut w, 2.0);
-        assert!(w.organizations[0].engaged.is_empty());
-        w.units[1].position = [12.5, 20.0];
-        run(&mut w, 0.1);
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    fn a_stop_never_ends_a_fight_and_leaves_nothing_to_do_after() {
+        for aggressive in [true, false] {
+            let mut w = skirmish();
+            w.organizations[0].formations[0].aggressive = true;
+            move_to(&mut w, 1, 0, [10.0, 50.0]);
+            run(&mut w, 4.5);
+            w.organizations[0].formations[0].aggressive = aggressive;
+            let fight = [Piece::Organization(1)];
+            assert_eq!(w.organizations[0].engaged, fight);
+            w.apply(1, Command::Stop { organization: 0 }).unwrap();
+            assert_eq!(w.organizations[0].engaged, fight, "{aggressive}");
+            let held = w.destination(0);
+            w.destroy(1);
+            run(&mut w, 10.0);
+            assert!(w.organizations[0].engaged.is_empty());
+            assert!(near(w.organizations[0].position, held));
+            assert!(near(w.units[0].position, held));
+        }
     }
 
     #[test]
-    fn an_attack_on_another_enemy_given_mid_fight_leaves_the_first_behind() {
+    fn an_aggressive_regiment_fights_on_before_a_new_order() {
+        let fight = [Piece::Organization(1)];
+        let (to, at) = ([30.0, 10.0], [20.0, 10.0]);
+        let orders = [
+            moving(to),
+            Command::Attack {
+                organization: 0,
+                to,
+                facing: None,
+            },
+            Command::Guard {
+                organization: 0,
+                to,
+                facing: None,
+            },
+        ];
+        for order in orders {
+            let mut w = in_fight();
+            // What the fight interrupted is forgotten.
+            w.organizations[0].task.resume = Some((at, [0.0, 1.0]));
+            let stood = w.organizations[0].position;
+            w.apply(1, order.clone()).unwrap();
+            run(&mut w, 2.0);
+            assert_eq!(w.organizations[0].engaged, fight, "{order:?}");
+            assert_eq!(w.organizations[0].position, stood, "{order:?}");
+            w.destroy(1);
+            run(&mut w, 15.0);
+            assert!(w.organizations[0].engaged.is_empty());
+            assert!(near(w.units[0].position, to), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_bombard_order_waits_for_an_aggressive_regiments_fight() {
+        let mut w = in_fight();
+        w.units[0].fighter_mut().weapons.push(mortar(30.0));
+        let bombard = Command::Bombard {
+            organization: 0,
+            target: crate::Shelled::Place([20.0, 10.0]),
+        };
+        w.apply(1, bombard).unwrap();
+        run(&mut w, 2.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        assert!(w.units[0].shelling.is_none());
+        w.destroy(1);
+        run_until(&mut w, 5.0, |w| w.units[0].shelling.is_some());
+        assert!(w.units[0].shelling.is_some());
+    }
+
+    #[test]
+    fn an_attack_on_another_enemy_waits_for_an_aggressive_regiments_fight() {
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![rifle(12.0, 1.0)]),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        w.organizations[0].formations[0].aggressive = true;
+        // Off to the side, out of its control range.
+        shift(&mut w, 2, [30.0, 10.0]);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        run(&mut w, 0.5);
+        let second = Piece::Organization(2);
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: second,
+            unit: None,
+        };
+        w.apply(1, attack).unwrap();
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Its attack target from the moment it's given.
+        assert_eq!(w.named_enemy(0), Some(second));
+        w.destroy(1);
+        run_until(&mut w, 8.0, |w| w.organizations[0].engaged == [second]);
+        assert_eq!(w.organizations[0].engaged, [second]);
+    }
+
+    #[test]
+    fn a_column_leaves_its_fight_to_follow_a_friend() {
+        for aggressive in [true, false] {
+            let mut w = battle(
+                &[1, 2, 1],
+                (0..3).map(|_| soldier(Vec::new())).collect(),
+                at_war(),
+            );
+            w.organizations[0].formations[0].aggressive = aggressive;
+            engage(&mut w, 0, vec![Piece::Organization(1)]);
+            let onto = Command::MoveOnto {
+                organization: 0,
+                piece: Piece::Organization(2),
+            };
+            w.apply(1, onto).unwrap();
+            assert_eq!(!w.organizations[0].engaged.is_empty(), aggressive);
+        }
+    }
+
+    #[test]
+    fn an_attack_on_another_enemy_given_a_column_mid_fight_leaves_the_first_behind() {
         let mut w = battle(
             &[1, 2, 2],
             vec![
@@ -1389,7 +1530,7 @@ mod tests {
             enemy: Piece::Organization(2),
             unit: None,
         };
-        w.apply(1, attack).unwrap();
+        order_out(&mut w, attack);
         assert!(w.organizations[0].engaged.is_empty());
         run_until(&mut w, 5.0, |w| !w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
@@ -1397,28 +1538,28 @@ mod tests {
 
     #[test]
     fn an_attack_on_the_enemy_it_was_fighting_engages_it_again() {
-        let mut w = left_fight();
+        let mut w = in_fight();
         let attack = Command::Pursue {
             organization: 0,
             enemy: Piece::Organization(1),
             unit: None,
         };
-        w.apply(1, attack).unwrap();
+        order_out(&mut w, attack);
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 0.1);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
     }
 
     #[test]
-    fn a_bombard_order_given_mid_fight_leaves_it() {
-        let mut w = left_fight();
+    fn a_bombard_order_given_a_column_mid_fight_leaves_it() {
+        let mut w = in_fight();
         let fighter = w.units[0].fighter_mut();
         fighter.weapons.push(mortar(30.0));
         let bombard = Command::Bombard {
             organization: 0,
             target: crate::Shelled::Place([20.0, 10.0]),
         };
-        w.apply(1, bombard).unwrap();
+        order_out(&mut w, bombard);
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 2.0);
         assert!(w.organizations[0].task.bombard.is_some());
@@ -2964,23 +3105,6 @@ mod tests {
         for _ in 0..3 {
             assert!(!w.no_way(0, &way, goal, 20.0, 2.0));
         }
-    }
-
-    #[test]
-    fn stopped_organizations_stay_put_after_fighting() {
-        let mut w = skirmish();
-        w.organizations[0].formations[0].aggressive = true;
-        move_to(&mut w, 1, 0, [10.0, 50.0]);
-        run(&mut w, 4.5);
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        w.apply(1, Command::Stop { organization: 0 }).unwrap();
-        let held = w.destination(0);
-        // It drops the fight, though engaging afresh may start another.
-        assert!(w.organizations[0].engaged.is_empty());
-        w.destroy(1);
-        run(&mut w, 10.0);
-        assert!(w.organizations[0].engaged.is_empty());
-        assert!(near(w.organizations[0].position, held));
     }
 
     #[test]

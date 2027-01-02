@@ -3114,7 +3114,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x3c6b_7aef_ac68_692c,
+            0x53a1_86d1_6965_5236,
             "{played}"
         );
     }

@@ -278,17 +278,20 @@ impl World {
             && !matches!(target, Shelled::Place(_))
     }
 
-    /// Has the organization at `r` drop what it was doing, any fight
-    /// included, and bombard `target`, as a bombard order it's taken.
+    /// Has the organization at `r` drop what it was doing and bombard
+    /// `target`, as a bombard order it's taken, once it's fought on if it
+    /// [doesn't leave its fight](Self::leave_fight_for_order).
     pub(crate) fn begin_bombard(&mut self, r: usize, target: Shelled) {
         let bombardment = self.bombardment(target);
-        // It leaves any fight as a move does.
-        self.leave_fight(r);
+        self.leave_fight_for_order(r);
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
         organization.task.bombard = Some(bombardment);
         organization.task.bombarding = true;
+        if !organization.engaged.is_empty() {
+            return;
+        }
         // Those that can't bombard go to their places and stand.
         // It stops now, as planning that later would have those told what to
         // shell drop it.

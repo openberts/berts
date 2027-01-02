@@ -65,11 +65,9 @@ impl World {
 
     /// Has an organization explore around `point`, heading first for there,
     /// moved to [where its leader could stand](Self::leader_stands); or, one
-    /// that follows its group's leader, for where that's headed. In a
-    /// fight, one put in a formation that isn't aggressive leaves it to go,
-    /// and any other fights on first ([combat#move-out-of-fight]).
-    ///
-    /// [combat#move-out-of-fight]: ../../../docs/spec/combat.toml
+    /// that follows its group's leader, for where that's headed. One
+    /// that [doesn't leave its fight](Self::leave_fight_for_order) fights on
+    /// first.
     pub(crate) fn order_explore(&mut self, organization: usize, point: [f32; 2]) {
         let size = self.pathing.size();
         let point = point.map(|c| c.clamp(1.0, size.next_down()));
@@ -78,11 +76,7 @@ impl World {
             true => self.leader_stands(organization, point, SPOT_RINGS),
             false => self.leaders_heading(organization),
         };
-        let r = &self.organizations[organization];
-        // Its own formation's, as anything in a fight is aggressive.
-        if !r.formations[r.formation].aggressive {
-            self.leave_fight(organization);
-        }
+        self.leave_fight_for_order(organization);
         let r = &mut self.organizations[organization];
         r.take_order(crate::Order::Move);
         r.task.explore = Some(Explore {

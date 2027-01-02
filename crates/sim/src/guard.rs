@@ -10,8 +10,9 @@ use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, dis
 const RETRY: f32 = 0.6;
 
 impl World {
-    /// Has an organization guard `of` from `post`, leaving any fight it's in
-    /// to set off there.
+    /// Has an organization guard `of` from `post`, setting off there now, or
+    /// once it's fought on if it
+    /// [doesn't leave its fight](Self::leave_fight_for_order).
     pub(crate) fn post(
         &mut self,
         organization: usize,
@@ -20,8 +21,7 @@ impl World {
         facing: Option<[f32; 2]>,
     ) {
         let from = of.map_or(post, |of| self.middle(of));
-        // It leaves any fight as a move does.
-        self.leave_fight(organization);
+        self.leave_fight_for_order(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
         r.task.guard = Some(Guard {
@@ -32,7 +32,9 @@ impl World {
             step: Step::Unsent,
             unreachable: None,
         });
-        self.go_to_post(organization);
+        if self.organizations[organization].engaged.is_empty() {
+            self.go_to_post(organization);
+        }
     }
 
     /// Has the guard at `r`, just given its order back, rest at `post`, which
@@ -462,17 +464,20 @@ mod tests {
     }
 
     #[test]
-    fn guard_orders_on_a_thing_given_mid_fight_leave_it_for_the_post() {
-        let mut w = escort();
-        run(&mut w, 5.0);
-        engage(&mut w, 0, vec![Piece::Organization(2)]);
-        let guard = Command::GuardPiece {
-            organization: 0,
-            piece: Piece::Organization(1),
-        };
-        w.apply(1, guard).unwrap();
-        assert!(w.organizations[0].engaged.is_empty());
-        assert!(w.organizations[0].task.guard.is_some());
+    fn a_guard_order_given_mid_fight_ends_it_only_for_a_column() {
+        for aggressive in [true, false] {
+            let mut w = escort();
+            run(&mut w, 5.0);
+            w.organizations[0].formations[0].aggressive = aggressive;
+            engage(&mut w, 0, vec![Piece::Organization(2)]);
+            let guard = Command::GuardPiece {
+                organization: 0,
+                piece: Piece::Organization(1),
+            };
+            w.apply(1, guard).unwrap();
+            assert_eq!(!w.organizations[0].engaged.is_empty(), aggressive);
+            assert!(w.organizations[0].task.guard.is_some());
+        }
     }
 
     #[test]
@@ -818,8 +823,8 @@ mod tests {
             piece: Piece::Organization(1),
         };
         w.apply(1, guard).unwrap();
-        // It left its fight for the order.
-        assert!(w.organizations[0].engaged.is_empty());
+        // It fights on, with nothing to guard after.
+        assert!(!w.organizations[0].engaged.is_empty());
         w.tick();
         assert!(w.organizations[0].task.guard.is_none());
         assert_eq!(w.organizations[0].order, Order::Move);
