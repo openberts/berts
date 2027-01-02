@@ -841,14 +841,10 @@ impl World {
         target: [f32; 2],
         facing: Option<[f32; 2]>,
     ) {
-        // It leaves any fight to go, showing as moving, so it can be chased.
-        self.leave_fight(organization);
         self.advance(organization, target, Order::Move, None, facing);
     }
 
     fn order_attack(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
-        // It leaves any fight to go, as a move does.
-        self.leave_fight(organization);
         self.advance(organization, target, Order::Attack, None, facing);
     }
 
@@ -878,15 +874,17 @@ impl World {
             }
             return;
         }
-        // It leaves any fight as a move does, its target included, which
-        // it engages again once within reach.
-        self.leave_fight(organization);
+        // One that leaves its fight, even with `enemy`, engages that again
+        // once within reach.
+        self.leave_fight_for_order(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
         (r.task.quarry, r.task.onto_enemy) = (unit, onto_enemy);
-        match self.lone(organization) {
-            true => self.take_on_alone(organization),
-            false => _ = self.chase(organization, enemy, true),
+        let fighting = !r.engaged.is_empty();
+        if self.lone(organization) {
+            self.take_on_alone(organization);
+        } else if !fighting {
+            self.chase(organization, enemy, true);
         }
     }
 
@@ -906,7 +904,8 @@ impl World {
     }
 
     /// Sets the organization off for `target` on `order`, once its
-    /// caller has checked the order may be given.
+    /// caller has checked the order may be given, or once it's fought on
+    /// if it [doesn't leave its fight](Self::leave_fight_for_order).
     pub(crate) fn advance(
         &mut self,
         organization: usize,
@@ -915,6 +914,7 @@ impl World {
         unpack_at: Option<([f32; 2], [f32; 2])>,
         facing: Option<[f32; 2]>,
     ) {
+        self.leave_fight_for_order(organization);
         let r = &mut self.organizations[organization];
         r.take_order(order);
         r.task.unpack_at = unpack_at;
@@ -947,12 +947,18 @@ impl World {
         }
     }
 
+    /// Has an organization forget what it was doing and stand where it is,
+    /// once done with any fight, which it never leaves for this, whatever
+    /// its formation ([combat#move-out-of-fight]).
+    ///
+    /// [combat#move-out-of-fight]: ../../../docs/spec/combat.toml
     pub(crate) fn order_stop(&mut self, organization: usize) {
-        // It leaves any fight it's in as a move does.
-        self.leave_fight(organization);
         let here = self.standing_point(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
+        if !r.engaged.is_empty() {
+            return;
+        }
         let facing = r.facing;
         // Now rather than at the look it brings on, so that what follows a
         // stop, such as an ability it's told to use, isn't undone by it.
@@ -998,6 +1004,7 @@ impl World {
     /// Has an organization head for `piece` and follow it.
     fn follow(&mut self, organization: usize, piece: Piece) {
         let (to, _) = self.near(organization, piece);
+        self.leave_fight_for_order(organization);
         // What it's moved onto is known as its route's planned: a unit
         // on its own plans at once, with a building left out.
         let r = &mut self.organizations[organization];

@@ -2303,7 +2303,8 @@ fn it_repeats_its_bombard_order_at_each_plan() {
     w.apply(1, first[0].clone()).unwrap();
     assert!(w.organizations[0].task.bombarding);
     assert_eq!(given(&w), first);
-    // Which takes it out of a fight that has interrupted the shelling.
+    // Which takes a column out of a fight that has interrupted the shelling.
+    w.organizations[0].formations[0].aggressive = false;
     w.organizations[0].engaged = vec![Piece::Building(0)];
     let again = given(&w);
     assert_eq!(again, first);

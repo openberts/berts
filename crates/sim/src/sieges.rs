@@ -171,14 +171,15 @@ impl World {
     }
 
     /// Whether a unit of the organization at `r` leaves the wall piece `t`
-    /// alone: it isn't what it was ordered to attack, and there are none in
-    /// a siege's way.
+    /// alone: it isn't what it was ordered to attack or is engaged with, as
+    /// it still is given another order, and there are none in a siege's way.
     pub(crate) fn passes_over_wall(&self, r: usize, t: Target) -> bool {
         let Target::Building(b) = t else {
             return false;
         };
         (self.rules.zones.wall_pieces).contains(&self.buildings[b].template)
             && !self.ordered_to_attack(r, t)
+            && !self.engaged_with(r, t)
             && !self.walls_in_way(r)
     }
 
@@ -626,6 +627,32 @@ mod tests {
         run(&mut w, 10.0);
         assert_eq!(w.buildings[MILL].health, 100.0);
         assert_eq!(state(&w), None);
+    }
+
+    #[test]
+    fn besiegers_given_another_order_still_take_on_the_wall_they_are_fighting() {
+        // `combat#move-out-of-fight`, `combat#engageable-enemies`
+        for again in [false, true] {
+            let mut w = town();
+            w.organizations[0].formations[0].aggressive = true;
+            attack(&mut w, HALL);
+            run_until(&mut w, 60.0, |w| !w.organizations[0].engaged.is_empty());
+            let Some(&Piece::Building(wall)) = w.organizations[0].engaged.first() else {
+                panic!("{:?}", w.organizations[0].engaged);
+            };
+            match again {
+                true => attack(&mut w, HALL),
+                false => crate::testing::move_to(&mut w, 1, 0, [5.0, 5.0]),
+            }
+            assert_eq!(w.organizations[0].engaged, [Piece::Building(wall)]);
+            assert!(!w.passes_over_wall(0, Target::Building(wall)));
+            let others = (0..16).map(at).filter(|&b| b != wall);
+            assert!(others.clone().count() > 0);
+            for b in others {
+                let wall = w.rules.zones.wall_pieces.contains(&w.buildings[b].template);
+                assert_eq!(w.passes_over_wall(0, Target::Building(b)), wall);
+            }
+        }
     }
 
     #[test]
