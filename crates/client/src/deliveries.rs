@@ -7,8 +7,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 use data::Footing;
-use render::models::{ModelAssets, Models, pose};
-use render::{MapAssets, Playing};
+use render::MapAssets;
+use render::models::{ModelAssets, ModelClock, Models, pose};
 use sim::{Attitude, Descent, Moved, Seen, Stage};
 use tgck::map::Thing;
 
@@ -110,7 +110,6 @@ pub fn show(
     mut assets: MapAssets,
     mut flights: ResMut<Flights>,
     mut placed: Query<(&mut Transform, &mut Visibility)>,
-    mut playing: Query<&mut Playing>,
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
 ) {
@@ -128,8 +127,6 @@ pub fn show(
     let radii = &mut flights.radii;
     let banks = &mut flights.banks;
     let dt = time.delta_secs();
-    // The falling models of the dead, by the unit each is.
-    let mut dying: Vec<(Entity, usize)> = Vec::new();
     // `size` is of the size it was first drawn at.
     let mut place = |e: Entity, at: Vec3, turned: Quat, shown: Visibility, size: f32| {
         if let Ok((mut transform, mut visibility)) = placed.get_mut(e) {
@@ -208,6 +205,7 @@ pub fn show(
                 continue;
             };
             let at = descent.over(t);
+            let clock = falling_clock(&sim, &descent, t);
             let falling = *flights.crates.entry(b).or_insert_with(|| {
                 let thing = stands(building.id, building.template.as_str(), at, building.facing);
                 spawn_model(
@@ -215,7 +213,7 @@ pub fn show(
                     &mut drawn.0,
                     &mut assets,
                     &thing,
-                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner),
+                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner, clock),
                 )
             });
             let (mut over, turned) = pose(ground, at, building.facing, None, Footing::Ground);
@@ -246,6 +244,7 @@ pub fn show(
                 continue;
             };
             let at = unit.drawn_at(t);
+            let clock = falling_clock(&sim, &descent, t);
             let falling = *flights.falling.entry(u).or_insert_with(|| {
                 let thing = stands(unit.id, unit.template.as_str(), at, unit.facing);
                 spawn_model(
@@ -253,16 +252,13 @@ pub fn show(
                     &mut drawn.0,
                     &mut assets,
                     &thing,
-                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner),
+                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner, clock),
                 )
             });
             let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
             over.y = falling_height(ground, &descent, delivery.level, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
-                if unit.died.is_some() {
-                    dying.push((e, u));
-                }
             }
         }
     }
@@ -279,21 +275,10 @@ pub fn show(
         over.y -= depth * sunk;
         let owner = sim.0.organizations[unit.organization].owner;
         place(e, over, turned, seen(owner, at), 1.0);
-        dying.push((e, u));
     }
     for u in gone {
         if let Some((e, _)) = flights.fallen.remove(&u) {
             commands.entity(e).despawn();
-        }
-    }
-    // The death of one killed in the air plays on the model he falls on,
-    // from when he died, and holds its last pose.
-    for (e, u) in dying {
-        let unit = &sim.0.units[u];
-        if let Ok(mut p) = playing.get_mut(e) {
-            p.set_look(sim.0.stance_look(u).map(|l| l.as_str()));
-            let into = (sim.0.time - unit.died.unwrap_or(sim.0.time)).max(0.0);
-            p.die(unit.death.as_ref().map(|d| d.as_str()), into);
         }
     }
     // Those over, from the first, are passed over from here on.
@@ -521,6 +506,21 @@ pub(crate) fn height_aloft(
     let dropped = |d: &&sim::Delivery| d.organization() == Some(unit.organization);
     let delivery = sim.deliveries.iter().find(dropped)?;
     Some(falling_height(ground, &descent, delivery.level, t))
+}
+
+/// The clock of the model drawn for what's falling, a fraction `t` of a tick
+/// on: made as it was let go, however long ago that was, as in a game loaded
+/// while it fell. Its death, if it's killed on the way down, changes nothing:
+/// its clips are off as it falls ([deliveries#parachute-opens]).
+///
+/// [deliveries#parachute-opens]: ../../../docs/spec/deliveries.toml
+fn falling_clock(sim: &Sim, descent: &Descent, t: f32) -> ModelClock {
+    let now = sim.time_at(t);
+    ModelClock {
+        made: now - sim.0.falling_for(descent, t),
+        now,
+        ..default()
+    }
 }
 
 /// How high what's dropped is drawn, a fraction `t` of a tick on: from where

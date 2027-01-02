@@ -2144,4 +2144,61 @@ mod tests {
         assert_eq!(at("Gun"), Some([2.0, 0.0, 1.0]));
         assert_eq!(at("gun"), None);
     }
+
+    /// The corners of the box round the skinned shape `name` of a model
+    /// playing its own file's animation, `t` seconds in, in game space.
+    fn skinned_box(nif: &Nif, name: &str, t: f32) -> [Vec3; 2] {
+        let nodes = Nodes::new(nif);
+        let clip = nodes.own_clip(nif, false).expect("animated");
+        let mut placed: Vec<nif::Transform> = Vec::new();
+        for (i, n) in nodes.nodes.iter().enumerate() {
+            let channels = clip.channels.iter().filter(|c| c.node == i);
+            let own = pose(channels, n.rest, t, Some(0.0));
+            placed.push(n.parent.map_or(own, |p| placed[p].then(&own)));
+        }
+        let (drawn, shape) = (nodes.shapes.iter())
+            .filter_map(|s| Some((s, nif.get_as::<nif::Shape>(Some(s.shape))?)))
+            .find(|(_, s)| s.av.name == name)
+            .expect("has the shape");
+        let skin = nif.get_as::<nif::SkinInstance>(shape.skin).unwrap();
+        let data = nif.get_as::<nif::SkinData>(skin.data).unwrap();
+        let positions = &nif.get_as::<nif::Geometry>(shape.data).unwrap().positions;
+        let at = |r: nif::Ref| placed[nodes.index[&r.unwrap()]];
+        // From the skeleton's root to where the mesh is, as [`carry_skins`].
+        let carry = (placed[drawn.node].then(&shape.av.transform))
+            .then(&data.transform)
+            .then(&at(skin.skeleton_root).inverse());
+        let mut points = vec![Vec3::ZERO; positions.len()];
+        for (bone, &node) in data.bones.iter().zip(&skin.bones) {
+            let bound = carry.then(&at(node)).then(&bone.transform);
+            for &(v, w) in &bone.weights {
+                points[v as usize] += w * Vec3::from(bound.apply(positions[v as usize]));
+            }
+        }
+        let low = points.iter().copied().fold(Vec3::MAX, Vec3::min);
+        [low, points.iter().copied().fold(Vec3::MIN, Vec3::max)]
+    }
+
+    /// `deliveries#parachute-opens`. Needs AA in the folder `AA_INSTALL`
+    /// names; without it, it passes having checked nothing.
+    #[test]
+    fn a_parachute_starts_packed_and_opens_in_a_second() {
+        let Some(install) = std::env::var_os("AA_INSTALL") else {
+            eprintln!("skipped: set AA_INSTALL");
+            return;
+        };
+        let game = data::GameData::open(std::path::Path::new(&install)).expect("opens");
+        let path = "Units/GER/GERParatrooper/GERParatrooperFalling.nif";
+        let nif = Nif::parse(&game.read(path).expect("there")).expect("reads");
+        for (t, width, top) in [(0.3, 0.3, 2.2), (1.0, 2.7, 4.8)] {
+            let [low, high] = skinned_box(&nif, "Parachute", t);
+            let across = high.x - low.x;
+            assert!((across - width).abs() < 0.1, "{across} across at {t}");
+            assert!((high.z - top).abs() < 0.1, "top at {} at {t}", high.z);
+        }
+        // Once it has played, it holds its last pose.
+        let end = skinned_box(&nif, "Parachute", 6.67);
+        let after = skinned_box(&nif, "Parachute", 60.0);
+        assert!((end[1] - after[1]).length() < 0.01, "{end:?} {after:?}");
+    }
 }
