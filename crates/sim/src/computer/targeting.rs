@@ -6,13 +6,14 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
+use data::Id;
 use data::sai::Reacting;
 
 use super::air::fighting;
 use super::fighting::{Told, enemy, engaging};
 use super::picture::{combat_value, fixed};
 use super::planner::{Approach, Key, Planner, Work};
-use crate::{Command, Piece, Relation, Target, World};
+use crate::{Command, Fighter, Piece, Relation, Target, World};
 
 /// An enemy thing units may be given as a target.
 #[derive(Debug, Clone, Copy)]
@@ -173,10 +174,16 @@ pub(super) fn regions_target(world: &World, piece: Piece) -> bool {
         return targetable(world, piece);
     };
     let building = &world.buildings[b];
-    world.rules.gives_component(&building.template, "City")
-        || world.settlement_of(b).is_some()
-        || (targetable(world, piece)
-            && (single(world, piece).is_none() || building.fighter.destructible))
+    world.settlement_of(b).is_some() || kind_targeted(world, b, &building.template)
+}
+
+/// Whether the building at `b`, standing as one of `template`, can be what a
+/// region's attack goal is to attack, whatever has become of it since.
+pub(super) fn kind_targeted(world: &World, b: usize, template: &Id) -> bool {
+    let fighter = &world.buildings[b].fighter;
+    world.rules.gives_component(template, "City")
+        || single(world, Piece::Building(b)).is_none()
+        || (may_target(fighter) && fighter.destructible)
 }
 
 /// The one thing `piece` is, or `None` for a regiment, unpacked or not.
@@ -198,10 +205,12 @@ fn single(world: &World, piece: Piece) -> Option<Target> {
 ///
 /// [computer-players#candidate-regiment-flags]: ../../../../docs/spec/computer-players.toml
 fn targetable(world: &World, piece: Piece) -> bool {
-    single(world, piece).is_none_or(|thing| {
-        (world.fighter(thing))
-            .is_some_and(|f| f.targetable && !f.flags.iter().any(|f| *f == "invulnerable"))
-    })
+    single(world, piece).is_none_or(|thing| world.fighter(thing).is_some_and(may_target))
+}
+
+/// Whether a thing's own flags let it be targeted.
+fn may_target(fighter: &Fighter) -> bool {
+    fighter.targetable && !fighter.flags.iter().any(|f| *f == "invulnerable")
 }
 
 /// What `player`'s bombarder looks at in place of `piece` if it's one that

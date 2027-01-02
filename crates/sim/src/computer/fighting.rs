@@ -436,33 +436,75 @@ pub(super) fn camps_first(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
     }
 }
 
-/// A goal for each region holding enemy things it knows of, aimed at the
-/// one worth most there ([computer-players#region-attack-target]): units
-/// go onto one it sees, and to the region's centre for one it only
-/// remembers. A target in a city is attacked where it stands
-/// ([computer-players#region-attack-city-target]).
+/// An enemy thing it knows of, as an attack on its region would take it.
+pub(super) struct Aim {
+    piece: Piece,
+    pub region: usize,
+    /// Whether it can be what the goal is to attack.
+    targeted: bool,
+    /// What it's worth as a target.
+    pub worth: f32,
+    /// Where its units are sent, and how.
+    to: [f32; 2],
+    approach: Approach,
+}
+
+/// The enemy things standing in their own right that it knows of, which
+/// regions' attack goals choose from
+/// ([computer-players#region-attack-target]): units go onto one, seen or
+/// not, but to the region's centre for one it has only a picture of
+/// ([computer-players#region-attack-remembered]).
 ///
 /// [computer-players#region-attack-target]: ../../../../docs/spec/computer-players.toml
+/// [computer-players#region-attack-remembered]: ../../../../docs/spec/computer-players.toml
+pub(super) fn aims(ego: &Ego, picture: &Picture) -> Vec<Aim> {
+    let world = picture.world;
+    let real = (picture.known.iter())
+        .filter(|k| !matches!(k.piece, Piece::Building(b) if picture.only_pictured(b).is_some()))
+        .filter(|k| liking::stands_alone(world, k.piece))
+        .filter_map(|k| {
+            Some(Aim {
+                piece: k.piece,
+                region: picture.region(k.at)?,
+                targeted: targeting::regions_target(world, k.piece),
+                worth: target_worth(ego, picture, k.piece),
+                to: k.at,
+                approach: Approach::Onto(k.piece),
+            })
+        });
+    let pictured = (0..world.buildings.len()).filter_map(|b| {
+        let p = picture.only_pictured(b)?;
+        let piece = Piece::Building(b);
+        if !picture.enemy_of(p.owner) || !liking::stands_alone(world, piece) {
+            return None;
+        }
+        let region = picture.region(world.buildings[b].position)?;
+        let thing = liking::standing(world, b, &p.template);
+        let worth = liking::worth(ego, picture, p.owner, Parts::TARGET, &[thing])
+            + liking::priority(ego, picture, &p.template, true);
+        Some(Aim {
+            piece,
+            region,
+            targeted: targeting::kind_targeted(world, b, &p.template),
+            worth: worth.max(LEAST_TARGET),
+            to: picture.centre(region),
+            approach: Approach::Move,
+        })
+    });
+    real.chain(pictured).collect()
+}
+
+/// A goal for each region holding enemy things it knows of, aimed at the
+/// one worth most there. A target in a city is attacked where it stands
+/// ([computer-players#region-attack-city-target]).
+///
 /// [computer-players#region-attack-city-target]: ../../../../docs/spec/computer-players.toml
 fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
-    let mut best: BTreeMap<usize, (f32, [f32; 2], Approach, Piece)> = BTreeMap::new();
-    for known in &picture.known {
-        let Some(region) = picture.region(known.at) else {
-            continue;
-        };
-        if !liking::stands_alone(picture.world, known.piece)
-            || !targeting::regions_target(picture.world, known.piece)
-        {
-            continue;
-        }
-        let worth = target_worth(ego, picture, known.piece);
-        let (at, approach) = match known.seen {
-            true => (known.at, Approach::Onto(known.piece)),
-            false => (picture.centre(region), Approach::Move),
-        };
-        if best.get(&region).is_none_or(|(w, ..)| worth > *w) {
-            best.insert(region, (worth, at, approach, known.piece));
+    let mut best: BTreeMap<usize, Aim> = BTreeMap::new();
+    for aim in aims(ego, picture).into_iter().filter(|a| a.targeted) {
+        if best.get(&aim.region).is_none_or(|b| aim.worth > b.worth) {
+            best.insert(aim.region, aim);
         }
     }
     let linked = ego.goal_engine.combat.linked_region_distance;
@@ -470,8 +512,16 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         .filter(|f| f.asks == Asks::Attack)
         .collect();
     let world = picture.world;
-    (best.into_iter())
-        .map(|(region, (worth, to, approach, piece))| {
+    (best.into_values())
+        .map(|aim| {
+            let Aim {
+                piece,
+                region,
+                worth,
+                to,
+                approach,
+                ..
+            } = aim;
             let steps = match flared.is_empty() {
                 true => Vec::new(),
                 false => world.regions.steps(region),

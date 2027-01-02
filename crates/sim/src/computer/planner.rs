@@ -10,7 +10,7 @@ use data::{FogSetting, Id, Statistic};
 use super::picture::{Known, Picture, Strength};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
-    giving, heroes, keeping, learning, liking, operations, structures, upgrading,
+    giving, heroes, keeping, learning, operations, structures, upgrading,
 };
 use crate::{Command, Piece, Seen, Target, World};
 
@@ -1009,10 +1009,9 @@ impl Planner {
     pub(super) fn way_blocked(&self, picture: &Picture, region: usize) -> flares::Own {
         let numbers = flares::Numbers::of(&self.ego().goal_engine);
         let n = &numbers.kinds;
-        let best = (picture.known.iter())
-            .filter(|k| picture.region(k.at) == Some(region))
-            .filter(|k| liking::stands_alone(picture.world, k.piece))
-            .map(|k| fighting::target_worth(self.ego(), picture, k.piece))
+        let best = (fighting::aims(self.ego(), picture).iter())
+            .filter(|a| a.region == region)
+            .map(|a| a.worth)
             .fold(0.0f32, f32::max);
         let priority = numbers.priority(best * n.occluded_target_flare_priority_mult);
         let world = picture.world;
