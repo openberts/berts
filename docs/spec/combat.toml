@@ -1752,7 +1752,15 @@ text = '''If the target slips out of the fight but stays within `operational_ran
 [[topic.rule]]
 id = "attack-persistence"
 tags = ["code"]
-text = '''No distance makes it give up, and neither does losing sight of the target. It stops when the target dies or stops being an enemy, or when it can't reach it (path failure, or it arrives and still isn't in range); then it stands where it is.'''
+text = '''
+No distance makes it give up, and neither does losing sight of the target. It stops when the target dies or stops being an enemy, or when it can't reach it. Its approach is planned with the target left out ([movement](movement.toml#move-target-left-out)), and is given up as any regiment's move to a thing is:
+- at once, when a plan finds no route at all ([movement](movement.toml#no-spot-found));
+- when its leader has stopped short with route left and the target still out of reach ([attack-thing](#attack-thing)), the regiment sends it on again, and each time is a try: from the third, once 5 seconds have passed since the regiment took up the approach, it gives up ([movement](movement.toml#regiment-arrival));
+- a leader that has used its route up with the target still out of reach isn't a try: the regiment plans again from where the leader stands and sets off at once, as often as that happens;
+- at once, if it gets to within 0.5 of where it was sent (the target's position, or in a group its place round it, [movement](movement.toml#group-thing-orders)) and still isn't in reach of the target.
+
+The attack order is then dropped and the regiment stands where it is, or takes its next queued order; it doesn't try again. A guard that gives up on an intruder stays on guard and does try again ([guard-break-off](#guard-break-off)).
+'''
 
 [[topic.rule]]
 id = "city-siege"
@@ -2005,7 +2013,7 @@ under = "Bombard orders"
 [[topic.rule]]
 id = "bombard-unit-orders"
 tags = ["code"]
-text = '''About once a second the regiment checks whether any of its units has the target in reach (below). If none has, the regiment itself moves towards it as a move does: following a thing that moves, otherwise to the spot the order remembered, or to the place. Meanwhile it gives its units no bombard orders. If it gets there with still none in reach, the order ends. Once at least one is in reach, the regiment stops and, every second, orders each of its units that can bombard to bombard the target; each unit that can't is sent to its place in the formation, once at the start and again after each time the regiment itself has moved, and then stands.'''
+text = '''About once a second the regiment checks whether any of its units has the target in reach (below). If none has, the regiment itself moves towards it as a move does: following a thing that moves, otherwise to the spot the order remembered, or to the place. A building being bombarded counts as in the way of that move, unlike one being attacked ([movement](movement.toml#move-target-in-the-way)). Meanwhile it gives its units no bombard orders. If it gets there with still none in reach, the order ends. Once at least one is in reach, the regiment stops and, every second, orders each of its units that can bombard to bombard the target; each unit that can't is sent to its place in the formation, once at the start and again after each time the regiment itself has moved, and then stands.'''
 
 [[topic.rule]]
 id = "bombard-drive-to-reach"
@@ -2074,7 +2082,7 @@ text = '''On a place, it doesn't end by itself while any of its units can still 
 [[topic.rule]]
 id = "bombard-no-path"
 tags = ["code"]
-text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target, which it judges as any regiment's move does ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route, or, when its route only brings it short, from its third try in a row once 5 seconds have passed since it set off. When it follows a target that moves, each time it re-aims at the target's new position (the drift test of [attack-thing](#attack-thing)) the count of tries starts over, but the 5 seconds don't, whenever the re-aim comes, even before it has a route at all (while it's still waiting for one, or on its very first look): they run from when it last set off, at the order or when it moves on again after its units have stopped to fire. The drift is checked every time the regiment looks, route or no route. It's over for good: nothing tries again. So a regiment with no unit in reach, a regiment of one unit included, gives the order up this way; the unit's once-a-second retry ([bombard-drive-to-reach](#bombard-drive-to-reach)) comes into play only for a unit driving on its own while another of its regiment already has the target in reach.'''
+text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target, which it judges as any regiment's move does ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route, or, when its route only brings it short, from its third try in a row once 5 seconds have passed since it set off. On the way to a building or a place every plan is a try, on the way to a thing that can move only a re-send ([movement](movement.toml#regiment-arrival)). When it follows a target that moves, each time it re-aims at the target's new position (the drift test of [attack-thing](#attack-thing)) the count of tries starts over, but the 5 seconds don't, whenever the re-aim comes, even before it has a route at all (while it's still waiting for one, or on its very first look): they run from when it last set off, at the order or when it moves on again after its units have stopped to fire. The drift is checked every time the regiment looks, route or no route. It's over for good: nothing tries again. So a regiment with no unit in reach, a regiment of one unit included, gives the order up this way; the unit's once-a-second retry ([bombard-drive-to-reach](#bombard-drive-to-reach)) comes into play only for a unit driving on its own while another of its regiment already has the target in reach.'''
 
 [[topic.rule]]
 id = "after-bombard"
