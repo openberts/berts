@@ -1216,6 +1216,7 @@ impl World {
             self.organizations[organization].facing = facing;
             places = self.destination_places(organization);
         }
+        let to_thing = self.sent_to_thing(organization).is_some();
         let first_leg = (lead.zip(route.points.last())).and_then(|((l, _), &next)| {
             let at = self.units[l].position;
             heading(at, next)
@@ -1227,8 +1228,8 @@ impl World {
         r.heading = first_leg.or(end.map(|_| r.facing));
         (r.stage, r.stage_area) = (route.stage, route.area);
         r.resend_places = false;
-        // Each plan's a try, but for one moved onto something.
-        if !route.points.is_empty() && r.task.follow.is_none() {
+        // Each plan's a try, but for one sent to a thing.
+        if !route.points.is_empty() && !to_thing {
             r.tries = r.tries.saturating_add(1);
         }
         let facing = r.facing;
@@ -1707,7 +1708,12 @@ impl World {
         let left = organization.route.clone();
         let setting_off = self.units[l].takes_up_route && !left.is_empty();
         let last = organization.tries.saturating_add(1) >= WAYS_TRIED;
-        let tried = !setting_off && last && given >= self.rules.move_fail_seconds;
+        // Sent to a thing, only going on along the route it has is a try
+        // ([movement#regiment-arrival]).
+        //
+        // [movement#regiment-arrival]: ../../../docs/spec/movement.toml
+        let counts = !setting_off && (!left.is_empty() || self.sent_to_thing(r).is_none());
+        let tried = counts && last && given >= self.rules.move_fail_seconds;
         let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
             let turn_to = self.organizations[r].turn_to;
             self.stay(r, turn_to);
@@ -1733,7 +1739,7 @@ impl World {
             return;
         };
         let organization = &mut self.organizations[r];
-        organization.tries = (organization.tries).saturating_add(u8::from(!setting_off));
+        organization.tries = (organization.tries).saturating_add(u8::from(counts));
         (organization.stage, organization.stage_area) = (route.stage, route.area);
         let Some(&end) = route.points.first() else {
             return;
@@ -2284,16 +2290,50 @@ impl World {
         self.plan_without(u, to, exact, fresh, onto)
     }
 
-    /// The building the organization of the unit at `u` was moved onto or
-    /// is going to attack, which its leader plans with
-    /// [left out](Self::left_out).
+    /// The building the organization of the unit at `u` is
+    /// [sent to](Self::sent_to_thing), which its leader plans with
+    /// [left out](Self::left_out). A regiment sent to an HQ is sent to the
+    /// regiment there, so the building's in its way
+    /// ([movement#move-target-in-the-way]).
+    ///
+    /// [movement#move-target-in-the-way]: ../../../docs/spec/movement.toml
     fn led_onto(&self, u: usize) -> Option<usize> {
         let r = self.units[u].organization;
-        let attacked = match self.organizations[r].order {
-            crate::Order::Pursue(crate::Piece::Building(b)) => Some(crate::Target::Building(b)),
+        match self.sent_to_thing(r)? {
+            piece @ crate::Piece::Building(b) if self.lone(r) || !self.can_move(piece) => {
+                self.left_out(crate::Target::Building(b))
+            }
+            _ => None,
+        }
+    }
+
+    /// The thing the organization at `r`'s move is to, rather than to a
+    /// place ([movement#move-target-left-out]).
+    ///
+    /// [movement#move-target-left-out]: ../../../docs/spec/movement.toml
+    fn sent_to_thing(&self, r: usize) -> Option<crate::Piece> {
+        use crate::{Order, Piece, Shelled};
+        let organization = &self.organizations[r];
+        let task = &organization.task;
+        if let Some(b) = task.bombard {
+            // What never moves is shelled from nearer the spot it's on.
+            return match b.target {
+                Shelled::Thing(piece) => Some(piece).filter(|&p| self.can_move(p)),
+                Shelled::Unit(v) => Some(Piece::Organization(self.units[v].organization)),
+                Shelled::Place(_) => None,
+            };
+        }
+        if self.siege_approach(r).is_some() {
+            return None;
+        }
+        let attacked = match organization.order {
+            Order::Pursue(piece) => Some(piece),
             _ => None,
         };
-        self.left_out(self.moved_onto(r).or(attacked)?)
+        (task.chased.map(Piece::Organization))
+            .or(task.follow)
+            .or(attacked)
+            .or(task.mending.filter(|_| !task.at_work))
     }
 
     /// Where the unit at `u` sent to `to` heads now: where it

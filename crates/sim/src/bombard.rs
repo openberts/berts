@@ -1378,7 +1378,7 @@ mod tests {
         }
         w.plan_pending();
         assert_eq!(w.organizations[0].sent, set_off);
-        assert_eq!(w.organizations[0].tries, 1, "though its tries start over");
+        assert_eq!(w.organizations[0].tries, 0, "though its tries start over");
     }
 
     #[test]

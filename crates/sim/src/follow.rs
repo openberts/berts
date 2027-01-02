@@ -1133,10 +1133,13 @@ mod tests {
         };
         w.apply(1, onto).unwrap();
         run(&mut w, 40.0);
-        // It drives on till the building, 6 square, stops it, and stands
-        // there at rest.
+        // The building, 6 square, is in its way: it drives to the first spot
+        // short of it, a tile at a time, and stands there at rest
+        // ([movement#move-target-in-the-way]).
+        //
+        // [movement#move-target-in-the-way]: ../../../docs/spec/movement.toml
         let gap = 50.0 - w.centre(0)[1];
-        assert!((3.5..6.0).contains(&gap), "{gap}");
+        assert!((3.5..6.5).contains(&gap), "{gap}");
         assert_eq!(w.organizations[0].task.follow, Some(Piece::Building(0)));
         assert!(!w.underway(0) && w.resting(0));
         assert!(!w.organizations[0].travelling);
