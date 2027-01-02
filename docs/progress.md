@@ -28,8 +28,8 @@ an agent has won it. [Playtesting](playtesting.md) says how agents play, and
 
 | Map | Person | Agent | Last played | Blocked by | Screenshot |
 |---|:-:|:-:|---|---|:-:|
-| El Alamein | 🟩 | 🟩 | 2026-12-23 |  | <a href="screenshots/missions/allies01_el_alamein.jpg"><img src="screenshots/missions/allies01_el_alamein.jpg" width="96" alt="El Alamein: British mechanized infantry fighting beside the captured oil refinery" title="El Alamein: British mechanized infantry fighting beside the captured oil refinery"></a> |
-| Guadalcanal | 🟩 | 🟩 | 2026-12-25 ([8eb4b16](https://github.com/openberts/berts/commit/8eb4b16)) |  | <a href="screenshots/missions/allies02_guadalcanal.jpg"><img src="screenshots/missions/allies02_guadalcanal.jpg" width="96" alt="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns" title="Guadalcanal: American infantry storming the Japanese base as its corps HQ burns"></a> |
+| El Alamein | 🟩 | 🟩 | 2027-01-01 ([5c298ec](https://github.com/openberts/berts/commit/5c298ec)) |  | <a href="screenshots/missions/allies01_el_alamein.jpg"><img src="screenshots/missions/allies01_el_alamein.jpg" width="96" alt="El Alamein: An artillery bunker blowing up on the beach as the British army advances" title="El Alamein: An artillery bunker blowing up on the beach as the British army advances"></a> |
+| Guadalcanal | 🟩 | 🟩 | 2027-01-01 ([5c298ec](https://github.com/openberts/berts/commit/5c298ec)) |  | <a href="screenshots/missions/allies02_guadalcanal.jpg"><img src="screenshots/missions/allies02_guadalcanal.jpg" width="96" alt="Guadalcanal: American infantry blasting the bunker that guards the Japanese base" title="Guadalcanal: American infantry blasting the bunker that guards the Japanese base"></a> |
 | Stalingrad | ⬜ | ⬜ |  |  |  |
 | Kursk | ⬜ | ⬜ |  |  |  |
 | Monte Cassino | ⬜ | ⬜ |  |  |  |

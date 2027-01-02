@@ -12,5 +12,9 @@
 - The regiments you start with in the south are lost in the opening battle.
 - Three or four mechanized regiments alone are beaten back from the refinery. Put depots at [258, 300], [248, 285] and [240, 265] first, and bring two medium tank regiments. Depots won't go in the palms around [262, 268].
 - Leave a guard at the refinery: the Germans retake it, which reopens its objective.
-- Minefields can be attacked and destroyed, which clears the way to Rommel from the north.
+- Minefields can't be attacked: each goes off once as something crosses it. Trucks drive straight through them, so give them waypoints round.
 - Carpet Bombing (1800 experience) on Rommel's Corps HQ takes about half its health, even when it's out of sight.
+- Four mechanized infantry and three medium tank regiments, kept in supply, are enough for the refinery, the beach and Rommel, and two foot infantry regiments held the refinery behind them.
+- A way to Rommel from the beach: by [82, 248] and [68, 200], taking the bunkers at [89, 225], [71, 236], [87, 214], [63, 232], [56, 243], [98, 208] and [57, 168] on the way, with depots at [98, 266], [84, 258], [76, 228], [80, 196] and [70, 180].
+- Carpet Bombing has to be aimed at Rommel's Corps HQ by position, [51, 139], until it's in sight.
+- Pictures: the beach bunkers blowing up with the army on the sand.
