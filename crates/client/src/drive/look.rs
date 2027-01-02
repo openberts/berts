@@ -15,7 +15,7 @@ use crate::object_display::Glance;
 use crate::{Local, Orders, Selection, Sim};
 
 use super::camera::View;
-use super::interface::UiButton;
+use super::interface::{MessageBox, UiButton};
 use super::play::Resources;
 use super::{Remote, interface};
 
@@ -154,6 +154,9 @@ pub(crate) struct Look {
     pub(crate) objectives: Vec<Objective>,
     /// The ids of what's selected.
     pub(crate) selected: Vec<u32>,
+    /// The question that's up, if one is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) message_box: Option<MessageBox>,
     pub(crate) buttons: Vec<UiButton>,
     /// The special operations the side can call in now, as a command's
     /// `special` takes them, and why any it can't can't.
@@ -257,6 +260,7 @@ impl Look {
         let resources = Resources::of(world, player);
         let objectives = objectives(&world.resource::<Sim>().0, player);
         let selected = selected(world);
+        let message_box = MessageBox::of(world);
         let buttons = interface::ui(world).buttons;
         let grid = (world.get_resource::<crate::actions::Said>()).and_then(|said| said.0.clone());
         let tip = match grid {
@@ -280,6 +284,7 @@ impl Look {
             objectives: objectives.into_iter().map(|(_, o)| o).collect(),
             selected,
             special: Offered::of(crate::special_ops::readiness(world)),
+            message_box,
             buttons,
             tip,
             aiming,
@@ -999,6 +1004,39 @@ mod tests {
         let ids: Vec<u32> = look.outcome.unwrap().iter().map(|k| k.id).collect();
         let players = &world.resource::<Sim>().0.sides.players;
         assert_eq!(ids, players.iter().map(|p| p.id).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_look_says_what_a_message_box_asks_and_how_to_answer_it() {
+        use crate::confirm;
+        let mut world = playing();
+        world.insert_resource(Selection::Nothing);
+        let asked = |world: &mut World| {
+            let look = serde_json::to_value(Look::of(world, false).unwrap()).unwrap();
+            look.get("message_box").cloned()
+        };
+        assert_eq!(asked(&mut world), None);
+        let words = confirm::Words::default();
+        let screen = crate::Screen::Match;
+        let mut commands = world.commands();
+        confirm::confirm(
+            &mut commands,
+            &words,
+            screen,
+            "Are you sure?",
+            confirm::nothing,
+        );
+        world.flush();
+        assert_eq!(
+            asked(&mut world),
+            Some(serde_json::json!({
+                "text": "Are you sure?",
+                "buttons": [{"id": "confirm.ok", "words": "Ok"},
+                            {"id": "confirm.cancel", "words": "Cancel"}],
+            }))
+        );
+        super::super::input::click(&mut world, "confirm.cancel").unwrap();
+        assert_eq!(asked(&mut world), None, "answered");
     }
 
     /// A match whose screen is heard each frame.

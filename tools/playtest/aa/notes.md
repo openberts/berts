@@ -38,8 +38,6 @@ differ, and note what you found, which replaces them.
 ## Orders
 
 - An order that takes a place, such as `unpack`, takes it as `at`.
-- `disband` asks "Are you sure?", which refuses every order as covered by a message box until you
-  press `confirm.ok`.
 - A selection holds at most six things, so give a bigger force its orders in groups of six.
 - `hq-attach` takes no `at`, since the game picks the HQ, and goes to one regiment at a time.
 - Regiments sent together to a place each go to their own spot round it. One whose spot is

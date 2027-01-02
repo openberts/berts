@@ -263,7 +263,9 @@ pub(super) fn run(world: &mut World, request: Request) -> Result<Value, Refused>
                 .buttons
                 .iter()
                 .find(|b| b.id.eq_ignore_ascii_case(&button));
-            let shown = shown.ok_or(Refused::Missing { button })?;
+            let Some(shown) = shown else {
+                return Err(interface::missing(world, button));
+            };
             if let Some(why) = &shown.dimmed {
                 return Err(Refused::Dimmed {
                     button: shown.id.clone(),
@@ -490,6 +492,31 @@ mod tests {
         assert_eq!(
             data(&hidden),
             serde_json::json!({"error": "out_of_sight", "thing": 13392})
+        );
+    }
+
+    #[test]
+    fn a_press_a_message_box_keeps_from_its_button_says_how_to_answer_it() {
+        let mut world = World::new();
+        let pressed =
+            |world: &mut World| run(world, r#"{"request":"press","button":"action.move"}"#);
+        let button = "action.move".to_string();
+        assert_eq!(pressed(&mut world), Err(Refused::Missing { button }));
+        let (words, nothing) = (crate::confirm::Words::default(), crate::confirm::nothing);
+        crate::confirm::confirm(
+            &mut world.commands(),
+            &words,
+            Screen::Match,
+            "Sure?",
+            nothing,
+        );
+        world.flush();
+        assert_eq!(
+            pressed(&mut world),
+            Err(Refused::Covered {
+                panel: Some("a message box".into()),
+                buttons: vec!["confirm.ok".into(), "confirm.cancel".into()],
+            })
         );
     }
 
