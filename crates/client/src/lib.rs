@@ -1015,7 +1015,7 @@ fn plays(app: &mut App) {
                     (show_units, show_trailers, show_buildings, show_packing)
                         .before(render::Animate),
                     show_wrecks,
-                    deliveries::show,
+                    deliveries::show.before(render::models::pace),
                     flares::show,
                     fog::hide_buildings,
                     wall_places::show,

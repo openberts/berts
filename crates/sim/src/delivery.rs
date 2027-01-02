@@ -377,6 +377,16 @@ impl Descent {
 }
 
 impl World {
+    /// Seconds since what's coming down as `descent` was let go, `t` of the
+    /// way from the last tick to this one.
+    pub fn falling_for(&self, descent: &Descent, t: f32) -> f32 {
+        let rate = self.rules.gravity * self.step();
+        match rate > 0.0 {
+            true => descent.from * (1.0 - descent.left(t)) / rate,
+            false => 0.0,
+        }
+    }
+
     /// Whether an organization of `template` could be delivered to `at` for
     /// `player`: every member in its place there, and the organization's own
     /// spot, on ground the side has explored with room to stand. What
@@ -2431,6 +2441,11 @@ pub(crate) mod tests {
         run(&mut w, 2.0);
         let lower = w.units[0].descent.expect("falling");
         assert!(lower.height < 10.0 && w.units[0].position[0] > 30.0);
+        // Timed from when he was let go, between ticks too.
+        let since = |t| w.falling_for(&lower, t) - w.falling_for(&falling, 0.0);
+        assert!((since(1.0) - 2.0 - crate::TICK).abs() < 1e-3);
+        assert!((since(0.5) - 2.0 - crate::TICK / 2.0).abs() < 1e-3);
+        assert_eq!(w.falling_for(&falling, 0.0), 0.0);
         // They come down in a line along its way.
         let mut landed = [[0.0; 2]; 3];
         for _ in 0..80 {

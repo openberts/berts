@@ -1171,17 +1171,23 @@ impl Models {
     }
 
     /// Spawns the model a unit of the player `owner` is drawn with as it
-    /// falls, under its parachute, standing still. `None` if it has none
-    /// that can be drawn.
+    /// falls, playing the file's own animation of its parachute by `clock`
+    /// ([deliveries](../../../docs/spec/deliveries.toml#parachute-opens)).
+    /// `None` if it has none that can be drawn.
     pub fn spawn_falling(
         &mut self,
         commands: &mut Commands,
         assets: &mut ModelAssets,
         thing: &Thing,
         owner: u32,
+        clock: ModelClock,
     ) -> Option<Entity> {
         let falling = self.view(&thing.head.template)?.falling_view()?;
-        self.spawn_model(commands, assets, thing, Some(owner), &falling, false)
+        let path = variation(thing, &falling)?;
+        let model = self.own_animation(assets, path, &falling)?;
+        let root = self.spawn_root(commands, assets, thing, Some(owner), &falling, path, model);
+        commands.entity(root).insert(clock);
+        Some(root)
     }
 
     /// Whether `thing` is an organization drawn as its members: one whose
@@ -1243,6 +1249,22 @@ impl Models {
     ) -> Option<Entity> {
         let path = variation(thing, view)?;
         let model = self.model(assets, path, view, Plays::unit(view, moves))?;
+        Some(self.spawn_root(commands, assets, thing, owner, view, path, model))
+    }
+
+    /// Spawns an object drawn as `model`, its view's model at `path`,
+    /// painted in its owner's colour, returning its root.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_root(
+        &mut self,
+        commands: &mut Commands,
+        assets: &mut ModelAssets,
+        thing: &Thing,
+        owner: Option<u32>,
+        view: &View,
+        path: &str,
+        model: Model,
+    ) -> Entity {
         let colour = self.colour_of(owner);
         let test = self.screen_test(path, view.scale * thing.placement.scale);
         let mut root = commands.spawn((
@@ -1264,7 +1286,7 @@ impl Models {
         if death.is_some_and(|path| self.own_animation(assets, path, view).is_some()) {
             commands.entity(root).insert(Wreck { model: None });
         }
-        Some(root)
+        root
     }
 
     /// Whether `look` draws `template`'s model in another skin, for
