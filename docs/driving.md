@@ -60,7 +60,10 @@ holds. Requests run in the order they arrive, each once the one before has finis
 A `survey` says the time, what the player has, what's selected, how the match came out once
 it's over, and the things they know of, with their ids. Each of the
 player's own says what orders it can be given, in the words the orders take, as selecting it
-would show, with why any it can't be given now can't. `ui` lists the buttons on screen, with why any dimmed one is dimmed.
+would show, with why any it can't be given now can't. Some orders, such as `disband`, ask first in
+a message box, which the next `survey` gives with its buttons. No order can be given until it's
+answered, and one refused meanwhile names the buttons that answer it. `ui` lists the buttons on
+screen, with why any dimmed one is dimmed.
 
 To work out what a campaign mission waits for before playing it, print its triggers from the
 map file with `tgck`, which the workspace builds alongside the game, taking the map out of the

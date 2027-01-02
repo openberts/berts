@@ -31,8 +31,8 @@ pub(super) const TOOLS: [&str; 4] = ["command", "survey", "press", "speed"];
 const INSTRUCTIONS: &str = "Plays a match as a person playing would. `survey` says what the \
     screen shows and has said, and `command` gives orders to your things in the words `survey` \
     lists for each and calls in special operations. `press` is only for buttons `command` has \
-    no words for, such as a panel's. The match plays on in real time between calls: \
-    have a `survey` pause it while you think. A `command` plays it on, then wait for what you \
+    no words for, such as a panel's or a message box's. The match plays on in real time \
+    between calls: have a `survey` pause it while you think. A `command` plays it on, then wait for what you \
     ordered to come about. `speed` makes waits shorter.";
 
 const COMMAND: &str = "Gives orders, each to some of your things with what one of their `orders` \
@@ -42,8 +42,10 @@ const COMMAND: &str = "Gives orders, each to some of your things with what one o
     plays a paused match on.";
 
 const SURVEY: &str = "What the screen shows now: the time, what you have, your objectives, the \
-    things you know of, with what yours can be ordered to do, and how the match came out once \
-    it's over, by its `outcome`, or its `debriefing` if it's gone on to that; and in `heard`, all the screen has said since the last survey.";
+    things you know of, with what yours can be ordered to do, a `message_box` that's open, which \
+    keeps you from giving orders until you answer it by a `press` of one of its `buttons`, and \
+    how the match came out once it's over, by its `outcome`, or its `debriefing` if it's gone \
+    on to that; and in `heard`, all the screen has said since the last survey.";
 
 /// How to take a survey.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

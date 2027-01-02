@@ -81,16 +81,78 @@ pub(crate) fn ui(world: &mut World) -> Ui {
         })
         .collect();
     let controls = crate::components::list(world).into_iter();
-    let controls = controls.map(|c| UiButton {
-        id: c.id,
-        words: Some(c.words).filter(|words| !words.is_empty()),
-        chosen: c.chosen,
-        disabled: c.disabled,
-        dimmed: c.dimmed,
-    });
     Ui {
-        buttons: controls.chain(drawn).collect(),
+        buttons: controls.map(UiButton::from).chain(drawn).collect(),
         unnamed,
+    }
+}
+
+impl From<crate::components::Listed> for UiButton {
+    fn from(control: crate::components::Listed) -> UiButton {
+        UiButton {
+            id: control.id,
+            words: Some(control.words).filter(|words| !words.is_empty()),
+            chosen: control.chosen,
+            disabled: control.disabled,
+            dimmed: control.dimmed,
+        }
+    }
+}
+
+/// A question that's up, which keeps everything else from being used until
+/// it's answered.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct MessageBox {
+    /// What it asks, if it's more than its buttons.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) text: Option<String>,
+    /// What can be used in it: its answers, and any box to type in, say.
+    pub(crate) buttons: Vec<UiButton>,
+    /// The ids of those that answer it.
+    #[serde(skip)]
+    answers: Vec<String>,
+}
+
+impl MessageBox {
+    /// The one that's up, or of more than one, the one that can be answered.
+    pub(crate) fn of(world: &mut World) -> Option<MessageBox> {
+        use crate::confirm::{Answer, Asking, Question};
+        let cover = crate::components::topmost_cover(world).map(|(cover, _)| cover);
+        let mut questions = world.query_filtered::<(Entity, Option<&Asking>), With<Question>>();
+        let (root, asking) =
+            (questions.iter(world)).max_by_key(|&(root, _)| Some(root) == cover)?;
+        let text = asking.map(|a| a.words.clone()).filter(|t| !t.is_empty());
+        let mut controls = crate::components::list(world);
+        controls.retain(|c| {
+            let of = world.get::<crate::components::ControlOf>(c.entity);
+            of.is_some_and(|of| of.0 == root)
+        });
+        let answers = (controls.iter())
+            .filter(|c| world.get::<Answer>(c.entity).is_some())
+            .map(|c| c.id.clone())
+            .collect();
+        Some(MessageBox {
+            text,
+            answers,
+            buttons: controls.into_iter().map(UiButton::from).collect(),
+        })
+    }
+
+    /// The refusal of what it keeps from being done.
+    fn covers(self) -> Refused {
+        Refused::Covered {
+            panel: Some("a message box".to_string()),
+            buttons: self.answers,
+        }
+    }
+}
+
+/// Why there's no button `id` to press: a question that's up, or else that
+/// it isn't on screen.
+pub(super) fn missing(world: &mut World, id: String) -> Refused {
+    match MessageBox::of(world) {
+        Some(up) => up.covers(),
+        None => Refused::Missing { button: id },
     }
 }
 
@@ -216,8 +278,8 @@ impl Click {
             return Err(Refused::Scene);
         }
         // A panel takes the click, whatever stands on the map beneath it.
-        if let Some(panel) = covered(world) {
-            return Err(Refused::Covered { panel });
+        if let Some(refused) = covered(world) {
+            return Err(refused);
         }
         // The match may have ended while the screen settled.
         let (Some(&under), Some(sim)) = (
@@ -287,20 +349,24 @@ fn missed(world: &World, thing: u32, under: crate::Focus) -> Refused {
     Refused::InTheWay { thing, by }
 }
 
-/// What panel would take a click on the map, if one would: a question
-/// that's up, the display panel that is, by the button that opens it, else
-/// `None` for one under the cursor.
-fn covered(world: &mut World) -> Option<Option<String>> {
+/// The refusal of a click on the map that a panel would take, if one would:
+/// a question that's up, the display panel that is, or else one under the
+/// cursor.
+fn covered(world: &mut World) -> Option<Refused> {
     use bevy::ecs::system::RunSystemOnce;
-    if (world.run_system_once(crate::confirm::asking)).unwrap_or(false) {
-        return Some(Some("a message box".to_string()));
+    if let Some(up) = MessageBox::of(world) {
+        return Some(up.covers());
     }
+    let by = |panel| Refused::Covered {
+        panel,
+        buttons: Vec::new(),
+    };
     let up = (world.get_resource::<crate::displays::Displays>()).and_then(|d| d.over_match());
     if let Some(panel) = up {
-        return Some(Some(panel.called().to_string()));
+        return Some(by(Some(panel.called().to_string())));
     }
     let under = world.run_system_once(|panels: crate::ui::Panels| panels.under_cursor());
-    under.unwrap_or(false).then_some(None)
+    under.unwrap_or(false).then(|| by(None))
 }
 
 /// Whether the map hears clicks, as it doesn't during a scripted scene.
@@ -615,19 +681,35 @@ mod tests {
             };
             assert_eq!(
                 click.press(&mut world),
-                Err(Refused::Covered { panel: None })
+                Err(Refused::Covered {
+                    panel: None,
+                    buttons: Vec::new()
+                })
             );
         }
-        // As does a question, wherever its box is.
-        let asked = world.spawn(crate::confirm::Question).id();
+        // As does a question, wherever its box is, saying how to answer it.
+        let words = crate::confirm::Words::default();
+        let nothing = crate::confirm::nothing;
+        let mut commands = world.commands();
+        let asked = crate::confirm::confirm(&mut commands, &words, Screen::Match, "Sure?", nothing);
+        // Which isn't by what's typed in it.
+        crate::confirm::text_box(&mut commands, asked, "confirm.name", "", 10);
+        let asked = asked.root();
+        world.flush();
         let click = Click {
             button: MouseButton::Left,
             keys: Vec::new(),
             lands: Lands::Ground([10.0, 20.0]),
         };
+        let refused = click.press(&mut world).unwrap_err();
         assert_eq!(
-            click.press(&mut world).unwrap_err().to_string(),
-            "a message box is open over the map; close it first"
+            refused.to_string(),
+            "a message box is open; press one of confirm.ok, confirm.cancel first"
+        );
+        assert_eq!(
+            serde_json::to_value(&refused).unwrap(),
+            serde_json::json!({"error": "covered", "panel": "a message box",
+                               "buttons": ["confirm.ok", "confirm.cancel"]})
         );
         world.despawn(asked);
         // A display panel that's up keeps every click off the map.

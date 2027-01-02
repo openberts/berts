@@ -60,8 +60,14 @@ pub enum Refused {
     ByGame { why: String },
     /// A panel would take the click meant for the map: the display panel
     /// that's up, by the button that opens it, or a message box, which keep
-    /// the map from clicks, or else one under the cursor.
-    Covered { panel: Option<String> },
+    /// the map from clicks, or else one under the cursor. A message box
+    /// takes the presses meant for other buttons too, and is answered by
+    /// one of `buttons`.
+    Covered {
+        panel: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        buttons: Vec<String>,
+    },
     /// The player knows of no such thing.
     Unknown { thing: u32 },
     /// It's done only during a match.
@@ -99,10 +105,17 @@ impl std::fmt::Display for Refused {
                  has the cursor"
             ),
             Refused::Scene => write!(f, "a scripted scene has the screen until it ends"),
-            Refused::Covered { panel: Some(panel) } => {
-                write!(f, "{panel} is open over the map; close it first")
-            }
-            Refused::Covered { panel: None } => {
+            Refused::Covered {
+                panel: Some(panel),
+                buttons,
+            } => match buttons.is_empty() {
+                true => write!(f, "{panel} is open over the map; close it first"),
+                false => {
+                    let buttons = buttons.join(", ");
+                    write!(f, "{panel} is open; press one of {buttons} first")
+                }
+            },
+            Refused::Covered { panel: None, .. } => {
                 write!(f, "a panel covers the map there")
             }
             Refused::Unknown { thing } => write!(f, "the player knows of no {thing}"),
